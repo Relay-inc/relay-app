@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
-- The prompts Relay writes for you (meeting prep and notes, mail replies and tickets, PR reviews, time booking, Aikido fixes) are in English now instead of Dutch; replies still follow the language of the mail or meeting.
+- The prompts Relay writes for you (meeting prep and notes, mail replies and tickets, PR reviews, time booking, Aikido fixes) are in English now instead of Dutch; replies still follow the language of the mail or meeting (#598).
 
 ## [0.0.74] - 2026-11-28
 
