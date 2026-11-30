@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newPage, refsOf, titleKeyOf, titleOf } from "./rules.ts";
+import { newPage, refsOf, titleKeyOf, titleOf, workspacesOf } from "./rules.ts";
 
 test("a search answer reads as pages and databases with their titles", () => {
   const answer = {
@@ -40,4 +40,14 @@ test("a new page goes under a page as its title, or in a database under its titl
   assert.equal(newPage(page, "", "x".repeat(2500), "").properties.title.title[0].text.content.length, 2000);
   assert.equal(titleKeyOf({ properties: { Date: { type: "date" }, Meeting: { type: "title" } } }), "Meeting");
   assert.equal(titleKeyOf({ properties: {} }), null);
+});
+
+test("refs remember their workspace, and the config's workspaces are read safely", () => {
+  const answer = { results: [{ object: "page", id: "0b1d2e3f4a5b6c7d8e9f001122334450", properties: {} }] };
+  assert.equal(refsOf(answer, "ws1")[0].workspace, "ws1");
+  assert.equal("workspace" in refsOf(answer)[0], false);
+  assert.deepEqual(workspacesOf({ on: true, workspaces: [{ id: "a", name: "Acme" }, { id: 3 }, null] }), [
+    { id: "a", name: "Acme" },
+  ]);
+  assert.deepEqual(workspacesOf(undefined), []);
 });

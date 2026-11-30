@@ -42,7 +42,9 @@ export async function publishToNotion(meeting: Meeting) {
     if (!summary?.trim()) throw new Error(t("nt.noSummary"));
     const key =
       target.kind === "data_source"
-        ? titleKeyOf(await backend.integrationCall("notion", "GET", `/v1/data_sources/${target.id}`, null))
+        ? titleKeyOf(
+            await backend.integrationCall("notion", "GET", `/v1/data_sources/${target.id}`, null, target.workspace),
+          )
         : "title";
     if (!key) throw new Error(t("nt.noTitle", { title: target.title }));
     const made = (await backend.integrationCall(
@@ -50,6 +52,7 @@ export async function publishToNotion(meeting: Meeting) {
       "POST",
       "/v1/pages",
       newPage(target, key, meetingNoteName(meeting), summary),
+      target.workspace,
     )) as { url?: string };
     if (!made.url || !urlOk(made.url)) throw new Error(t("nt.noUrl"));
     // the note read again right before, so what changed meanwhile stays

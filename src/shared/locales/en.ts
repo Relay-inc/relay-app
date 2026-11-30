@@ -1861,8 +1861,16 @@ const en = {
     "Shows your open PRs and the ones where your review is requested, linked per project through the repos on the project card. Read-only, a click opens the PR on GitHub. The app uses the GitHub CLI login, no token is stored in the app. Not signed in: run <code>gh auth login</code> in the terminal.",
   "gh.recheck": "Check again",
   "int.gDocs": "Documents",
+  "nt.connected": "{name} connected, {count} pages shared with Relay",
+  "nt.nothingShared":
+    "{name} connected, but nothing is shared with Relay yet: in Notion, ••• › Connections on a page or teamspace.",
+  "nt.pasteToken": "Paste a Notion integration token first.",
+  "nt.add": "Add workspace",
+  "nt.addAnother": "Add another workspace",
+  "nt.first": "Used when an agent names no workspace",
+  "nt.removeWs": "Remove {name}",
   "nt.help":
-    "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
+    "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here; for another workspace, add its own integration's token. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
   "nt.projectHelp":
     "Wrap-up publishes the project's meeting summaries there; agents read it with relay notion.read project=…",
   "nt.database": "{title} (database)",
@@ -1874,9 +1882,6 @@ const en = {
   "nt.noSummary": "The note has no summary to publish yet.",
   "nt.noTitle": "The Notion database {title} has no title property.",
   "nt.noUrl": "Notion made the page but gave no link to it.",
-  "nt.connected": "Connected, {count} pages shared with Relay",
-  "nt.nothingShared":
-    "Connected, but nothing is shared with Relay yet: in Notion, ••• › Connections on a page or teamspace.",
   "bd.help":
     "Shows the pipelines of a Buddy project in the title bar of the vault project it is linked to (Settings › Projects): the status of their last run, a click opens the pipeline in Buddy. Read-only: create a personal access token in Buddy with only <code>WORKSPACE_READ</code>, <code>PROJECT_READ</code> and <code>PIPELINE_READ</code>. Relay itself sends nothing but reads to Buddy, whatever the token allows.",
   "bd.region": "Region:",

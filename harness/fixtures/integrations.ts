@@ -1582,7 +1582,11 @@ export function aikido(path: string, failWeb = false): unknown {
   throw new Error(`Aikido 404: ${path}`);
 }
 
-// ---------- Notion (fixture "notion"): switched on, a token stored, four fictional pages shared with the integration
+// ---------- Notion (fixture "notion"): two workspaces connected, four fictional pages shared with each integration
+export const NOTION_WORKSPACES = [
+  { id: "0b1d2e3f4a5b6c7d8e9f0011223344aa", name: "Northwind Studio" },
+  { id: "0b1d2e3f4a5b6c7d8e9f0011223344bb", name: "Acme Bikes" },
+];
 export const NOTION_PAGES = [
   ["Northwind Portal", "2026-09-29T09:12:00.000Z"],
   ["Meetings", "2026-09-28T15:40:00.000Z"],

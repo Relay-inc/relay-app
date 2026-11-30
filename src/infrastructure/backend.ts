@@ -685,8 +685,16 @@ export const calendarConnect = (email: string, url: string) => invoke<number>("c
 export const calendarMeetings = () => invoke<Meetings>("calendar_meetings");
 
 // ---------- board integrations (the token never reaches the webview)
-export const integrationCall = (provider: string, method: string, path: string, body: unknown) =>
-  invoke<unknown>("integration_call", { provider, method, path, body });
+/** `workspace`: for Notion, the workspace whose token the call carries (its id or name; the first one when left out). */
+export const integrationCall = (provider: string, method: string, path: string, body: unknown, workspace?: string) =>
+  invoke<unknown>(
+    "integration_call",
+    workspace ? { provider, method, path, body, workspace } : { provider, method, path, body },
+  );
+/** A Notion workspace from its integration's token: checked with Notion, kept in the keychain; its id and name back. */
+export const notionAdd = (token: string) => invoke<{ id: string; name: string }>("notion_add", { token });
+/** Forget a Notion workspace's token. */
+export const notionRemove = (id: string) => invoke<void>("notion_remove", { id });
 export const integrationUpload = (args: {
   provider: string;
   url: string;

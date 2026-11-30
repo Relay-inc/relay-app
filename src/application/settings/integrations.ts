@@ -13,6 +13,7 @@ import {
 import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { checkCloudbuild } from "./cloudbuild";
+import { notionWorkspaces } from "./notion";
 import { commit } from "./window";
 import { useSettingsStore, type SettingsState } from "./store";
 
@@ -96,7 +97,13 @@ export async function disconnectIntegration(id: string, forget: boolean) {
 async function forgetSecrets(id: string) {
   const provider = PROVIDERS.find(x => x.id === id);
   if (provider) return clearBoard(provider);
-  if (id === "buddy" || id === "aikido" || id === "notion") {
+  if (id === "notion") {
+    // one token per workspace (src-tauri/src/notion.rs); the list itself stays, so Connect brings them back once added again
+    for (const w of notionWorkspaces()) await backend.notionRemove(w.id);
+    change(draft => {
+      draft.tokens.notion = false;
+    });
+  } else if (id === "buddy" || id === "aikido") {
     // without an account "" empties every secret of the provider (Aikido: client ID and secret)
     await backend.integrationToken(id, "");
     change(draft => {

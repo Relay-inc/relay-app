@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 const TEXT: Text = &[
     ("auth", ["Notion refused the token. Check it under Vault › Settings… › Integrations › Notion.", "Notion weigert het token. Controleer het bij Vault › Instellingen… › Integraties › Notion.", "Notion refuse le jeton. Vérifiez-le dans Vault › Réglages… › Intégrations › Notion.", "Notion lehnt das Token ab. Prüf es unter Vault › Einstellungen… › Integrationen › Notion."]),
+    ("none", ["Add a Notion workspace under Vault › Settings… › Integrations › Notion.", "Voeg een Notion-workspace toe bij Vault › Instellingen… › Integraties › Notion.", "Ajoutez un espace de travail Notion dans Vault › Réglages… › Intégrations › Notion.", "Füg unter Vault › Einstellungen… › Integrationen › Notion einen Notion-Workspace hinzu."]),
     ("rate", ["Notion's rate limit is reached. Wait a minute, then try again.", "De limiet van Notion is bereikt. Wacht een minuut en probeer opnieuw.", "La limite de requêtes de Notion est atteinte. Attendez une minute, puis réessayez.", "Das Anfragelimit von Notion ist erreicht. Warte eine Minute und versuch es erneut."]),
     ("shared", ["Notion can't find that page: share it with the Relay integration (••• › Connections) first.", "Notion vindt die pagina niet: deel ze eerst met de Relay-integratie (••• › Verbindingen).", "Notion ne trouve pas cette page : partagez-la d'abord avec l'intégration Relay (••• › Connexions).", "Notion findet diese Seite nicht: teil sie zuerst mit der Relay-Integration (••• › Verbindungen)."]),
 ];
@@ -42,7 +43,7 @@ fn parent_ok(p: &Value) -> bool {
     o.keys().all(|k| k == key || k == "type") && p["type"].as_str().is_none_or(|t| t == key) && p[key].as_str().is_some_and(id_ok)
 }
 /// What a call may be: POST /v1/search with a body, GET a page, GET a page as Notion-flavored markdown (v2), GET a data
-/// source (its schema), POST a new page whose parent is a page or a data source.
+/// source (its schema), GET the token's own bot user, POST a new page whose parent is a page or a data source.
 fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
     let (p, q) = path.split_once('?').unwrap_or((path, ""));
     let no_body = body.as_ref().is_none_or(Value::is_null);
@@ -52,6 +53,8 @@ fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
         ("GET", ["", "v1", "pages", id]) => q.is_empty() && no_body && id_ok(id),
         ("GET", ["", "v1", "pages", id, "markdown"]) => q == "markdown_version=v2" && no_body && id_ok(id),
         ("GET", ["", "v1", "data_sources", id]) => q.is_empty() && no_body && id_ok(id),
+        // which integration and workspace a token is, when it is added
+        ("GET", ["", "v1", "users", "me"]) => q.is_empty() && no_body,
         ("POST", ["", "v1", "pages"]) => q.is_empty() && body.as_ref().is_some_and(|b| parent_ok(&b["parent"])),
         _ => false,
     }
@@ -86,12 +89,13 @@ pub fn title_key(source: &Value) -> Option<String> {
 
 // ---------- agent actions (`relay notion.search`, `relay notion.read`): reads through `PROVIDER.url`, so the allowlist is the only way out.
 
+const WS: &str = "Notion workspace name, the first one connected when omitted (a project's link names its own)";
 fn get(c: &Value, path: String) -> Result<Req, String> {
     (PROVIDER.url)(c, "GET", &path, &None).map(|url| Req { method: "GET", url, body: None }).ok_or_else(|| "Notion: that read is not on the allowlist".into())
 }
 const ACTIONS: &[Action] = &[
     read("search", "Search the Notion pages and databases shared with Relay by title, most recently edited first: id, kind, title, url.",
-        &[("query", "words from the title"), ("limit?", "1 to 50, default 20")],
+        &[("query", "words from the title"), ("limit?", "1 to 50, default 20"), ("workspace?", WS)],
         |c, a| {
             let limit = arg(a, "limit").and_then(|l| l.parse::<u8>().ok()).filter(|l| (1..=50).contains(l)).unwrap_or(20);
             let body = json!({ "query": arg(a, "query").unwrap_or_default(), "page_size": limit, "sort": { "direction": "descending", "timestamp": "last_edited_time" } });
@@ -100,7 +104,7 @@ const ACTIONS: &[Action] = &[
         },
         |v| Value::Array(v["results"].as_array().map_or(&[][..], Vec::as_slice).iter().map(hit).collect())),
     read("read", "A Notion page's content as Notion-flavored markdown. Give a page id or link, or the vault project linked to a Notion page; a truncated page lists the ids of the parts left out, read those the same way.",
-        &[("page?", "page id, a Notion link, or an id from unknown_block_ids"), ("project?", "vault project name, linked to a Notion page in Settings")],
+        &[("page?", "page id, a Notion link, or an id from unknown_block_ids"), ("project?", "vault project name, linked to a Notion page in Settings"), ("workspace?", WS)],
         |c, a| {
             if arg(a, "data_source").is_some() { return Err("that project is linked to a Notion database: find its pages with notion.search".into()); }
             let Some(page) = arg(a, "page") else { return Err("give page (an id or link), or project (a vault project linked to a Notion page)".into()) };
@@ -109,7 +113,7 @@ const ACTIONS: &[Action] = &[
         },
         |v| json!({ "markdown": v["markdown"], "truncated": v["truncated"], "unknown_block_ids": v["unknown_block_ids"] })),
     write("publish", "Create a new Notion page from markdown: under the page or in the database linked to a vault project, or under a page you give. Nothing existing is changed.",
-        &[("title", "the new page's title"), ("markdown", "its content, Notion-flavored markdown"), ("project?", "vault project linked to a Notion page or database in Settings"), ("page?", "parent page id or link")],
+        &[("title", "the new page's title"), ("markdown", "its content, Notion-flavored markdown"), ("project?", "vault project linked to a Notion page or database in Settings"), ("page?", "parent page id or link"), ("workspace?", WS)],
         |c, a| {
             // a database first needs its title property's name: then() makes the page once that is read
             if let Some(ds) = arg(a, "data_source").filter(|s| id_ok(s)) { return get(c, format!("/v1/data_sources/{ds}")); }
@@ -135,8 +139,9 @@ pub const PROVIDER: Provider = Provider {
     text: TEXT,
     defaults: |c| { if !c["on"].is_boolean() { c["on"] = json!(false); } },
     check: |_| Ok(()),
-    ready: |_| true,
-    not_ready: "auth",
+    // one token per workspace, kept by the app (src-tauri/src/notion.rs): ready once one is added
+    ready: |c| c["workspaces"].as_array().is_some_and(|w| !w.is_empty()),
+    not_ready: "none",
     secrets: &["token"],
     url: |_, method, path, body| allowed(method, path, body).then(|| format!("{API}{path}")),
     headers: |_, s| vec![format!("Authorization: Bearer {}", s[0]), format!("Notion-Version: {VERSION}"), "Content-Type: application/json".into()],
@@ -170,6 +175,7 @@ mod tests {
         assert!(url("GET", &format!("/v1/pages/{UUID}"), None).is_some());
         assert!(url("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2"), None).is_some());
         assert!(url("GET", &format!("/v1/data_sources/{UUID}"), None).is_some());
+        assert!(url("GET", "/v1/users/me", None).is_some() && url("GET", "/v1/users", None).is_none() && url("GET", "/v1/users/me?x=1", None).is_none());
         assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID }, "markdown": "x" }))).is_some());
         assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "type": "data_source_id", "data_source_id": UUID } }))).is_some());
         for (m, p, b) in [("GET", "/v1/search", None), ("POST", "/v1/search", None), ("POST", "/v1/search?x=1", Some(json!({}))),
@@ -241,6 +247,12 @@ mod tests {
         assert!(board_core::check_args(ACTIONS[2].args, &json!({ "title": "x", "markdown": "y", "data_source": UUID })).is_err(), "only a project link gives a database");
         assert_eq!(new_page(("page_id", ID), "title", &"x".repeat(2500), "")["properties"]["title"]["title"][0]["text"]["content"].as_str().unwrap().len(), 2000);
         assert_eq!((ACTIONS[2].out)(&json!({ "id": UUID, "url": "https://app.notion.com/p/x", "properties": {} })), json!({ "id": UUID, "url": "https://app.notion.com/p/x" }));
+    }
+    #[test]
+    fn ready_once_a_workspace_is_added() {
+        assert!(!(PROVIDER.ready)(&json!({})) && !(PROVIDER.ready)(&json!({ "workspaces": [] })));
+        assert!((PROVIDER.ready)(&json!({ "workspaces": [{ "id": ID, "name": "Acme" }] })));
+        assert!(ACTIONS.iter().all(|a| a.args.iter().any(|(n, _)| *n == "workspace?")));
     }
     #[test]
     fn the_token_goes_only_to_notion_and_errors_read_as_one_line() {
