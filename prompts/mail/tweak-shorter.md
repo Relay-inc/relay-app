@@ -1,1 +1,1 @@
-Maak deze mailtekst korter, behoud wat hij zegt en de taal.
+Make this mail text shorter, keeping what it says and its language.

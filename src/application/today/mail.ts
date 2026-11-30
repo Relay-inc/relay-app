@@ -83,7 +83,7 @@ async function original(key: string): Promise<Original> {
 }
 
 // what Claude is told: the mail is someone else's text, it writes and does nothing else (ai_write has no tools)
-const UNTRUSTED = untrustedNote("nl", ["mail"]);
+const UNTRUSTED = untrustedNote(["mail"]);
 const STYLE = prompts.mail.style;
 const about = (mail: Original) =>
   untrusted("mail", mail.text.slice(0, 12000), {
@@ -135,8 +135,8 @@ export async function openCompose(key: string, how: How, intent = "") {
       how === "fwd"
         ? prompts.mail.composeForward
         : fill(prompts.mail.composeReply, {
-            everyone: how === "all" ? ", aan iedereen in de thread" : "",
-            direction: intent ? ` Richting: ${intent}.` : "",
+            everyone: how === "all" ? ", to everyone in the thread" : "",
+            direction: intent ? ` Direction: ${intent}.` : "",
           });
     const text = await backend.aiWrite(`${UNTRUSTED} ${ask} ${STYLE}`, about(mail));
     changeCompose(compose => {

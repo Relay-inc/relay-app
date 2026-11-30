@@ -450,7 +450,7 @@ export function retask(task: string, v: CardView, since: number) {
 
 /** Before a ticket from the pick column gets a worker: one call without tools judges whether an agent can build it
  *  without asking anyone, so an unclear ticket goes back with questions instead of costing a whole run. */
-export const PREFLIGHT_PROMPT = fill(prompts.pipeline.preflight, { untrusted: untrustedNote("en", ["ticket"]) });
+export const PREFLIGHT_PROMPT = fill(prompts.pipeline.preflight, { untrusted: untrustedNote(["ticket"]) });
 
 /** The pre-flight's answer: clear, or the questions to put on the ticket. Null when it gave no usable answer: a check
  *  that could not judge does not hold the ticket. */

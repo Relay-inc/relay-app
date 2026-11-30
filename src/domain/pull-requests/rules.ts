@@ -16,7 +16,7 @@ export const secondOpinionPrompt = (pr: PrDetail, repo: string, first: string, r
     title: pr.title,
     first,
     review: untrusted("review", review, { agent: first }),
-    untrusted: untrustedNote("nl", ["review"]),
+    untrusted: untrustedNote(["review"]),
   });
 /** The conversations that reviewed a PR, oldest first. */
 export const reviewsOf = (chats: Record<string, Chat>, url: string) =>

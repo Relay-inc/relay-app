@@ -51,12 +51,12 @@ export function wrapupAsk(
 ) {
   const people = meeting.people.map(p => (p.name ? `${p.name} <${p.email}>` : p.email)).join(", ");
   const system = fill(prompts.meetings.wrapup, {
-    language: language || "die van de notities en de transcriptie",
+    language: language || "the language of the notes and the transcript",
     today,
-    untrusted: untrustedNote("nl", ["meeting", "transcript", "briefing"]),
+    untrusted: untrustedNote(["meeting", "transcript", "briefing"]),
   });
   const fixed = [
-    untrusted("meeting", [`Titel: ${meeting.title}`, people && `Deelnemers: ${people}`].filter(Boolean).join("\n")),
+    untrusted("meeting", [`Title: ${meeting.title}`, people && `Attendees: ${people}`].filter(Boolean).join("\n")),
     `<notes>\n${sources.notes || "-"}\n</notes>`,
     sources.briefing ? untrusted("briefing", sources.briefing) : "",
   ];

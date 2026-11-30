@@ -72,10 +72,10 @@ test("the model gets the summary and the invite as untrusted text, and the sign-
   assert.match(system, /Nederlands/);
   assert.match(system, /Recap X/);
   assert.match(system, /<summary>, <meeting>/);
-  assert.match(system, /zonder naam eronder/);
+  assert.match(system, /without a name under it/);
   assert.equal((text.match(/<\/summary>/g) ?? []).length, 1);
-  assert.match(text, /Deelnemers: Tom Willems <Tom@Northwind.example>/);
-  assert.match(followupAsk(meeting, "s", "x", "", "Alex", "d").system, /voornaam \(Alex\)/);
+  assert.match(text, /Attendees: Tom Willems <Tom@Northwind.example>/);
+  assert.match(followupAsk(meeting, "s", "x", "", "Alex", "d").system, /first name \(Alex\)/);
 });
 
 test("the note says it was followed up, in its frontmatter only", () => {

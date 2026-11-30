@@ -141,7 +141,7 @@ export async function chatAbout(meeting: Meeting, how: MeetingChat) {
   if (how === "prep") {
     const existing = note ? (briefingIn(note.text) ?? "") : "";
     const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "nl";
-    prep = { language: new Intl.DisplayNames(["nl"], { type: "language" }).of(code) ?? code, code, existing };
+    prep = { language: new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code, code, existing };
     keep = prepRunFor(existing, { id: meeting.id, title: meeting.title, start: meeting.start }, note?.text ?? null);
   }
   // under the meeting's project, so its prep and its note sit with the project's other work

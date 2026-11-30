@@ -44,7 +44,7 @@ test("a project under 15 minutes is dropped, titles are unique and in order", ()
 
 test("the prompt names every project once with its board", () => {
   const p = timePrompt("2026-10-05", [{ label: "Northwind", minutes: 90, titles: ["API"], board: "12" }]);
-  assert.match(p, /Northwind: 90 min \(Productive-project 12\)/);
+  assert.match(p, /Northwind: 90 min \(Productive project 12\)/);
   assert.match(p, /productive\.add_time/);
 });
 
@@ -62,5 +62,5 @@ test("the prompt names every source and leaves out the sessions already counted"
     "abc",
   ])
     assert.ok(p.includes(s), s);
-  assert.ok(timePrompt("2026-10-08", []).includes("geen activiteit"));
+  assert.ok(timePrompt("2026-10-08", []).includes("no activity"));
 });

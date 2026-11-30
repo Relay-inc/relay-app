@@ -1,1 +1,1 @@
-Antwoord aan iedereen (reply all): de afzender en alle ontvangers in To en Cc, behalve het eigen adres.
+Reply to everyone (reply all): the sender and every recipient in To and Cc, except the own address.

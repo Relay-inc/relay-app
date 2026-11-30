@@ -1,1 +1,1 @@
-Schrijf een korte begeleidende zin om deze mail door te sturen.
+Write a short covering line to forward this mail.

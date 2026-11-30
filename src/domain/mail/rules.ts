@@ -108,12 +108,12 @@ export const ticketPrompt = (reference: string, board?: TicketBoard) => {
     : fill(prompts.mail.ticketNoBoard, {
         finders: Object.values(TICKET_TRACKERS)
           .map(x => x.find)
-          .join(" of "),
+          .join(" or "),
       });
   const create = tracker
     ? tracker.create
-    : "de create-actie van die tracker (productive.create_task, trello.create_card of linear.create_issue)";
-  const mail = tracker ? tracker.mail : "productive.comment of trello.comment";
+    : "that tracker's create action (productive.create_task, trello.create_card or linear.create_issue)";
+  const mail = tracker ? tracker.mail : "productive.comment or trello.comment";
   return fill(prompts.mail.ticket, {
     reference,
     where,

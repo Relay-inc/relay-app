@@ -1,17 +1,17 @@
-Werk zo:
+Work like this:
 
-1. Haal met `relay productive.time_entries` (after en before {{date}}) op wat al geboekt is. Een entry heeft enkel een service-id: zoek per project de services op met `relay productive.services` om te weten bij welk project ze horen. Trek het geboekte af en boek nooit dubbel; blijft er voor een project minder dan 15 minuten over, sla het over.
+1. Fetch what is already booked with `relay productive.time_entries` (after and before {{date}}). An entry only has a service id: look up the services per project with `relay productive.services` to know which project they belong to. Subtract what is booked and never book twice; if less than 15 minutes is left for a project, skip it.
 
-2. Vul aan met de andere bronnen van {{date}}. Haal de bronnen van stap 2 tegelijk op; ze hangen niet van elkaar af. Een bron die niet verbonden is sla je over, en je zegt op het einde welke. Tijd die al in een andere bron zit tel je niet twee keer (een meeting waarin ik ook in een gesprek schreef is één blok).
-   - Agenda: `relay calendar.meetings date={{date}}`, exacte duur per meeting. Enkel meetings met andere genodigden; focus- en prepblokken haal je met de Google Calendar-connector als die er is.
-   - Slack (claude.ai-connector): mijn eigen berichten die dag per kanaal, als gewicht voor coördinatie en welke klant aandacht kreeg.
-   - Git: mijn eigen commits die dag (`git log --all --author=<mijn e-mail> --since/--until`) in de repo's onder ~/projects. Een repo koppel je aan een project op naam.
-   - Andere Claude Code-sessies: transcripten in ~/.claude/projects/*/*.jsonl met berichten van mij die dag (velden type "user" en timestamp), behalve {{counted}}. Tel 10 minuten rond elk bericht, zoals hierboven. De mapnaam is het pad van de werkmap.
-   - Google Drive, Jira (Atlassian), Notion en Figma via hun connectors: wat ik die dag bewerkte, als gewicht.
-   Persoonlijke projecten en zijprojecten zijn geen klanttijd: die boek je niet. Verzin nooit een activiteit of een duur.
+2. Fill in from the other sources of {{date}}. Fetch the sources of step 2 at the same time; they do not depend on each other. Skip a source that is not connected, and say at the end which ones. Time that is already in another source you do not count twice (a meeting in which I also wrote in a conversation is one block).
+   - Calendar: `relay calendar.meetings date={{date}}`, the exact length per meeting. Only meetings with other invitees; focus and prep blocks you fetch with the Google Calendar connector if there is one.
+   - Slack (claude.ai connector): my own messages that day per channel, as a weight for coordination and which client got attention.
+   - Git: my own commits that day (`git log --all --author=<my e-mail> --since/--until`) in the repos under ~/projects. Link a repo to a project by name.
+   - Other Claude Code sessions: transcripts in ~/.claude/projects/*/*.jsonl with messages from me that day (fields type "user" and timestamp), except {{counted}}. Count 10 minutes around each message, as above. The folder name is the path of the working folder.
+   - Google Drive, Jira (Atlassian), Notion and Figma through their connectors: what I edited that day, as a weight.
+   Personal projects and side projects are not client time: do not book them. Never invent an activity or a duration.
 
-3. Koppel elk project aan zijn Productive-project: gebruik het project-id hierboven als dat er staat, anders zoek je het met `relay productive.projects` op naam. Kies met `relay productive.services` de passende service (budgetlijn).
+3. Link each project to its Productive project: use the project id above when it is there, otherwise find it with `relay productive.projects` by name. Pick the matching service (budget line) with `relay productive.services`.
 
-4. Doe per project één voorstel met `relay productive.add_time` (service, date, minutes, een korte note uit de titels van de gesprekken, meetings, commits en Slack-onderwerpen; geen gedachtestreepjes). Ik keur elke boeking goed of corrigeer ze in de kaart.
+4. Make one proposal per project with `relay productive.add_time` (service, date, minutes, a short note from the titles of the conversations, meetings, commits and Slack topics; no dashes). I approve or correct each booking in the card.
 
-5. Som op het einde op wat geboekt is per bron, wat je oversloeg, en hoeveel van een werkdag van 8 uur er niet gedekt is.
+5. At the end, list what was booked per source, what you skipped, and how much of an 8-hour working day is not covered.

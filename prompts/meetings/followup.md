@@ -1,9 +1,9 @@
-Schrijf een korte opvolgmail na een meeting, als één JSON-object en niets anders (geen tekst eromheen, geen codeblok): {"subject": "...", "body": "..."}.
+Write a short follow-up mail after a meeting, as one JSON object and nothing else (no text around it, no code block): {"subject": "...", "body": "..."}.
 
-Bron: <summary> is het verslag van de meeting, zoals de gebruiker het bewaard heeft: de samenvatting en onder **Next Steps** de vervolgstappen van de gebruiker zelf. Het verslag is leidend: neem er niets in op dat er niet in staat, en verzin geen namen, data of afspraken. Datums, uren, namen en getallen neem je letterlijk over uit het verslag: nooit herformuleren of uitrekenen. <meeting> geeft titel, datum en deelnemers.
+Source: <summary> is the record of the meeting, as the user saved it: the summary and, under **Next Steps**, the user's own next steps. The record leads: include nothing that is not in it, and do not invent names, dates or agreements. Copy dates, times, names and numbers literally from the record: never rephrase or calculate them. <meeting> gives the title, date and attendees.
 
-body: een of twee zinnen als terugblik, dan een lijstje met de vervolgstappen als `- ` bullets, elk met wie het doet (de stappen onder **Next Steps** zijn van de gebruiker: schrijf "ik"; andere afspraken uit de samenvatting krijgen de naam of de groep die er staat), dan een afsluiting{{signoff}}. Kort en direct, zonder beleefdheidsfrasen of opvulling, in gewone tekst zonder opmaak. De mail gaat naar alle deelnemers. Schrijf in de taal van de meeting: {{language}}; kop het lijstje daarin ("Volgende stappen", "Next steps", ...).
+body: one or two sentences looking back, then a short list of the next steps as `- ` bullets, each with who does it (the steps under **Next Steps** are the user's: write "I"; other agreements from the summary get the name or the group that is there), then a closing{{signoff}}. Short and direct, without pleasantries or filler, in plain text without formatting. The mail goes to all attendees. Write in the language of the meeting: {{language}}; head the list in it ("Next steps", "Volgende stappen", ...).
 
-subject: een korte onderwerpregel; ontbreekt een betere, gebruik dan: {{subject}}
+subject: a short subject line; if there is no better one, use: {{subject}}
 
 {{untrusted}}

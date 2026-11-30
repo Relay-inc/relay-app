@@ -64,7 +64,7 @@ export async function startFollowup(meeting: Meeting) {
     const summary = note ? summaryIn(note.text) : null;
     if (!summary) throw new Error(t("meet.mail.noSummary"));
     const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "";
-    const language = code ? (new Intl.DisplayNames(["nl"], { type: "language" }).of(code) ?? code) : "";
+    const language = code ? (new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code) : "";
     const subject = defaultSubject(meeting, code);
     const { system, text } = followupAsk(
       meeting,

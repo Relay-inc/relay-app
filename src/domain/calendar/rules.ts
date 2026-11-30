@@ -83,12 +83,12 @@ export function meetingPrompt(
 ) {
   const people = meeting.people.map(person => (person.name ? `${person.name} <${person.email}>` : person.email));
   const details = [
-    `Titel: ${meeting.title}`,
-    `Wanneer: ${meetingDay(meeting.start, timeZone)} ${time(meeting.start)}–${time(meeting.end)}`,
+    `Title: ${meeting.title}`,
+    `When: ${meetingDay(meeting.start, timeZone)} ${time(meeting.start)}–${time(meeting.end)}`,
     `Id: ${meeting.id}`,
-    meeting.location && `Locatie: ${meeting.location}`,
-    meeting.organizer && `Organisator: ${meeting.organizer}`,
-    people.length && `Deelnemers: ${people.join(", ")}`,
+    meeting.location && `Location: ${meeting.location}`,
+    meeting.organizer && `Organizer: ${meeting.organizer}`,
+    people.length && `Attendees: ${people.join(", ")}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -100,17 +100,17 @@ export function meetingPrompt(
     how === "prep"
       ? fill(prompts.meetings.prep, {
           note,
-          language: prep.language || "Nederlands",
+          language: prep.language || "Dutch",
           shape: shapeIn(prep.code),
           existing: prep.existing
-            ? `\nEr staat al een briefing. Neem mijn items onder ${wordsFor(prep.code).heading.points} ongewijzigd over, ook de afgevinkte, en laat de stappen onder ${wordsFor(prep.code).heading.since} die al afgevinkt zijn afgevinkt (<briefing> hieronder).\n`
+            ? `\nThere is a briefing already. Keep my items under ${wordsFor(prep.code).heading.points} unchanged, the ticked ones too, and leave the steps under ${wordsFor(prep.code).heading.since} that are already ticked ticked (<briefing> below).\n`
             : "",
         })
       : fill(PROMPTS[how], { note });
   const tags = how === "prep" && prep.existing ? ["meeting", "briefing"] : ["meeting"];
   return [
     ask,
-    untrustedNote("nl", tags),
+    untrustedNote(tags),
     untrusted("meeting", details),
     how === "prep" && prep.existing ? untrusted("briefing", prep.existing) : "",
   ]
