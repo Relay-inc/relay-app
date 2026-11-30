@@ -1,15 +1,15 @@
 {
-  "version": "0.0.75",
-  "notes": "### Added\n\n- **Claude Code plugins in Settings**: Agents › Claude Code › Plugins lists what is installed (switch on or off, update, remove), what the marketplaces offer (filter, install for you or for this vault) and the marketplaces themselves (add, update, remove), without the terminal. Typing `/plugin` in a Claude Code conversation opens it, and open conversations pick up a change right away. A plugin's own MCP servers no longer show under Plugins › Run by Claude Code. (#599)\n- **A plugin's MCP server on its row**: in Agents › Claude Code › Plugins, a plugin that brings an MCP server shows whether it is connected, needs a sign-in or failed, with the Sign in, Reconnect or Switch off button right there. (#601)\n\n### Removed\n\n- A project's overview (an empty conversation in a project) no longer shows work-state's \"Left off\" paragraph under its name: it grew to a wall of text that repeated what the cards below show. \"Last worked on\" stays. (#600)\n\n### Changed\n\n- The prompts Relay writes for you (meeting prep and notes, mail replies and tickets, PR reviews, time booking, Aikido fixes) are in English now instead of Dutch; replies still follow the language of the mail or meeting (#598).",
-  "pub_date": "2026-11-30T12:04:28.470Z",
+  "version": "0.0.76",
+  "notes": "### Fixed\n\n- A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for\n  the vault: Relay's own background Claude jobs are no longer listed as terminal sessions (#605).\n- Quitting Relay, or its restart after an update, no longer crashes once you have used dictation or transcribed a\n  meeting, so the next start no longer reports that Relay quit unexpectedly (#607).\n\n### Added\n\n- Cloud Build: a vault project links several GCP projects and locations (staging and production, other regions), and\n  Settings › Projects offers the ones its Terraform points at (the `google` provider's project, each\n  `google_cloudbuild_trigger`'s location, every `*.tfvars` as an environment), only those the gcloud login sees. The\n  Builds tab shows each trigger with its project and location; `relay cloudbuild.builds` takes `gcp_project=` and\n  `location=` to pick one (#604).",
+  "pub_date": "2026-11-30T16:23:58.702Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWnZ1amdKZnhPaDl6c2dsRU1zVTErTlZuYURYakNsbmJuaG1zZ3hueUxUa1VUNUVmZFNCcDVBUkhLeTNYMHJVZlo2bWVmQzZ3b3hRUktmRG5paXI5WlFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDQwMDIxCWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43NQplUTJSRXVsdmdIVFB1cE15OHNLL3pHYzV3VjNEc2U1QkEvK2hHVTgvbVoyR2QyS3doN3dkMHVMYk0yNHlFNnlkMWtCemkwTGEwR0ZmNG5DWkRzcHZDQT09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/812514756"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWm4xN3hKdERMQWZGV0JuUkdZem5MaEd6K0djRnVjdUROaUhORFZIYnVpa3VnanpvRFVPOXlERncrZm5QTHlGaHVaelhPRlJKclRyQ2VrN2RVZkE5bGcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDU1NTkyCWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43NgpacHhaLzNFWjl2aCtPZlcxaFg5WVhhT0JRMEk4blJocytVOG50WVdZL1NBbzVUMVNPVFdNc29ZdnZxS1V4NUpYeTRHTXBjK1hVNWNITTR6MlFIN05Bdz09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/813469104"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmpOeU1kMURuRmw1bjV3VENNQzJsUWVVY3JhTmVKTExiTzEvaUZCSHl6dENlWTJmMnRXSzBQVWI3SW9Ic3lCcitpd29VSzZKK3RqeUJhQTBDS0F3SkE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDQwMTY0CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43NQpoWkNQbXgrMW4venNXcVFTdmtabDEzNzlPUWRiYzhFOWxXc1FsWk9HLzN6YnRrdjhPMldTeVk1RHhwa0MwZEE1RUtzYmNNd3BUVjNuY1FSZGVYSjNDZz09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/812514773"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmxKdDdBbXJyTmt2dGRPTG5vT2VvU3ovV1NKT095MWxTTVgxeEdJN2QyQXlhTWNESmRwUVJXaU1LSStEZnl4Qk56b251cW80ODF1Mk42dFJOcWdqU1FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDU1NzA4CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43Ngp4WmVMeFFzVFdSc0ZjZWNYRlJzRXRMcExjdkZ0WEdmMlNCbVd6cXRuMTIrNnRJTGpiTDRzN3dyU2Y3VlBRbXJXL0VtZVE4WWdFak5HK2pjTjFWeVZDdz09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/813469102"
     }
   }
 }
