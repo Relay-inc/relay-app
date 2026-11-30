@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.75] - 2026-11-30
+
 ### Added
 
 - **Claude Code plugins in Settings**: Agents › Claude Code › Plugins lists what is installed (switch on or off, update, remove), what the marketplaces offer (filter, install for you or for this vault) and the marketplaces themselves (add, update, remove), without the terminal. Typing `/plugin` in a Claude Code conversation opens it, and open conversations pick up a change right away. A plugin's own MCP servers no longer show under Plugins › Run by Claude Code. (#599)
@@ -21,7 +23,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Removed
 
-- A project's overview (an empty conversation in a project) no longer shows work-state's "Left off" paragraph under its name: it grew to a wall of text that repeated what the cards below show. "Last worked on" stays.
+- A project's overview (an empty conversation in a project) no longer shows work-state's "Left off" paragraph under its name: it grew to a wall of text that repeated what the cards below show. "Last worked on" stays. (#600)
 
 ### Changed
 
