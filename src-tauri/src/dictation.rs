@@ -222,6 +222,13 @@ fn sha256(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The app quits: the loaded model goes first. whisper.cpp's Metal device is a C++ static that asserts at exit() while
+/// a model still holds GPU buffers (ggml-metal-device.m `ggml_metal_rsets_free`): Relay aborted on every quit and
+/// update after a dictation. A model busy transcribing is left alone rather than waited for.
+pub(crate) fn unload(app: &AppHandle) {
+    if let Some(d) = app.try_state::<Dictation>() { if let Ok(mut held) = d.loaded.try_lock() { *held = None; } }
+}
+
 /// Removes a downloaded model, unloading it when it is the one in use.
 #[tauri::command]
 pub fn dictation_delete(app: AppHandle, state: State<Dictation>, id: String) -> Result<(), String> {

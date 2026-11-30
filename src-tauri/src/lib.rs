@@ -3769,7 +3769,7 @@ pub fn run() {
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { quit(app); pty::kill_all(app); plugins::kill_all(app); }
+            tauri::RunEvent::Exit => { quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }
