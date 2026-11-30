@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lastRunOf, pipesOf, projectsOf, refOf, toneOf, workspacesOf, worst } from "./rules.ts";
+import { lastRunOf, pipesOf, stepsOf, projectsOf, refOf, toneOf, workspacesOf, worst } from "./rules.ts";
 
 test("statuses read as four tones", () => {
   assert.equal(toneOf("SUCCESSFUL"), "ok");
@@ -47,6 +47,7 @@ test("the last run, or null", () => {
     lastRunOf({
       executions: [
         {
+          id: 7,
           start_date: "2026-01-02T10:00:00Z",
           finish_date: "",
           branch: { name: "main" },
@@ -55,7 +56,14 @@ test("the last run, or null", () => {
         },
       ],
     }),
-    { started: "2026-01-02T10:00:00Z", finished: "", branch: "main", by: "Ada", url: "https://eu.buddy.works/a" },
+    {
+      id: 7,
+      started: "2026-01-02T10:00:00Z",
+      finished: "",
+      branch: "main",
+      by: "Ada",
+      url: "https://eu.buddy.works/a",
+    },
   );
 });
 
@@ -66,4 +74,28 @@ test("projects as picker options and back", () => {
   ]);
   assert.deepEqual(refOf("acme/web"), { workspace: "acme", project: "web" });
   for (const v of ["", "acme", "acme/web/x", "../x", "a b/web"]) assert.equal(refOf(v), null);
+});
+
+test("an execution's actions become plain-text steps", () => {
+  const steps = stepsOf({
+    action_executions: [
+      {
+        status: "SUCCESSFUL",
+        start_date: "2026-01-02T10:00:00Z",
+        finish_date: "2026-01-02T10:00:04Z",
+        action: { name: "Git checkout", type: "CLONE" },
+      },
+      { status: "INPROGRESS", start_date: "2026-01-02T10:00:04Z", action: { name: "PHPUnit" } },
+      { status: "ENQUEUED", action: { name: "Deploy" } },
+    ],
+  });
+  assert.deepEqual(
+    steps.map(s => [s.name, s.state, s.mono]),
+    [
+      ["Git checkout", "done", false],
+      ["PHPUnit", "running", false],
+      ["Deploy", "pending", false],
+    ],
+  );
+  assert.deepEqual(stepsOf(null), []);
 });

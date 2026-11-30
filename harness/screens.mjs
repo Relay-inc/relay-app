@@ -2099,6 +2099,22 @@ const VIEWS = {
     await tab("Builds");
     await waitText("Manual");
   },
+  // a build's steps: the list collapsed with a bar per row, a running Cloud Build opened (parallel steps, one waiting on
+  // others), a failed Buddy pipeline opened (its failed step boxed, the rest not run)
+  "drawer-builds-steps-collapsed": async () => {
+    await VIEWS["drawer-builds"]();
+    await page.getByText("Step 3 of 6").first().waitFor();
+  },
+  "drawer-builds-steps-running": async () => {
+    await VIEWS["drawer-builds"]();
+    await page.getByRole("button", { name: /c0ffee1/ }).click();
+    await page.getByText("waits for test, lint").waitFor();
+  },
+  "drawer-builds-steps-failed": async () => {
+    await VIEWS["drawer-builds"]();
+    await page.getByRole("button", { name: /Deploy production/ }).first().click();
+    await page.getByText("This step failed. The output is in Buddy.").waitFor();
+  },
   // once the Builds tab was seen, its failed builds stop calling: the bar goes on with the review that waits and the build
   // that runs (the panel closed again)
   "bar-attention-seen": async () => {
