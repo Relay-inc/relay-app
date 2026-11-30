@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { projectsOf, refOf, toneOf, triggersOf, worst } from "./rules.ts";
+import { placeOf, projectsOf, refOf, refsOf, toneOf, triggersOf, worst } from "./rules.ts";
 
 test("statuses read as four tones", () => {
   assert.equal(toneOf("SUCCESS"), "ok");
@@ -77,4 +77,26 @@ test("projects as picker options, refs back", () => {
     ["northwind-web", "a b"],
   ])
     assert.equal(refOf(p, l), null);
+});
+
+test("links read as a list: one ref from before, invalid and repeated ones dropped", () => {
+  assert.deepEqual(refsOf({ project: "northwind-web", location: "" }), [
+    { project: "northwind-web", location: "global" },
+  ]);
+  assert.deepEqual(
+    refsOf([
+      { project: "northwind-prod", location: "europe-west1" },
+      { project: "northwind-prod", location: "europe-west1" },
+      { project: "northwind-prod", location: "us-central1" },
+      { project: "Bad Name", location: "global" },
+      { project: "northwind-stage", location: "../x" },
+      null,
+    ]),
+    [
+      { project: "northwind-prod", location: "europe-west1" },
+      { project: "northwind-prod", location: "us-central1" },
+    ],
+  );
+  assert.deepEqual(refsOf(undefined), []);
+  assert.equal(placeOf({ project: "northwind-prod", location: "us-central1" }), "northwind-prod · us-central1");
 });

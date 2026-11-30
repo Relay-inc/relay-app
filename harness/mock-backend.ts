@@ -151,7 +151,8 @@ if (shared)
 // buddy: Buddy switched on, the first project linked to a Buddy project (fixtures/integrations buddy); builds: both
 // Buddy and Cloud Build, for the project panel's Builds tab (builds-running: none failed, one runs)
 const buddyOn = fixture === "buddy" || fixture === "builds" || fixture === "builds-running";
-const cloudOn = fixture === "cloudbuild" || fixture === "builds" || fixture === "builds-running";
+const cloudMulti = fixture === "cloudbuild-multi";
+const cloudOn = fixture === "cloudbuild" || cloudMulti || fixture === "builds" || fixture === "builds-running";
 if (buddyOn)
   settings = {
     ...settings,
@@ -163,7 +164,15 @@ if (cloudOn)
   settings = {
     ...settings,
     integrations: { ...settings.integrations, cloudbuild: { on: true } },
-    cloudbuild: { [vault.projectNames[0]]: { project: "northwind-web", location: "global" } },
+    // cloudbuild-multi: two GCP projects linked (production in a region), as a list; the others the old single ref
+    cloudbuild: {
+      [vault.projectNames[0]]: cloudMulti
+        ? [
+            { project: "northwind-web", location: "global" },
+            { project: "northwind-api", location: "europe-west1" },
+          ]
+        : { project: "northwind-web", location: "global" },
+    },
   };
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
 const aikidoFixture = fixture.startsWith("aikido");
@@ -1855,6 +1864,19 @@ function handle(cmd: string, a: Args): unknown {
       return "lena";
     case "gcloud_status":
       return "sofie.claes@example.com";
+    // the project's Terraform: one ref already linked, one new, one the gcloud login does not see (left out)
+    case "cloudbuild_detect":
+      return cloudMulti
+        ? [
+            { project: "northwind-api", location: "europe-west1", sources: ["northwind/infra/cloudbuild.tf"] },
+            {
+              project: "northwind-api",
+              location: "us-central1",
+              sources: ["northwind/infra/jobs.tf", "northwind/infra/prod.tfvars"],
+            },
+            { project: "northwind-stage", location: "global", sources: ["northwind/infra/staging.tfvars"] },
+          ]
+        : [];
     case "github_prs":
       // review-move: the PR on ticket #312 is ready for review, so its card moves on
       return longNames

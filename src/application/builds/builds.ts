@@ -16,6 +16,7 @@ export type Build = {
   at: string;
   branch: string;
   by: string; // who started it (Buddy) or the short commit (Cloud Build)
+  place?: string; // the GCP project and location, when the vault project links several (Cloud Build)
   url: string;
 };
 
@@ -28,7 +29,7 @@ const RANK: Record<Tone, number> = { fail: 0, busy: 1, none: 2, ok: 3 };
 export function buildsOf(project: string): Build[] {
   const pipes = buddyOf(project) ? (useBuddyStore.getState().pipes[project]?.list ?? []) : [];
   const runs = useBuddyStore.getState().runs;
-  const triggers = cloudOf(project) ? (useCloudStore.getState().builds[project]?.list ?? []) : [];
+  const triggers = cloudOf(project).length ? (useCloudStore.getState().builds[project]?.list ?? []) : [];
   return [
     ...pipes
       .filter(pipe => !pipe.disabled)
@@ -46,9 +47,10 @@ export function buildsOf(project: string): Build[] {
         };
       }),
     ...triggers.map((trigger): Build => ({
-      key: `cloudbuild#${trigger.id}`,
+      key: `cloudbuild#${trigger.place ?? ""}#${trigger.id}`,
       source: "cloudbuild",
       name: trigger.name,
+      place: trigger.place ?? "",
       tone: trigger.tone,
       at: trigger.run.finished || trigger.run.started,
       branch: trigger.run.branch,

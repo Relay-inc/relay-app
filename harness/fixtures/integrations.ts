@@ -1407,6 +1407,22 @@ export function cloudbuild(path: string, calm = false): unknown {
       ],
     };
   }
+  // cloudbuild-multi: production's triggers in europe-west1, one failed
+  if (path.startsWith("/v1/projects/northwind-api/locations/europe-west1/builds?"))
+    return {
+      builds: [
+        {
+          id: "a1",
+          status: "FAILURE",
+          buildTriggerId: "t-api",
+          createTime: "2026-10-01T08:00:00Z",
+          startTime: "2026-10-01T08:00:00Z",
+          finishTime: "2026-10-01T08:02:10Z",
+          logUrl: `${CONSOLE}/a1?project=northwind-api`,
+          substitutions: { TRIGGER_NAME: "Deploy API", BRANCH_NAME: "main", SHORT_SHA: "7e8f9a0" },
+        },
+      ],
+    };
   throw new Error(`Google 404: ${path}`);
 }
 

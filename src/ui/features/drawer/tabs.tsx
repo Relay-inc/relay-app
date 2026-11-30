@@ -39,7 +39,7 @@ export const TABS: DrawerTab[] = [
     icon: icon("pulse"),
     label: "drawer.builds",
     Panel: BuildsPanel,
-    show: project => !!buddyOf(project) || !!cloudOf(project),
+    show: project => !!buddyOf(project) || cloudOf(project).length > 0,
     attention: buildsAttention,
   },
   {
