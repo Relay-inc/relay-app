@@ -29,6 +29,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   briefing's goal and what happened since last time (#613).
 - **Several Notion workspaces**: add one integration token per workspace under Settings › Integrations › Notion. A
   project's link remembers its workspace, and agents pick one with `workspace=`; without it they use the first (#614).
+- **Where meetings go in Notion**: Settings › Integrations › Notion › Meetings sends every meeting to one page or
+  database, such as a shared Meetings database. A database row also gets the meeting's date, a relation to the
+  project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand.
 
 ## [0.0.76] - 2026-11-30
 

@@ -55,3 +55,11 @@ Once a meeting's wrap-up is accepted and its project is linked to a Notion page 
 Notion* (`src/application/calendar/notion.ts`): the note's `## Summary` (with its Next Steps) becomes a new page titled
 like the note, and the page's link goes into the note's frontmatter as `notion:`, after which the button opens it.
 Publishing again makes a new page; an existing one is never updated.
+
+Where it goes (`src/domain/notion/meetings.ts`): a project linked to a database of its own puts its meetings there;
+otherwise Settings › Integrations › Notion › Meetings (`integrations.notion.meetings`) holds every meeting, related to
+the project's page when the project is linked to one in the same workspace; without that target, a meeting goes under
+its project's page. A database row gets its title plus, where its schema has them: the meeting's start and end in the
+only date property, the project's page in the relation that points at the database that page is in (read from
+`GET /v1/pages/<id>`'s parent), and the attendees' names in a text property named like attendees. Each can be picked
+by hand or left empty in Settings (`meetings.fields`).

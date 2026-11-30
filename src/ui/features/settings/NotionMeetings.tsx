@@ -33,15 +33,14 @@ export function NotionMeetings() {
     if (on) notionTargets().then(setOptions, e => setErr(String(e?.message ?? e)));
   }, [on]);
   const id = target?.kind === "data_source" ? target.id : "";
+  const ws = target?.workspace;
   useEffect(() => {
-    if (target && id)
-      notionSchema(target).then(
+    if (id)
+      notionSchema({ id, kind: "data_source", title: "", workspace: ws }).then(
         schema => setRead({ id, schema }),
         e => setErr(String(e?.message ?? e)),
       );
-    // the target is read again only when another database is picked
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, ws]);
   // the schema of the database picked now, not of the one before
   const schema = read && read.id === id ? read.schema : null;
   if (!on) return null;
