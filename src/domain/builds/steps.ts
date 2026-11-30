@@ -5,7 +5,15 @@
 export type StepState = "done" | "running" | "failed" | "pending" | "skipped";
 /** One step: `id` is Cloud Build's step id (or "" for Buddy), `mono` marks names that are commands or step ids,
  *  `waitFor` is Cloud Build's list of step ids it waits on; started and finished are ISO or "". */
-export type Step = { name: string; state: StepState; started: string; finished: string; waitFor: string[]; id: string; mono: boolean };
+export type Step = {
+  name: string;
+  state: StepState;
+  started: string;
+  finished: string;
+  waitFor: string[];
+  id: string;
+  mono: boolean;
+};
 /** A step as the list shows it: `notRun` after a failure or a stopped build, `waits` the ids a pending step waits on,
  *  `group` the parallel group (same number, 0 = none), `secs` the duration so far or null. */
 export type Row = Step & { notRun: boolean; waits: string[]; group: number; secs: number | null };
@@ -89,6 +97,5 @@ export const currentOf = (steps: Step[]): { n: number; total: number; step: Step
 export const reachedOf = (steps: Step[]): number => {
   const i = steps.findIndex(s => s.state === "failed");
   if (i >= 0) return i + 1;
-  const last = steps.map(s => s.state).findLastIndex(s => s === "done" || s === "running");
-  return last + 1;
+  return steps.filter(s => s.state === "done" || s.state === "running").length;
 };

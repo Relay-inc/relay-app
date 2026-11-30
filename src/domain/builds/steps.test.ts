@@ -1,10 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buddyStateOf, clock, cloudStateOf, currentOf, reachedOf, rowsOf, secsOf, type Step, type StepState } from "./steps.ts";
+import {
+  buddyStateOf,
+  clock,
+  cloudStateOf,
+  currentOf,
+  reachedOf,
+  rowsOf,
+  secsOf,
+  type Step,
+  type StepState,
+} from "./steps.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 2, 10, 0, s)).toISOString();
 const step = (name: string, state: StepState, from?: number, to?: number, waitFor: string[] = []): Step => ({
-  id: name, name, state, started: from === undefined ? "" : at(from), finished: to === undefined ? "" : at(to), waitFor, mono: true,
+  id: name,
+  name,
+  state,
+  started: from === undefined ? "" : at(from),
+  finished: to === undefined ? "" : at(to),
+  waitFor,
+  mono: true,
 });
 const NOW = Date.parse(at(100));
 
@@ -41,8 +57,19 @@ test("the current step is the running one, else the first waiting", () => {
 
 test("steps after a failure did not run, and a pending step names what it waits on", () => {
   const failed = rowsOf([step("a", "done", 0, 5), step("b", "failed", 5, 9), step("c", "pending")], false, NOW);
-  assert.deepEqual(failed.map(r => [r.state, r.notRun]), [["done", false], ["failed", false], ["skipped", true]]);
-  const running = rowsOf([step("test", "running", 0), step("docker", "pending", undefined, undefined, ["test", "lint"])], true, NOW);
+  assert.deepEqual(
+    failed.map(r => [r.state, r.notRun]),
+    [
+      ["done", false],
+      ["failed", false],
+      ["skipped", true],
+    ],
+  );
+  const running = rowsOf(
+    [step("test", "running", 0), step("docker", "pending", undefined, undefined, ["test", "lint"])],
+    true,
+    NOW,
+  );
   assert.deepEqual(running[1].waits, ["test", "lint"]);
   assert.equal(running[0].secs, 100);
   assert.deepEqual(rowsOf([step("x", "pending", undefined, undefined, ["-"])], true, NOW)[0].waits, []);
@@ -58,5 +85,8 @@ test("steps that run side by side are grouped", () => {
     step("a", "done", 0, 10),
     step("b", "done", 5, 12),
   ];
-  assert.deepEqual(rowsOf(steps, true, NOW).map(r => r.group), [0, 1, 1, 0, 2, 2]);
+  assert.deepEqual(
+    rowsOf(steps, true, NOW).map(r => r.group),
+    [0, 1, 1, 0, 2, 2],
+  );
 });
