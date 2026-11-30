@@ -108,7 +108,7 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
     }
 }
 /// The read-only integrations that are only in `relay help` while switched on (the boards' ids work as before).
-const NEEDS_ON: [&str; 3] = ["buddy", "cloudbuild", "aikido"];
+const NEEDS_ON: [&str; 4] = ["buddy", "cloudbuild", "aikido", "notion"];
 /// `aikido.status` answers when Aikido is off or has no client: that is what it is for.
 fn always(it: &Item) -> bool { it.ext == "aikido" && it.id == "status" }
 /// Whether `relay help` lists an action: the extension is open to agents and set up (or the action answers anyway).
@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn integration_reads_are_auto_and_listed_only_when_on() {
         let by = |e: &str, i: &str| items().into_iter().find(|x| x.ext == e && x.id == i).unwrap();
-        for (e, i) in [("aikido", "repos"), ("aikido", "groups"), ("aikido", "issues"), ("aikido", "match"), ("buddy", "pipelines"), ("cloudbuild", "builds")] {
+        for (e, i) in [("aikido", "repos"), ("aikido", "groups"), ("aikido", "issues"), ("aikido", "match"), ("buddy", "pipelines"), ("cloudbuild", "builds"), ("notion", "search"), ("notion", "read")] {
             let it = by(e, i);
             assert!(!it.write && it.default == Policy::Auto && effective(&json!({}), &it, "claude") == Policy::Auto, "{e}.{i}");
             assert!(listed(&it, &json!({}), || true) && !listed(&it, &json!({}), || false), "{e}.{i}: listed when set up and on");

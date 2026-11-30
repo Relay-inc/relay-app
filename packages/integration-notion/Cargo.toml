@@ -1,0 +1,9 @@
+[package]
+name = "integration-notion"
+version = "0.1.0"
+edition = "2021"
+description = "Notion on the backend: an internal integration's token, an allowlist of search and page reads, headers and errors"
+
+[dependencies]
+board-core.workspace = true
+serde_json.workspace = true

@@ -16,6 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Notion**: connect a Notion workspace under Settings › Integrations › Notion with an internal integration's token.
+  Relay only reads, and only the pages shared with that integration; agents search and read them with
+  `relay notion.search` and `relay notion.read` (#609).
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did

@@ -53,6 +53,7 @@ integration-github-projects = { path = "../packages/integration-github-projects"
 integration-buddy = { path = "../packages/integration-buddy" }
 integration-cloudbuild = { path = "../packages/integration-cloudbuild" }
 integration-aikido = { path = "../packages/integration-aikido" }
+integration-notion = { path = "../packages/integration-notion" }
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 async-native-tls = { version = "0.6", default-features = false, features = ["runtime-tokio"] }
 tokio = { version = "1", features = ["net", "time", "sync", "rt", "macros"] }

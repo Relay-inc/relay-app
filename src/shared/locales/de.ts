@@ -1904,6 +1904,12 @@ export default {
   "gh.help":
     "Zeigt deine offenen PRs und die, bei denen dein Review angefragt ist, pro Projekt über die Repos auf der Projektkarte verknüpft. Nur lesend, ein Klick öffnet den PR auf GitHub. Die App nutzt die Anmeldung der GitHub CLI, in der App ist kein Token gespeichert. Nicht angemeldet: <code>gh auth login</code> im Terminal ausführen.",
   "gh.recheck": "Erneut prüfen",
+  "int.gDocs": "Dokumente",
+  "nt.help":
+    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, nur mit <i>Inhalte lesen</i>, und kopiert ihr Token hierher. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
+  "nt.connected": "Verbunden, {count} Seiten mit Relay geteilt",
+  "nt.nothingShared":
+    "Verbunden, aber mit Relay ist noch nichts geteilt: in Notion ••• › Verbindungen auf einer Seite oder in einem Teamspace.",
   "bd.help":
     "Zeigt die Pipelines eines Buddy-Projekts in der Titelleiste des Vault-Projekts, mit dem es verknüpft ist (Einstellungen › Projekte): den Status ihres letzten Laufs, ein Klick öffnet die Pipeline in Buddy. Nur lesen: Erstell in Buddy ein Personal Access Token nur mit <code>WORKSPACE_READ</code>, <code>PROJECT_READ</code> und <code>PIPELINE_READ</code>. Relay selbst schickt Buddy nur Leseanfragen, egal was das Token erlaubt.",
   "bd.region": "Region:",

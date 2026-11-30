@@ -174,6 +174,9 @@ if (cloudOn)
         : { project: "northwind-web", location: "global" },
     },
   };
+// notion: Notion switched on with a token (fixtures/integrations notion)
+const notionOn = fixture === "notion";
+if (notionOn) settings = { ...settings, integrations: { ...settings.integrations, notion: { on: true } } };
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
 const aikidoFixture = fixture.startsWith("aikido");
 if (aikidoFixture)
@@ -1177,15 +1180,23 @@ function handle(cmd: string, a: Args): unknown {
       if (op.op === "install") {
         const found = c.available.find(p => p.id === op.plugin);
         if (!found) throw `Plugin "${op.plugin}" not found in any marketplace.`;
-        if (found.name === "tracker-sync") throw `Plugin "tracker-sync" needs options set before it installs (claude plugin configure).`;
+        if (found.name === "tracker-sync")
+          throw `Plugin "tracker-sync" needs options set before it installs (claude plugin configure).`;
         c.available = c.available.filter(p => p !== found);
         c.installed.push({ ...found, version: "1.0.0", scope: op.scope ?? "user", enabled: true });
       } else if (op.op === "uninstall" && row) {
         c.installed = c.installed.filter(p => p !== row);
-        c.available.push({ id: row.id, name: row.name, marketplace: row.marketplace, description: row.description, installs: null });
+        c.available.push({
+          id: row.id,
+          name: row.name,
+          marketplace: row.marketplace,
+          description: row.description,
+          installs: null,
+        });
       } else if (row && (op.op === "enable" || op.op === "disable")) row.enabled = op.op === "enable";
       else if (op.op === "marketplace_add") {
-        if (String(op.source).includes("bad")) throw "Failed to add marketplace: could not read a marketplace.json at that source";
+        if (String(op.source).includes("bad"))
+          throw "Failed to add marketplace: could not read a marketplace.json at that source";
         c.marketplaces.push({ name: String(op.source).split("/").pop(), from: op.source });
       } else if (op.op === "marketplace_remove") c.marketplaces = c.marketplaces.filter(m => m.name !== op.name);
       return structuredClone(c);
@@ -2133,7 +2144,8 @@ function handle(cmd: string, a: Args): unknown {
         (fixture === "linear" && a.provider === "linear") ||
         (fixture === "ghprojects" && a.provider === "github-projects") ||
         (buddyOn && a.provider === "buddy") ||
-        (aikidoFixture && a.provider === "aikido")
+        (aikidoFixture && a.provider === "aikido") ||
+        (notionOn && a.provider === "notion")
       );
     case "integration_mcp":
       return { supported: a.provider === "productive", found: false };
@@ -2147,6 +2159,7 @@ function handle(cmd: string, a: Args): unknown {
       if (buddyOn && a.provider === "buddy") return integ.buddy(a.path, fixture === "builds-running");
       if (cloudOn && a.provider === "cloudbuild") return integ.cloudbuild(a.path, fixture === "builds-running");
       if (aikidoFixture && a.provider === "aikido") return integ.aikido(a.path, fixture === "aikido-fail");
+      if (notionOn && a.provider === "notion") return integ.notion(a.method, a.path);
       if (a.provider !== "productive") throw new Error(`${a.provider} is not set up in the harness`);
       return integ.productive(a.method, a.path, a.body);
     case "integration_upload":

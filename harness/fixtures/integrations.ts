@@ -1069,6 +1069,20 @@ export const actions = [
     false,
     "auto",
   ),
+  act(
+    "notion",
+    "search",
+    "Search the Notion pages and databases shared with Relay by title, most recently edited first: id, kind, title, url.",
+    false,
+    "auto",
+  ),
+  act(
+    "notion",
+    "read",
+    "A Notion page's content as Notion-flavored markdown. Give a page id or link; a truncated page lists the ids of the parts left out, read those the same way.",
+    false,
+    "auto",
+  ),
 ];
 // the real backend has these too: Calendar's meetings and Trello's cards (a board provider that is not connected here)
 actions.push(
@@ -1624,4 +1638,31 @@ export function aikido(path: string, failWeb = false): unknown {
     );
   }
   throw new Error(`Aikido 404: ${path}`);
+}
+
+// ---------- Notion (fixture "notion"): switched on, a token stored, four fictional pages shared with the integration
+export const NOTION_PAGES = [
+  ["Northwind Portal", "2026-09-29T09:12:00.000Z"],
+  ["Meetings", "2026-09-28T15:40:00.000Z"],
+  ["Sales agenda", "2026-09-24T08:05:00.000Z"],
+  ["Onboarding checklist", "2026-09-12T13:30:00.000Z"],
+].map(([title, edited], i) => ({
+  object: i === 1 ? "data_source" : "page",
+  id: `0b1d2e3f4a5b6c7d8e9f00112233445${i}`,
+  url: `https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f00112233445${i}`,
+  last_edited_time: edited,
+  ...(i === 1
+    ? { title: [{ plain_text: title }] }
+    : { properties: { title: { type: "title", title: [{ plain_text: title }] } } }),
+}));
+export function notion(method: string, path: string): unknown {
+  if (method === "POST" && path === "/v1/search") return { object: "list", results: NOTION_PAGES, has_more: false };
+  if (path.endsWith("/markdown?markdown_version=v2"))
+    return {
+      object: "page_markdown",
+      markdown: "## Goal\nA portal for Northwind's dealers.",
+      truncated: false,
+      unknown_block_ids: [],
+    };
+  throw new Error(`Notion: ${method} ${path} is not in the harness`);
 }
