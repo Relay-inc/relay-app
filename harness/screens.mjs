@@ -4103,6 +4103,19 @@ const VIEWS = {
     await page.mouse.move(900, 600);
     await settle(page);
   },
+  // the accepted wrap-up of a project linked to a Notion page: Publish to Notion, then Open in Notion (PR notion publish)
+  "meeting-wrapup-notion": async () => {
+    await meetingWrapup("calendar-notion", "ok");
+    await click("Accept");
+    await waitText("Saved to note ✓");
+    await waitText("Publish to Notion");
+    await page.mouse.move(900, 600);
+    await settle(page);
+    await page.screenshot({ path: `${dir}/meeting-wrapup-notion-before.png` });
+    await click("Publish to Notion");
+    await waitText("Open in Notion");
+    await settle(page);
+  },
   "meeting-wrapup-saved-dark": async () => {
     await meetingWrapup("calendar-dark", "ok");
     await click("Accept");

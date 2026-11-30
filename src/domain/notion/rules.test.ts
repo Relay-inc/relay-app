@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { refsOf, titleOf } from "./rules.ts";
+import { newPage, refsOf, titleKeyOf, titleOf } from "./rules.ts";
 
 test("a search answer reads as pages and databases with their titles", () => {
   const answer = {
@@ -23,4 +23,21 @@ test("a search answer reads as pages and databases with their titles", () => {
   ]);
   assert.deepEqual(refsOf(null), []);
   assert.equal(titleOf({ properties: { Status: { type: "select" } } }), "");
+});
+
+test("a new page goes under a page as its title, or in a database under its title property", () => {
+  const page = { id: "0b1d2e3f4a5b6c7d8e9f001122334450", kind: "page" as const, title: "Northwind Portal" };
+  assert.deepEqual(newPage(page, "ignored", "2026-09-30 Kickoff", "- Scope agreed"), {
+    parent: { page_id: page.id },
+    properties: { title: { title: [{ text: { content: "2026-09-30 Kickoff" } }] } },
+    markdown: "- Scope agreed",
+    markdown_version: "v2",
+  });
+  const db = { id: "0b1d2e3f4a5b6c7d8e9f001122334451", kind: "data_source" as const, title: "Meetings" };
+  const body = newPage(db, "Meeting", "Kickoff", "x");
+  assert.deepEqual(body.parent, { data_source_id: db.id });
+  assert.deepEqual(Object.keys(body.properties), ["Meeting"]);
+  assert.equal(newPage(page, "", "x".repeat(2500), "").properties.title.title[0].text.content.length, 2000);
+  assert.equal(titleKeyOf({ properties: { Date: { type: "date" }, Meeting: { type: "title" } } }), "Meeting");
+  assert.equal(titleKeyOf({ properties: {} }), null);
 });

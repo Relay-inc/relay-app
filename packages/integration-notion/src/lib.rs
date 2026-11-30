@@ -1,9 +1,10 @@
 //! Notion on the backend: an internal integration's token in the keychain (vault-app.notion/token), sent as a Bearer
 //! header with a fixed `Notion-Version` to api.notion.com. The integration only sees the pages a workspace admin
-//! shared with it; on top of that the allowlist below lets through search and reading pages, nothing else. Not a
-//! board: the settings' side is src/application/settings/notion.ts.
+//! shared with it; on top of that the allowlist below lets through search, reading pages and a data source's schema,
+//! and one write: a new page under a page or in a data source. Nothing is changed or deleted. Not a board: the
+//! settings' side is src/application/settings/notion.ts, publishing a meeting src/application/calendar/notion.ts.
 
-use board_core::{arg, read, t, Action, Provider, Req, Text};
+use board_core::{arg, read, t, write, Action, Provider, Req, Text};
 use serde_json::{json, Value};
 
 const TEXT: Text = &[
@@ -34,7 +35,14 @@ pub fn page_id(s: &str) -> Option<String> {
     (notion && id_ok(&tail)).then_some(tail)
 }
 
-/// What a call may be: POST /v1/search with a body, GET a page, GET a page as Notion-flavored markdown (v2).
+/// A new page's parent: exactly `{ page_id }` or `{ data_source_id }` (with Notion's optional `type`), a valid id.
+fn parent_ok(p: &Value) -> bool {
+    let Some(o) = p.as_object() else { return false };
+    let key = if o.contains_key("page_id") { "page_id" } else { "data_source_id" };
+    o.keys().all(|k| k == key || k == "type") && p["type"].as_str().is_none_or(|t| t == key) && p[key].as_str().is_some_and(id_ok)
+}
+/// What a call may be: POST /v1/search with a body, GET a page, GET a page as Notion-flavored markdown (v2), GET a data
+/// source (its schema), POST a new page whose parent is a page or a data source.
 fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
     let (p, q) = path.split_once('?').unwrap_or((path, ""));
     let no_body = body.as_ref().is_none_or(Value::is_null);
@@ -43,6 +51,8 @@ fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
         ("POST", ["", "v1", "search"]) => q.is_empty() && body.as_ref().is_some_and(Value::is_object),
         ("GET", ["", "v1", "pages", id]) => q.is_empty() && no_body && id_ok(id),
         ("GET", ["", "v1", "pages", id, "markdown"]) => q == "markdown_version=v2" && no_body && id_ok(id),
+        ("GET", ["", "v1", "data_sources", id]) => q.is_empty() && no_body && id_ok(id),
+        ("POST", ["", "v1", "pages"]) => q.is_empty() && body.as_ref().is_some_and(|b| parent_ok(&b["parent"])),
         _ => false,
     }
 }
@@ -61,6 +71,19 @@ pub fn title(v: &Value) -> String {
 pub fn hit(v: &Value) -> Value {
     json!({ "id": v["id"], "kind": v["object"], "title": title(v), "url": v["url"], "edited": v["last_edited_time"] })
 }
+/// The body of a new page: under a page (its title is `title`) or in a data source (its title property is `title_key`),
+/// the content as Notion-flavored markdown. A title longer than Notion's 2,000 characters per text is cut.
+pub fn new_page(parent: (&str, &str), title_key: &str, title: &str, markdown: &str) -> Value {
+    let (key, id) = parent;
+    let title: String = title.chars().take(2000).collect();
+    json!({ "parent": { key: id }, "properties": { title_key: { "title": [{ "text": { "content": title } }] } },
+        "markdown": markdown, "markdown_version": "v2" })
+}
+/// A data source's title property: every data source has exactly one.
+pub fn title_key(source: &Value) -> Option<String> {
+    source["properties"].as_object()?.iter().find(|(_, p)| p["type"] == "title").map(|(k, _)| k.clone())
+}
+
 // ---------- agent actions (`relay notion.search`, `relay notion.read`): reads through `PROVIDER.url`, so the allowlist is the only way out.
 
 fn get(c: &Value, path: String) -> Result<Req, String> {
@@ -79,12 +102,32 @@ const ACTIONS: &[Action] = &[
     read("read", "A Notion page's content as Notion-flavored markdown. Give a page id or link, or the vault project linked to a Notion page; a truncated page lists the ids of the parts left out, read those the same way.",
         &[("page?", "page id, a Notion link, or an id from unknown_block_ids"), ("project?", "vault project name, linked to a Notion page in Settings")],
         |c, a| {
+            if arg(a, "data_source").is_some() { return Err("that project is linked to a Notion database: find its pages with notion.search".into()); }
             let Some(page) = arg(a, "page") else { return Err("give page (an id or link), or project (a vault project linked to a Notion page)".into()) };
             let id = page_id(&page).ok_or("'page' is not a Notion page id or link")?;
             get(c, format!("/v1/pages/{id}/markdown?markdown_version=v2"))
         },
         |v| json!({ "markdown": v["markdown"], "truncated": v["truncated"], "unknown_block_ids": v["unknown_block_ids"] })),
+    write("publish", "Create a new Notion page from markdown: under the page or in the database linked to a vault project, or under a page you give. Nothing existing is changed.",
+        &[("title", "the new page's title"), ("markdown", "its content, Notion-flavored markdown"), ("project?", "vault project linked to a Notion page or database in Settings"), ("page?", "parent page id or link")],
+        |c, a| {
+            // a database first needs its title property's name: then() makes the page once that is read
+            if let Some(ds) = arg(a, "data_source").filter(|s| id_ok(s)) { return get(c, format!("/v1/data_sources/{ds}")); }
+            let parent = arg(a, "page").as_deref().and_then(page_id).ok_or("give project (linked to a Notion page or database), or page (the parent page's id or link)")?;
+            post_page(c, new_page(("page_id", &parent), "title", &arg(a, "title").unwrap_or_default(), &arg(a, "markdown").unwrap_or_default()))
+        },
+        |v| json!({ "id": v["id"], "url": v["url"] }))
+        .then(|c, a, first| {
+            if first["object"] != "data_source" { return Ok(None); }
+            let key = title_key(first).ok_or("that Notion database has no title property")?;
+            let ds = arg(a, "data_source").unwrap_or_default();
+            post_page(c, new_page(("data_source_id", &ds), &key, &arg(a, "title").unwrap_or_default(), &arg(a, "markdown").unwrap_or_default())).map(Some)
+        }),
 ];
+fn post_page(c: &Value, body: Value) -> Result<Req, String> {
+    let body = Some(body);
+    (PROVIDER.url)(c, "POST", "/v1/pages", &body).map(|url| Req { method: "POST", url, body }).ok_or_else(|| "Notion: that page is not on the allowlist".into())
+}
 
 pub const PROVIDER: Provider = Provider {
     id: "notion",
@@ -126,8 +169,14 @@ mod tests {
         assert!(url("GET", &format!("/v1/pages/{ID}"), None).is_some());
         assert!(url("GET", &format!("/v1/pages/{UUID}"), None).is_some());
         assert!(url("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2"), None).is_some());
+        assert!(url("GET", &format!("/v1/data_sources/{UUID}"), None).is_some());
+        assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID }, "markdown": "x" }))).is_some());
+        assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "type": "data_source_id", "data_source_id": UUID } }))).is_some());
         for (m, p, b) in [("GET", "/v1/search", None), ("POST", "/v1/search", None), ("POST", "/v1/search?x=1", Some(json!({}))),
-            ("POST", "/v1/pages", Some(json!({}))), ("PATCH", &format!("/v1/pages/{ID}") as &str, Some(json!({}))),
+            ("POST", "/v1/pages", Some(json!({}))), ("POST", "/v1/pages", Some(json!({ "parent": { "page_id": "x" } }))),
+            ("POST", "/v1/pages", Some(json!({ "parent": { "database_id": ID } }))), ("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID, "workspace": true } }))),
+            ("POST", "/v1/pages", Some(json!({ "parent": { "type": "data_source_id", "page_id": ID } }))), ("POST", "/v1/pages", None),
+            ("PATCH", &format!("/v1/data_sources/{ID}") as &str, Some(json!({}))), ("PATCH", &format!("/v1/pages/{ID}") as &str, Some(json!({}))),
             ("PATCH", &format!("/v1/blocks/{ID}/children"), Some(json!({}))), ("DELETE", &format!("/v1/blocks/{ID}"), None),
             ("GET", "/v1/users", None), ("GET", "/v1/pages/../users", None), ("GET", "/v1/pages/abc", None),
             ("GET", &format!("/v1/pages/{ID}/markdown"), None), ("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2&include_transcript=true"), None),
@@ -150,7 +199,8 @@ mod tests {
     #[test]
     fn the_actions_are_reads_through_the_allowlist() {
         let run = |i: usize, a: Value| { board_core::check_args(ACTIONS[i].args, &a)?; (ACTIONS[i].build)(&json!({}), &a) };
-        assert!(ACTIONS.iter().all(|a| !a.write && a.default == board_core::Policy::Auto));
+        assert!(ACTIONS[..2].iter().all(|a| !a.write && a.default == board_core::Policy::Auto));
+        assert!(ACTIONS[2].write && ACTIONS[2].default == board_core::Policy::Ask, "publishing asks first");
         let r = run(0, json!({ "query": "Smappee", "limit": "5" })).unwrap();
         assert_eq!((r.method, r.url.as_str()), ("POST", "https://api.notion.com/v1/search"));
         assert_eq!(r.body.as_ref().unwrap()["page_size"], 5);
@@ -169,6 +219,28 @@ mod tests {
         assert_eq!(title(&json!({ "object": "data_source", "title": [{ "plain_text": "Meetings" }] })), "Meetings");
         let md = json!({ "object": "page_markdown", "id": UUID, "markdown": "## Agenda\n- [x] Prijzen", "truncated": false, "unknown_block_ids": [], "secret": "x" });
         assert_eq!((ACTIONS[1].out)(&md), json!({ "markdown": "## Agenda\n- [x] Prijzen", "truncated": false, "unknown_block_ids": [] }));
+    }
+    #[test]
+    fn publish_makes_a_page_under_a_page_or_in_a_database() {
+        let c = json!({});
+        let a = json!({ "title": "2026-09-30 Kickoff", "markdown": "- Scope agreed", "page": ID });
+        board_core::check_args(ACTIONS[2].args, &a).unwrap();
+        let r = (ACTIONS[2].build)(&c, &a).unwrap();
+        assert_eq!((r.method, r.url.as_str()), ("POST", "https://api.notion.com/v1/pages"));
+        assert_eq!(r.body.unwrap(), json!({ "parent": { "page_id": ID }, "properties": { "title": { "title": [{ "text": { "content": "2026-09-30 Kickoff" } }] } },
+            "markdown": "- Scope agreed", "markdown_version": "v2" }));
+        assert!((ACTIONS[2].then.unwrap())(&c, &a, &json!({ "object": "page", "id": UUID })).unwrap().is_none(), "the page is the answer");
+        // linked to a database (actions.rs sets data_source): its schema first, then the row with its title property
+        let d = json!({ "title": "Kickoff", "markdown": "x", "data_source": UUID });
+        assert_eq!((ACTIONS[2].build)(&c, &d).unwrap().url, format!("https://api.notion.com/v1/data_sources/{UUID}"));
+        let schema = json!({ "object": "data_source", "properties": { "Date": { "type": "date" }, "Meeting": { "type": "title" } } });
+        let r = (ACTIONS[2].then.unwrap())(&c, &d, &schema).unwrap().unwrap();
+        assert_eq!(r.body.unwrap()["properties"], json!({ "Meeting": { "title": [{ "text": { "content": "Kickoff" } }] } }));
+        assert!((ACTIONS[2].then.unwrap())(&c, &d, &json!({ "object": "data_source", "properties": {} })).is_err());
+        assert!((ACTIONS[2].build)(&c, &json!({ "title": "x", "markdown": "y" })).is_err(), "no parent, no page");
+        assert!(board_core::check_args(ACTIONS[2].args, &json!({ "title": "x", "markdown": "y", "data_source": UUID })).is_err(), "only a project link gives a database");
+        assert_eq!(new_page(("page_id", ID), "title", &"x".repeat(2500), "")["properties"]["title"]["title"][0]["text"]["content"].as_str().unwrap().len(), 2000);
+        assert_eq!((ACTIONS[2].out)(&json!({ "id": UUID, "url": "https://app.notion.com/p/x", "properties": {} })), json!({ "id": UUID, "url": "https://app.notion.com/p/x" }));
     }
     #[test]
     fn the_token_goes_only_to_notion_and_errors_read_as_one_line() {

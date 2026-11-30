@@ -174,8 +174,9 @@ if (cloudOn)
         : { project: "northwind-web", location: "global" },
     },
   };
-// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion)
-const notionOn = fixture === "notion";
+// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion);
+// calendar-notion: the same with the calendar fixture, for publishing a wrap-up
+const notionOn = fixture === "notion" || fixture === "calendar-notion";
 if (notionOn)
   settings = {
     ...settings,

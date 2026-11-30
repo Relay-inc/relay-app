@@ -1862,9 +1862,18 @@ const en = {
   "gh.recheck": "Check again",
   "int.gDocs": "Documents",
   "nt.help":
-    "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with only <i>Read content</i>, and copies its token here. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
-  "nt.projectHelp": "Agents read it with relay notion.read project=…",
+    "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
+  "nt.projectHelp":
+    "Wrap-up publishes the project's meeting summaries there; agents read it with relay notion.read project=…",
   "nt.database": "{title} (database)",
+  "nt.publish": "Publish to Notion",
+  "nt.publishing": "Publishing…",
+  "nt.publishTo": "A new page with this summary in Notion's {title}",
+  "nt.open": "Open in Notion",
+  "nt.published": "Published to {title} in Notion",
+  "nt.noSummary": "The note has no summary to publish yet.",
+  "nt.noTitle": "The Notion database {title} has no title property.",
+  "nt.noUrl": "Notion made the page but gave no link to it.",
   "nt.connected": "Connected, {count} pages shared with Relay",
   "nt.nothingShared":
     "Connected, but nothing is shared with Relay yet: in Notion, ••• › Connections on a page or teamspace.",
