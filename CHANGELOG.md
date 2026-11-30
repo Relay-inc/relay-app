@@ -26,7 +26,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
   *Insert content* capability too (#612).
 - **Meeting prep reads Notion**: when a meeting's project is linked to a Notion page, its prep reads that page for the
-  briefing's goal and what happened since last time.
+  briefing's goal and what happened since last time (#613).
 
 ## [0.0.76] - 2026-11-30
 
