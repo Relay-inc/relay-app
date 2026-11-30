@@ -1,7 +1,7 @@
 //! Buddy on the backend: a personal access token in the keychain (vault-app.buddy/token), sent as a Bearer header to
 //! the API of the region in `integrations.buddy.host`. Read-only twice over: the token should only carry
 //! WORKSPACE_READ, PROJECT_READ and PIPELINE_READ, and whatever it carries, the allowlist below lets through GET on
-//! the workspaces, their projects, a project's pipelines and a pipeline's executions, nothing else. Not a board:
+//! the workspaces, their projects, a project's pipelines and a pipeline's executions and one execution (its actions), nothing else. Not a board:
 //! the webview side is src/application/buddy, not a package.
 
 use board_core::{arg, arg_ok, read, t, Action, Provider, Req, Text};
@@ -23,7 +23,7 @@ fn number(s: &str) -> bool { (1..=12).contains(&s.len()) && s.chars().all(|c| c.
 /// Only `page` and `per_page`, as numbers.
 fn query(q: &str) -> bool { q.split('&').all(|kv| kv.split_once('=').is_some_and(|(k, v)| ["page", "per_page"].contains(&k) && number(v))) }
 
-/// The paths a GET may take: /workspaces, /workspaces/<w>/projects, …/projects/<p>/pipelines, …/pipelines/<id>/executions.
+/// The paths a GET may take: /workspaces, /workspaces/<w>/projects, …/projects/<p>/pipelines, …/pipelines/<id>/executions and …/executions/<exec_id>.
 fn allowed(path: &str) -> bool {
     let (path, q) = path.split_once('?').unwrap_or((path, ""));
     if !(q.is_empty() || query(q)) { return false; }
@@ -32,6 +32,7 @@ fn allowed(path: &str) -> bool {
         ["", "workspaces", w, "projects"] => slug(w),
         ["", "workspaces", w, "projects", p, "pipelines"] => slug(w) && slug(p),
         ["", "workspaces", w, "projects", p, "pipelines", id, "executions"] => slug(w) && slug(p) && number(id),
+        ["", "workspaces", w, "projects", p, "pipelines", id, "executions", exec] => slug(w) && slug(p) && number(id) && number(exec),
         _ => false,
     }
 }
@@ -96,8 +97,10 @@ mod tests {
         assert!(get("/workspaces/acme/projects?per_page=100").is_some());
         assert!(get("/workspaces/acme/projects/web-app/pipelines?page=2&per_page=50").is_some());
         assert!(get("/workspaces/acme/projects/web-app/pipelines/42/executions?per_page=1").is_some());
+        assert!(get("/workspaces/acme/projects/web-app/pipelines/42/executions/7").is_some());
         for p in ["/workspaces/acme", "/workspaces/acme/projects/web-app", "/workspaces/acme/projects/web-app/pipelines/42",
-            "/workspaces/acme/projects/web-app/pipelines/42/executions/7", "/workspaces/../projects", "/workspaces/a b/projects",
+            "/workspaces/acme/projects/web-app/pipelines/42/executions/7/anything", "/workspaces/acme/projects/web-app/pipelines/42/executions/x",
+            "/workspaces/acme/projects/web-app/pipelines/42/executions/7?x=1", "/workspaces/../projects", "/workspaces/a b/projects",
             "/workspaces/acme/projects/web-app/pipelines/x/executions", "/workspaces?sort_by=name", "/workspaces?page=1;x",
             "/workspaces/acme/projects/web-app/pipelines/42/actions", "/user", "workspaces", "//evil.com/workspaces"] {
             assert!(get(p).is_none(), "{p}");

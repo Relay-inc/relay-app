@@ -1356,12 +1356,46 @@ export function buddy(path: string, calm = false): unknown {
     { id: 13, name: "Tests", html_url: `${BUDDY}/13`, last_execution_status: "SUCCESSFUL" },
   ];
   if (path.startsWith("/workspaces/acme/projects/web-shop/pipelines?")) return { pipelines };
+  const detail = path.match(/pipelines\/(\d+)\/executions\/(\d+)$/);
+  if (detail) {
+    const id = Number(detail[1]);
+    const at = (m: number, sec = 0) => `2026-10-01T06:${String(55 + m).padStart(2, "0")}:${String(sec).padStart(2, "0")}Z`;
+    const action = (name: string, status: string, from?: [number, number], to?: [number, number]) => ({
+      status,
+      action: { name, type: "BUILD" },
+      ...(from ? { start_date: at(...from) } : {}),
+      ...(to ? { finish_date: at(...to) } : {}),
+    });
+    // 11 fails at its third action, 12 is at its second, the rest passed
+    const actions =
+      id === 11 && !calm
+        ? [
+            action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
+            action("composer install", "SUCCESSFUL", [0, 4], [0, 55]),
+            action("PHPUnit", "FAILED", [0, 55], [3, 8]),
+            action("Build assets", "NOT_EXECUTED"),
+            action("Deploy to staging", "NOT_EXECUTED"),
+          ]
+        : id === 12
+          ? [
+              action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
+              action("composer install", "INPROGRESS", [0, 4]),
+              action("Run tests", "ENQUEUED"),
+              action("Deploy to staging", "ENQUEUED"),
+            ]
+          : [
+              action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
+              action("Run tests", "SUCCESSFUL", [0, 4], [3, 1]),
+            ];
+    return { id: Number(detail[2]), status: "SUCCESSFUL", action_executions: actions };
+  }
   const run = path.match(/pipelines\/(\d+)\/executions/);
   if (run) {
     const id = Number(run[1]);
     return {
       executions: [
         {
+          id: 1,
           start_date: "2026-10-01T06:55:00Z",
           finish_date: id === 12 ? "" : "2026-10-01T07:02:00Z",
           branch: { name: id === 12 ? "develop" : "main" },
@@ -1376,6 +1410,29 @@ export function buddy(path: string, calm = false): unknown {
 
 // ---------- Cloud Build (fixture "cloudbuild"): one linked project, two triggers and a manual build, read-only GETs as packages/integration-cloudbuild allows them
 const CONSOLE = "https://console.cloud.google.com/cloud-build/builds";
+// the build's steps: install, lint and test side by side, then docker build waits on all three; a running build is
+// at its test, a failed one stopped there
+function stepsOf(status: string, at: string) {
+  const t0 = Date.parse(at);
+  const stamp = (sec: number) => new Date(t0 + sec * 1000).toISOString();
+  const step = (id: string, name: string, state: string, from: number, to: number, waitFor?: string[]) => ({
+    id,
+    name,
+    status: state,
+    ...(state === "QUEUED" ? {} : { timing: { startTime: stamp(from), ...(state === "WORKING" ? {} : { endTime: stamp(to) }) } }),
+    ...(waitFor ? { waitFor } : {}),
+  });
+  const run = status === "WORKING";
+  const bad = status === "FAILURE";
+  return [
+    step("npm ci", "gcr.io/cloud-builders/npm", "SUCCESS", 0, 38, ["-"]),
+    step("lint", "gcr.io/cloud-builders/npm", "SUCCESS", 38, 59, ["npm ci"]),
+    step("test", "gcr.io/cloud-builders/npm", run ? "WORKING" : bad ? "FAILURE" : "SUCCESS", 38, 102, ["npm ci"]),
+    step("docker build", "gcr.io/cloud-builders/docker", run || bad ? "QUEUED" : "SUCCESS", 102, 140, ["test", "lint"]),
+    step("docker push", "gcr.io/cloud-builders/docker", run || bad ? "QUEUED" : "SUCCESS", 140, 150),
+    step("gcloud run deploy", "gcr.io/cloud-builders/gcloud", run || bad ? "QUEUED" : "SUCCESS", 150, 160),
+  ];
+}
 export function cloudbuild(path: string, calm = false): unknown {
   if (path.startsWith("/v1/projects?"))
     return {
@@ -1402,10 +1459,11 @@ export function cloudbuild(path: string, calm = false): unknown {
       ...(status === "WORKING" ? {} : { finishTime: at.replace(":00Z", ":40Z") }),
       logUrl: `${CONSOLE}/${id}?project=northwind-web`,
       substitutions: trigger ? { TRIGGER_NAME: name, BRANCH_NAME: branch, SHORT_SHA: sha } : {},
+      steps: stepsOf(status, at),
     });
     return {
       builds: [
-        build("b4", "WORKING", "t-stage", "Deploy staging", "develop", "c0ffee1", "2026-10-01T07:10:00Z"),
+        build("b4", "WORKING", "t-stage", "Deploy staging", "develop", "c0ffee1", "2026-10-01T07:27:00Z"),
         build(
           "b3",
           calm ? "SUCCESS" : "FAILURE",

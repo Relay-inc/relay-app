@@ -32,6 +32,16 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Where meetings go in Notion**: Settings › Integrations › Notion › Meetings sends every meeting to one page or
   database, such as a shared Meetings database. A database row also gets the meeting's date, a relation to the
   project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand (#615).
+- Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
+  not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
+  steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did
+  not run. The button at the bottom opens the run in Buddy or Cloud Console; the row itself no longer does. A running
+  build is read every 5 seconds while the tab is open (#611).
+
+### Changed
+
+- Links to the Google Cloud console open in the Google account the gcloud login uses, not the browser's first one
+  (#611).
 
 ## [0.0.76] - 2026-11-30
 

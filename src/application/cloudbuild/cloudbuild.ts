@@ -1,4 +1,4 @@
-import { placeOf, refsOf, triggersOf, type CloudRef, type Trigger } from "../../domain/cloudbuild/rules";
+import { placeOf, refsOf, triggersOf, withAuthuser, type CloudRef, type Trigger } from "../../domain/cloudbuild/rules";
 import * as backend from "../../infrastructure/backend";
 import { makeStore } from "../make-store";
 import { settings } from "../settings/settings";
@@ -47,5 +47,11 @@ export async function loadBuilds(project: string, force = false) {
     draft.builds[project] = { list: failedAll ? (had?.list ?? null) : list, err: errs.join("\n"), at: Date.now() };
   });
 }
-/** A build's log in the browser; only the Google Cloud console (domain/cloudbuild keeps the rest out). */
-export const openBuild = (url: string) => url && backend.openUrl(url);
+// gcloud is asked for its account once; a failure (not signed in) is remembered too and opens the link unchanged
+let account: Promise<string> | null = null;
+/** A build's log in the browser, as the account gcloud is signed in with; only the Google Cloud console (domain/cloudbuild keeps the rest out). */
+export const openBuild = async (url: string) => {
+  if (!url) return;
+  account ??= backend.gcloudStatus().catch(() => "");
+  return backend.openUrl(withAuthuser(url, await account));
+};
