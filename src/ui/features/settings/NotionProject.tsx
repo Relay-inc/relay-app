@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { NotionRef } from "../../../domain/notion/rules";
-import { linkNotion, notionTargets } from "../../../application/settings/notion";
+import { linkNotion, notionTargets, notionWorkspaces } from "../../../application/settings/notion";
 import { useSettingsStore } from "../../../application/settings/store";
 import { Select } from "../../components/Select";
 import { useT } from "../../hooks/useT";
@@ -22,10 +22,14 @@ export function NotionProject({ name }: { name: string }) {
   // the linked one stays pickable while the list loads or when it is no longer shared with Relay
   const list = options ?? [];
   const all = ref && !list.some(o => o.id === ref.id) ? [ref, ...list] : list;
-  const shown = all.map(o => ({
-    id: o.id,
-    name: o.kind === "data_source" ? t("nt.database", { title: o.title }) : o.title,
-  }));
+  // with more than one workspace, each option says which it is in
+  const workspaces = notionWorkspaces();
+  const where = (o: NotionRef) => (workspaces.length > 1 ? workspaces.find(w => w.id === o.workspace)?.name : "");
+  const shown = all.map(o => {
+    const name = o.kind === "data_source" ? t("nt.database", { title: o.title }) : o.title;
+    const ws = where(o);
+    return { id: o.id, name: ws ? `${name} · ${ws}` : name };
+  });
   return (
     <section className="rounded-xl border border-s-border px-4 py-3">
       <Field label="Notion" hint={t("nt.projectHelp")}>

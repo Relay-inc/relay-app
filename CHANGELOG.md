@@ -27,6 +27,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   *Insert content* capability too (#612).
 - **Meeting prep reads Notion**: when a meeting's project is linked to a Notion page, its prep reads that page for the
   briefing's goal and what happened since last time (#613).
+- **Several Notion workspaces**: add one integration token per workspace under Settings › Integrations › Notion. A
+  project's link remembers its workspace, and agents pick one with `workspace=`; without it they use the first (#614).
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did

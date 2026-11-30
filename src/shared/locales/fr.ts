@@ -1910,8 +1910,16 @@ export default {
     "Affiche vos PR ouvertes et celles où votre revue est demandée, reliées à chaque projet via les dépôts de la fiche projet. Lecture seule, un clic ouvre la PR sur GitHub. L'app utilise la connexion de la GitHub CLI, aucun jeton n'est stocké dans l'app. Pas connecté : lancez <code>gh auth login</code> dans le terminal.",
   "gh.recheck": "Vérifier à nouveau",
   "int.gDocs": "Documents",
+  "nt.connected": "{name} connecté, {count} pages partagées avec Relay",
+  "nt.nothingShared":
+    "{name} connecté, mais rien n'est encore partagé avec Relay : dans Notion, ••• › Connexions sur une page ou un espace d'équipe.",
+  "nt.pasteToken": "Collez d'abord le jeton d'une intégration Notion.",
+  "nt.add": "Ajouter l'espace",
+  "nt.addAnother": "Ajouter un autre espace de travail",
+  "nt.first": "Utilisé quand un agent ne nomme aucun espace",
+  "nt.removeWs": "Retirer {name}",
   "nt.help":
-    "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
+    "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici ; pour un autre espace, ajoutez le jeton de sa propre intégration. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
   "nt.projectHelp":
     "La clôture y publie les résumés des réunions du projet ; les agents la lisent avec relay notion.read project=…",
   "nt.database": "{title} (base de données)",
@@ -1923,9 +1931,6 @@ export default {
   "nt.noSummary": "La note n'a pas encore de résumé à publier.",
   "nt.noTitle": "La base de données Notion {title} n'a pas de propriété titre.",
   "nt.noUrl": "Notion a créé la page mais n'a pas donné de lien.",
-  "nt.connected": "Connecté, {count} pages partagées avec Relay",
-  "nt.nothingShared":
-    "Connecté, mais rien n'est encore partagé avec Relay : dans Notion, ••• › Connexions sur une page ou un espace d'équipe.",
   "bd.help":
     "Affiche les pipelines d'un projet Buddy dans la barre de titre du projet du coffre auquel il est lié (Réglages › Projets) : le statut de leur dernière exécution, un clic ouvre le pipeline dans Buddy. Lecture seule : créez dans Buddy un jeton d'accès personnel avec seulement <code>WORKSPACE_READ</code>, <code>PROJECT_READ</code> et <code>PIPELINE_READ</code>. Relay n'envoie lui-même que des lectures à Buddy, quoi que le jeton permette.",
   "bd.region": "Région :",

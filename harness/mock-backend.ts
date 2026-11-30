@@ -180,9 +180,14 @@ const notionOn = fixture === "notion" || fixture === "calendar-notion";
 if (notionOn)
   settings = {
     ...settings,
-    integrations: { ...settings.integrations, notion: { on: true } },
+    integrations: { ...settings.integrations, notion: { on: true, workspaces: integ.NOTION_WORKSPACES } },
     notion: {
-      [vault.projectNames[0]]: { id: "0b1d2e3f4a5b6c7d8e9f001122334450", kind: "page", title: "Northwind Portal" },
+      [vault.projectNames[0]]: {
+        id: "0b1d2e3f4a5b6c7d8e9f001122334450",
+        kind: "page",
+        title: "Northwind Portal",
+        workspace: integ.NOTION_WORKSPACES[0].id,
+      },
     },
   };
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
@@ -2158,6 +2163,10 @@ function handle(cmd: string, a: Args): unknown {
     case "integration_mcp":
       return { supported: a.provider === "productive", found: false };
     case "integration_token":
+      return null;
+    case "notion_add":
+      return { id: "0b1d2e3f4a5b6c7d8e9f0011223344cc", name: "Harbor Labs" };
+    case "notion_remove":
       return null;
     case "integration_call":
       if (longNames && !a.inner && ["buddy", "cloudbuild", "aikido"].includes(a.provider))

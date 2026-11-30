@@ -1,8 +1,16 @@
 // What Relay keeps of Notion: per vault project the page or database (data source) it is linked to, and how a search
 // answer from api.notion.com reads as options. packages/integration-notion's `title` and `hit` do the same in Rust.
 
-/** A vault project's Notion page or database: its meetings go there, agents read it with `relay notion.read`. */
-export type NotionRef = { id: string; kind: "page" | "data_source"; title: string };
+/** A vault project's Notion page or database: its meetings go there, agents read it with `relay notion.read`.
+ *  `workspace`: the id of the Notion workspace it is in (settings `integrations.notion.workspaces`); left out, the first. */
+export type NotionRef = { id: string; kind: "page" | "data_source"; title: string; workspace?: string };
+/** A connected Notion workspace: the id of its integration's bot user and the workspace's name. */
+export type NotionWorkspace = { id: string; name: string };
+/** The connected workspaces in a Notion integration config, in the order they were added. */
+export const workspacesOf = (cfg: unknown): NotionWorkspace[] =>
+  ((cfg as { workspaces?: unknown } | undefined)?.workspaces as NotionWorkspace[] | undefined)?.filter(
+    w => typeof w?.id === "string" && typeof w?.name === "string",
+  ) ?? [];
 
 type RichText = { plain_text?: string }[];
 type Hit = {
@@ -20,7 +28,7 @@ export const titleOf = (hit: Hit) =>
     : plain(Object.values(hit.properties ?? {}).find(p => p.type === "title")?.title);
 
 /** A search answer as refs, in Notion's order; untitled ones get Notion's own "Untitled". */
-export function refsOf(answer: unknown): NotionRef[] {
+export function refsOf(answer: unknown, workspace?: string): NotionRef[] {
   const results = ((answer as { results?: Hit[] } | null)?.results ?? []).filter(
     hit => typeof hit.id === "string" && (hit.object === "page" || hit.object === "data_source"),
   );
@@ -28,6 +36,7 @@ export function refsOf(answer: unknown): NotionRef[] {
     id: hit.id!.replace(/-/g, ""),
     kind: hit.object as NotionRef["kind"],
     title: titleOf(hit).trim() || "Untitled",
+    ...(workspace ? { workspace } : {}),
   }));
 }
 

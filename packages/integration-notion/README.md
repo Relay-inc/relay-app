@@ -8,18 +8,25 @@ integration, for the user in Settings and for agents through `relay notion.*`.
 
 1. In Notion, a workspace owner creates an internal integration at `notion.so/my-integrations` with the *Read content*
    and *Insert content* capabilities (insert only to publish meetings), and copies its token.
-2. In Vault › Settings… › Integrations › Notion, paste the token and Save (runs one search: "Connected, N pages
-   shared with Relay").
+2. In Vault › Settings… › Integrations › Notion, paste the token and Add workspace (checks it with
+   `GET /v1/users/me`, then one search: "<workspace> connected, N pages shared with Relay"). For another workspace, its
+   own integration's token the same way.
 3. In Notion, share each page or teamspace Relay may read: ••• › Connections › the integration. Relay sees nothing else.
 
-The token is in the macOS keychain at `vault-app.notion`, account `token`, and is sent as `Authorization: Bearer` with
-`Notion-Version: 2026-03-11`.
+## Workspaces
+
+One internal integration per Notion workspace (`src-tauri/src/notion.rs`): each token is in the macOS keychain at
+`vault-app.notion`, account `ws.<id>` (the id of the integration's bot user), and settings.json lists them as
+`integrations.notion.workspaces` = `[{ id, name }]`, in the order they were added. A call carries the token of the
+workspace it names, by id or name (`integration_call`'s `workspace`, an action's `workspace=`, a project link's
+`workspace`); without one, the first. Sent as `Authorization: Bearer` with `Notion-Version: 2026-03-11`.
 
 ## What the backend allows
 
 Only these, to `https://api.notion.com`:
 
 - `POST /v1/search` with a JSON body
+- `GET /v1/users/me` (which integration and workspace a token is)
 - `GET /v1/pages/<id>`
 - `GET /v1/pages/<id>/markdown?markdown_version=v2`
 - `GET /v1/data_sources/<id>` (a database's schema, for its title property)
@@ -30,7 +37,8 @@ nothing in Notion is changed, moved or deleted through Relay, it only adds pages
 
 ## Agent actions
 
-Listed in `relay help` while Notion is on and a token is stored. The reads are `auto`, `publish` asks first.
+Listed in `relay help` while Notion is on and a workspace is connected. The reads are `auto`, `publish` asks first.
+Each takes `workspace=<name>`; a `project=` link brings its own.
 
 - `relay notion.search query=<words> [limit=1..50]`: pages and data sources by title, most recently edited first:
   `id`, `kind` (`page` or `data_source`), `title`, `url`, `edited`.

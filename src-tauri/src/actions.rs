@@ -103,6 +103,7 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
         "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" => crate::files_on(&s),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
+        "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
         id => providers::get(id).is_ok_and(|p| (p.ready)(&s["integrations"][p.id]) && providers::token(p).is_some()
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
     }
@@ -141,6 +142,7 @@ fn linked(s: &Value, ext: &str, args: &Value) -> Result<Value, String> {
             let Some(id) = r["id"].as_str() else { return Err(format!("no Notion page is linked to '{p}': Vault › Settings › Projects")) };
             // a database is no page: notion.publish makes a row in it, notion.read refuses it
             a[if r["kind"] == "data_source" { "data_source" } else { "page" }] = json!(id);
+            if let Some(w) = r["workspace"].as_str() { a["workspace"] = json!(w); }
         }
         _ => {}
     }
@@ -161,17 +163,19 @@ fn cloud_ref(s: &Value, p: &str, project: Option<String>, location: Option<Strin
             refs.iter().map(|(g, l)| format!("{g} in {l}")).collect::<Vec<_>>().join(", "))),
     }
 }
-/// What goes with a board provider's request: the keychain's secrets, gcloud's access token, or Aikido's exchanged one.
-fn secrets(app: &AppHandle, p: &Provider, cfg: &Value) -> Result<Vec<String>, String> {
+/// What goes with a board provider's request: the keychain's secrets, gcloud's access token, Aikido's exchanged one, or
+/// the token of the Notion workspace the call names (`workspace`, set from a project's link) or of the first one.
+fn secrets(app: &AppHandle, p: &Provider, cfg: &Value, args: &Value) -> Result<Vec<String>, String> {
     match p.id {
+        "notion" => Ok(vec![crate::notion::token(cfg, board_core::arg(args, "workspace").as_deref())?]),
         "cloudbuild" => Ok(vec![crate::gcloud::token(&app.state::<crate::App>().path)?]),
         "aikido" => Ok(vec![crate::aikido::token(cfg)?]),
         _ => providers::token(p).ok_or_else(|| crate::trc_v("err.no_token", p.name)),
     }
 }
-fn send(app: &AppHandle, p: &Provider, cfg: &Value, r: board_core::Req) -> Result<Value, String> {
+fn send(app: &AppHandle, p: &Provider, cfg: &Value, args: &Value, r: board_core::Req) -> Result<Value, String> {
     if !(p.ready)(cfg) { return Err(board_core::t(p.text, p.not_ready)); }
-    providers::send_with(p, cfg, r.method, &r.url, r.body, &secrets(app, p, cfg)?)
+    providers::send_with(p, cfg, r.method, &r.url, r.body, &secrets(app, p, cfg, args)?)
 }
 
 fn acts(app: &AppHandle) -> Value { crate::relay_config::actions(&crate::vault(&app.state::<crate::App>())) }
@@ -297,8 +301,8 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::Board(p, a) => {
             let s = app.state::<crate::App>().settings.lock().unwrap().clone();
             let (cfg, args) = (s["integrations"][p.id].clone(), linked(&s, p.id, args)?);
-            let mut v = send(app, p, &cfg, (a.build)(&cfg, &args)?)?;
-            if let Some(f) = a.then { if let Some(r) = f(&cfg, &args, &v)? { v = send(app, p, &cfg, r)?; } }
+            let mut v = send(app, p, &cfg, &args, (a.build)(&cfg, &args)?)?;
+            if let Some(f) = a.then { if let Some(r) = f(&cfg, &args, &v)? { v = send(app, p, &cfg, &args, r)?; } }
             Ok((a.out)(&v))
         }
         Run::Aikido => {
@@ -560,6 +564,8 @@ mod tests {
         assert!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "evil-project" })).is_err());
         let n = json!({ "notion": { "Orchard": { "id": "0b1d2e3f4a5b6c7d8e9f001122334450", "kind": "page", "title": "Orchard" }, "Beacon": { "id": "0b1d2e3f4a5b6c7d8e9f001122334451", "kind": "data_source", "title": "Meetings" } } });
         assert_eq!(linked(&n, "notion", &json!({ "project": "Orchard", "page": "evil" })).unwrap()["page"], "0b1d2e3f4a5b6c7d8e9f001122334450");
+        let w = json!({ "notion": { "Orchard": { "id": "0b1d2e3f4a5b6c7d8e9f001122334450", "kind": "page", "title": "Orchard", "workspace": "0b1d2e3f4a5b6c7d8e9f0011223344bb" } } });
+        assert_eq!(linked(&w, "notion", &json!({ "project": "Orchard", "workspace": "Other" })).unwrap()["workspace"], "0b1d2e3f4a5b6c7d8e9f0011223344bb", "the link's workspace wins");
         assert_eq!(linked(&n, "notion", &json!({ "project": "Beacon" })).unwrap()["data_source"], "0b1d2e3f4a5b6c7d8e9f001122334451");
         assert!(linked(&n, "notion", &json!({ "project": "Nope" })).unwrap_err().contains("Vault › Settings › Projects"));
         // other extensions' arguments pass untouched

@@ -1446,7 +1446,9 @@ const VIEWS = {
     const field = page.getByRole("combobox", { name: "Notion", exact: true }).first();
     await field.scrollIntoViewIfNeeded();
     await page.waitForFunction(() =>
-      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "Northwind Portal"),
+      [...document.querySelectorAll("select")].some(
+        s => s.selectedOptions[0]?.text === "Northwind Portal · Northwind Studio",
+      ),
     );
     await field.scrollIntoViewIfNeeded();
     await settle(page);

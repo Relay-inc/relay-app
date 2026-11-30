@@ -1905,8 +1905,16 @@ export default {
     "Zeigt deine offenen PRs und die, bei denen dein Review angefragt ist, pro Projekt über die Repos auf der Projektkarte verknüpft. Nur lesend, ein Klick öffnet den PR auf GitHub. Die App nutzt die Anmeldung der GitHub CLI, in der App ist kein Token gespeichert. Nicht angemeldet: <code>gh auth login</code> im Terminal ausführen.",
   "gh.recheck": "Erneut prüfen",
   "int.gDocs": "Dokumente",
+  "nt.connected": "{name} verbunden, {count} Seiten mit Relay geteilt",
+  "nt.nothingShared":
+    "{name} verbunden, aber mit Relay ist noch nichts geteilt: in Notion ••• › Verbindungen auf einer Seite oder in einem Teamspace.",
+  "nt.pasteToken": "Füg zuerst das Token einer Notion-Integration ein.",
+  "nt.add": "Workspace hinzufügen",
+  "nt.addAnother": "Weiteren Workspace hinzufügen",
+  "nt.first": "Wird verwendet, wenn ein Agent keinen Workspace nennt",
+  "nt.removeWs": "{name} entfernen",
   "nt.help":
-    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, mit <i>Inhalte lesen</i> und <i>Inhalte einfügen</i> (um Meetings zu veröffentlichen), und kopiert ihr Token hierher. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
+    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, mit <i>Inhalte lesen</i> und <i>Inhalte einfügen</i> (um Meetings zu veröffentlichen), und kopiert ihr Token hierher; für einen weiteren Workspace fügst du das Token seiner eigenen Integration hinzu. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
   "nt.projectHelp":
     "Der Abschluss veröffentlicht dort die Zusammenfassungen der Meetings des Projekts; Agents lesen sie mit relay notion.read project=…",
   "nt.database": "{title} (Datenbank)",
@@ -1918,9 +1926,6 @@ export default {
   "nt.noSummary": "Die Notiz hat noch keine Zusammenfassung zum Veröffentlichen.",
   "nt.noTitle": "Die Notion-Datenbank {title} hat keine Titeleigenschaft.",
   "nt.noUrl": "Notion hat die Seite erstellt, aber keinen Link dazu gegeben.",
-  "nt.connected": "Verbunden, {count} Seiten mit Relay geteilt",
-  "nt.nothingShared":
-    "Verbunden, aber mit Relay ist noch nichts geteilt: in Notion ••• › Verbindungen auf einer Seite oder in einem Teamspace.",
   "bd.help":
     "Zeigt die Pipelines eines Buddy-Projekts in der Titelleiste des Vault-Projekts, mit dem es verknüpft ist (Einstellungen › Projekte): den Status ihres letzten Laufs, ein Klick öffnet die Pipeline in Buddy. Nur lesen: Erstell in Buddy ein Personal Access Token nur mit <code>WORKSPACE_READ</code>, <code>PROJECT_READ</code> und <code>PIPELINE_READ</code>. Relay selbst schickt Buddy nur Leseanfragen, egal was das Token erlaubt.",
   "bd.region": "Region:",
