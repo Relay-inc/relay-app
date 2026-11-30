@@ -237,6 +237,8 @@ export default {
   "nav.newChatIn": "Neues Gespräch in {name}",
   "nav.newFolder": "Neuer Ordner",
   "nav.folderName": "Ordnername",
+  "nav.foldProject": "Projekt einklappen",
+  "nav.unfoldProject": "Projekt ausklappen",
   "nav.renameFolder": "Ordner umbenennen",
   "nav.deleteFolder": "Ordner löschen",
   "nav.inTerminal": "Im Terminal geöffnet",

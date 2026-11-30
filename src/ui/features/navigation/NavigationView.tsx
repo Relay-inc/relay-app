@@ -19,6 +19,7 @@ import {
 import {
   sidebarModel,
   setFind,
+  toggleProject,
   toggleSection,
   toggleUnfold,
   setSidebar,
@@ -408,33 +409,45 @@ export function NavigationView({ className }: { className: string }) {
       {folder.open ? folder.convs.map(row => renderConversation(row, true, indent)) : null}
     </Fragment>
   );
-  const renderProject = (project: ProjectBlock, tint: Section["tint"]) => (
-    <Fragment key={project.name}>
-      <SidebarRow
-        kind="proj"
-        data-kind="proj"
-        data-project={project.name}
-        data-context={project.context}
-        tint={tint}
-        name={project.label}
-        img={project.img ?? null}
-        emoji={project.emoji ?? ""}
-        unseen={project.unseen}
-        trail={project.trail}
-        addTitle={project.addTitle}
-        {...dropzone("proj", project.name)}
-        onPointerDown={press("proj", project.name, project.context)}
-        onClick={unlessDragged(() => openProjectBoard(project.name))}
-        onContextMenu={openMenu({ chatKey: "", project: project.name, kind: "proj" })}
-        onAdd={unlessDragged(() => select(newChatHere(project.name)))}
-      />
-      {project.folders.map(folder => renderFolder(folder, true))}
-      {project.convs.map(row => renderConversation(row, true))}
-      {project.fold ? (
-        <SidebarRow kind="fold" indent name={project.fold} onClick={unlessDragged(() => toggleUnfold(project.name))} />
-      ) : null}
-    </Fragment>
-  );
+  const renderProject = (project: ProjectBlock, tint: Section["tint"]) => {
+    // shut, the project's row carries what waits in its pipeline
+    const pipe = project.open ? undefined : project.convs.find(row => row.pipe)?.pipe;
+    return (
+      <Fragment key={project.name}>
+        <SidebarRow
+          kind="proj"
+          data-kind="proj"
+          data-project={project.name}
+          data-context={project.context}
+          tint={tint}
+          name={project.label}
+          img={project.img ?? null}
+          emoji={project.emoji ?? ""}
+          unseen={project.unseen}
+          trail={project.trail}
+          addTitle={project.addTitle}
+          folded={!project.open}
+          meta={pipe?.waits ? { kind: "badge", n: pipe.waits, title: pipe.title } : undefined}
+          onFold={() => toggleProject(project.name)}
+          {...dropzone("proj", project.name)}
+          onPointerDown={press("proj", project.name, project.context)}
+          onClick={unlessDragged(() => openProjectBoard(project.name))}
+          onContextMenu={openMenu({ chatKey: "", project: project.name, kind: "proj" })}
+          onAdd={unlessDragged(() => select(newChatHere(project.name)))}
+        />
+        {project.open ? project.folders.map(folder => renderFolder(folder, true)) : null}
+        {project.open ? project.convs.map(row => renderConversation(row, true)) : null}
+        {project.open && project.fold ? (
+          <SidebarRow
+            kind="fold"
+            indent
+            name={project.fold}
+            onClick={unlessDragged(() => toggleUnfold(project.name))}
+          />
+        ) : null}
+      </Fragment>
+    );
+  };
   const renderSection = (section: Section) => {
     const { dragging, drop } = dropzone("sec", section.id);
     return (
