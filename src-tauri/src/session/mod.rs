@@ -375,6 +375,9 @@ fn dies_at_quit(x: &Proc) -> bool { !x.turns.busy() && !x.remote }
 pub(crate) fn quit(app: &AppHandle) {
     // a work machine's agents stay: that is what the machine is for, and its server winds an idle one down itself
     for (_, mut x) in app.state::<App>().procs.lock().unwrap().drain().filter(|(_, x)| dies_at_quit(x)) { x.child.kill().ok(); broker::forget(&x.key, x.child.id()); }
+    // a vault capture still running (lib.rs capture_vault) would outlive the app and, no longer its child, list as a
+    // terminal session under General after the next start. What it would have written is lost.
+    for pid in crate::policy::CAPTURES.lock().unwrap().iter() { std::process::Command::new("kill").args(["-9", &pid.to_string()]).status().ok(); }
 }
 
 /// Take a work machine's conversation back after its connection dropped: every few seconds while its slot still holds
