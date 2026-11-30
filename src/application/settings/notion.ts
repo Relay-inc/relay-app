@@ -1,11 +1,13 @@
+import { refsOf, type NotionRef } from "../../domain/notion/rules";
 import type { Message } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { useSettingsStore } from "./store";
-import { commit } from "./window";
+import { commit, save } from "./window";
 
 // Settings for Notion: an internal integration's token on its page in Integrations. The token goes to the keychain
-// (vault-app.notion/token) and never comes back; the integration sees only the pages shared with it in Notion.
+// (vault-app.notion/token) and never comes back; the integration sees only the pages shared with it in Notion. The
+// page or database a vault project is linked to is in Settings › Projects (settings.json `notion.<vault project>`).
 
 const current = () => useSettingsStore.getState().settings;
 
@@ -31,4 +33,20 @@ export async function saveNotion(token: string): Promise<Message> {
   } catch (error) {
     return { text: String(error), ok: false };
   }
+}
+
+/** What a vault project can be linked to: the pages and databases shared with Relay, most recently edited first. */
+export async function notionTargets() {
+  const answer = await backend.integrationCall("notion", "POST", "/v1/search", {
+    page_size: 100,
+    sort: { direction: "descending", timestamp: "last_edited_time" },
+  });
+  return refsOf(answer);
+}
+/** Link a vault project to a Notion page or database, or unlink it (null). */
+export function linkNotion(project: string, ref: NotionRef | null) {
+  const notion = { ...current().notion };
+  if (ref) notion[project] = ref;
+  else delete notion[project];
+  return save({ ...current(), notion });
 }

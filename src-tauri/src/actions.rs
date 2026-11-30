@@ -120,8 +120,9 @@ fn not_set_up(ext: &str) -> String {
     } else { format!("{ext} is not set up in Relay (Settings)") }
 }
 
-/// buddy and cloudbuild actions take the vault project's name: the settings say which Buddy project or Google Cloud
-/// project it is linked to (`buddy.<project>`, `cloudbuild.<project>`), and the action gets that instead.
+/// buddy, cloudbuild and notion actions take the vault project's name: the settings say which Buddy project, Google
+/// Cloud project or Notion page it is linked to (`buddy.<project>`, `cloudbuild.<project>`, `notion.<project>`), and the
+/// action gets that instead.
 fn linked(s: &Value, ext: &str, args: &Value) -> Result<Value, String> {
     let mut a = args.clone();
     let Some(p) = board_core::arg(args, "project") else { return Ok(a) };
@@ -134,6 +135,12 @@ fn linked(s: &Value, ext: &str, args: &Value) -> Result<Value, String> {
         "cloudbuild" => {
             let (g, l) = cloud_ref(s, &p, board_core::arg(args, "gcp_project"), board_core::arg(args, "location"))?;
             (a["gcp_project"], a["location"]) = (json!(g), json!(l));
+        }
+        "notion" => {
+            let r = &s["notion"][&p];
+            let Some(id) = r["id"].as_str() else { return Err(format!("no Notion page is linked to '{p}': Vault › Settings › Projects")) };
+            if r["kind"] == "data_source" { return Err(format!("'{p}' is linked to the Notion database '{}': find its pages with notion.search", r["title"].as_str().unwrap_or(""))); }
+            a["page"] = json!(id);
         }
         _ => {}
     }
@@ -551,6 +558,10 @@ mod tests {
         assert_eq!((&c["gcp_project"], &c["location"]), (&json!("orchard-prod"), &json!("us-central1")));
         assert_eq!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "orchard-staging" })).unwrap()["location"], "europe-west1");
         assert!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "evil-project" })).is_err());
+        let n = json!({ "notion": { "Orchard": { "id": "0b1d2e3f4a5b6c7d8e9f001122334450", "kind": "page", "title": "Orchard" }, "Beacon": { "id": "0b1d2e3f4a5b6c7d8e9f001122334451", "kind": "data_source", "title": "Meetings" } } });
+        assert_eq!(linked(&n, "notion", &json!({ "project": "Orchard", "page": "evil" })).unwrap()["page"], "0b1d2e3f4a5b6c7d8e9f001122334450");
+        assert!(linked(&n, "notion", &json!({ "project": "Beacon" })).unwrap_err().contains("notion.search"));
+        assert!(linked(&n, "notion", &json!({ "project": "Nope" })).unwrap_err().contains("Vault › Settings › Projects"));
         // other extensions' arguments pass untouched
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));
         assert_eq!(linked(&s, "buddy", &json!({ "workspace": "acme", "buddy_project": "x" })).unwrap(), json!({ "workspace": "acme", "buddy_project": "x" }));

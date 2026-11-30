@@ -1912,6 +1912,8 @@ export default {
   "int.gDocs": "Documents",
   "nt.help":
     "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec seulement <i>Lire le contenu</i>, et copie son jeton ici. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
+  "nt.projectHelp": "Les agents la lisent avec relay notion.read project=…",
+  "nt.database": "{title} (base de données)",
   "nt.connected": "Connecté, {count} pages partagées avec Relay",
   "nt.nothingShared":
     "Connecté, mais rien n'est encore partagé avec Relay : dans Notion, ••• › Connexions sur une page ou un espace d'équipe.",

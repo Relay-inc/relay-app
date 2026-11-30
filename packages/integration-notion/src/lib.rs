@@ -76,10 +76,11 @@ const ACTIONS: &[Action] = &[
             (PROVIDER.url)(c, "POST", "/v1/search", &body).map(|url| Req { method: "POST", url, body }).ok_or_else(|| "Notion: search is not on the allowlist".into())
         },
         |v| Value::Array(v["results"].as_array().map_or(&[][..], Vec::as_slice).iter().map(hit).collect())),
-    read("read", "A Notion page's content as Notion-flavored markdown. Give a page id or link; a truncated page lists the ids of the parts left out, read those the same way.",
-        &[("page", "page id, a Notion link, or an id from unknown_block_ids")],
+    read("read", "A Notion page's content as Notion-flavored markdown. Give a page id or link, or the vault project linked to a Notion page; a truncated page lists the ids of the parts left out, read those the same way.",
+        &[("page?", "page id, a Notion link, or an id from unknown_block_ids"), ("project?", "vault project name, linked to a Notion page in Settings")],
         |c, a| {
-            let id = arg(a, "page").as_deref().and_then(page_id).ok_or("'page' is not a Notion page id or link")?;
+            let Some(page) = arg(a, "page") else { return Err("give page (an id or link), or project (a vault project linked to a Notion page)".into()) };
+            let id = page_id(&page).ok_or("'page' is not a Notion page id or link")?;
             get(c, format!("/v1/pages/{id}/markdown?markdown_version=v2"))
         },
         |v| json!({ "markdown": v["markdown"], "truncated": v["truncated"], "unknown_block_ids": v["unknown_block_ids"] })),
@@ -156,7 +157,7 @@ mod tests {
         assert_eq!(run(0, json!({ "query": "x", "limit": "500" })).unwrap().body.unwrap()["page_size"], 20);
         let r = run(1, json!({ "page": format!("https://app.notion.com/p/acme/Agenda-{ID}") })).unwrap();
         assert_eq!(r.url, format!("https://api.notion.com/v1/pages/{ID}/markdown?markdown_version=v2"));
-        for a in [json!({}), json!({ "page": "../users" }), json!({ "page": ID, "other": 1 })] {
+        for a in [json!({}), json!({ "project": "Orchard" }), json!({ "page": "../users" }), json!({ "page": ID, "other": 1 })] {
             assert!(run(1, a.clone()).is_err(), "{a}");
         }
     }

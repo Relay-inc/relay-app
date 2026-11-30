@@ -32,5 +32,6 @@ Read-only, `auto`, listed in `relay help` while Notion is on and a token is stor
 
 - `relay notion.search query=<words> [limit=1..50]`: pages and data sources by title, most recently edited first:
   `id`, `kind` (`page` or `data_source`), `title`, `url`, `edited`.
-- `relay notion.read page=<id or link>`: the page as Notion-flavored markdown, with `truncated` and
+- `relay notion.read page=<id or link>` or `project=<vault project>` (the page linked in Settings › Projects, settings.json
+  `notion.<vault project>` = `{ id, kind, title }`; a project linked to a database answers to use `notion.search`): the page as Notion-flavored markdown, with `truncated` and
   `unknown_block_ids` (read those ids the same way). A link as "Copy link" gives it works too.
