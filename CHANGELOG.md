@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.76] - 2026-11-30
+
 ### Fixed
 
 - A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for
@@ -27,7 +29,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Settings › Projects offers the ones its Terraform points at (the `google` provider's project, each
   `google_cloudbuild_trigger`'s location, every `*.tfvars` as an environment), only those the gcloud login sees. The
   Builds tab shows each trigger with its project and location; `relay cloudbuild.builds` takes `gcp_project=` and
-  `location=` to pick one.
+  `location=` to pick one (#604).
 
 ## [0.0.75] - 2026-11-30
 
