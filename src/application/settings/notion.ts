@@ -80,9 +80,10 @@ export async function removeNotionWorkspace(id: string): Promise<Message | null>
   }
 }
 
-/** What a vault project can be linked to: the pages and databases shared with Relay in every workspace, each
- *  workspace's most recently edited first. A workspace that fails is left out. */
-export async function notionTargets() {
+/** What a vault project can be linked to: the pages and databases shared with Relay in every workspace whose title has
+ *  `query` (all when empty), each workspace's most recently edited first, 100 per workspace. A workspace that fails is
+ *  left out. */
+export async function notionTargets(query = "") {
   const lists = await Promise.all(
     notionWorkspaces().map(w =>
       backend
@@ -90,7 +91,7 @@ export async function notionTargets() {
           "notion",
           "POST",
           "/v1/search",
-          { page_size: 100, sort: { direction: "descending", timestamp: "last_edited_time" } },
+          { query, page_size: 100, sort: { direction: "descending", timestamp: "last_edited_time" } },
           w.id,
         )
         .then(answer => refsOf(answer, w.id))

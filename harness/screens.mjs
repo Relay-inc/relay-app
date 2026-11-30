@@ -1431,6 +1431,17 @@ const VIEWS = {
   "settings-integration-buddy": () => integration("Buddy", { fixture: "buddy" }),
   // Notion's page in Integrations: the token, Agent access with search and read (PR notion)
   "settings-integration-notion": () => integration("Notion", { fixture: "notion" }),
+  // a project's Notion picker after a search by title: only what matches (PR notion picker search)
+  "settings-project-notion-search": async () => {
+    await projectTab("General", { fixture: "notion" });
+    const box = page.getByRole("searchbox", { name: "Find in Notion…" }).first();
+    await box.scrollIntoViewIfNeeded();
+    await box.fill("onboarding");
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(s => [...s.options].some(o => o.text.startsWith("Onboarding checklist"))),
+    );
+    await settle(page);
+  },
   // Notion's Meetings section: every meeting to the Meetings database, its date and project automatic, attendees empty
   "settings-integration-notion-meetings": async () => {
     await integration("Notion", { fixture: "notion-meetings", height: 1500 });
@@ -2142,7 +2153,10 @@ const VIEWS = {
   },
   "drawer-builds-steps-failed": async () => {
     await VIEWS["drawer-builds"]();
-    await page.getByRole("button", { name: /Deploy production/ }).first().click();
+    await page
+      .getByRole("button", { name: /Deploy production/ })
+      .first()
+      .click();
     await page.getByText("This step failed. The output is in Buddy.").waitFor();
   },
   // once the Builds tab was seen, its failed builds stop calling: the bar goes on with the review that waits and the build

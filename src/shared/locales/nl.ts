@@ -1916,6 +1916,8 @@ export default {
   "nt.f.autoRelation": "Automatisch · volgens het project",
   "nt.f.nothing": "niets",
   "nt.f.leaveEmpty": "Leeg laten",
+  "nt.find": "Zoeken in Notion…",
+  "nt.noMatch": "Niets met die naam",
   "nt.help":
     "Zoekt en leest de Notion-pagina's die met Relay gedeeld zijn, voor jou in Instellingen en voor agents via <code>relay notion.search</code> en <code>relay notion.read</code>. In Notion maakt een eigenaar van de workspace een interne integratie op <code>notion.so/my-integrations</code>, met <i>Inhoud lezen</i> en <i>Inhoud invoegen</i> (om meetings te publiceren), en kopieert het token naar hier; voor een andere workspace voeg je het token van diens eigen integratie toe. Deel daarna elke pagina of teamspace die Relay mag lezen: ••• › Verbindingen › de integratie.",
   "nt.projectHelp":
