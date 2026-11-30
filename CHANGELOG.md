@@ -16,8 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for
-  the vault: Relay's own background Claude jobs are no longer listed as terminal sessions (#605).
+- A conversation you just closed no longer shows up again under General while Relay reads it for the vault, also not
+  after quitting and reopening Relay: its own background Claude jobs are no longer listed as terminal sessions, and
+  one still running stops when Relay quits (#605).
 
 ## [0.0.75] - 2026-11-30
 
