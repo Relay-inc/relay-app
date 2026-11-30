@@ -1711,6 +1711,9 @@ export function notion(method: string, path: string, body?: { query?: string }, 
   // a project's page sits in the Clients database
   if (method === "GET" && path.startsWith("/v1/pages/"))
     return { object: "page", parent: { type: "data_source_id", data_source_id: "0b1d2e3f4a5b6c7d8e9f001122334459" } };
+  // a published page's content replaced: Notion answers with the page as it is now
+  if (method === "PATCH" && path.endsWith("/markdown"))
+    return { object: "page_markdown", markdown: "", truncated: false, unknown_block_ids: [] };
   // a new page: Notion answers with the page and its link
   if (method === "POST" && path === "/v1/pages")
     return {

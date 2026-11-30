@@ -62,3 +62,13 @@ export const titleKeyOf = (schema: unknown) =>
   Object.entries((schema as { properties?: Record<string, { type?: string }> } | null)?.properties ?? {}).find(
     ([, p]) => p.type === "title",
   )?.[0] ?? null;
+
+/** The page id at the end of a Notion link (as a published note's `notion:` holds it), without dashes; null otherwise. */
+export function pageIdOf(url: string) {
+  const m =
+    /^https:\/\/(?:www\.notion\.so|notion\.so|app\.notion\.com|[\w-]+\.notion\.site)\/[^?#]*?([0-9a-f]{32}|[0-9a-f-]{36})(?:[?#]|$)/i.exec(
+      url.trim(),
+    );
+  const id = m?.[1].replace(/-/g, "") ?? "";
+  return /^[0-9a-f]{32}$/i.test(id) ? id : null;
+}

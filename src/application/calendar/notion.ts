@@ -2,7 +2,7 @@ import { meetingNoteName, notionOf, withNotion } from "../../domain/calendar/rul
 import type { Meeting } from "../../domain/calendar/types";
 import { summaryIn } from "../../domain/calendar/wrapup";
 import { meetingParent, pickedFields, rowProperties, schemaOf } from "../../domain/notion/meetings";
-import { newPage, titleKeyOf } from "../../domain/notion/rules";
+import { newPage, pageIdOf, titleKeyOf } from "../../domain/notion/rules";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { urlOk } from "../../shared/markdown";
@@ -77,6 +77,30 @@ export async function publishToNotion(meeting: Meeting) {
     remember(meeting, { path: fresh.path, text, hash });
     mark(meeting.id, null);
     toast(t("nt.published", { title: parent.title }));
+  } catch (error) {
+    mark(meeting.id, { status: "failed", err: error instanceof Error ? error.message : String(error) });
+  }
+}
+/** The published page's content replaced by the note's summary as it is now (an edit after publishing), with the
+ *  token of the workspace the meeting goes to. The page keeps its title and fields; nothing else in Notion changes. */
+export async function updateInNotion(meeting: Meeting) {
+  if (useNotionPublishStore.getState().runs[meeting.id]?.status === "busy") return;
+  mark(meeting.id, { status: "busy", err: "" });
+  try {
+    const note = await noteFor(meeting);
+    const id = pageIdOf(notionOf(note.text) ?? "");
+    if (!id) throw new Error(t("nt.noPage"));
+    const summary = summaryIn(note.text);
+    if (!summary?.trim()) throw new Error(t("nt.noSummary"));
+    await backend.integrationCall(
+      "notion",
+      "PATCH",
+      `/v1/pages/${id}/markdown`,
+      { type: "replace_content", replace_content: { new_str: summary }, markdown_version: "v2" },
+      placeOf(meeting)?.parent.workspace,
+    );
+    mark(meeting.id, null);
+    toast(t("nt.updated"));
   } catch (error) {
     mark(meeting.id, { status: "failed", err: error instanceof Error ? error.message : String(error) });
   }

@@ -6,6 +6,7 @@ import {
   openInNotion,
   publishedIn,
   publishToNotion,
+  updateInNotion,
   useNotionPublishStore,
 } from "../../../application/calendar/notion";
 import { Markdown } from "../../components/Markdown";
@@ -43,9 +44,19 @@ export function WrapDraft({ meeting, wrap, noteText }: { meeting: Meeting; wrap:
         )}
         <span className="flex-1" />
         {notion && published ? (
-          <button className={SMALL_OUTLINE} onClick={() => openInNotion(published)}>
-            {t("nt.open")}
-          </button>
+          <>
+            <button
+              className={SMALL_OUTLINE}
+              disabled={publish?.status === "busy"}
+              title={t("nt.updateHelp")}
+              onClick={() => void updateInNotion(meeting)}
+            >
+              {publish?.status === "busy" ? t("nt.updating") : t("nt.update")}
+            </button>
+            <button className={SMALL_OUTLINE} onClick={() => openInNotion(published)}>
+              {t("nt.open")}
+            </button>
+          </>
         ) : notion ? (
           <button
             className={SMALL_OUTLINE}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newPage, refsOf, titleKeyOf, titleOf, workspacesOf } from "./rules.ts";
+import { newPage, pageIdOf, refsOf, titleKeyOf, titleOf, workspacesOf } from "./rules.ts";
 
 test("a search answer reads as pages and databases with their titles", () => {
   const answer = {
@@ -50,4 +50,13 @@ test("refs remember their workspace, and the config's workspaces are read safely
     { id: "a", name: "Acme" },
   ]);
   assert.deepEqual(workspacesOf(undefined), []);
+});
+
+test("a published page's id comes from its Notion link", () => {
+  const id = "0b1d2e3f4a5b6c7d8e9f00112233446a";
+  assert.equal(pageIdOf(`https://app.notion.com/p/${id}`), id);
+  assert.equal(pageIdOf(`https://www.notion.so/acme/Kickoff-${id}?pvs=4`), id);
+  assert.equal(pageIdOf("https://www.notion.so/acme/0b1d2e3f-4a5b-6c7d-8e9f-00112233446a"), id);
+  for (const bad of ["", "https://evil.example/p/" + id, "http://notion.so/" + id, "https://app.notion.com/p/abc"])
+    assert.equal(pageIdOf(bad), null, bad);
 });

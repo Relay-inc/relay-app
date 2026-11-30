@@ -1438,7 +1438,9 @@ const VIEWS = {
     await box.scrollIntoViewIfNeeded();
     await box.fill("onboarding");
     await page.waitForFunction(() =>
-      [...document.querySelectorAll("select")].some(s => [...s.options].some(o => o.text.startsWith("Onboarding checklist"))),
+      [...document.querySelectorAll("select")].some(s =>
+        [...s.options].some(o => o.text.startsWith("Onboarding checklist")),
+      ),
     );
     await settle(page);
   },
@@ -4156,6 +4158,18 @@ const VIEWS = {
     await page.screenshot({ path: `${dir}/meeting-wrapup-notion-before.png` });
     await click("Publish to Notion");
     await waitText("Open in Notion");
+    await settle(page);
+  },
+  // the same wrap-up published, then Update in Notion after an edit (PR notion update page)
+  "meeting-wrapup-notion-update": async () => {
+    await meetingWrapup("calendar-notion", "ok");
+    await click("Accept");
+    await waitText("Saved to note ✓");
+    await click("Publish to Notion");
+    await waitText("Update in Notion");
+    await click("Update in Notion");
+    await waitText("Updated in Notion");
+    await page.mouse.move(900, 600);
     await settle(page);
   },
   "meeting-wrapup-saved-dark": async () => {

@@ -36,6 +36,15 @@ pub fn page_id(s: &str) -> Option<String> {
     (notion && id_ok(&tail)).then_some(tail)
 }
 
+/// A page's new content: only `replace_content` with the markdown (Notion keeps child pages and databases, as it does
+/// unless `allow_deleting_content` is true, which is refused here).
+fn replace_ok(b: &Value) -> bool {
+    let Some(o) = b.as_object() else { return false };
+    let r = &b["replace_content"];
+    o.keys().all(|k| ["type", "replace_content", "markdown_version"].contains(&k.as_str()))
+        && b["type"] == "replace_content" && b["markdown_version"].as_str().is_none_or(|v| v == "v2")
+        && r.as_object().is_some_and(|r| r.keys().all(|k| k == "new_str")) && r["new_str"].is_string()
+}
 /// A new page's parent: exactly `{ page_id }` or `{ data_source_id }` (with Notion's optional `type`), a valid id.
 fn parent_ok(p: &Value) -> bool {
     let Some(o) = p.as_object() else { return false };
@@ -43,7 +52,8 @@ fn parent_ok(p: &Value) -> bool {
     o.keys().all(|k| k == key || k == "type") && p["type"].as_str().is_none_or(|t| t == key) && p[key].as_str().is_some_and(id_ok)
 }
 /// What a call may be: POST /v1/search with a body, GET a page, GET a page as Notion-flavored markdown (v2), GET a data
-/// source (its schema), GET the token's own bot user, POST a new page whose parent is a page or a data source.
+/// source (its schema), GET the token's own bot user, POST a new page whose parent is a page or a data source, PATCH a
+/// page's markdown with `replace_content` only.
 fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
     let (p, q) = path.split_once('?').unwrap_or((path, ""));
     let no_body = body.as_ref().is_none_or(Value::is_null);
@@ -52,6 +62,8 @@ fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
         ("POST", ["", "v1", "search"]) => q.is_empty() && body.as_ref().is_some_and(Value::is_object),
         ("GET", ["", "v1", "pages", id]) => q.is_empty() && no_body && id_ok(id),
         ("GET", ["", "v1", "pages", id, "markdown"]) => q == "markdown_version=v2" && no_body && id_ok(id),
+        // a published meeting's content replaced by its summary as it is now
+        ("PATCH", ["", "v1", "pages", id, "markdown"]) => q.is_empty() && id_ok(id) && body.as_ref().is_some_and(replace_ok),
         ("GET", ["", "v1", "data_sources", id]) => q.is_empty() && no_body && id_ok(id),
         // which integration and workspace a token is, when it is added
         ("GET", ["", "v1", "users", "me"]) => q.is_empty() && no_body,
@@ -175,6 +187,7 @@ mod tests {
         assert!(url("GET", &format!("/v1/pages/{UUID}"), None).is_some());
         assert!(url("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2"), None).is_some());
         assert!(url("GET", &format!("/v1/data_sources/{UUID}"), None).is_some());
+        assert!(url("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({ "type": "replace_content", "replace_content": { "new_str": "- x" }, "markdown_version": "v2" }))).is_some());
         assert!(url("GET", "/v1/users/me", None).is_some() && url("GET", "/v1/users", None).is_none() && url("GET", "/v1/users/me?x=1", None).is_none());
         assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID }, "markdown": "x" }))).is_some());
         assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "type": "data_source_id", "data_source_id": UUID } }))).is_some());
@@ -183,7 +196,11 @@ mod tests {
             ("POST", "/v1/pages", Some(json!({ "parent": { "database_id": ID } }))), ("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID, "workspace": true } }))),
             ("POST", "/v1/pages", Some(json!({ "parent": { "type": "data_source_id", "page_id": ID } }))), ("POST", "/v1/pages", None),
             ("PATCH", &format!("/v1/data_sources/{ID}") as &str, Some(json!({}))), ("PATCH", &format!("/v1/pages/{ID}") as &str, Some(json!({}))),
-            ("PATCH", &format!("/v1/blocks/{ID}/children"), Some(json!({}))), ("DELETE", &format!("/v1/blocks/{ID}"), None),
+            ("PATCH", &format!("/v1/blocks/{ID}/children"), Some(json!({}))),
+            ("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({ "type": "replace_content", "replace_content": { "new_str": "x", "allow_deleting_content": true } }))),
+            ("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({ "type": "update_content", "update_content": {} }))),
+            ("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({ "type": "replace_content", "replace_content": { "new_str": "x" }, "allow_async": true }))),
+            ("PATCH", &format!("/v1/pages/{ID}/markdown?x=1"), Some(json!({ "type": "replace_content", "replace_content": { "new_str": "x" } }))), ("DELETE", &format!("/v1/blocks/{ID}"), None),
             ("GET", "/v1/users", None), ("GET", "/v1/pages/../users", None), ("GET", "/v1/pages/abc", None),
             ("GET", &format!("/v1/pages/{ID}/markdown"), None), ("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2&include_transcript=true"), None),
             ("GET", &format!("/v1/blocks/{ID}/children"), None), ("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({}))), ("GET", &format!("/v1/pages/{ID}"), Some(json!({ "x": 1 }))),
