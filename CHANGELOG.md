@@ -19,7 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for
   the vault: Relay's own background Claude jobs are no longer listed as terminal sessions (#605).
 - A closed conversation no longer comes back under General after quitting and reopening Relay (or an update's
-  restart): a vault capture still running stops when Relay quits instead of outliving it.
+  restart): a vault capture still running stops when Relay quits instead of outliving it (#606).
 
 ### Added
 
