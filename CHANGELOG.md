@@ -20,7 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Relay only reads, and only the pages shared with that integration; agents search and read them with
   `relay notion.search` and `relay notion.read` (#609).
 - **A project's Notion page**: link a vault project to a Notion page or database under Settings › Projects, and
-  agents read that page with `relay notion.read project=<project>`.
+  agents read that page with `relay notion.read project=<project>` (#610).
 
 ## [0.0.76] - 2026-11-30
 
