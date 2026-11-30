@@ -24,7 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Publish a meeting to Notion**: once a wrap-up is accepted, a meeting whose project is linked to a Notion page or
   database gets *Publish to Notion*: the summary with its next steps becomes a new page there, and the button then
   opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
-  *Insert content* capability too.
+  *Insert content* capability too (#612).
 
 ## [0.0.76] - 2026-11-30
 
