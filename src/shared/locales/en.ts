@@ -1863,6 +1863,8 @@ const en = {
   "int.gDocs": "Documents",
   "nt.help":
     "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with only <i>Read content</i>, and copies its token here. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
+  "nt.projectHelp": "Agents read it with relay notion.read project=…",
+  "nt.database": "{title} (database)",
   "nt.connected": "Connected, {count} pages shared with Relay",
   "nt.nothingShared":
     "Connected, but nothing is shared with Relay yet: in Notion, ••• › Connections on a page or teamspace.",

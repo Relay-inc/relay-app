@@ -174,9 +174,16 @@ if (cloudOn)
         : { project: "northwind-web", location: "global" },
     },
   };
-// notion: Notion switched on with a token (fixtures/integrations notion)
+// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion)
 const notionOn = fixture === "notion";
-if (notionOn) settings = { ...settings, integrations: { ...settings.integrations, notion: { on: true } } };
+if (notionOn)
+  settings = {
+    ...settings,
+    integrations: { ...settings.integrations, notion: { on: true } },
+    notion: {
+      [vault.projectNames[0]]: { id: "0b1d2e3f4a5b6c7d8e9f001122334450", kind: "page", title: "Northwind Portal" },
+    },
+  };
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
 const aikidoFixture = fixture.startsWith("aikido");
 if (aikidoFixture)

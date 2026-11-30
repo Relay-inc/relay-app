@@ -1438,6 +1438,16 @@ const VIEWS = {
     );
     await field.scrollIntoViewIfNeeded();
     await settle(page);
+  }, // a project's Notion page in Settings › Projects, in its own card (PR notion project link)
+  "settings-project-notion": async () => {
+    await projectTab("General", { fixture: "notion" });
+    const field = page.getByRole("combobox", { name: "Notion", exact: true }).first();
+    await field.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "Northwind Portal"),
+    );
+    await field.scrollIntoViewIfNeeded();
+    await settle(page);
   },
   // the project panel's Security tab (Aikido) on Orchard Health: two repos, five groups worst first, the SQL injection
   // unfolded with its files, how to fix it and Fix with Claude; first the title bar calling for it (a critical group

@@ -1879,6 +1879,8 @@ export default {
   "int.gDocs": "Documenten",
   "nt.help":
     "Zoekt en leest de Notion-pagina's die met Relay gedeeld zijn, voor jou in Instellingen en voor agents via <code>relay notion.search</code> en <code>relay notion.read</code>. In Notion maakt een eigenaar van de workspace een interne integratie op <code>notion.so/my-integrations</code>, met enkel <i>Inhoud lezen</i>, en kopieert het token naar hier. Deel daarna elke pagina of teamspace die Relay mag lezen: ••• › Verbindingen › de integratie.",
+  "nt.projectHelp": "Agents lezen ze met relay notion.read project=…",
+  "nt.database": "{title} (database)",
   "nt.connected": "Verbonden, {count} pagina's gedeeld met Relay",
   "nt.nothingShared":
     "Verbonden, maar er is nog niets met Relay gedeeld: in Notion, ••• › Verbindingen op een pagina of teamspace.",
