@@ -1359,7 +1359,8 @@ export function buddy(path: string, calm = false): unknown {
   const detail = path.match(/pipelines\/(\d+)\/executions\/(\d+)$/);
   if (detail) {
     const id = Number(detail[1]);
-    const at = (m: number, sec = 0) => `2026-10-01T06:${String(55 + m).padStart(2, "0")}:${String(sec).padStart(2, "0")}Z`;
+    const at = (m: number, sec = 0) =>
+      `2026-10-01T06:${String(55 + m).padStart(2, "0")}:${String(sec).padStart(2, "0")}Z`;
     const action = (name: string, status: string, from?: [number, number], to?: [number, number]) => ({
       status,
       action: { name, type: "BUILD" },
@@ -1383,10 +1384,7 @@ export function buddy(path: string, calm = false): unknown {
               action("Run tests", "ENQUEUED"),
               action("Deploy to staging", "ENQUEUED"),
             ]
-          : [
-              action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
-              action("Run tests", "SUCCESSFUL", [0, 4], [3, 1]),
-            ];
+          : [action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]), action("Run tests", "SUCCESSFUL", [0, 4], [3, 1])];
     return { id: Number(detail[2]), status: "SUCCESSFUL", action_executions: actions };
   }
   const run = path.match(/pipelines\/(\d+)\/executions/);
@@ -1419,7 +1417,9 @@ function stepsOf(status: string, at: string) {
     id,
     name,
     status: state,
-    ...(state === "QUEUED" ? {} : { timing: { startTime: stamp(from), ...(state === "WORKING" ? {} : { endTime: stamp(to) }) } }),
+    ...(state === "QUEUED"
+      ? {}
+      : { timing: { startTime: stamp(from), ...(state === "WORKING" ? {} : { endTime: stamp(to) }) } }),
     ...(waitFor ? { waitFor } : {}),
   });
   const run = status === "WORKING";
@@ -1665,8 +1665,28 @@ export const NOTION_PAGES = [
     ? { title: [{ plain_text: title }] }
     : { properties: { title: { type: "title", title: [{ plain_text: title }] } } }),
 }));
-export function notion(method: string, path: string): unknown {
-  if (method === "POST" && path === "/v1/search") return { object: "list", results: NOTION_PAGES, has_more: false };
+// the second workspace shares one page of its own
+const ACME_PAGES = [
+  {
+    object: "page",
+    id: "0b1d2e3f4a5b6c7d8e9f0011223344b1",
+    url: "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f0011223344b1",
+    last_edited_time: "2026-09-20T10:00:00.000Z",
+    properties: { title: { type: "title", title: [{ plain_text: "Frame sizes" }] } },
+  },
+];
+export function notion(method: string, path: string, body?: { query?: string }, workspace?: string): unknown {
+  if (method === "POST" && path === "/v1/search") {
+    // a search by title, as Notion does it: words in the title, case aside
+    const q = (body?.query ?? "").toLowerCase();
+    const pages = workspace === NOTION_WORKSPACES[1].id ? ACME_PAGES : NOTION_PAGES;
+    const titled = (p: object) =>
+      JSON.stringify(
+        (p as { title?: unknown; properties?: unknown }).title ?? (p as { properties?: unknown }).properties,
+      );
+    const results = pages.filter(p => !q || titled(p).toLowerCase().includes(q));
+    return { object: "list", results, has_more: false };
+  }
   if (path.endsWith("/markdown?markdown_version=v2"))
     return {
       object: "page_markdown",

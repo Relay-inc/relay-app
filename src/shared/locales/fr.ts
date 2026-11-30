@@ -1934,6 +1934,8 @@ export default {
   "nt.f.autoRelation": "Automatique · selon le projet",
   "nt.f.nothing": "rien",
   "nt.f.leaveEmpty": "Laisser vide",
+  "nt.find": "Chercher dans Notion…",
+  "nt.noMatch": "Rien avec ce nom",
   "nt.help":
     "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici ; pour un autre espace, ajoutez le jeton de sa propre intégration. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
   "nt.projectHelp":

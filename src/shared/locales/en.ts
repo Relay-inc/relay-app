@@ -1899,6 +1899,8 @@ const en = {
   "nt.f.autoRelation": "Automatic · matches the project",
   "nt.f.nothing": "nothing",
   "nt.f.leaveEmpty": "Leave empty",
+  "nt.find": "Find in Notion…",
+  "nt.noMatch": "Nothing with that name",
   "nt.help":
     "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here; for another workspace, add its own integration's token. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
   "nt.projectHelp":

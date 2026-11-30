@@ -2182,7 +2182,7 @@ function handle(cmd: string, a: Args): unknown {
       if (buddyOn && a.provider === "buddy") return integ.buddy(a.path, fixture === "builds-running");
       if (cloudOn && a.provider === "cloudbuild") return integ.cloudbuild(a.path, fixture === "builds-running");
       if (aikidoFixture && a.provider === "aikido") return integ.aikido(a.path, fixture === "aikido-fail");
-      if (notionOn && a.provider === "notion") return integ.notion(a.method, a.path);
+      if (notionOn && a.provider === "notion") return integ.notion(a.method, a.path, a.body, a.workspace);
       if (a.provider !== "productive") throw new Error(`${a.provider} is not set up in the harness`);
       return integ.productive(a.method, a.path, a.body);
     case "integration_upload":
