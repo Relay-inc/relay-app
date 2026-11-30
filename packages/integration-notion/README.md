@@ -31,9 +31,12 @@ Only these, to `https://api.notion.com`:
 - `GET /v1/pages/<id>/markdown?markdown_version=v2`
 - `GET /v1/data_sources/<id>` (a database's schema, for its title property)
 - `POST /v1/pages` whose `parent` is exactly `{ page_id }` or `{ data_source_id }`
+- `PATCH /v1/pages/<id>/markdown` with only `{ type: "replace_content", replace_content: { new_str } }` (and
+  `markdown_version: "v2"`): a published meeting's content replaced; never `allow_deleting_content`, so child pages
+  and databases stay
 
 where `<id>` is 32 hex digits, with or without a UUID's dashes. Anything else is refused before it leaves the app:
-nothing in Notion is changed, moved or deleted through Relay, it only adds pages.
+Relay only adds pages and replaces the content of a page it published; it never moves, archives or deletes one.
 
 ## Agent actions
 
@@ -54,7 +57,7 @@ Each takes `workspace=<name>`; a `project=` link brings its own.
 Once a meeting's wrap-up is accepted and its project is linked to a Notion page or database, Wrap-up shows *Publish to
 Notion* (`src/application/calendar/notion.ts`): the note's `## Summary` (with its Next Steps) becomes a new page titled
 like the note, and the page's link goes into the note's frontmatter as `notion:`, after which the button opens it.
-Publishing again makes a new page; an existing one is never updated.
+*Update in Notion* then replaces that page's content with the summary as it is now (its title and fields stay).
 
 Where it goes (`src/domain/notion/meetings.ts`): a project linked to a database of its own puts its meetings there;
 otherwise Settings › Integrations › Notion › Meetings (`integrations.notion.meetings`) holds every meeting, related to

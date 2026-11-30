@@ -34,6 +34,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand (#615).
 - **Find a Notion page by name**: the Notion pickers in Settings › Projects and Notion › Meetings get a search box, so a
   page older than a workspace's 100 most recently edited ones can be linked too (#617).
+- **Update in Notion**: a published meeting gets *Update in Notion* next to *Open in Notion*, which replaces the page's
+  content with the summary as it is now, instead of a second page after an edit (#618).
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did

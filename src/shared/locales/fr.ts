@@ -1936,6 +1936,11 @@ export default {
   "nt.f.leaveEmpty": "Laisser vide",
   "nt.find": "Chercher dans Notion…",
   "nt.noMatch": "Rien avec ce nom",
+  "nt.update": "Mettre à jour dans Notion",
+  "nt.updating": "Mise à jour…",
+  "nt.updateHelp": "Remplacer le contenu de la page Notion par ce résumé tel qu'il est maintenant",
+  "nt.updated": "Mis à jour dans Notion",
+  "nt.noPage": "Le lien notion: de la note n'est pas une page Notion.",
   "nt.help":
     "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici ; pour un autre espace, ajoutez le jeton de sa propre intégration. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
   "nt.projectHelp":
