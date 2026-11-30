@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Removed
+
+- A project's overview (an empty conversation in a project) no longer shows work-state's "Left off" paragraph under its name: it grew to a wall of text that repeated what the cards below show. "Last worked on" stays.
+
 ### Changed
 
 - The prompts Relay writes for you (meeting prep and notes, mail replies and tickets, PR reviews, time booking, Aikido fixes) are in English now instead of Dutch; replies still follow the language of the mail or meeting (#598).
