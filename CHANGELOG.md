@@ -36,6 +36,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   page older than a workspace's 100 most recently edited ones can be linked too (#617).
 - **Update in Notion**: a published meeting gets *Update in Notion* next to *Open in Notion*, which replaces the page's
   content with the summary as it is now, instead of a second page after an edit (#618).
+- **Prep reads the team's meetings**: with a Meetings database set, a meeting's prep also lists the team's meetings
+  about the client in Notion, colleagues' included, and reads the latest ones for what happened since last time.
+  Agents get the same list with `relay notion.meetings project=<project>`.
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did

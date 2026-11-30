@@ -65,6 +65,8 @@ fn allowed(method: &str, path: &str, body: &Option<Value>) -> bool {
         // a published meeting's content replaced by its summary as it is now
         ("PATCH", ["", "v1", "pages", id, "markdown"]) => q.is_empty() && id_ok(id) && body.as_ref().is_some_and(replace_ok),
         ("GET", ["", "v1", "data_sources", id]) => q.is_empty() && no_body && id_ok(id),
+        // a database's rows, e.g. the meetings related to a project's page (a read, despite the POST)
+        ("POST", ["", "v1", "data_sources", id, "query"]) => q.is_empty() && id_ok(id) && body.as_ref().is_some_and(Value::is_object),
         // which integration and workspace a token is, when it is added
         ("GET", ["", "v1", "users", "me"]) => q.is_empty() && no_body,
         ("POST", ["", "v1", "pages"]) => q.is_empty() && body.as_ref().is_some_and(|b| parent_ok(&b["parent"])),
@@ -187,6 +189,8 @@ mod tests {
         assert!(url("GET", &format!("/v1/pages/{UUID}"), None).is_some());
         assert!(url("GET", &format!("/v1/pages/{ID}/markdown?markdown_version=v2"), None).is_some());
         assert!(url("GET", &format!("/v1/data_sources/{UUID}"), None).is_some());
+        assert!(url("POST", &format!("/v1/data_sources/{ID}/query"), Some(json!({ "page_size": 5 }))).is_some());
+        assert!(url("POST", &format!("/v1/data_sources/{ID}/query"), None).is_none() && url("PATCH", &format!("/v1/data_sources/{ID}/query"), Some(json!({}))).is_none());
         assert!(url("PATCH", &format!("/v1/pages/{ID}/markdown"), Some(json!({ "type": "replace_content", "replace_content": { "new_str": "- x" }, "markdown_version": "v2" }))).is_some());
         assert!(url("GET", "/v1/users/me", None).is_some() && url("GET", "/v1/users", None).is_none() && url("GET", "/v1/users/me?x=1", None).is_none());
         assert!(url("POST", "/v1/pages", Some(json!({ "parent": { "page_id": ID }, "markdown": "x" }))).is_some());
