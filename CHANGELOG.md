@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.77] - 2026-11-30
+
 ### Added
 
 - **Notion**: connect a Notion workspace under Settings › Integrations › Notion with an internal integration's token.
