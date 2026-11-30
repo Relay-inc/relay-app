@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeOf, projectsOf, refOf, refsOf, stepsOf, toneOf, triggersOf, worst } from "./rules.ts";
+import { placeOf, projectsOf, refOf, refsOf, stepsOf, toneOf, triggersOf, withAuthuser, worst } from "./rules.ts";
 
 test("statuses read as four tones", () => {
   assert.equal(toneOf("SUCCESS"), "ok");
@@ -105,12 +105,39 @@ test("links read as a list: one ref from before, invalid and repeated ones dropp
 test("a build's steps are named by id, else by the builder image", () => {
   const steps = stepsOf({
     steps: [
-      { id: "install", name: "gcr.io/cloud-builders/npm", status: "SUCCESS", timing: { startTime: "a", endTime: "b" }, waitFor: ["-"] },
+      {
+        id: "install",
+        name: "gcr.io/cloud-builders/npm",
+        status: "SUCCESS",
+        timing: { startTime: "a", endTime: "b" },
+        waitFor: ["-"],
+      },
       { name: "gcr.io/cloud-builders/docker", status: "WORKING", waitFor: ["install", 3] },
     ],
   });
-  assert.deepEqual(steps[0], { id: "install", name: "install", state: "done", started: "a", finished: "b", waitFor: ["-"], mono: true });
+  assert.deepEqual(steps[0], {
+    id: "install",
+    name: "install",
+    state: "done",
+    started: "a",
+    finished: "b",
+    waitFor: ["-"],
+    mono: true,
+  });
   assert.equal(steps[1].name, "docker");
   assert.deepEqual(steps[1].waitFor, ["install"]);
   assert.deepEqual(stepsOf({}), []);
+});
+
+test("a console link opens as the gcloud account", () => {
+  const url = "https://console.cloud.google.com/cloud-build/builds;region=global/b1?project=123";
+  assert.equal(withAuthuser(url, "sofie.claes@example.com"), `${url}&authuser=sofie.claes%40example.com`);
+  assert.equal(withAuthuser(`${url}&authuser=0`, "tom@example.com"), `${url}&authuser=tom%40example.com`);
+  assert.equal(
+    withAuthuser("https://console.cloud.google.com/x", "tom@example.com"),
+    "https://console.cloud.google.com/x?authuser=tom%40example.com",
+  );
+  assert.equal(withAuthuser(url, ""), url, "no account known: unchanged");
+  assert.equal(withAuthuser("https://evil.example/x", "tom@example.com"), "https://evil.example/x");
+  assert.equal(withAuthuser("", "tom@example.com"), "");
 });

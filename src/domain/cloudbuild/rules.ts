@@ -45,6 +45,15 @@ export const stepsOf = (build: Json): Step[] =>
     };
   });
 
+/** A console link opened as the account gcloud is signed in with (`authuser`, replacing one already there), so the
+ *  console does not pick the browser's first Google account; unchanged without an account or a console link. */
+export const withAuthuser = (url: string, account: string): string => {
+  if (!account || !page(url)) return url;
+  const u = new URL(url);
+  u.searchParams.set("authuser", account);
+  return u.toString();
+};
+
 /** GET …/builds?pageSize=50 → one entry per trigger with its newest build, the newest trigger first. The API sorts by
  *  createTime, newest first, but the order is not relied on. */
 export const triggersOf = (answer: unknown): Trigger[] => {
