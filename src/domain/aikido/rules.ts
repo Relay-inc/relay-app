@@ -239,10 +239,10 @@ export function fixPrompt(groups: Group[], issues: Issue[], checkouts: Record<st
       const mine = issues.filter(i => i.group === g.id).slice(0, 10);
       const places = mine.map(i => `  - ${[i.repo, placeOf(i), i.cve].filter(Boolean).join(": ")}`);
       const lines = [
-        `- Groep ${g.id} · ${g.severity} · ${typeLabel(g.type)} · ${g.title}`,
+        `- Group ${g.id} · ${g.severity} · ${typeLabel(g.type)} · ${g.title}`,
         ...(places.length ? places : g.locations.map(l => `  - ${l}`)),
         ...(g.cves.length ? [`  CVE: ${g.cves.join(", ")}`] : []),
-        ...(g.howToFix ? [`  Hoe op te lossen: ${g.howToFix.replace(/\s+/g, " ").trim()}`] : []),
+        ...(g.howToFix ? [`  How to fix: ${g.howToFix.replace(/\s+/g, " ").trim()}`] : []),
       ];
       return lines.join("\n");
     })
@@ -251,11 +251,9 @@ export function fixPrompt(groups: Group[], issues: Issue[], checkouts: Record<st
   const repos = Object.keys(checkouts).filter(r => /^[\w.-]{1,100}$/.test(r));
   return fill(prompts.aikido.fix, {
     repos: repos.join(", "),
-    checkouts: repos
-      .map(r => `${r}: ${checkouts[r] || "geen checkout op deze Mac gevonden, vraag waar hij staat"}`)
-      .join("; "),
+    checkouts: repos.map(r => `${r}: ${checkouts[r] || "no checkout found on this Mac, ask where it is"}`).join("; "),
     branch,
     findings: untrusted("aikido", findings),
-    untrusted: untrustedNote("nl", ["aikido"]),
+    untrusted: untrustedNote(["aikido"]),
   });
 }

@@ -1,1 +1,1 @@
-De tekst staat in <concept>. {{tweak}} Antwoord enkel met de nieuwe tekst, zonder <concept>.
+The text is in <concept>. {{tweak}} Reply with the new text only, without <concept>.

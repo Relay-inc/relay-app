@@ -1,1 +1,1 @@
-{{reference}} Maak een antwoord als draft via de mail-draft skill en bewaar het met mcp__relay-mail__save_draft.{{all}} Enkel een draft, versturen kan en mag niet. Zeg hier wat je schreef.
+{{reference}} Write a reply as a draft with the mail-draft skill and save it with mcp__relay-mail__save_draft.{{all}} Only a draft: sending is not possible and not allowed. Say here what you wrote.

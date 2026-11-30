@@ -135,8 +135,8 @@ async function askClaude(pr: PR, cards: Candidate[]): Promise<Candidate | null> 
   if (!list) return null;
   try {
     const answer = await backend.aiWrite(
-      fill(prompts.pullRequests.linkTicket, { untrusted: untrustedNote("nl", ["pull_request", "tickets"]) }),
-      `${untrusted("pull_request", `Titel: ${pr.title}\nBranch: ${pr.branch ?? ""}\nRepo: ${pr.repo}`)}\n\n${untrusted("tickets", list)}`,
+      fill(prompts.pullRequests.linkTicket, { untrusted: untrustedNote(["pull_request", "tickets"]) }),
+      `${untrusted("pull_request", `Title: ${pr.title}\nBranch: ${pr.branch ?? ""}\nRepo: ${pr.repo}`)}\n\n${untrusted("tickets", list)}`,
     );
     const said = answer.trim().replace(/^#/, "").split(/\s/)[0].toLowerCase();
     return cards.find(card => card.number.replace(/^#/, "").toLowerCase() === said) ?? null;

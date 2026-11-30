@@ -1,1 +1,1 @@
-Schrijf een antwoord op deze mail{{everyone}}.{{direction}}
+Write a reply to this mail{{everyone}}.{{direction}}

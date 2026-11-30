@@ -105,7 +105,7 @@ export async function generateDraft(meeting: Meeting, recording?: Recording | nu
       : "";
     if (!notes.trim() && !transcript) throw new Error(t("meet.wrap.nothing"));
     const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "";
-    const language = code ? (new Intl.DisplayNames(["nl"], { type: "language" }).of(code) ?? code) : "";
+    const language = code ? (new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code) : "";
     const { system, text } = wrapupAsk(
       meeting,
       { notes, transcript, briefing: note ? (briefingIn(note.text) ?? "") : "" },

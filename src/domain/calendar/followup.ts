@@ -65,16 +65,16 @@ export function followupAsk(
 ) {
   const people = meeting.people.map(p => (p.name ? `${p.name} <${p.email}>` : p.email)).join(", ");
   const system = fill(prompts.meetings.followup, {
-    language: language || "die van het verslag",
+    language: language || "the language of the record",
     subject,
-    signoff: name ? ` met mijn voornaam (${name})` : " zonder naam eronder",
-    untrusted: untrustedNote("nl", ["summary", "meeting"]),
+    signoff: name ? ` with my first name (${name})` : " without a name under it",
+    untrusted: untrustedNote(["summary", "meeting"]),
   });
   const text = [
     untrusted("summary", summary),
     untrusted(
       "meeting",
-      [`Titel: ${meeting.title}`, `Datum: ${day}`, people && `Deelnemers: ${people}`].filter(Boolean).join("\n"),
+      [`Title: ${meeting.title}`, `Date: ${day}`, people && `Attendees: ${people}`].filter(Boolean).join("\n"),
     ),
   ].join("\n\n");
   return { system, text };

@@ -1,1 +1,1 @@
-Zet de volledige mail (van, datum, tekst) onderaan de beschrijving, die tracker heeft geen comment-actie.
+Put the whole mail (from, date, text) at the bottom of the description: that tracker has no comment action.

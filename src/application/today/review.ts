@@ -235,7 +235,7 @@ export async function findings(id: string, descriptions: string[] = [], agent = 
   });
   try {
     const text = await backend.aiWrite(
-      fill(prompts.pullRequests.reviewFindings, { untrusted: untrustedNote("nl", ["pull_requests"]) }),
+      fill(prompts.pullRequests.reviewFindings, { untrusted: untrustedNote(["pull_requests"]) }),
       untrusted("pull_requests", sent.text),
       agent,
     );
@@ -335,7 +335,7 @@ export async function askLine(id: string) {
   });
   try {
     const text = await backend.aiWrite(
-      fill(prompts.pullRequests.reviewExplain, { untrusted: untrustedNote("nl", ["diff"]) }),
+      fill(prompts.pullRequests.reviewExplain, { untrusted: untrustedNote(["diff"]) }),
       `Bestand: ${path}\n${untrusted("diff", around.map(l => (l === file.lines[at] ? ">> " : "   ") + (l.kind === "hunk" ? l.text : l.text)).join("\n"))}\n\nVraag: ${question}`,
     );
     change(id, x => {

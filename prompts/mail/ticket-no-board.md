@@ -1,1 +1,1 @@
-Geen bord gekoppeld: kies het juiste project via {{finders}}, naargelang welke tracker is ingesteld.
+No board linked: pick the right project with {{finders}}, depending on which tracker is set up.

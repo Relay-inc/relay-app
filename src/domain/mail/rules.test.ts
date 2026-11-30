@@ -60,11 +60,11 @@ test("the mail after the ones that leave opens next, else the one above", () => 
 
 test("a ticket prompt uses the linked board, else asks the agent to pick one", () => {
   const linked = ticketPrompt("REF", { provider: "productive", project: "12", board: "34" });
-  assert.match(linked, /productive, project 12, bord 34/);
+  assert.match(linked, /productive, project 12, board 34/);
   assert.match(linked, /productive\.create_task/);
   assert.match(linked, /productive\.comment/);
   const free = ticketPrompt("REF");
   assert.match(free, /relay productive\.projects/);
   assert.match(free, /trello\.boards/);
-  assert.match(ticketPrompt("REF", { provider: "linear", project: "t", board: "t" }), /geen comment-actie/);
+  assert.match(ticketPrompt("REF", { provider: "linear", project: "t", board: "t" }), /no comment action/);
 });

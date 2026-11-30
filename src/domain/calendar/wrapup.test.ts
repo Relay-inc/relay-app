@@ -141,7 +141,7 @@ test("what goes to the model marks the invite, transcript and briefing as untrus
   assert.match(system, /nl/);
   assert.match(system, /2026-11-04/);
   assert.match(system, /<meeting>, <transcript>, <briefing>/);
-  assert.match(text, /<meeting>\nTitel: Northwind sync\nDeelnemers: Tom <t@northwind.example>\n<\/meeting>/);
+  assert.match(text, /<meeting>\nTitle: Northwind sync\nAttendees: Tom <t@northwind.example>\n<\/meeting>/);
   assert.match(text, /<notes>\n- \[09:31\] a\n<\/notes>/);
   assert.equal((text.match(/<\/transcript>/g) ?? []).length, 1, "the transcript cannot close its own tag");
   assert.ok(text.indexOf("<notes>") < text.indexOf("<transcript>"));

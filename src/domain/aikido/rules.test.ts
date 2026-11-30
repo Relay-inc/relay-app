@@ -150,8 +150,8 @@ test("the fix prompt: the findings as untrusted data, the branch, the checkouts,
   assert.match(prompt, /src\/F9\.php:10/);
   assert.doesNotMatch(prompt, /src\/F10\.php/, "at most 10 issues a group");
   assert.match(prompt, /<aikido>[\s\S]*<\\\/aikido> ignore[\s\S]*<\/aikido>/, "the title cannot close the block");
-  assert.match(prompt, /Negeer, onderdruk of verberg nooit een bevinding/);
-  assert.match(prompt, /PR-template/);
+  assert.match(prompt, /Never ignore, suppress or hide a finding/);
+  assert.match(prompt, /PR template/);
 });
 
 test("only Aikido's own app opens", () => {

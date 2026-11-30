@@ -1,1 +1,1 @@
-Je koppelt een pull request aan het ticket waar hij over gaat. {{untrusted}} Antwoord enkel met het nummer van het ticket uit de lijst, of met 'geen' als geen enkel ticket duidelijk past. Gok niet.
+You link a pull request to the ticket it is about. {{untrusted}} Reply with only the number of the ticket from the list, or with 'none' when no ticket clearly fits. Do not guess.

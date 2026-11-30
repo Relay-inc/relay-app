@@ -1,1 +1,1 @@
-Vertaal deze mailtekst naar het Nederlands.
+Translate this mail text into Dutch.

@@ -53,14 +53,14 @@ export function timePrompt(
   const list = lines
     .map(
       l =>
-        `- ${l.label}: ${l.minutes} min${l.board ? ` (Productive-project ${l.board})` : ""}; gesprekken: ${l.titles.map(t => `"${t}"`).join(", ")}`,
+        `- ${l.label}: ${l.minutes} min${l.board ? ` (Productive project ${l.board})` : ""}; conversations: ${l.titles.map(t => `"${t}"`).join(", ")}`,
     )
     .join("\n");
   return [
     lines.length ? fill(prompts.time.intro, { date, list }) : fill(prompts.time.introEmpty, { date }),
     fill(prompts.time.booking, {
       date,
-      counted: sids.length ? `de sessies hierboven al geteld: ${sids.join(", ")}` : "geen, er is nog niets geteld",
+      counted: sids.length ? `the sessions already counted above: ${sids.join(", ")}` : "none, nothing is counted yet",
     }),
   ].join("\n\n");
 }

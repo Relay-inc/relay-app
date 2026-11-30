@@ -1,1 +1,1 @@
-Schrijf in de taal van de mail, kort en direct, zoals een drukke professional. Geen onderwerpregel, geen handtekening met een verzonnen naam: eindig met een korte groet zonder naam. Antwoord enkel met de tekst van de mail.
+Write in the language of the mail, short and direct, like a busy professional. No subject line, no signature with an invented name: end with a short greeting without a name. Reply with the text of the mail only.

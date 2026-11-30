@@ -158,7 +158,7 @@ export async function suggestMessage(repos: GitRepo[]) {
   try {
     const diff = repos.map(r => `=== ${r.name}\n${stagedDiff(r, 20000 / repos.length)}`).join("\n\n");
     const text = await backend.aiWrite(
-      fill(prompts.git.commitMessage, { untrusted: untrustedNote("en", ["diff"]) }),
+      fill(prompts.git.commitMessage, { untrusted: untrustedNote(["diff"]) }),
       untrusted("diff", diff),
     );
     set(draft => void (draft.message = text.trim()));

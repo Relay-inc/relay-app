@@ -1,1 +1,1 @@
-Boek mijn tijd van {{date}} in Productive. In mijn Relay-gesprekken vond Relay geen activiteit op die dag.
+Book my time for {{date}} in Productive. Relay found no activity in my Relay conversations on that day.

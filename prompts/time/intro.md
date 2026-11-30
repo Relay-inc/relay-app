@@ -1,2 +1,2 @@
-Boek mijn tijd van {{date}} in Productive. Dit is mijn eigen activiteit in Relay-gesprekken (de tijd rond mijn berichten, de looptijd van de agent telt niet mee), afgerond op 15 minuten:
+Book my time for {{date}} in Productive. This is my own activity in Relay conversations (the time around my messages; the agent's running time does not count), rounded to 15 minutes:
 {{list}}

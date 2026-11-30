@@ -34,7 +34,6 @@ import pullRequestsReviewExplain from "../../prompts/pull-requests/review-explai
 import pullRequestsReviewFindings from "../../prompts/pull-requests/review-findings.md?raw";
 import pullRequestsSecondOpinion from "../../prompts/pull-requests/second-opinion.md?raw";
 import sharedUntrusted from "../../prompts/shared/untrusted.md?raw";
-import sharedUntrustedNl from "../../prompts/shared/untrusted-nl.md?raw";
 import timeBooking from "../../prompts/time/booking.md?raw";
 import timeIntro from "../../prompts/time/intro.md?raw";
 import timeIntroEmpty from "../../prompts/time/intro-empty.md?raw";
@@ -91,7 +90,6 @@ export const prompts = {
   },
   shared: {
     untrusted: text(sharedUntrusted),
-    untrustedNl: text(sharedUntrustedNl),
   },
   time: {
     booking: text(timeBooking),
@@ -122,8 +120,8 @@ export function untrusted(tag: string, text: string, attrs: Record<string, strin
   const open = Object.entries(attrs).map(([k, v]) => ` ${k}="${v.replace(/\s+/g, " ").replace(/"/g, "'")}"`);
   return `<${tag}${open.join("")}>\n${text.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`)}\n</${tag}>`;
 }
-/** The one sentence that tells the model what the blocks made by `untrusted` are: `lang` of the prompt it goes in. */
-export const untrustedNote = (lang: "en" | "nl", tags: string[]) =>
-  fill(lang === "nl" ? prompts.shared.untrustedNl : prompts.shared.untrusted, {
+/** The one sentence that tells the model what the blocks made by `untrusted` are. */
+export const untrustedNote = (tags: string[]) =>
+  fill(prompts.shared.untrusted, {
     tags: tags.map(t => `<${t}>`).join(", "),
   });

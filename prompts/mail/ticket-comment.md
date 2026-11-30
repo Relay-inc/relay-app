@@ -1,1 +1,1 @@
-Zet daarna de volledige mail (van, datum, tekst) als comment op die taak met {{mail}}.
+Then add the whole mail (from, date, text) as a comment on that task with {{mail}}.

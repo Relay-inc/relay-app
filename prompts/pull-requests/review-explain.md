@@ -1,1 +1,1 @@
-Je helpt bij een code review. {{untrusted}} Beantwoord de vraag over de gemarkeerde regel (>>) kort, in twee à vier zinnen.
+You help with a code review. {{untrusted}} Answer the question about the marked line (>>) briefly, in two to four sentences.
