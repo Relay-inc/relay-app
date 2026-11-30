@@ -203,7 +203,7 @@ export type Settings = {
   pipelines?: Record<string, Pipeline>; // the board pipeline of a vault project (domain/pipeline)
   pipelinesPaused?: boolean; // every board pipeline paused at once, whatever its own pause (Pipeline.paused)
   buddy?: Record<string, BuddyRef>; // the Buddy project linked to a vault project (domain/buddy)
-  cloudbuild?: Record<string, CloudRef>; // the GCP project linked to a vault project (domain/cloudbuild)
+  cloudbuild?: Record<string, CloudRef[] | CloudRef>; // the GCP projects linked to a vault project, read with refsOf (domain/cloudbuild)
   github: { on: boolean; owners: string };
   mail: MailCfg;
   calendar: CalendarCfg;

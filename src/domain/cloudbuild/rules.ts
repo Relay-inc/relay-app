@@ -6,8 +6,11 @@ import type { Tone } from "../buddy/rules";
 export type CloudRef = { project: string; location: string };
 /** A trigger's last build: when it started and finished (ISO, "" while running), the branch, the short commit, its log. */
 export type Run = { started: string; finished: string; branch: string; commit: string; url: string };
-/** A trigger and its last build; `id` is "" for the builds that came from no trigger (shown as "Manual"). */
-export type Trigger = { id: string; name: string; tone: Tone; run: Run };
+/** A trigger and its last build; `id` is "" for the builds that came from no trigger (shown as "Manual"). `place` is the
+ *  ref it came from ("orchard-prod · europe-west1"), set only when the vault project has several. */
+export type Trigger = { id: string; name: string; tone: Tone; run: Run; place?: string };
+/** What Settings › Projects can offer to link, found in the project's Terraform (src-tauri cloudbuild_detect). */
+export type Detected = CloudRef & { sources: string[] };
 
 /** A build status as a tone: QUEUED, PENDING and WORKING are busy; CANCELLED, EXPIRED and the rest are none. */
 export const toneOf = (status: unknown): Tone =>
@@ -68,3 +71,17 @@ export const refOf = (project: string, location: string): CloudRef | null => {
     ? { project, location: place }
     : null;
 };
+/** A vault project's links as the settings hold them: a list, or one ref from before there could be several. Invalid
+ *  and repeated entries are dropped. */
+export const refsOf = (raw: unknown): CloudRef[] => {
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const out: CloudRef[] = [];
+  for (const r of list as Partial<CloudRef>[]) {
+    const ref = refOf(String(r?.project ?? ""), String(r?.location ?? ""));
+    if (ref && !out.some(o => sameRef(o, ref))) out.push(ref);
+  }
+  return out;
+};
+export const sameRef = (a: CloudRef, b: CloudRef) => a.project === b.project && a.location === b.location;
+/** A ref as one short label: "orchard-prod · europe-west1". */
+export const placeOf = (ref: CloudRef) => `${ref.project} · ${ref.location}`;

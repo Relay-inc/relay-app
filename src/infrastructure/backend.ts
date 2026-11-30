@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Detected } from "../domain/cloudbuild/rules";
 import type { FilingItem, InboxNote } from "../domain/inbox/rules";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -605,6 +606,9 @@ export const githubPrReview = (
 export const githubStatus = () => invoke<string>("github_status");
 /** The Google account gcloud is signed in with (Cloud Build). */
 export const gcloudStatus = () => invoke<string>("gcloud_status");
+/** The GCP projects and locations the project's Terraform points Cloud Build at, with the files they came from. */
+export const cloudbuildDetect = (project: string, extra: string[]) =>
+  invoke<Detected[]>("cloudbuild_detect", { project, extra });
 
 // ---------- the Pages graph and Recent
 export const notesGraph = (folder: string) => invoke<NotesGraph>("notes_graph", { folder });

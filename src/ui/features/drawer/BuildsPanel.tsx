@@ -31,7 +31,7 @@ export function BuildsPanel({ project }: { project: string }) {
   return (
     <div className="flex flex-col gap-0.5 overflow-y-auto -mx-1 px-1">
       {errs.map(err => (
-        <div key={err} className="px-2 py-1.5 text-xs text-late">
+        <div key={err} className="px-2 py-1.5 text-xs text-late whitespace-pre-line">
           {err}
         </div>
       ))}
@@ -39,7 +39,7 @@ export function BuildsPanel({ project }: { project: string }) {
       {loaded && !builds.length && <div className="px-2 py-1.5 text-xs text-secondary">{t("builds.empty")}</div>}
       {builds.map(build => {
         const buddy = build.source === "buddy";
-        const meta = [when(build.at), build.branch, build.by].filter(Boolean).join(" · ");
+        const meta = [build.place, when(build.at), build.branch, build.by].filter(Boolean).join(" · ");
         return (
           <button
             key={build.key}
