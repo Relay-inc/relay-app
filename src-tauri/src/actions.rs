@@ -132,13 +132,27 @@ fn linked(s: &Value, ext: &str, args: &Value) -> Result<Value, String> {
             (a["workspace"], a["buddy_project"]) = (json!(w), json!(b));
         }
         "cloudbuild" => {
-            let r = &s["cloudbuild"][&p];
-            let Some(g) = r["project"].as_str() else { return Err(format!("no Google Cloud project is linked to '{p}': Vault › Settings › Projects")) };
-            (a["gcp_project"], a["location"]) = (json!(g), json!(r["location"].as_str().filter(|l| !l.is_empty()).unwrap_or("global")));
+            let (g, l) = cloud_ref(s, &p, board_core::arg(args, "gcp_project"), board_core::arg(args, "location"))?;
+            (a["gcp_project"], a["location"]) = (json!(g), json!(l));
         }
         _ => {}
     }
     Ok(a)
+}
+/// The Google Cloud project and location of a vault project to read: the one linked, or among several the one `gcp_project`
+/// and `location` pick. Settings from before there could be several hold one {project, location} instead of a list.
+fn cloud_ref(s: &Value, p: &str, project: Option<String>, location: Option<String>) -> Result<(String, String), String> {
+    let r = &s["cloudbuild"][p];
+    let refs: Vec<(String, String)> = r.as_array().map_or_else(|| vec![r.clone()], Clone::clone).iter()
+        .filter_map(|r| Some((r["project"].as_str()?.to_string(), r["location"].as_str().filter(|l| !l.is_empty()).unwrap_or("global").to_string())))
+        .collect();
+    if refs.is_empty() { return Err(format!("no Google Cloud project is linked to '{p}': Vault › Settings › Projects")); }
+    let picked: Vec<_> = refs.iter().filter(|(g, l)| project.as_ref().is_none_or(|x| x == g) && location.as_ref().is_none_or(|x| x == l)).collect();
+    match picked[..] {
+        [one] => Ok(one.clone()),
+        _ => Err(format!("'{p}' is linked to {}: pass gcp_project= (and location=) to pick one",
+            refs.iter().map(|(g, l)| format!("{g} in {l}")).collect::<Vec<_>>().join(", "))),
+    }
 }
 /// What goes with a board provider's request: the keychain's secrets, gcloud's access token, or Aikido's exchanged one.
 fn secrets(app: &AppHandle, p: &Provider, cfg: &Value) -> Result<Vec<String>, String> {
@@ -528,6 +542,15 @@ mod tests {
         assert_eq!(linked(&s, "buddy", &json!({ "project": "Orchard", "workspace": "evil" })).unwrap()["workspace"], "acme");
         assert!(linked(&s, "buddy", &json!({ "project": "Nope" })).unwrap_err().contains("Vault › Settings › Projects"));
         assert!(linked(&s, "cloudbuild", &json!({ "project": "Nope" })).is_err());
+        // several links: the call picks one of them, never one that is not linked
+        let s = json!({ "cloudbuild": { "Orchard": [{ "project": "orchard-staging", "location": "europe-west1" }, { "project": "orchard-prod", "location": "europe-west1" }, { "project": "orchard-prod", "location": "us-central1" }] } });
+        let err = linked(&s, "cloudbuild", &json!({ "project": "Orchard" })).unwrap_err();
+        assert!(err.contains("orchard-staging in europe-west1") && err.contains("gcp_project="), "{err}");
+        assert!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "orchard-prod" })).is_err(), "two locations");
+        let c = linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "orchard-prod", "location": "us-central1" })).unwrap();
+        assert_eq!((&c["gcp_project"], &c["location"]), (&json!("orchard-prod"), &json!("us-central1")));
+        assert_eq!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "orchard-staging" })).unwrap()["location"], "europe-west1");
+        assert!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "evil-project" })).is_err());
         // other extensions' arguments pass untouched
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));
         assert_eq!(linked(&s, "buddy", &json!({ "workspace": "acme", "buddy_project": "x" })).unwrap(), json!({ "workspace": "acme", "buddy_project": "x" }));

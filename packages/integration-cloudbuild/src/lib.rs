@@ -3,6 +3,8 @@
 //! over: whatever the login may do, the allowlist below lets through GET on the project list (for the picker) and on a
 //! project's builds, nothing else. Not a board: the webview side is src/application/cloudbuild, not a package.
 
+pub mod detect;
+
 use board_core::{arg_ok, read, t, Action, Provider, Req, Text};
 use serde_json::{json, Value};
 
@@ -65,7 +67,9 @@ fn latest(v: &Value) -> Value {
 
 const ACTIONS: &[Action] = &[
     read("builds", "The last build of each trigger of a vault project's Google Cloud project, among its 50 newest builds: trigger, status, branch, commit, started, finished, log link.",
-        &[("project", "vault project name, linked to a Google Cloud project in Settings")],
+        &[("project", "vault project name, linked to one or more Google Cloud projects in Settings"),
+          ("gcp_project?", "which linked Google Cloud project, when the vault project has several"),
+          ("location?", "which of its linked locations, when it has several")],
         |c, a| {
             let path = format!("/v1/projects/{}/locations/{}/builds?pageSize=50", arg_ok(a, "gcp_project", project)?, arg_ok(a, "location", location)?);
             (PROVIDER.url)(c, "GET", &path, &None).map(|url| Req { method: "GET", url, body: None }).ok_or_else(|| "Cloud Build: that read is not on the allowlist".to_string())
@@ -136,6 +140,7 @@ mod tests {
         assert!(!ACTIONS[0].write && ACTIONS[0].default == board_core::Policy::Auto);
         // the vault project name is the one argument the agent gives; the rest comes from the settings
         assert!(board_core::check_args(ACTIONS[0].args, &json!({ "project": "Orchard" })).is_ok());
+        assert!(board_core::check_args(ACTIONS[0].args, &json!({ "project": "Orchard", "gcp_project": "orchard-web", "location": "global" })).is_ok());
         assert!(board_core::check_args(ACTIONS[0].args, &json!({ "gcp_project": "orchard-web" })).is_err());
         assert!(board_core::check_args(ACTIONS[0].args, &json!({})).is_err());
         let url = run(json!({ "gcp_project": "orchard-web", "location": "europe-west1" })).unwrap();

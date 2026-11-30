@@ -1496,13 +1496,23 @@ const VIEWS = {
   "settings-integration-cloudbuild": () => integration("Cloud Build", { fixture: "cloudbuild" }),
   "settings-project-cloudbuild": async () => {
     await projectTab("General", { fixture: "cloudbuild" });
-    const field = page.getByRole("combobox", { name: "Cloud Build", exact: true }).first();
-    await field.scrollIntoViewIfNeeded();
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "northwind-web"),
-    );
-    await field.scrollIntoViewIfNeeded();
+    await waitText("northwind-web · global");
+    await page.getByText("northwind-web · global").first().scrollIntoViewIfNeeded();
     await settle(page);
+  },
+  // several GCP projects linked to one vault project, and what its Terraform points at that is not linked yet (PR cloudbuild-detect)
+  "settings-project-cloudbuild-multi": async () => {
+    await projectTab("General", { fixture: "cloudbuild-multi" });
+    await waitText("Found in Terraform");
+    await page.getByText("Found in Terraform").first().scrollIntoViewIfNeeded();
+    await settle(page);
+  },
+  // the Builds tab with triggers from two linked GCP projects, each with its place (PR cloudbuild-detect)
+  "cloudbuild-multi": async () => {
+    await open(page, server.url, { fixture: "cloudbuild-multi", sel: keys.switchTo });
+    await tab("Builds");
+    await waitText("Deploy API");
+    await waitText("Deploy production");
   },
   "board-list": async () => {
     await VIEWS.board();
