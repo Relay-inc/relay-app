@@ -1911,9 +1911,18 @@ export default {
   "gh.recheck": "Vérifier à nouveau",
   "int.gDocs": "Documents",
   "nt.help":
-    "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec seulement <i>Lire le contenu</i>, et copie son jeton ici. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
-  "nt.projectHelp": "Les agents la lisent avec relay notion.read project=…",
+    "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
+  "nt.projectHelp":
+    "La clôture y publie les résumés des réunions du projet ; les agents la lisent avec relay notion.read project=…",
   "nt.database": "{title} (base de données)",
+  "nt.publish": "Publier dans Notion",
+  "nt.publishing": "Publication…",
+  "nt.publishTo": "Une nouvelle page avec ce résumé dans {title} dans Notion",
+  "nt.open": "Ouvrir dans Notion",
+  "nt.published": "Publié dans {title} dans Notion",
+  "nt.noSummary": "La note n'a pas encore de résumé à publier.",
+  "nt.noTitle": "La base de données Notion {title} n'a pas de propriété titre.",
+  "nt.noUrl": "Notion a créé la page mais n'a pas donné de lien.",
   "nt.connected": "Connecté, {count} pages partagées avec Relay",
   "nt.nothingShared":
     "Connecté, mais rien n'est encore partagé avec Relay : dans Notion, ••• › Connexions sur une page ou un espace d'équipe.",

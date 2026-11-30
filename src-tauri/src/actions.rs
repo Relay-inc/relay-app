@@ -139,8 +139,8 @@ fn linked(s: &Value, ext: &str, args: &Value) -> Result<Value, String> {
         "notion" => {
             let r = &s["notion"][&p];
             let Some(id) = r["id"].as_str() else { return Err(format!("no Notion page is linked to '{p}': Vault › Settings › Projects")) };
-            if r["kind"] == "data_source" { return Err(format!("'{p}' is linked to the Notion database '{}': find its pages with notion.search", r["title"].as_str().unwrap_or(""))); }
-            a["page"] = json!(id);
+            // a database is no page: notion.publish makes a row in it, notion.read refuses it
+            a[if r["kind"] == "data_source" { "data_source" } else { "page" }] = json!(id);
         }
         _ => {}
     }
@@ -560,7 +560,7 @@ mod tests {
         assert!(linked(&s, "cloudbuild", &json!({ "project": "Orchard", "gcp_project": "evil-project" })).is_err());
         let n = json!({ "notion": { "Orchard": { "id": "0b1d2e3f4a5b6c7d8e9f001122334450", "kind": "page", "title": "Orchard" }, "Beacon": { "id": "0b1d2e3f4a5b6c7d8e9f001122334451", "kind": "data_source", "title": "Meetings" } } });
         assert_eq!(linked(&n, "notion", &json!({ "project": "Orchard", "page": "evil" })).unwrap()["page"], "0b1d2e3f4a5b6c7d8e9f001122334450");
-        assert!(linked(&n, "notion", &json!({ "project": "Beacon" })).unwrap_err().contains("notion.search"));
+        assert_eq!(linked(&n, "notion", &json!({ "project": "Beacon" })).unwrap()["data_source"], "0b1d2e3f4a5b6c7d8e9f001122334451");
         assert!(linked(&n, "notion", &json!({ "project": "Nope" })).unwrap_err().contains("Vault › Settings › Projects"));
         // other extensions' arguments pass untouched
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));

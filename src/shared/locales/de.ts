@@ -1906,9 +1906,18 @@ export default {
   "gh.recheck": "Erneut prüfen",
   "int.gDocs": "Dokumente",
   "nt.help":
-    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, nur mit <i>Inhalte lesen</i>, und kopiert ihr Token hierher. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
-  "nt.projectHelp": "Agents lesen sie mit relay notion.read project=…",
+    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, mit <i>Inhalte lesen</i> und <i>Inhalte einfügen</i> (um Meetings zu veröffentlichen), und kopiert ihr Token hierher. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
+  "nt.projectHelp":
+    "Der Abschluss veröffentlicht dort die Zusammenfassungen der Meetings des Projekts; Agents lesen sie mit relay notion.read project=…",
   "nt.database": "{title} (Datenbank)",
+  "nt.publish": "In Notion veröffentlichen",
+  "nt.publishing": "Wird veröffentlicht…",
+  "nt.publishTo": "Eine neue Seite mit dieser Zusammenfassung in {title} in Notion",
+  "nt.open": "In Notion öffnen",
+  "nt.published": "In {title} in Notion veröffentlicht",
+  "nt.noSummary": "Die Notiz hat noch keine Zusammenfassung zum Veröffentlichen.",
+  "nt.noTitle": "Die Notion-Datenbank {title} hat keine Titeleigenschaft.",
+  "nt.noUrl": "Notion hat die Seite erstellt, aber keinen Link dazu gegeben.",
   "nt.connected": "Verbunden, {count} Seiten mit Relay geteilt",
   "nt.nothingShared":
     "Verbunden, aber mit Relay ist noch nichts geteilt: in Notion ••• › Verbindungen auf einer Seite oder in einem Teamspace.",

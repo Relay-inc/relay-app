@@ -1893,9 +1893,18 @@ export default {
   "gh.recheck": "Opnieuw nakijken",
   "int.gDocs": "Documenten",
   "nt.help":
-    "Zoekt en leest de Notion-pagina's die met Relay gedeeld zijn, voor jou in Instellingen en voor agents via <code>relay notion.search</code> en <code>relay notion.read</code>. In Notion maakt een eigenaar van de workspace een interne integratie op <code>notion.so/my-integrations</code>, met enkel <i>Inhoud lezen</i>, en kopieert het token naar hier. Deel daarna elke pagina of teamspace die Relay mag lezen: ••• › Verbindingen › de integratie.",
-  "nt.projectHelp": "Agents lezen ze met relay notion.read project=…",
+    "Zoekt en leest de Notion-pagina's die met Relay gedeeld zijn, voor jou in Instellingen en voor agents via <code>relay notion.search</code> en <code>relay notion.read</code>. In Notion maakt een eigenaar van de workspace een interne integratie op <code>notion.so/my-integrations</code>, met <i>Inhoud lezen</i> en <i>Inhoud invoegen</i> (om meetings te publiceren), en kopieert het token naar hier. Deel daarna elke pagina of teamspace die Relay mag lezen: ••• › Verbindingen › de integratie.",
+  "nt.projectHelp":
+    "Afronden publiceert de samenvattingen van de meetings van het project daar; agents lezen ze met relay notion.read project=…",
   "nt.database": "{title} (database)",
+  "nt.publish": "Publiceren in Notion",
+  "nt.publishing": "Publiceren…",
+  "nt.publishTo": "Een nieuwe pagina met deze samenvatting in {title} in Notion",
+  "nt.open": "Openen in Notion",
+  "nt.published": "Gepubliceerd in {title} in Notion",
+  "nt.noSummary": "De notitie heeft nog geen samenvatting om te publiceren.",
+  "nt.noTitle": "De Notion-database {title} heeft geen titeleigenschap.",
+  "nt.noUrl": "Notion maakte de pagina maar gaf er geen link naar.",
   "nt.connected": "Verbonden, {count} pagina's gedeeld met Relay",
   "nt.nothingShared":
     "Verbonden, maar er is nog niets met Relay gedeeld: in Notion, ••• › Verbindingen op een pagina of teamspace.",

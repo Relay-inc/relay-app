@@ -21,6 +21,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   `relay notion.search` and `relay notion.read` (#609).
 - **A project's Notion page**: link a vault project to a Notion page or database under Settings › Projects, and
   agents read that page with `relay notion.read project=<project>` (#610).
+- **Publish a meeting to Notion**: once a wrap-up is accepted, a meeting whose project is linked to a Notion page or
+  database gets *Publish to Notion*: the summary with its next steps becomes a new page there, and the button then
+  opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
+  *Insert content* capability too (#612).
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did

@@ -179,7 +179,9 @@ const meetingLive = async fixture => {
 // section, then Wrap-up: the draft is written by the mock's ai_write in `mode`
 const meetingWrapup = async (fixture, mode) => {
   await open(page, server.url, { fixture });
-  await waitText("Sprint review Northwind Portal");
+  // Today shows it as a block in the day strip, named only by its aria-label
+  const review = page.getByLabel("Sprint review Northwind Portal", { exact: true }).first();
+  await review.waitFor();
   await page.evaluate(mode => {
     const id = `review@${new Date(window.__harness.now + 4 * 60000).toISOString()}`;
     window.__harness.wrapupMode(mode);
@@ -211,7 +213,7 @@ const meetingWrapup = async (fixture, mode) => {
       ].join("\n"),
     );
   }, mode);
-  await click("Sprint review Northwind Portal");
+  await review.click();
   await waitText("Wrap-up");
   await click("Wrap-up");
   await click("Write the summary");
@@ -4117,6 +4119,19 @@ const VIEWS = {
     await page.getByRole("button", { name: "Add to Northwind Portal note" }).first().click();
     await waitText("Added ✓");
     await page.mouse.move(900, 600);
+    await settle(page);
+  },
+  // the accepted wrap-up of a project linked to a Notion page: Publish to Notion, then Open in Notion (PR notion publish)
+  "meeting-wrapup-notion": async () => {
+    await meetingWrapup("calendar-notion", "ok");
+    await click("Accept");
+    await waitText("Saved to note ✓");
+    await waitText("Publish to Notion");
+    await page.mouse.move(900, 600);
+    await settle(page);
+    await page.screenshot({ path: `${dir}/meeting-wrapup-notion-before.png` });
+    await click("Publish to Notion");
+    await waitText("Open in Notion");
     await settle(page);
   },
   "meeting-wrapup-saved-dark": async () => {

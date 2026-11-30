@@ -1,13 +1,13 @@
 # integration-notion
 
-Notion, read-only for now. Not a board: there is no webview package, the settings' side is
+Notion: search and read, and one write, a new page. Not a board: there is no webview package, the settings' side is
 `src/application/settings/notion.ts`. It searches and reads the pages a Notion workspace shared with Relay's internal
 integration, for the user in Settings and for agents through `relay notion.*`.
 
 ## Setup
 
-1. In Notion, a workspace owner creates an internal integration at `notion.so/my-integrations` with only the
-   *Read content* capability, and copies its token.
+1. In Notion, a workspace owner creates an internal integration at `notion.so/my-integrations` with the *Read content*
+   and *Insert content* capabilities (insert only to publish meetings), and copies its token.
 2. In Vault › Settings… › Integrations › Notion, paste the token and Save (runs one search: "Connected, N pages
    shared with Relay").
 3. In Notion, share each page or teamspace Relay may read: ••• › Connections › the integration. Relay sees nothing else.
@@ -22,16 +22,28 @@ Only these, to `https://api.notion.com`:
 - `POST /v1/search` with a JSON body
 - `GET /v1/pages/<id>`
 - `GET /v1/pages/<id>/markdown?markdown_version=v2`
+- `GET /v1/data_sources/<id>` (a database's schema, for its title property)
+- `POST /v1/pages` whose `parent` is exactly `{ page_id }` or `{ data_source_id }`
 
-where `<id>` is 32 hex digits, with or without a UUID's dashes. Anything else, including every write, is refused before
-it leaves the app.
+where `<id>` is 32 hex digits, with or without a UUID's dashes. Anything else is refused before it leaves the app:
+nothing in Notion is changed, moved or deleted through Relay, it only adds pages.
 
 ## Agent actions
 
-Read-only, `auto`, listed in `relay help` while Notion is on and a token is stored.
+Listed in `relay help` while Notion is on and a token is stored. The reads are `auto`, `publish` asks first.
 
 - `relay notion.search query=<words> [limit=1..50]`: pages and data sources by title, most recently edited first:
   `id`, `kind` (`page` or `data_source`), `title`, `url`, `edited`.
 - `relay notion.read page=<id or link>` or `project=<vault project>` (the page linked in Settings › Projects, settings.json
   `notion.<vault project>` = `{ id, kind, title }`; a project linked to a database answers to use `notion.search`): the page as Notion-flavored markdown, with `truncated` and
   `unknown_block_ids` (read those ids the same way). A link as "Copy link" gives it works too.
+- `relay notion.publish title=<title> markdown=<content> project=<vault project>` (or `page=<parent id or link>`):
+  a new page under the linked page, or a row in the linked database (its title property read from the schema first).
+  Answers `id` and `url`.
+
+## Publishing a meeting
+
+Once a meeting's wrap-up is accepted and its project is linked to a Notion page or database, Wrap-up shows *Publish to
+Notion* (`src/application/calendar/notion.ts`): the note's `## Summary` (with its Next Steps) becomes a new page titled
+like the note, and the page's link goes into the note's frontmatter as `notion:`, after which the button opens it.
+Publishing again makes a new page; an existing one is never updated.

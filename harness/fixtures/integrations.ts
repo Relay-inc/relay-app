@@ -1664,5 +1664,12 @@ export function notion(method: string, path: string): unknown {
       truncated: false,
       unknown_block_ids: [],
     };
+  // a new page: Notion answers with the page and its link
+  if (method === "POST" && path === "/v1/pages")
+    return {
+      object: "page",
+      id: "0b1d2e3f4a5b6c7d8e9f00112233446a",
+      url: "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f00112233446a",
+    };
   throw new Error(`Notion: ${method} ${path} is not in the harness`);
 }

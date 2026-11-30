@@ -174,8 +174,9 @@ if (cloudOn)
         : { project: "northwind-web", location: "global" },
     },
   };
-// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion)
-const notionOn = fixture === "notion";
+// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion);
+// calendar-notion: the same with the calendar fixture, for publishing a wrap-up
+const notionOn = fixture === "notion" || fixture === "calendar-notion";
 if (notionOn)
   settings = {
     ...settings,
@@ -1949,7 +1950,7 @@ function handle(cmd: string, a: Args): unknown {
     // one Claude call without tools (src-tauri ai_write): findings, quick replies, an answer on a line, or a draft
     case "ai_write":
       // a meeting's wrap-up (prompts/meetings/wrapup.md): the draft as JSON, or never, or failing (__harness.wrapupMode)
-      if (/verslag van een meeting/.test(a.system)) {
+      if (/record of a meeting|verslag van een meeting/.test(a.system)) {
         if (wrapupMode === "slow") return new Promise(() => {});
         if (wrapupMode === "fail") return Promise.reject("claude exited with code 1");
         return JSON.stringify({
@@ -1968,7 +1969,7 @@ function handle(cmd: string, a: Args): unknown {
         });
       }
       // the follow-up mail after a meeting (prompts/meetings/followup.md)
-      if (/opvolgmail na een meeting/.test(a.system)) {
+      if (/follow-up mail after a meeting|opvolgmail na een meeting/.test(a.system)) {
         if (followupMode === "slow") return new Promise(() => {});
         if (followupMode === "fail") return Promise.reject("claude exited with code 1");
         return JSON.stringify({
