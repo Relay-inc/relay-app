@@ -56,7 +56,14 @@ test("the last run, or null", () => {
         },
       ],
     }),
-    { id: 7, started: "2026-01-02T10:00:00Z", finished: "", branch: "main", by: "Ada", url: "https://eu.buddy.works/a" },
+    {
+      id: 7,
+      started: "2026-01-02T10:00:00Z",
+      finished: "",
+      branch: "main",
+      by: "Ada",
+      url: "https://eu.buddy.works/a",
+    },
   );
 });
 
@@ -72,11 +79,23 @@ test("projects as picker options and back", () => {
 test("an execution's actions become plain-text steps", () => {
   const steps = stepsOf({
     action_executions: [
-      { status: "SUCCESSFUL", start_date: "2026-01-02T10:00:00Z", finish_date: "2026-01-02T10:00:04Z", action: { name: "Git checkout", type: "CLONE" } },
+      {
+        status: "SUCCESSFUL",
+        start_date: "2026-01-02T10:00:00Z",
+        finish_date: "2026-01-02T10:00:04Z",
+        action: { name: "Git checkout", type: "CLONE" },
+      },
       { status: "INPROGRESS", start_date: "2026-01-02T10:00:04Z", action: { name: "PHPUnit" } },
       { status: "ENQUEUED", action: { name: "Deploy" } },
     ],
   });
-  assert.deepEqual(steps.map(s => [s.name, s.state, s.mono]), [["Git checkout", "done", false], ["PHPUnit", "running", false], ["Deploy", "pending", false]]);
+  assert.deepEqual(
+    steps.map(s => [s.name, s.state, s.mono]),
+    [
+      ["Git checkout", "done", false],
+      ["PHPUnit", "running", false],
+      ["Deploy", "pending", false],
+    ],
+  );
   assert.deepEqual(stepsOf(null), []);
 });
