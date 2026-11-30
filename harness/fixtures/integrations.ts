@@ -923,6 +923,7 @@ export const mcpServers = () => [
   },
   { name: "notion", status: "pending", error: null, connector: false },
   { name: "plugin:acme-tools:acme-tools", status: "connected", error: null, connector: false },
+  { name: "plugin:orchard-docs:orchard-docs", status: "needs-auth", error: null, connector: false },
   { name: "scratch", status: "disabled", error: null, connector: false },
   { name: "claude.ai Calendar", status: "connected", error: null, connector: true },
   { name: "claude.ai Tracker", status: "needs-auth", error: null, connector: true },

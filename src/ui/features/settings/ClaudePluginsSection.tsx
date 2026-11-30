@@ -7,15 +7,19 @@ import {
   type PluginScope,
 } from "../../../domain/agents/plugins";
 import { loadPlugins, runPlugin, usePluginsStore } from "../../../application/settings/claude-plugins";
+import { mcpAction, pluginServers, type McpServer } from "../../../domain/agents/mcp";
+import { loadMcp, runMcp, useMcpStore } from "../../../application/settings/mcp";
 import { Select } from "../../components/Select";
 import { useT } from "../../hooks/useT";
 import { buttonClass, EMPTY_LIST, ERROR_MESSAGE, FIELD_BASE, PILL, SELECT, STATUS_TEXT } from "./blocks";
 import { Section } from "./Section";
+import { StatusLine } from "./StatusLine";
 import { Switch } from "./Switch";
 
 const ROW = "grid gap-1 px-3.5 py-3 [&+&]:border-t [&+&]:border-s-border";
 const LINE = "flex min-w-0 items-center gap-3";
 const SHOWN = 30;
+const LEVEL = { connected: "ok", failed: "bad", "needs-auth": "warn", pending: "off", disabled: "off" } as const;
 
 const spinner = (text: string) => (
   <span className={`${STATUS_TEXT} px-3.5 py-3`}>
@@ -32,6 +36,9 @@ export function ClaudePluginsSection() {
   const lists = usePluginsStore(s => s.lists);
   const busy = usePluginsStore(s => s.busy);
   const error = usePluginsStore(s => s.error);
+  const mcp = useMcpStore(s => s.plugin);
+  const mcpBusy = useMcpStore(s => s.busy);
+  const mcpError = useMcpStore(s => s.error);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<PluginScope>("user");
   const [source, setSource] = useState("");
@@ -39,7 +46,36 @@ export function ClaudePluginsSection() {
   const [sure, setSure] = useState("");
   useEffect(() => {
     void loadPlugins();
+    void loadMcp(true);
   }, []);
+
+  // a plugin's MCP server: its state and the one action that fits, under the plugin's row
+  const mcpLine = (plugin: InstalledPlugin, server: McpServer, several: boolean) => {
+    const action = mcpAction(server);
+    const label = server.name.replace(/^plugin:[^:]*:/, "");
+    const text = server.error ?? (mcpError?.name === server.name ? mcpError.text : null);
+    return (
+      <div key={server.name} className={`${LINE} text-xs`}>
+        {(several || label !== plugin.name) && <span className="flex-none font-mono text-s-muted">{label}</span>}
+        <StatusLine level={LEVEL[server.status]}>{t(`mcp.state.${server.status}`)}</StatusLine>
+        {text && (
+          <span className={`truncate ${mcpError?.name === server.name ? "text-s-err" : "text-s-faint"}`} title={text}>
+            {text}
+          </span>
+        )}
+        <span className="flex-1"></span>
+        {action && (
+          <button
+            className={buttonClass("plain")}
+            disabled={!!mcpBusy}
+            onClick={() => void runMcp(action, server.name)}
+          >
+            {mcpBusy?.name === server.name && action === "signin" ? t("mcp.waiting") : t(`mcp.${action}`)}
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const fail = (row: string, install = false) =>
     error?.row === row && (
@@ -113,6 +149,10 @@ export function ClaudePluginsSection() {
             {plugin.description}
           </span>
         )}
+        {(() => {
+          const own = plugin.enabled ? pluginServers(mcp, plugin.id) : [];
+          return own.map(server => mcpLine(plugin, server, own.length > 1));
+        })()}
         {fail(plugin.id, true)}
       </div>
     );

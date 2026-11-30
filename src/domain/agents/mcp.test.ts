@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mcpAction, mcpOp, ownServers, type McpServer } from "./mcp.ts";
+import { mcpAction, mcpOp, ownServers, pluginServers, type McpServer } from "./mcp.ts";
 
 const server = (status: McpServer["status"], connector = false): McpServer => ({
   name: "acme-docs",
@@ -30,4 +30,13 @@ test("a plugin's server stays off the list Claude Code runs on its own", () => {
     s => s.name,
   );
   assert.deepEqual(names, ["acme-docs"]);
+});
+
+test("a plugin's servers are the ones named after it", () => {
+  const named = (name: string) => ({ ...server("connected"), name });
+  const all = [named("acme-docs"), named("plugin:acme-tools:acme-tools"), named("plugin:acme-tools-extra:x")];
+  assert.deepEqual(
+    pluginServers(all, "acme-tools@acme-marketplace").map(s => s.name),
+    ["plugin:acme-tools:acme-tools"],
+  );
 });

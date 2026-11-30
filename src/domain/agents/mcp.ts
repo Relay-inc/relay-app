@@ -35,3 +35,7 @@ export const mcpOp = (action: McpAction, server: string): McpOp =>
   action === "on" || action === "off"
     ? { op: "toggle", server, on: action === "on" }
     : { op: action === "connect" ? "signin" : action, server };
+
+/** The servers of one plugin (`plugin:<name>:<server>`); `plugin` is its id, `name@marketplace`, or its name. */
+export const pluginServers = (servers: McpServer[], plugin: string) =>
+  servers.filter(server => server.name.startsWith(`plugin:${plugin.split("@")[0]}:`));

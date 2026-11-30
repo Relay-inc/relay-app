@@ -1589,12 +1589,14 @@ const VIEWS = {
     await intoView("northwind:deploy-check");
   },
   // Settings › Agents › Claude Code › Plugins: installed (one off, one project, one managed), the catalogue to install
-  // from with its filter and scope, the marketplaces and the add field (PR claude-plugins)
+  // from with its filter and scope, the marketplaces and the add field (PR claude-plugins); acme-tools shows its MCP
+  // server connected, orchard-docs one that needs a sign-in (PR plugin-mcp-status)
   "settings-claude-plugins": async () => {
     await settingsPage("Agents");
     await pickAgent("Claude Code", "Plugins");
     await page.setViewportSize({ width: 1280, height: 1400 });
     await waitText("acme-tools");
+    await waitText("Sign in");
     await settle(page);
   },
   "settings-claude-plugins-dark": async () => {
@@ -1602,6 +1604,7 @@ const VIEWS = {
     await pickAgent("Claude Code", "Plugins");
     await page.setViewportSize({ width: 1280, height: 1400 });
     await waitText("acme-tools");
+    await waitText("Sign in");
     await settle(page);
   },
   // the catalogue filtered, an install that asks for options refused with the CLI's sentence and the terminal hint, and
