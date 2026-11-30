@@ -1,3 +1,4 @@
+import { schemaOf, type FieldPick, type MeetingFields, type MeetingsTarget } from "../../domain/notion/meetings";
 import { refsOf, workspacesOf, type NotionRef, type NotionWorkspace } from "../../domain/notion/rules";
 import type { Message, Settings } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
@@ -13,11 +14,32 @@ import { commit, save } from "./window";
 const current = () => useSettingsStore.getState().settings;
 /** The connected workspaces, in the order they were added. */
 export const notionWorkspaces = (settings: Settings = current()) => workspacesOf(settings.integrations.notion);
-const withWorkspaces = (settings: Settings, workspaces: NotionWorkspace[]): Settings => ({
+// lists and objects in an integration's config (workspaces, meetings): the Rust side reads them, IntegrationConfig
+// only types scalars
+const withNotion = (settings: Settings, patch: Record<string, unknown>): Settings => ({
   ...settings,
-  // a list in an integration's config: the Rust side reads it, IntegrationConfig only types scalars
-  integrations: { ...settings.integrations, notion: { on: workspaces.length > 0, workspaces } as never },
+  integrations: { ...settings.integrations, notion: { ...settings.integrations.notion, ...patch } as never },
 });
+const withWorkspaces = (settings: Settings, workspaces: NotionWorkspace[]) =>
+  withNotion(settings, { on: workspaces.length > 0, workspaces });
+/** Where every meeting goes ("Meetings go to"), null when each goes under its project's page. */
+export const meetingsTargetOf = (settings: Settings = current()) =>
+  ((settings.integrations.notion as { meetings?: MeetingsTarget } | undefined)?.meetings ??
+    null) as MeetingsTarget | null;
+/** Set where every meeting goes, or null; picking another target starts its fields from automatic again. */
+export const setMeetingsTarget = (ref: NotionRef | null) => save(withNotion(current(), { meetings: ref ?? undefined }));
+/** One field of the meetings database picked by hand (a property name, null to leave it empty), or automatic again. */
+export function setMeetingField(field: keyof MeetingFields, pick: FieldPick) {
+  const target = meetingsTargetOf();
+  if (!target) return;
+  const fields = { ...target.fields };
+  if (pick === undefined) delete fields[field];
+  else fields[field] = pick;
+  return save(withNotion(current(), { meetings: { ...target, fields } }));
+}
+/** A database's properties, read with its workspace's token. */
+export const notionSchema = async (ref: NotionRef) =>
+  schemaOf(await backend.integrationCall("notion", "GET", `/v1/data_sources/${ref.id}`, null, ref.workspace));
 const tokensChanged = (has: boolean) =>
   useSettingsStore.setState(draft => {
     draft.integrations.tokens.notion = has;

@@ -1903,6 +1903,22 @@ export default {
   "nt.addAnother": "Ajouter un autre espace de travail",
   "nt.first": "Utilisé quand un agent ne nomme aucun espace",
   "nt.removeWs": "Retirer {name}",
+  "nt.meetings": "Réunions",
+  "nt.meetingsHelp":
+    "Où la clôture publie le résumé d'une réunion. Un projet lié à sa propre base de données continue de l'utiliser.",
+  "nt.meetingsTo": "Les réunions vont dans",
+  "nt.underProject": "Sous la page Notion de chaque projet",
+  "nt.f.date": "Date",
+  "nt.f.relation": "Projet",
+  "nt.f.attendees": "Participants",
+  "nt.f.dateHelp": "Reçoit le début et la fin de la réunion.",
+  "nt.f.relationHelp":
+    "Reçoit la page Notion du projet, si elle est dans la base de données vers laquelle pointe cette relation.",
+  "nt.f.attendeesHelp": "Reçoit les noms des participants.",
+  "nt.f.auto": "Automatique · {name}",
+  "nt.f.autoRelation": "Automatique · selon le projet",
+  "nt.f.nothing": "rien",
+  "nt.f.leaveEmpty": "Laisser vide",
   "nt.help":
     "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici ; pour un autre espace, ajoutez le jeton de sa propre intégration. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
   "nt.projectHelp":

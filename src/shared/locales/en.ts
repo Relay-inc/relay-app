@@ -1869,6 +1869,21 @@ const en = {
   "nt.addAnother": "Add another workspace",
   "nt.first": "Used when an agent names no workspace",
   "nt.removeWs": "Remove {name}",
+  "nt.meetings": "Meetings",
+  "nt.meetingsHelp":
+    "Where Wrap-up publishes a meeting's summary. A project linked to a database of its own keeps using that one.",
+  "nt.meetingsTo": "Meetings go to",
+  "nt.underProject": "Under each project's Notion page",
+  "nt.f.date": "Date",
+  "nt.f.relation": "Project",
+  "nt.f.attendees": "Attendees",
+  "nt.f.dateHelp": "Gets the meeting's start and end.",
+  "nt.f.relationHelp": "Gets the project's Notion page, when it is in the database this relation points to.",
+  "nt.f.attendeesHelp": "Gets the attendees' names.",
+  "nt.f.auto": "Automatic · {name}",
+  "nt.f.autoRelation": "Automatic · matches the project",
+  "nt.f.nothing": "nothing",
+  "nt.f.leaveEmpty": "Leave empty",
   "nt.help":
     "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here; for another workspace, add its own integration's token. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
   "nt.projectHelp":

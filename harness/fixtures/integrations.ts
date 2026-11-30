@@ -1583,6 +1583,12 @@ export function aikido(path: string, failWeb = false): unknown {
 }
 
 // ---------- Notion (fixture "notion"): two workspaces connected, four fictional pages shared with each integration
+export const NOTION_MEETINGS = {
+  id: "0b1d2e3f4a5b6c7d8e9f001122334451",
+  kind: "data_source",
+  title: "Meetings",
+  workspace: "0b1d2e3f4a5b6c7d8e9f0011223344aa",
+};
 export const NOTION_WORKSPACES = [
   { id: "0b1d2e3f4a5b6c7d8e9f0011223344aa", name: "Northwind Studio" },
   { id: "0b1d2e3f4a5b6c7d8e9f0011223344bb", name: "Acme Bikes" },
@@ -1610,6 +1616,23 @@ export function notion(method: string, path: string): unknown {
       truncated: false,
       unknown_block_ids: [],
     };
+  // the Meetings database's schema: a date, a relation to the Clients database, attendees as text
+  if (path.startsWith("/v1/data_sources/"))
+    return {
+      object: "data_source",
+      title: [{ plain_text: "Meetings" }],
+      properties: {
+        Name: { type: "title" },
+        When: { type: "date" },
+        Client: { type: "relation", relation: { data_source_id: "0b1d2e3f-4a5b-6c7d-8e9f-001122334459" } },
+        Attendees: { type: "rich_text" },
+        Notes: { type: "rich_text" },
+        Status: { type: "select" },
+      },
+    };
+  // a project's page sits in the Clients database
+  if (method === "GET" && path.startsWith("/v1/pages/"))
+    return { object: "page", parent: { type: "data_source_id", data_source_id: "0b1d2e3f4a5b6c7d8e9f001122334459" } };
   // a new page: Notion answers with the page and its link
   if (method === "POST" && path === "/v1/pages")
     return {

@@ -41,12 +41,14 @@ export function refsOf(answer: unknown, workspace?: string): NotionRef[] {
 }
 
 /** The body of a new page under `parent`, as packages/integration-notion's `new_page`: under a page its title is the
- *  `title` property, in a database (data source) it is the one `titleKey` names. Content as Notion-flavored markdown. */
-export function newPage(parent: NotionRef, titleKey: string, title: string, markdown: string) {
+ *  `title` property, in a database (data source) it is the one `titleKey` names, next to `extra` (a row's other fields).
+ *  Content as Notion-flavored markdown. */
+export function newPage(parent: NotionRef, titleKey: string, title: string, markdown: string, extra = {}) {
   const key = parent.kind === "page" ? "page_id" : "data_source_id";
   return {
     parent: { [key]: parent.id },
     properties: {
+      ...(parent.kind === "page" ? {} : extra),
       [parent.kind === "page" ? "title" : titleKey]: {
         title: [{ text: { content: [...title].slice(0, 2000).join("") } }],
       },
