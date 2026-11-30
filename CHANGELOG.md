@@ -18,6 +18,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for
   the vault: Relay's own background Claude jobs are no longer listed as terminal sessions (#605).
+### Added
+
+- Cloud Build: a vault project links several GCP projects and locations (staging and production, other regions), and
+  Settings › Projects offers the ones its Terraform points at (the `google` provider's project, each
+  `google_cloudbuild_trigger`'s location, every `*.tfvars` as an environment), only those the gcloud login sees. The
+  Builds tab shows each trigger with its project and location; `relay cloudbuild.builds` takes `gcp_project=` and
+  `location=` to pick one.
 
 ## [0.0.75] - 2026-11-30
 

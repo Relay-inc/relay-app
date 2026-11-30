@@ -44,7 +44,7 @@ export function ProjectButtons({
   const tabs = useProjectTabs(project);
   const drawer = useNavigationStore(s => s.drawer);
   const lastTab = useNavigationStore(s => s.lastTab);
-  const linked = useDerived(() => !!buddyOf(project) || !!cloudOf(project));
+  const linked = useDerived(() => !!buddyOf(project) || cloudOf(project).length > 0);
   // a running build is read again while the bar shows; the failed one shows without anyone opening a tab
   useEffect(() => (linked ? watchBuilds(project) : undefined), [project, linked]);
   // Aikido's issues once when the bar shows (at most every 5 minutes, never polled): its Security icon and the home card
