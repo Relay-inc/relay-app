@@ -1,4 +1,4 @@
-import { mcpOp, type McpAction, type McpServer } from "../../domain/agents/mcp";
+import { mcpOp, ownServers, type McpAction, type McpServer } from "../../domain/agents/mcp";
 import * as backend from "../../infrastructure/backend";
 import { makeStore } from "../make-store";
 
@@ -20,7 +20,7 @@ export async function loadMcp(quiet = false) {
   if (!quiet) set(draft => void (draft.servers = null));
   try {
     const servers = await backend.agentMcp(PROVIDER, { op: "status" });
-    set(draft => void (draft.servers = servers));
+    set(draft => void (draft.servers = ownServers(servers)));
   } catch (error) {
     set(draft => void ((draft.servers = []), (draft.error = { name: "", text: String(error) })));
   }
@@ -32,7 +32,7 @@ export async function runMcp(action: McpAction, server: string) {
   set(draft => void ((draft.busy = { name: server, action }), (draft.error = null)));
   try {
     const servers = await backend.agentMcp(PROVIDER, mcpOp(action, server));
-    set(draft => void (draft.servers = servers));
+    set(draft => void (draft.servers = ownServers(servers)));
   } catch (error) {
     set(draft => void (draft.error = { name: server, text: String(error) }));
     await loadMcp(true);

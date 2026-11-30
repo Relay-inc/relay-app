@@ -26,6 +26,10 @@ export function mcpAction({ status, connector }: McpServer): McpAction | null {
   }
 }
 
+/** The servers Claude Code runs on its own: a plugin's server (`plugin:<plugin>:<server>`) belongs to Settings ›
+ *  Agents › Claude Code › Plugins, so it stays off this list. */
+export const ownServers = (servers: McpServer[]) => servers.filter(server => !server.name.startsWith("plugin:"));
+
 /** The request behind an action. */
 export const mcpOp = (action: McpAction, server: string): McpOp =>
   action === "on" || action === "off"

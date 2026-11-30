@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mcpAction, mcpOp, type McpServer } from "./mcp.ts";
+import { mcpAction, mcpOp, ownServers, type McpServer } from "./mcp.ts";
 
 const server = (status: McpServer["status"], connector = false): McpServer => ({
   name: "acme-docs",
@@ -23,4 +23,11 @@ test("an action becomes the request the backend takes", () => {
   assert.deepEqual(mcpOp("reconnect", "acme-docs"), { op: "reconnect", server: "acme-docs" });
   assert.deepEqual(mcpOp("off", "acme-docs"), { op: "toggle", server: "acme-docs", on: false });
   assert.deepEqual(mcpOp("on", "acme-docs"), { op: "toggle", server: "acme-docs", on: true });
+});
+
+test("a plugin's server stays off the list Claude Code runs on its own", () => {
+  const names = ownServers([server("connected"), { ...server("connected"), name: "plugin:acme-tools:acme-tools" }]).map(
+    s => s.name,
+  );
+  assert.deepEqual(names, ["acme-docs"]);
 });
