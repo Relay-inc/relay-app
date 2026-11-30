@@ -32,14 +32,15 @@ function Row({ row }: { row: HomeRow }) {
   );
 }
 
-/** What a new conversation in a vault project shows before the first message: the project's "Left off" from
- *  work-state, and a card each for what is open in it (application/project-home/cards.ts). Reads stores only. */
+/** What a new conversation in a vault project shows before the first message: its name, when it was last worked on,
+ *  and a card each for what is open in it (application/project-home/cards.ts). Work-state's "Left off" is left out:
+ *  it grew to a wall of text that repeated what the cards show. Reads stores only. */
 export function ProjectHome({ name }: { name: string }) {
   const { t, locale } = useT();
   const cards = useDerived(() => homeCards(name));
   const known = useDerived(() => {
     const found = project(name);
-    return { left: found?.summary ?? "", last: found?.last ?? "", label: projectName(name) };
+    return { last: found?.last ?? "", label: projectName(name) };
   });
   const [y, m, d] = known.last.split("-").map(Number);
   const last = y && m && d ? new Date(y, m - 1, d).toLocaleDateString(locale, { day: "numeric", month: "short" }) : "";
@@ -47,7 +48,6 @@ export function ProjectHome({ name }: { name: string }) {
     <div className="@container flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <h1 className="m-0 text-xl font-semibold">{known.label}</h1>
-        {known.left ? <p className="m-0 text-base leading-normal text-secondary">{known.left}</p> : null}
         {last ? <p className="m-0 text-xs text-tertiary">{t("home.last", { date: last })}</p> : null}
       </div>
       {cards.length ? (
