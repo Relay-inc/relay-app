@@ -7,6 +7,7 @@ import type { AgentEvent, AgentsStatus, Decision } from "../domain/agents/types"
 import type { McpOp, McpServer } from "../domain/agents/mcp";
 import type { SlashCommand } from "../domain/conversations/commands";
 import type { Skill } from "../domain/agents/types";
+import type { PluginLists, PluginOp } from "../domain/agents/plugins";
 import type { Related } from "../domain/related/rules";
 import type { Registry } from "../domain/types/registry";
 import type { CommentThread, Member } from "../domain/workspace/comments";
@@ -362,6 +363,9 @@ export const agentCommands = (provider: string) => invoke<SlashCommand[]>("agent
 export const agentMcp = (provider: string, op: McpOp) => invoke<McpServer[]>("agent_mcp", { provider, op });
 /** A provider's skills for the current vault, each with where it comes from. */
 export const agentSkills = (provider: string) => invoke<Skill[]>("agent_skills", { provider });
+/** One action on a provider's plugins and marketplaces (`claude plugin`), answered with the lists after it. A change
+ *  also reaches the running conversations (reload). Rejects with the CLI's own sentence. */
+export const agentPlugins = (provider: string, op: PluginOp) => invoke<PluginLists>("agent_plugins", { provider, op });
 /** A running conversation picks up changed skills and plugins; false when none runs. The answer comes as a `reload` event. */
 export const agentReload = (project: string) => invoke<boolean>("agent_reload", { project });
 /** Every conversation key the backend has a session for (older versions' keys too). */

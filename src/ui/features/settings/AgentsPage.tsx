@@ -23,8 +23,18 @@ export function AgentsPage() {
   const detected = useSettingsStore(s => s.agentsPage.detected);
   const message = useSettingsStore(s => s.agentsPage.message);
   const agents = useSettingsStore(s => s.settings.agents);
-  const [picked, setPicked] = useState("");
-  const [tab, setTab] = useState<AgentTab>("general");
+  const ask = useSettingsStore(s => s.agentsPage.ask);
+  const [picked, setPicked] = useState(ask?.agent ?? "");
+  const [tab, setTab] = useState<AgentTab>(ask?.tab ?? "general");
+  // `/plugin` in a conversation asks for Claude's Plugins tab, also while this page is open (each ask is a new object)
+  const [seen, setSeen] = useState(ask);
+  if (ask !== seen) {
+    setSeen(ask);
+    if (ask) {
+      setPicked(ask.agent);
+      setTab(ask.tab);
+    }
+  }
   useEffect(() => {
     checkAgents();
     void checkAgentUpdates();

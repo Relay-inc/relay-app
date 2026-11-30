@@ -1,5 +1,6 @@
 import { t, type Key } from "../../shared/i18n";
 import type { Settings } from "../../domain/settings/types";
+import { PLUGINS_PAGE } from "../../domain/agents/plugins";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { applyTheme, closeWindow, setTitle } from "../../infrastructure/window";
@@ -60,7 +61,8 @@ export async function initSettingsWindow() {
     draft.settings = saved;
     draft.vaultStatus = vaultStatus;
     draft.extraVaults = extraVaults;
-    draft.tab = TABS.find(x => x[0] === stored)?.[0] ?? "general";
+    draft.tab = TABS.find(x => x[0] === stored)?.[0] ?? (stored === DEEP ? "agents" : "general");
+    if (stored === DEEP) draft.agentsPage.ask = { agent: "claude", tab: "plugins" };
     draft.integrations.mail.edit = { ...saved.mail, accounts: saved.mail?.accounts ?? [] };
     draft.loaded = true;
   });
@@ -72,9 +74,16 @@ export async function initSettingsWindow() {
   if (asked && asked in MOVED) return void openServersPage(MOVED[asked]);
   void backend.onSettingsGo(to => {
     const tab = TABS.find(x => x[0] === to)?.[0];
-    if (tab) go(tab);
+    if (to === DEEP) openClaudePlugins();
+    else if (tab) go(tab);
     else if (to in MOVED) void openServersPage(MOVED[to]);
   });
+}
+const DEEP = PLUGINS_PAGE;
+/** The Plugins tab of Claude Code on Agents, what `/plugin` in a conversation opens. */
+function openClaudePlugins() {
+  go("agents");
+  set(draft => void (draft.agentsPage.ask = { agent: "claude", tab: "plugins" }));
 }
 /** The window title follows the page (call after the page or the language changed). */
 export const showTitle = () => setTitle(t(TABS.find(x => x[0] === st().tab)![1]));
@@ -83,6 +92,7 @@ export function go(to: SettingsTab) {
   set(draft => {
     draft.tab = to;
     draft.message = null;
+    draft.agentsPage.ask = null;
   });
   showTitle();
 }

@@ -66,7 +66,13 @@ export type SettingsState = {
   extraVaults: ExtraVault[]; // the extra vaults as the main window's last snapshot read them
   tab: SettingsTab;
   message: Message | null; // the last save's result on General and Projects
-  agentsPage: { detected: AgentsStatus | null; message: Message | null; skills: Skill[] | null };
+  agentsPage: {
+    detected: AgentsStatus | null;
+    message: Message | null;
+    skills: Skill[] | null;
+    /** An agent and tab to show once the page is up (`/plugin` in a conversation); a new object each time */
+    ask: { agent: string; tab: "plugins" } | null;
+  };
   updatesPage: {
     status: UpdatesStatus | null; // null until read
     checking: boolean;
@@ -204,7 +210,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
   extraVaults: [],
   tab: "general",
   message: null,
-  agentsPage: { detected: null, message: null, skills: null },
+  agentsPage: { detected: null, message: null, skills: null, ask: null },
   updatesPage: {
     status: null,
     checking: false,
