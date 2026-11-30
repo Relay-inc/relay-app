@@ -2396,7 +2396,7 @@ fn agents_now(app: &AppHandle, state: &App) -> Value {
     let on = agents::enabled(&state.settings.lock().unwrap());
     let server_work = host::work_dir();
     let ps = Command::new("/bin/ps").args(["-axo", "pid=,ppid=,command="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let ours = under_broker(&ps);
+    let ours = apps_own(&ps, std::process::id() as i64);
     let mut out = vec![];
     for p in on.into_iter().filter(|p| p.caps().background) {
         for mut a in p.sessions(&env_of(app, state, p).env()) {
@@ -2410,13 +2410,15 @@ fn agents_now(app: &AppHandle, state: &App) -> Value {
     }
     json!(out)
 }
-/// The pids whose parent is a `relay --broker` (the agents the app runs), from `ps -axo pid=,ppid=,command=`.
-fn under_broker(ps: &str) -> std::collections::HashSet<i64> {
+/// The pids whose parent is a `relay --broker` (the agents the app runs) or the app `me` itself (its one-shot jobs:
+/// the vault capture forks a closed conversation, which otherwise lists as a terminal session), from
+/// `ps -axo pid=,ppid=,command=`.
+fn apps_own(ps: &str, me: i64) -> std::collections::HashSet<i64> {
     let rows: Vec<(i64, i64, bool)> = ps.lines().filter_map(|l| {
         let mut w = l.split_whitespace();
         Some((w.next()?.parse().ok()?, w.next()?.parse().ok()?, w.any(|x| x == "--broker")))
     }).collect();
-    let brokers: std::collections::HashSet<i64> = rows.iter().filter(|r| r.2).map(|r| r.0).collect();
+    let brokers: std::collections::HashSet<i64> = rows.iter().filter(|r| r.2).map(|r| r.0).chain([me]).collect();
     rows.iter().filter(|r| brokers.contains(&r.1)).map(|r| r.0).collect()
 }
 // ponytail: by cwd, so a server conversation started in a repo outside the mirror still shows; its parent process
@@ -3846,10 +3848,10 @@ mod machine_tests {
         assert_eq!(p["env"], json!([["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"]]));
     }
     #[test]
-    fn an_agent_under_a_broker_is_the_apps_own() {
+    fn an_agent_under_a_broker_or_the_app_is_the_apps_own() {
         let ps = "  500     1 /Applications/Relay.app/Contents/MacOS/relay\n  501   500 /Applications/Relay.app/Contents/MacOS/relay --broker /tmp/a.sock {\"program\":\"claude\"}\n  502   501 /usr/bin/claude -p --input-format stream-json\n  600   400 /usr/bin/claude\n  601   500 /usr/bin/claude -p\n";
-        assert_eq!(under_broker(ps), [502].into_iter().collect());
-        assert!(under_broker("").is_empty());
+        assert_eq!(apps_own(ps, 500), [501, 502, 601].into_iter().collect());
+        assert!(apps_own("", 500).is_empty());
     }
     #[test]
     fn a_conversation_this_macs_server_runs_is_no_terminal_session() {
