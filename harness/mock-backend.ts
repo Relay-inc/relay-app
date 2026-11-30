@@ -186,6 +186,7 @@ let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
 let mcp = integ.mcpServers();
+let claudePlugins = integ.claudePlugins();
 // the vault's git backup, with a round three minutes ago
 let vaultSync = {
   remote: "git@github.com:you/vault.git",
@@ -1158,6 +1159,27 @@ function handle(cmd: string, a: Args): unknown {
       if (row && a.op.op === "toggle") row.status = a.op.on ? "connected" : "disabled";
       else if (row && a.op.op !== "status" && !row.connector) Object.assign(row, { status: "connected", error: null });
       return structuredClone(mcp);
+    }
+    case "agent_plugins": {
+      // each action changes the lists in memory and answers with them; a made-up plugin or a source with "bad" is refused
+      const op = a.op;
+      const c = claudePlugins;
+      const row = c.installed.find(p => p.id === op.plugin);
+      if (op.op === "install") {
+        const found = c.available.find(p => p.id === op.plugin);
+        if (!found) throw `Plugin "${op.plugin}" not found in any marketplace.`;
+        if (found.name === "tracker-sync") throw `Plugin "tracker-sync" needs options set before it installs (claude plugin configure).`;
+        c.available = c.available.filter(p => p !== found);
+        c.installed.push({ ...found, version: "1.0.0", scope: op.scope ?? "user", enabled: true });
+      } else if (op.op === "uninstall" && row) {
+        c.installed = c.installed.filter(p => p !== row);
+        c.available.push({ id: row.id, name: row.name, marketplace: row.marketplace, description: row.description, installs: null });
+      } else if (row && (op.op === "enable" || op.op === "disable")) row.enabled = op.op === "enable";
+      else if (op.op === "marketplace_add") {
+        if (String(op.source).includes("bad")) throw "Failed to add marketplace: could not read a marketplace.json at that source";
+        c.marketplaces.push({ name: String(op.source).split("/").pop(), from: op.source });
+      } else if (op.op === "marketplace_remove") c.marketplaces = c.marketplaces.filter(m => m.name !== op.name);
+      return structuredClone(c);
     }
     case "agent_skills":
       return integ.agentSkills(a.provider);
