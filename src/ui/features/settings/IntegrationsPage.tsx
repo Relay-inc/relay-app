@@ -21,6 +21,7 @@ import { buttonClass, HINT, TILE } from "./blocks";
 import { BoardSettings } from "./BoardSettings";
 import { BuddySettings } from "./BuddySettings";
 import { NotionSettings } from "./NotionSettings";
+import { NotionMeetings } from "./NotionMeetings";
 import { NOTION_LOGO } from "../notion/mark";
 import { CloudbuildSettings } from "./CloudbuildSettings";
 import { AikidoSettings } from "./AikidoSettings";
@@ -194,7 +195,12 @@ export function IntegrationsPage({ active }: { active: boolean }) {
       configured: notionToken,
       secret: "token",
       ext: "notion",
-      page: () => <NotionSettings />,
+      page: () => (
+        <>
+          <NotionSettings />
+          <NotionMeetings />
+        </>
+      ),
     },
     {
       id: "buddy",

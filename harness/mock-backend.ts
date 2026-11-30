@@ -176,7 +176,7 @@ if (cloudOn)
   };
 // notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion);
 // calendar-notion: the same with the calendar fixture, for publishing a wrap-up
-const notionOn = fixture === "notion" || fixture === "calendar-notion";
+const notionOn = fixture === "notion" || fixture === "calendar-notion" || fixture === "notion-meetings";
 if (notionOn)
   settings = {
     ...settings,
@@ -189,7 +189,13 @@ if (notionOn)
         workspace: integ.NOTION_WORKSPACES[0].id,
       },
     },
+  }; // notion-meetings: every meeting goes to the Meetings database, attendees left empty by hand
+if (fixture === "notion-meetings")
+  settings.integrations.notion = {
+    ...settings.integrations.notion,
+    meetings: { ...integ.NOTION_MEETINGS, fields: { attendees: null } },
   };
+
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
 const aikidoFixture = fixture.startsWith("aikido");
 if (aikidoFixture)

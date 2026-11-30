@@ -1431,6 +1431,14 @@ const VIEWS = {
   "settings-integration-buddy": () => integration("Buddy", { fixture: "buddy" }),
   // Notion's page in Integrations: the token, Agent access with search and read (PR notion)
   "settings-integration-notion": () => integration("Notion", { fixture: "notion" }),
+  // Notion's Meetings section: every meeting to the Meetings database, its date and project automatic, attendees empty
+  "settings-integration-notion-meetings": async () => {
+    await integration("Notion", { fixture: "notion-meetings", height: 1500 });
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "Automatic · When"),
+    );
+    await settle(page);
+  },
   "settings-project-buddy": async () => {
     await projectTab("General", { fixture: "buddy" });
     const field = page.getByRole("combobox", { name: "Buddy", exact: true }).first();

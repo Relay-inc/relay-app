@@ -1913,6 +1913,22 @@ export default {
   "nt.addAnother": "Weiteren Workspace hinzufügen",
   "nt.first": "Wird verwendet, wenn ein Agent keinen Workspace nennt",
   "nt.removeWs": "{name} entfernen",
+  "nt.meetings": "Meetings",
+  "nt.meetingsHelp":
+    "Wohin der Abschluss die Zusammenfassung eines Meetings veröffentlicht. Ein Projekt mit einer eigenen Datenbank nutzt weiter diese.",
+  "nt.meetingsTo": "Meetings gehen nach",
+  "nt.underProject": "Unter die Notion-Seite jedes Projekts",
+  "nt.f.date": "Datum",
+  "nt.f.relation": "Projekt",
+  "nt.f.attendees": "Teilnehmende",
+  "nt.f.dateHelp": "Bekommt Beginn und Ende des Meetings.",
+  "nt.f.relationHelp":
+    "Bekommt die Notion-Seite des Projekts, wenn sie in der Datenbank ist, auf die diese Relation zeigt.",
+  "nt.f.attendeesHelp": "Bekommt die Namen der Teilnehmenden.",
+  "nt.f.auto": "Automatisch · {name}",
+  "nt.f.autoRelation": "Automatisch · passend zum Projekt",
+  "nt.f.nothing": "nichts",
+  "nt.f.leaveEmpty": "Leer lassen",
   "nt.help":
     "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, mit <i>Inhalte lesen</i> und <i>Inhalte einfügen</i> (um Meetings zu veröffentlichen), und kopiert ihr Token hierher; für einen weiteren Workspace fügst du das Token seiner eigenen Integration hinzu. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
   "nt.projectHelp":
