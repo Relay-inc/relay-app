@@ -1083,6 +1083,13 @@ export const actions = [
     false,
     "auto",
   ),
+  act(
+    "notion",
+    "meetings",
+    "The team's meetings about a vault project in the Notion Meetings database (Settings › Integrations › Notion › Meetings), newest first: id, title, url, created. Read one with notion.read page=<id>.",
+    false,
+    "auto",
+  ),
 ];
 // the real backend has these too: Calendar's meetings and Trello's cards (a board provider that is not connected here)
 actions.push(

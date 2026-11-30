@@ -55,11 +55,63 @@ pub fn remove(id: &str) -> Result<(), String> {
     providers::keychain_set("vault-app.notion", &account(id), "")
 }
 
+/// The relation of the Meetings database that holds a project's page: the one picked in Settings (`fields.relation`),
+/// else the one pointing at the database the page is in (`source`, from the page's parent). None when there is none
+/// (a field left empty never gets here, `meetings` refuses it first).
+pub fn relation(schema: &Value, picked: &Value, source: Option<&str>) -> Option<String> {
+    let props = schema["properties"].as_object()?;
+    let is_rel = |n: &str| props.get(n).is_some_and(|p| p["type"] == "relation");
+    match picked {
+        Value::String(n) => is_rel(n).then(|| n.clone()),
+        _ => {
+            let source = source?.replace('-', "");
+            props.iter().find(|(_, p)| p["type"] == "relation" && p["relation"]["data_source_id"].as_str().map(|d| d.replace('-', "")) == Some(source.clone())).map(|(n, _)| n.clone())
+        }
+    }
+}
+
+/// `relay notion.meetings`: the rows of the Meetings database (Settings › Integrations › Notion › Meetings) related to a
+/// vault project's Notion page, newest first: what the team published about that client, whoever published it.
+pub fn meetings(s: &Value, args: &Value) -> Result<Value, String> {
+    let p = &notion::PROVIDER;
+    let cfg = &s["integrations"]["notion"];
+    let target = &cfg["meetings"];
+    let Some(db) = target["id"].as_str().filter(|_| target["kind"] == "data_source") else { return Err("no Meetings database is set: Vault › Settings › Integrations › Notion › Meetings".into()) };
+    let project = board_core::arg(args, "project").ok_or("give project, a vault project linked to its Notion page")?;
+    let link = &s["notion"][&project];
+    let Some(page) = link["id"].as_str().filter(|_| link["kind"] == "page") else { return Err(format!("'{project}' is not linked to a Notion page: Vault › Settings › Projects")) };
+    if link["workspace"].as_str().unwrap_or("") != target["workspace"].as_str().unwrap_or("") { return Err(format!("'{project}' is linked to a page in another Notion workspace than the Meetings database")); }
+    let token = [token(cfg, target["workspace"].as_str())?];
+    let get = |path: String| providers::call_with(p, cfg, "GET", &path, None, &token);
+    let picked = &target["fields"]["relation"];
+    // left empty in Settings: no relation to look along
+    if target["fields"].get("relation").is_some_and(Value::is_null) { return Err("the Meetings database's project field is set to Leave empty in Settings".into()); }
+    let source = if picked.is_string() { None } else { get(format!("/v1/pages/{page}"))?["parent"]["data_source_id"].as_str().map(str::to_string) };
+    let schema = get(format!("/v1/data_sources/{db}"))?;
+    let rel = relation(&schema, picked, source.as_deref()).ok_or("the Meetings database has no relation to the database this project's page is in")?;
+    let limit = board_core::arg(args, "limit").and_then(|l| l.parse::<u8>().ok()).filter(|l| (1..=50).contains(l)).unwrap_or(10);
+    let body = json!({ "filter": { "property": rel, "relation": { "contains": page } }, "sorts": [{ "timestamp": "created_time", "direction": "descending" }], "page_size": limit });
+    let rows = providers::call_with(p, cfg, "POST", &format!("/v1/data_sources/{db}/query"), Some(body), &token)?;
+    Ok(Value::Array(rows["results"].as_array().map_or(&[][..], Vec::as_slice).iter().map(|r| json!({
+        "id": r["id"], "title": notion::title(r), "url": r["url"], "created": r["created_time"], "edited": r["last_edited_time"],
+    })).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     const A: &str = "0b1d2e3f4a5b6c7d8e9f0011223344aa";
     const B: &str = "0b1d2e3f4a5b6c7d8e9f0011223344bb";
+    #[test]
+    fn the_meetings_relation_is_the_picked_one_or_the_one_to_the_projects_database() {
+        let schema = json!({ "properties": { "Name": { "type": "title" }, "Client": { "type": "relation", "relation": { "data_source_id": "0b1d2e3f-4a5b-6c7d-8e9f-001122334459" } },
+            "Team": { "type": "relation", "relation": { "data_source_id": "cccc" } }, "Notes": { "type": "rich_text" } } });
+        assert_eq!(relation(&schema, &Value::Null, Some("0b1d2e3f4a5b6c7d8e9f001122334459")).as_deref(), Some("Client"));
+        assert_eq!(relation(&schema, &json!("Team"), None).as_deref(), Some("Team"));
+        assert_eq!(relation(&schema, &json!("Notes"), None), None, "a picked field that is no relation");
+        assert_eq!(relation(&schema, &Value::Null, Some("ffff")), None);
+        assert_eq!(relation(&schema, &Value::Null, None), None);
+    }
     #[test]
     fn a_call_goes_to_the_named_workspace_or_the_first() {
         let cfg = json!({ "workspaces": [{ "id": A, "name": "Acme" }, { "id": B, "name": "Northwind Studio" }, { "id": "../x", "name": "Bad" }] });

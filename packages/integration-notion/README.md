@@ -30,6 +30,7 @@ Only these, to `https://api.notion.com`:
 - `GET /v1/pages/<id>`
 - `GET /v1/pages/<id>/markdown?markdown_version=v2`
 - `GET /v1/data_sources/<id>` (a database's schema, for its title property)
+- `POST /v1/data_sources/<id>/query` with a JSON body (a database's rows, for `notion.meetings`)
 - `POST /v1/pages` whose `parent` is exactly `{ page_id }` or `{ data_source_id }`
 - `PATCH /v1/pages/<id>/markdown` with only `{ type: "replace_content", replace_content: { new_str } }` (and
   `markdown_version: "v2"`): a published meeting's content replaced; never `allow_deleting_content`, so child pages
@@ -51,6 +52,10 @@ Each takes `workspace=<name>`; a `project=` link brings its own.
 - `relay notion.publish title=<title> markdown=<content> project=<vault project>` (or `page=<parent id or link>`):
   a new page under the linked page, or a row in the linked database (its title property read from the schema first).
   Answers `id` and `url`.
+- `relay notion.meetings project=<vault project> [limit=1..50]` (in `src-tauri/src/notion.rs`, several calls): the rows
+  of the Meetings database (Settings › Integrations › Notion › Meetings) whose project relation holds the project's
+  Notion page, newest first: `id`, `title`, `url`, `created`, `edited`. The relation is the one picked in Settings, or
+  the one pointing at the database the project's page is in. A meeting's prep uses it when a Meetings database is set.
 
 ## Publishing a meeting
 

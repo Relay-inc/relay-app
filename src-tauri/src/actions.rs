@@ -29,7 +29,7 @@ pub fn sock() -> PathBuf { crate::broker::dir().join("relay.sock") }
 
 /// One command: where it runs and what the user decides about it.
 struct Item { ext: &'static str, id: &'static str, about: &'static str, args: &'static [(&'static str, &'static str)], write: bool, default: Policy, run: Run }
-enum Run { Board(&'static Provider, &'static Action), Aikido, Mail, Reminders, Calendar, Comments, Knowledge }
+enum Run { Board(&'static Provider, &'static Action), Aikido, Notion, Mail, Reminders, Calendar, Comments, Knowledge }
 
 const MAIL: &[(&str, &str, &[(&str, &str)], bool)] = &[
     ("search", "Search Gmail (All Mail) with Gmail search syntax, newest first: ids, senders, subjects, dates.", &[("query", "Gmail search"), ("account?", "account email"), ("limit?", "1 to 50, default 20")], false),
@@ -50,6 +50,7 @@ fn items() -> Vec<Item> {
         Item { ext: p.id, id: a.id, about: a.about, args: a.args, write: a.write, default: a.default, run: Run::Board(p, a) })).collect();
     // what needs the token exchange or the vault's project links, not one request: the same reads the app does
     out.push(Item { ext: "aikido", id: "status", about: "Whether Aikido is on, its region, whether a client is stored (yes or no), whether the token exchange works now, and how many code repos the workspace has.", args: &[], write: false, default: Policy::Auto, run: Run::Aikido });
+    out.push(Item { ext: "notion", id: "meetings", about: "The team's meetings about a vault project in the Notion Meetings database (Settings › Integrations › Notion › Meetings), newest first: id, title, url, created. Read one with notion.read page=<id>.", args: &[("project", "vault project name, linked to its Notion page"), ("limit?", "1 to 50, default 10")], write: false, default: Policy::Auto, run: Run::Notion });
     out.push(Item { ext: "aikido", id: "match", about: "A vault project's linked GitHub repos beside Aikido's GitHub repos with their raw URL, to see why one does not match. Matching itself runs in the app.", args: &[("project?", "vault project name, all projects when omitted")], write: false, default: Policy::Auto, run: Run::Aikido });
     // a draft only lands in Drafts: it runs without a card, as relay-mail's save_draft does
     out.extend(MAIL.iter().map(|(id, about, args, write)| Item { ext: "mail", id, about, args, write: *write, default: Policy::Auto, run: Run::Mail }));
@@ -304,6 +305,10 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
             let mut v = send(app, p, &cfg, &args, (a.build)(&cfg, &args)?)?;
             if let Some(f) = a.then { if let Some(r) = f(&cfg, &args, &v)? { v = send(app, p, &cfg, &args, r)?; } }
             Ok((a.out)(&v))
+        }
+        Run::Notion => {
+            let s = app.state::<crate::App>().settings.lock().unwrap().clone();
+            crate::notion::meetings(&s, args)
         }
         Run::Aikido => {
             let s = app.state::<crate::App>().settings.lock().unwrap().clone();
