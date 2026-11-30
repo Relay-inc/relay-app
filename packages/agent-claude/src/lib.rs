@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 pub mod mcp;
 pub mod permission;
+pub mod plugins;
 pub mod stream;
 pub mod subagents;
 pub mod usage_log;
@@ -233,6 +234,7 @@ impl AgentProvider for Claude {
         })
     }
     fn mcp(&self, env: &Env, op: &Value, open: &dyn Fn(&str)) -> Result<Value, String> { mcp::run(env, op, open) }
+    fn plugins(&self, env: &Env, op: &Value) -> Result<Value, String> { plugins::run(env, op) }
     fn skills(&self, env: &Env) -> Value {
         agent_core::discover_commands(env, |p| {
             let mut cmd = Command::new(env.bin);

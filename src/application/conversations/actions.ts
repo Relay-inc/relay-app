@@ -49,6 +49,7 @@ import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
 import { pollAgents } from "./polls";
 import { phoneCommand, setPhoneShare } from "./phoneShare";
+import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
 import { captureOnClose } from "../today/capture";
 
 // What the user does with a conversation: typing, images, sending and stopping, the cards and questions, routing it
@@ -337,6 +338,11 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
       key,
       await setPhoneShare(key, share, displayTitle(conversation?.title || ""), !!conversation?.fromMail),
     );
+  }
+  // `/plugin`: Claude Code's own panel needs a terminal, Relay's Plugins page does the same
+  if (forced === undefined && !to && takesAside(selected()) && isPluginsCommand(drafts().typed[selected()] ?? "")) {
+    takeTyped();
+    return void backend.openSettingsWindow(PLUGINS_PAGE);
   }
   const plan = planSend(
     { ...drafts(), outside: cs().outside },

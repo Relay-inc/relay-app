@@ -63,10 +63,15 @@ export const terminalOf = (key: string) => terminalSessions().find(session => se
 /** Whether the conversation's agent answers side questions (`/btw`): Claude Code's app conversations. */
 export const takesAside = (key: string) => !!cs().chats[key] && chatAgent(key) === "claude";
 /** The slash commands and skills of a conversation's agent, for the composer's completion, and Relay's own for an app
- *  conversation (phoneShare). */
+ *  conversation (phoneShare, /plugin). */
 export const commandsOf = (key: string) => [
   ...(cs().commands[chatAgent(key)] ?? []),
-  ...(takesAside(key) ? [{ name: "btw", description: t("btw.desc"), argumentHint: "<question>" }] : []),
+  ...(takesAside(key)
+    ? [
+        { name: "btw", description: t("btw.desc"), argumentHint: "<question>" },
+        { name: "plugin", description: t("cplug.cmd") },
+      ]
+    : []),
   ...(cs().chats[key] && !isOrchKey(key) ? phoneCommands() : []),
 ];
 /** The project of the open conversation, terminal or app. */

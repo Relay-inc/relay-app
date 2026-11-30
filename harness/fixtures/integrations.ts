@@ -922,10 +922,61 @@ export const mcpServers = () => [
     connector: false,
   },
   { name: "notion", status: "pending", error: null, connector: false },
+  { name: "plugin:acme-tools:acme-tools", status: "connected", error: null, connector: false },
   { name: "scratch", status: "disabled", error: null, connector: false },
   { name: "claude.ai Calendar", status: "connected", error: null, connector: true },
   { name: "claude.ai Tracker", status: "needs-auth", error: null, connector: true },
 ];
+/** agent_plugins: Claude Code's plugins and marketplaces (fictional): two installed (one off, one in the project), a
+ *  catalogue to install from. */
+export const claudePlugins = () => ({
+  installed: [
+    {
+      id: "acme-tools@acme-marketplace",
+      name: "acme-tools",
+      marketplace: "acme-marketplace",
+      version: "1.4.2",
+      scope: "user",
+      enabled: true,
+      description: "Shell helpers for the Acme build: lint, format and release tags",
+    },
+    {
+      id: "northwind-review@acme-marketplace",
+      name: "northwind-review",
+      marketplace: "acme-marketplace",
+      version: "0.9.0",
+      scope: "project",
+      enabled: false,
+      description: "Review checklist and a pull request template for Northwind Portal",
+    },
+    {
+      id: "orchard-docs@orchard-plugins",
+      name: "orchard-docs",
+      marketplace: "orchard-plugins",
+      version: "2.0.1",
+      scope: "managed",
+      enabled: true,
+      description: null,
+    },
+  ],
+  available: [
+    ["deploy-kit", "acme-marketplace", "Ship a branch to staging and check the health endpoint afterwards", 1240],
+    ["lint-kit", "acme-marketplace", "Lint hooks that run before every commit", 880],
+    ["meeting-recap", "orchard-plugins", "Turn rough meeting notes into a recap with decisions and next steps", 310],
+    ["release-notes", "orchard-plugins", "Draft release notes from the merged pull requests of a sprint", 95],
+    ["tracker-sync", "orchard-plugins", null, null],
+  ].map(([name, marketplace, description, installs]) => ({
+    id: `${name}@${marketplace}`,
+    name,
+    marketplace,
+    description,
+    installs,
+  })),
+  marketplaces: [
+    { name: "acme-marketplace", from: "acme/marketplace" },
+    { name: "orchard-plugins", from: "https://git.example.com/orchard/plugins.git" },
+  ],
+});
 /** agent_skills: Claude's skills in the vault, where each comes from. */
 export const agentSkills = (provider: string) =>
   provider === "claude"
@@ -1280,7 +1331,12 @@ export function buddy(path: string, calm = false): unknown {
       ],
     };
   const pipelines = [
-    { id: 11, name: "Deploy production", html_url: `${BUDDY}/11`, last_execution_status: calm ? "SUCCESSFUL" : "FAILED" },
+    {
+      id: 11,
+      name: "Deploy production",
+      html_url: `${BUDDY}/11`,
+      last_execution_status: calm ? "SUCCESSFUL" : "FAILED",
+    },
     { id: 12, name: "Deploy staging", html_url: `${BUDDY}/12`, last_execution_status: "INPROGRESS" },
     { id: 13, name: "Tests", html_url: `${BUDDY}/13`, last_execution_status: "SUCCESSFUL" },
   ];
@@ -1335,7 +1391,15 @@ export function cloudbuild(path: string, calm = false): unknown {
     return {
       builds: [
         build("b4", "WORKING", "t-stage", "Deploy staging", "develop", "c0ffee1", "2026-10-01T07:10:00Z"),
-        build("b3", calm ? "SUCCESS" : "FAILURE", "t-prod", "Deploy production", "main", "9f3a2b7", "2026-10-01T06:55:00Z"),
+        build(
+          "b3",
+          calm ? "SUCCESS" : "FAILURE",
+          "t-prod",
+          "Deploy production",
+          "main",
+          "9f3a2b7",
+          "2026-10-01T06:55:00Z",
+        ),
         build("b2", "SUCCESS", "t-test", "Tests", "feature/checkout", "4d5e6f8", "2026-10-01T06:40:00Z"),
         build("b1", "SUCCESS", "", "", "", "", "2026-09-30T16:00:00Z"),
         build("b0", "SUCCESS", "t-prod", "Deploy production", "main", "1a2b3c4", "2026-09-29T09:00:00Z"),
@@ -1365,7 +1429,13 @@ const AIKIDO_REPOS = [
     last_scanned_at: SEC(NOW - 3 * HOUR),
   },
   // a repo no project lists
-  { id: 103, name: "bluebird-app", provider: "github", url: "https://github.com/acme/bluebird-app", last_scanned_at: -1 },
+  {
+    id: 103,
+    name: "bluebird-app",
+    provider: "github",
+    url: "https://github.com/acme/bluebird-app",
+    last_scanned_at: -1,
+  },
 ];
 const repoLoc = (id: number) => ({ id, name: AIKIDO_REPOS.find(r => r.id === id)!.name, type: "code_repo" });
 const AIKIDO_GROUPS = [

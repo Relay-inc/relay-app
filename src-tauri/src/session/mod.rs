@@ -265,6 +265,12 @@ pub(crate) fn reload(state: &App, project: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// `reload` for every running conversation (a provider that cannot, or one that is busy, is skipped: it reads them when it starts).
+pub(crate) fn reload_all(state: &App) {
+    let keys: Vec<String> = state.procs.lock().unwrap().keys().cloned().collect();
+    for key in keys { reload(state, &key).ok(); }
+}
+
 /// Remote Control on or off for a running conversation (the terminal's /remote-control): the answer comes back as an
 /// `agent` event of type `remote`. The process must be running, it is what claude.ai connects to.
 pub(crate) fn remote_control(state: &App, project: &str, on: bool) -> Result<(), String> {

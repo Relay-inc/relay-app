@@ -1588,6 +1588,43 @@ const VIEWS = {
     await waitText("northwind:triage");
     await intoView("northwind:deploy-check");
   },
+  // Settings › Agents › Claude Code › Plugins: installed (one off, one project, one managed), the catalogue to install
+  // from with its filter and scope, the marketplaces and the add field (PR claude-plugins)
+  "settings-claude-plugins": async () => {
+    await settingsPage("Agents");
+    await pickAgent("Claude Code", "Plugins");
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await waitText("acme-tools");
+    await settle(page);
+  },
+  "settings-claude-plugins-dark": async () => {
+    await settingsPage("Agents", undefined, "dark");
+    await pickAgent("Claude Code", "Plugins");
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await waitText("acme-tools");
+    await settle(page);
+  },
+  // the catalogue filtered, an install that asks for options refused with the CLI's sentence and the terminal hint, and
+  // a plugin asking "Sure?" before it is removed
+  "settings-claude-plugins-error": async () => {
+    await settingsPage("Agents");
+    await pickAgent("Claude Code", "Plugins");
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await waitText("tracker-sync");
+    await page.getByPlaceholder("Filter by name or description").fill("tracker");
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await waitText("needs options");
+    await page.getByRole("button", { name: "Remove" }).first().click();
+    await intoView("needs options");
+  },
+  // `/plugin` completes in a Claude conversation (PR claude-plugins)
+  "composer-slash-plugin": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator("textarea").locator("visible=true").last().click();
+    await page.keyboard.type("/plug");
+    await settle(page);
+  },
   // Cmd-K in a Claude conversation offers Reload skills and plugins; the busy refusal shows as a note in the conversation
   "cmd-k-reload-skills": async () => {
     await open(page, server.url, { sel: keys.switchTo });

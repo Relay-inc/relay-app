@@ -16,19 +16,20 @@ import { buttonClass, ERROR_MESSAGE, FIELD_BASE, OK_MESSAGE, PILL, SELECT, witho
 import { AgentAccounts } from "./AgentAccounts";
 import { AgentGlyph, AgentStatusLine } from "./AgentBits";
 import { ChangeInput } from "./ChangeInput";
+import { ClaudePluginsSection } from "./ClaudePluginsSection";
 import { Field } from "./Field";
 import { Section } from "./Section";
 import { SkillsSection } from "./SkillsSection";
 import { Switch } from "./Switch";
 
-export type AgentTab = "general" | "skills";
+export type AgentTab = "general" | "skills" | "plugins";
 
 // the options' choices are sentences: as wide as the program field, so they read whole
 const WIDE_SELECT = SELECT.replace(" w-50 ", " w-96 ");
 const CAPS = ["images", "permissions", "questions", "subagents", "terminal", "limits", "effort"] as const;
 
 /** One agent's settings, the right side of Settings › Agents: its header (name, status, the switch, Make default) and
- *  the tabs General (version, program, options, accounts, what it can do) and Skills (Claude, on and installed). An agent that is off has General only, with a card to switch it on. */
+ *  the tabs General (version, program, options, accounts, what it can do), Skills and Plugins (Claude, on and installed). An agent that is off has General only, with a card to switch it on. */
 export function AgentSettings({
   status,
   config,
@@ -47,11 +48,11 @@ export function AgentSettings({
   const on = config.on;
   const tabs: AgentTab[] = [
     "general",
-    ...(on && id === "claude" && status.detect.installed ? (["skills"] as const) : []),
+    ...(on && id === "claude" && status.detect.installed ? (["skills", "plugins"] as const) : []),
   ];
   // a tab this agent does not have (picked on another one) shows General
   const tab = tabs.includes(picked) ? picked : "general";
-  const label = { general: t("ag.general"), skills: t("ag.skills") };
+  const label = { general: t("ag.general"), skills: t("ag.skills"), plugins: t("cplug.tab") };
   return (
     <div className="mx-auto grid max-w-240 grid-cols-1 gap-7 [&>*]:min-w-0">
       <header className="grid gap-4">
@@ -86,7 +87,13 @@ export function AgentSettings({
           ))}
         </nav>
       </header>
-      {tab === "skills" ? <SkillsSection /> : <General status={status} config={config} />}
+      {tab === "skills" ? (
+        <SkillsSection />
+      ) : tab === "plugins" ? (
+        <ClaudePluginsSection />
+      ) : (
+        <General status={status} config={config} />
+      )}
     </div>
   );
 }
