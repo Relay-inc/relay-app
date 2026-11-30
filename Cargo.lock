@@ -2571,6 +2571,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "integration-notion"
+version = "0.1.0"
+dependencies = [
+ "board-core",
+ "serde_json",
+]
+
+[[package]]
 name = "integration-productive"
 version = "0.1.0"
 dependencies = [
@@ -4437,6 +4445,7 @@ dependencies = [
  "integration-cloudbuild",
  "integration-github-projects",
  "integration-linear",
+ "integration-notion",
  "integration-productive",
  "integration-trello",
  "junction",

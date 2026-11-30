@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Notion**: connect a Notion workspace under Settings › Integrations › Notion with an internal integration's token.
+  Relay only reads, and only the pages shared with that integration; agents search and read them with
+  `relay notion.search` and `relay notion.read`.
+
 ## [0.0.76] - 2026-11-30
 
 ### Fixed

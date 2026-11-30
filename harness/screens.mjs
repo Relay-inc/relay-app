@@ -1427,6 +1427,8 @@ const VIEWS = {
   },
   // Buddy's page in Integrations (region, read-only token) and its Buddy project in Settings › Projects (PR buddy)
   "settings-integration-buddy": () => integration("Buddy", { fixture: "buddy" }),
+  // Notion's page in Integrations: the token, Agent access with search and read (PR notion)
+  "settings-integration-notion": () => integration("Notion", { fixture: "notion" }),
   "settings-project-buddy": async () => {
     await projectTab("General", { fixture: "buddy" });
     const field = page.getByRole("combobox", { name: "Buddy", exact: true }).first();
@@ -1454,7 +1456,10 @@ const VIEWS = {
   "drawer-security-repo": async () => {
     await open(page, server.url, { fixture: "aikido", sel: keys.orchard });
     await tab("Security");
-    await page.locator(".relay-drawer").getByRole("button", { name: /^orchard-api/ }).click();
+    await page
+      .locator(".relay-drawer")
+      .getByRole("button", { name: /^orchard-api/ })
+      .click();
     await waitText("Container runs as root");
     await settle(page);
   },
@@ -2094,7 +2099,10 @@ const VIEWS = {
   "drawer-builds": async () => {
     await open(page, server.url, { fixture: "builds", sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: /^Builds, failed/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, failed/ })
+      .first()
+      .waitFor();
     await page.screenshot({ path: `${dir}/bar-attention-failed.png` });
     await tab("Builds");
     await waitText("Manual");
@@ -2104,12 +2112,18 @@ const VIEWS = {
   "bar-attention-seen": async () => {
     await VIEWS["drawer-builds"]();
     await page.getByRole("button", { name: "Project panel", exact: true }).click();
-    await page.getByRole("button", { name: /^Builds, running/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, running/ })
+      .first()
+      .waitFor();
   },
   "bar-attention": async () => {
     await open(page, server.url, { fixture: "builds-running", sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: /^Builds, running/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, running/ })
+      .first()
+      .waitFor();
   },
   "bar-menu": async () => {
     await open(page, server.url, { sel: keys.long });
