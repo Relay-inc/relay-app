@@ -1,11 +1,13 @@
 import type { Tone } from "../buddy/rules";
+import { cloudStateOf, type Step } from "../builds/steps.ts";
 
 // Google Cloud Build per vault project (application/cloudbuild): what the API answers, read into what the title bar shows.
 
 /** The GCP project linked to a vault project, with the location its builds run in (`global` or a region). */
 export type CloudRef = { project: string; location: string };
-/** A trigger's last build: when it started and finished (ISO, "" while running), the branch, the short commit, its log. */
-export type Run = { started: string; finished: string; branch: string; commit: string; url: string };
+/** A trigger's last build: when it started and finished (ISO, "" while running), the branch, the short commit, its log,
+ *  and its steps. */
+export type Run = { started: string; finished: string; branch: string; commit: string; url: string; steps: Step[] };
 /** A trigger and its last build; `id` is "" for the builds that came from no trigger (shown as "Manual"). `place` is the
  *  ref it came from ("orchard-prod · europe-west1"), set only when the vault project has several. */
 export type Trigger = { id: string; name: string; tone: Tone; run: Run; place?: string };
@@ -26,6 +28,22 @@ type Json = Record<string, unknown>;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 /** Only a link into the Google Cloud console opens in the browser. */
 const page = (v: unknown) => (/^https:\/\/console\.cloud\.google\.com\//.test(text(v)) ? text(v) : "");
+
+/** A build's steps: named by `id` when set, else by the last segment of the builder image (`gcr.io/cloud-builders/docker`). */
+export const stepsOf = (build: Json): Step[] =>
+  ((build.steps as Json[] | undefined) ?? []).map(s => {
+    const timing = (s.timing as Json | undefined) ?? {};
+    const id = text(s.id);
+    return {
+      id,
+      name: id || text(s.name).split("/").pop() || "",
+      state: cloudStateOf(s.status),
+      started: text(timing.startTime),
+      finished: text(timing.endTime),
+      waitFor: ((s.waitFor as unknown[] | undefined) ?? []).filter((w): w is string => typeof w === "string"),
+      mono: true,
+    };
+  });
 
 /** GET …/builds?pageSize=50 → one entry per trigger with its newest build, the newest trigger first. The API sorts by
  *  createTime, newest first, but the order is not relied on. */
@@ -48,6 +66,7 @@ export const triggersOf = (answer: unknown): Trigger[] => {
         branch: text(subs.BRANCH_NAME),
         commit: text(subs.SHORT_SHA),
         url: page(build.logUrl),
+        steps: stepsOf(build),
       },
     });
   }
