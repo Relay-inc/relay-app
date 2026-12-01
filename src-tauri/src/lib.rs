@@ -72,6 +72,7 @@ mod plugins;
 mod providers;
 mod gcloud;
 mod aikido;
+mod notion;
 mod pty;
 mod related;
 mod relay_config;
@@ -1950,6 +1951,13 @@ fn pipeline_repos(state: State<'_, App>, project: String, extra: Option<Vec<Stri
     out.sort();
     Ok(out.into_iter().map(|(slug, path)| json!({"slug": slug, "path": path})).collect())
 }
+/// The GCP projects and locations a project's Terraform points Cloud Build at, read from the same checkouts as its
+/// pipeline (integration_cloudbuild::detect): what Settings › Projects offers to link.
+#[tauri::command]
+async fn cloudbuild_detect(state: State<'_, App>, project: String, extra: Option<Vec<String>>) -> Result<Value, String> {
+    let dirs: Vec<String> = pipeline_repos(state, project, extra)?.iter().filter_map(|r| r["path"].as_str().map(String::from)).collect();
+    tauri::async_runtime::spawn_blocking(move || integration_cloudbuild::detect::detect(&dirs)).await.map_err(|e| e.to_string())
+}
 #[tauri::command]
 fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>) -> Result<(), String> {
     // the new task first: the round this message starts is reviewed against it
@@ -2396,7 +2404,7 @@ fn agents_now(app: &AppHandle, state: &App) -> Value {
     let on = agents::enabled(&state.settings.lock().unwrap());
     let server_work = host::work_dir();
     let ps = Command::new("/bin/ps").args(["-axo", "pid=,ppid=,command="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let ours = under_broker(&ps);
+    let ours = apps_own(&ps, std::process::id() as i64);
     let mut out = vec![];
     for p in on.into_iter().filter(|p| p.caps().background) {
         for mut a in p.sessions(&env_of(app, state, p).env()) {
@@ -2410,13 +2418,15 @@ fn agents_now(app: &AppHandle, state: &App) -> Value {
     }
     json!(out)
 }
-/// The pids whose parent is a `relay --broker` (the agents the app runs), from `ps -axo pid=,ppid=,command=`.
-fn under_broker(ps: &str) -> std::collections::HashSet<i64> {
+/// The pids whose parent is a `relay --broker` (the agents the app runs) or the app `me` itself (its one-shot jobs:
+/// the vault capture forks a closed conversation, which otherwise lists as a terminal session), from
+/// `ps -axo pid=,ppid=,command=`.
+fn apps_own(ps: &str, me: i64) -> std::collections::HashSet<i64> {
     let rows: Vec<(i64, i64, bool)> = ps.lines().filter_map(|l| {
         let mut w = l.split_whitespace();
         Some((w.next()?.parse().ok()?, w.next()?.parse().ok()?, w.any(|x| x == "--broker")))
     }).collect();
-    let brokers: std::collections::HashSet<i64> = rows.iter().filter(|r| r.2).map(|r| r.0).collect();
+    let brokers: std::collections::HashSet<i64> = rows.iter().filter(|r| r.2).map(|r| r.0).chain([me]).collect();
     rows.iter().filter(|r| brokers.contains(&r.1)).map(|r| r.0).collect()
 }
 // ponytail: by cwd, so a server conversation started in a repo outside the mirror still shows; its parent process
@@ -2749,11 +2759,27 @@ fn mail_settings_ok(mail: &Value) -> bool {
 fn integration_status(state: State<App>, provider: String) -> Result<bool, String> {
     let p = providers::get(&provider)?;
     let cfg = state.settings.lock().unwrap()["integrations"][p.id].clone();
+    if p.id == "notion" { return Ok(cfg["on"] == true && notion::connected(&cfg)); }
     Ok(cfg["on"] == true && (p.ready)(&cfg) && providers::token(p).is_some())
 }
-/// Whether a token for the provider is in the keychain, for the settings window.
+/// Whether a token for the provider is in the keychain, for the settings window (Notion: one of its workspaces').
 #[tauri::command]
-fn integration_has_token(provider: String) -> Result<bool, String> { Ok(providers::token(providers::get(&provider)?).is_some()) }
+fn integration_has_token(state: State<App>, provider: String) -> Result<bool, String> {
+    let p = providers::get(&provider)?;
+    if p.id == "notion" { return Ok(notion::connected(&state.settings.lock().unwrap()["integrations"]["notion"])); }
+    Ok(providers::token(p).is_some())
+}
+
+/// A Notion workspace from its integration's token: checked with Notion, the token into the keychain, `{ id, name }` back
+/// for the settings to list. The settings window saves the list itself.
+#[tauri::command]
+async fn notion_add(state: State<'_, App>, token: String) -> Result<Value, String> {
+    let cfg = state.settings.lock().unwrap()["integrations"]["notion"].clone();
+    tauri::async_runtime::spawn_blocking(move || notion::add(&cfg, &token)).await.map_err(|e| e.to_string())?
+}
+/// Forget a Notion workspace's token.
+#[tauri::command]
+fn notion_remove(id: String) -> Result<(), String> { notion::remove(&id) }
 
 /// Save one of the provider's secrets (`account`, "token" when absent), or remove it with "": without an
 /// account "" removes them all. The main window follows, it shows a board only with every secret there.
@@ -2772,7 +2798,7 @@ fn integration_token(app: AppHandle, state: State<App>, provider: String, token:
 
 /// One API call for a provider, only the ones its `url` allows. Async, so the network wait stays off the main thread.
 #[tauri::command]
-async fn integration_call(state: State<'_, App>, provider: String, method: String, path: String, body: Option<Value>) -> Result<Value, String> {
+async fn integration_call(state: State<'_, App>, provider: String, method: String, path: String, body: Option<Value>, workspace: Option<String>) -> Result<Value, String> {
     let p = providers::get(&provider)?;
     let cfg = state.settings.lock().unwrap()["integrations"][p.id].clone();
     // Cloud Build has no keychain entry, its secret is gcloud's access token; Aikido's keychain entry is a client that is
@@ -2785,6 +2811,8 @@ async fn integration_call(state: State<'_, App>, provider: String, method: Strin
             (p.url)(&cfg, &method, &path, &body).ok_or_else(|| trc_v("err.call", p.name))?;
             providers::call_with(p, &cfg, &method, &path, body, &[aikido::token(&cfg)?])
         }
+        // the token of the workspace the call names, else the first one's
+        None if p.id == "notion" => providers::call_with(p, &cfg, &method, &path, body, &[notion::token(&cfg, workspace.as_deref())?]),
         None => providers::call(p, &cfg, &method, &path, body),
     }).await.map_err(|e| e.to_string())?
 }
@@ -3753,14 +3781,14 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![shared_doc_absorb, shared_doc_open, page_history, page_restore, page_comments, page_comment, workspace_inbox, shared_doc_edit, shared_awareness, shared_vaults::shared_vault_docs, shared_vaults::shared_vault_admin, snapshot, webview_theme, ui_state_get, ui_state_init, ui_state_set, favicons, project_icons, set_project_icon, find_icon_sites, capture_vault, page_action, change_record, changes_list, change_keep, change_undo, change_resolve, project_repos, set_project_repos, migrate_project, move_chat_workspace, ignore_repo, open_settings_window, updater::updates_status, updater::updates_check, updater::updates_install, updater::agent_updates, updater::agent_update, usage_tokens, usage_limits, agents_status, agent_commands, chat_providers, agent_login, send, side_question, remote_control, ai_title, stop, orch_workers, orch_stop, orch_dispatch_ticket, pipeline_repos, orch_message, orch_answer, orch_ask_report, orch_restart, orch_pr, orch_board, orch_adopt, orch_republish, orch_pipe_say, orch_pipe_reset, orch::orch_pipe_done, drop_worktrees, git_repos, git_stage, git_discard, git_commit, git_log, git_show, git_pull, file_roots, list_dir, read_file_text, chats, bg, app_sids, activity, history_sid, history, running, subagents, agent_history, pending, answer, agents, app_sessions, open_terminal, get_settings, set_settings, pick_folder, pick_path, files::pick_files, files::read_image, files::open_file, files::pasted_files, files::copy_text, vault_status, extra_vaults_status, detect_vault, check_vault, create_default_vault, reminder, reminder_add, ui_lang, ui_locale, integration_status, integration_has_token, integration_token, integration_call, integration_upload, integration_thumb, open_viewer, ticket_pictures, integration_mcp, integration_import, read_note, note_by_event, note_home, write_note, property_values, create_note, create_context, create_project, project_kinds, set_project_state, project_row, vault_check, vault_garden, garden_ask, garden_about, vault_repair, tidy_preview, tidy_apply, tidy_undo, free_page_name, attach_copy, attach_save, attach_dest, embed_info, duplicate_note, move_path, trash_path, restore_path, vault_notes, related_notes, github_status, gcloud_status, github_prs, github_pr, mail_list, mail_read, mail_seen, mail_move, mail_tool, ai_write, github_pr_files, github_pr_review, mail_test, mail_connect, mail_forget, calendar_connect, calendar_meetings, notify::notify, notify::record_nudge, notify::record_nudge_now, actions::action_config, actions::set_action_config, pty::pty_spawn, pty::pty_write, pty::pty_resize, pty::pty_kill, quick_capture_save, inbox_list, inbox_home, note_types, inbox_propose, inbox_accept, anywhere::quick_capture_hide, machine_pair, machine_pair_phone, machine_status, machine_forget, chat_machines, set_machine_mirror, mirror_status, mirror_allow_deletes, mirror_restore_held, mirror_progress, move_conversation, server_setup, machine_update, machine_git::machine_github, machine_git::machine_github_connect, machine_git::machine_github_poll, machine_git::machine_github_disconnect, machine_git::machine_repos, machine_git::machine_repo_push, machine_git::machine_repo_to_mac, machine_git::machine_repo_ensure, host_status, host_set, host_pair, machines_list, set_machines_default, retry::retries, retry::retry_cancel, vaultsync::vault_sync, vaultsync::set_vault_sync, shared_vaults::shared_vaults_status, shared_vaults::shared_vault_create, shared_vaults::shared_vault_join, shared_vaults::shared_vault_invite, shared_vaults::shared_vault_info, shared_vaults::shared_vault_invite_revoke, shared_vaults::shared_vault_remove, shared_vaults::shared_vault_held, shared_vaults::shared_vault_recovery, shared_vaults::shared_vault_trust, shared_vaults::shared_vault_add, shared_vaults::shared_vault_pending_invite, team::team_login, team::team_me, team::team_open, team::team_create, team::team_call, team::team_peek, team::team_link, team::team_logout, sso::sso_cancel, notes_graph, notes_linked, notes_collection, views_list, view_save, view_delete, note_rail, find_notes, note_times, note_icons, note_templates, new_from_template, daily_note, favourites, set_favourites, note_touches, dictation::dictation_models, dictation::dictation_model, dictation::dictation_download, dictation::dictation_delete, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, meeting::meeting_record_start, meeting::meeting_record_stop, meeting::meeting_record_retry, meeting::meeting_import, meeting::meeting_kept, meeting::meeting_kept_discard, meeting::meeting_record_cancel, tray::tray_recording, anywhere::dictation_access, anywhere::dictation_ask_access, anywhere::dictation_pause_shortcuts, permissions::permissions, permissions::permissions_open, plugins::plugins_list, plugins::plugin_secret, plugins::plugin_forget, plugins::plugin_test, plugins::plugin_view, plugins::plugin_call, plugins::plugin_import_list, plugins::plugin_import, design::design_show, design::design_bounds, design::design_hide, share::phone_share, share::phone_shared, windows::active_window, windows::new_window, agent_skills, agent_reload, agent_plugins, agent_mcp, task_stop, task_output])
+        .invoke_handler(tauri::generate_handler![shared_doc_absorb, shared_doc_open, page_history, page_restore, page_comments, page_comment, workspace_inbox, shared_doc_edit, shared_awareness, shared_vaults::shared_vault_docs, shared_vaults::shared_vault_admin, snapshot, webview_theme, ui_state_get, ui_state_init, ui_state_set, favicons, project_icons, set_project_icon, find_icon_sites, capture_vault, page_action, change_record, changes_list, change_keep, change_undo, change_resolve, project_repos, set_project_repos, migrate_project, move_chat_workspace, ignore_repo, open_settings_window, updater::updates_status, updater::updates_check, updater::updates_install, updater::agent_updates, updater::agent_update, usage_tokens, usage_limits, agents_status, agent_commands, chat_providers, agent_login, send, side_question, remote_control, ai_title, stop, orch_workers, orch_stop, orch_dispatch_ticket, pipeline_repos, cloudbuild_detect, orch_message, orch_answer, orch_ask_report, orch_restart, orch_pr, orch_board, orch_adopt, orch_republish, orch_pipe_say, orch_pipe_reset, orch::orch_pipe_done, drop_worktrees, git_repos, git_stage, git_discard, git_commit, git_log, git_show, git_pull, file_roots, list_dir, read_file_text, chats, bg, app_sids, activity, history_sid, history, running, subagents, agent_history, pending, answer, agents, app_sessions, open_terminal, get_settings, set_settings, pick_folder, pick_path, files::pick_files, files::read_image, files::open_file, files::pasted_files, files::copy_text, vault_status, extra_vaults_status, detect_vault, check_vault, create_default_vault, reminder, reminder_add, ui_lang, ui_locale, integration_status, integration_has_token, integration_token, integration_call, notion_add, notion_remove, integration_upload, integration_thumb, open_viewer, ticket_pictures, integration_mcp, integration_import, read_note, note_by_event, note_home, write_note, property_values, create_note, create_context, create_project, project_kinds, set_project_state, project_row, vault_check, vault_garden, garden_ask, garden_about, vault_repair, tidy_preview, tidy_apply, tidy_undo, free_page_name, attach_copy, attach_save, attach_dest, embed_info, duplicate_note, move_path, trash_path, restore_path, vault_notes, related_notes, github_status, gcloud_status, github_prs, github_pr, mail_list, mail_read, mail_seen, mail_move, mail_tool, ai_write, github_pr_files, github_pr_review, mail_test, mail_connect, mail_forget, calendar_connect, calendar_meetings, notify::notify, notify::record_nudge, notify::record_nudge_now, actions::action_config, actions::set_action_config, pty::pty_spawn, pty::pty_write, pty::pty_resize, pty::pty_kill, quick_capture_save, inbox_list, inbox_home, note_types, inbox_propose, inbox_accept, anywhere::quick_capture_hide, machine_pair, machine_pair_phone, machine_status, machine_forget, chat_machines, set_machine_mirror, mirror_status, mirror_allow_deletes, mirror_restore_held, mirror_progress, move_conversation, server_setup, machine_update, machine_git::machine_github, machine_git::machine_github_connect, machine_git::machine_github_poll, machine_git::machine_github_disconnect, machine_git::machine_repos, machine_git::machine_repo_push, machine_git::machine_repo_to_mac, machine_git::machine_repo_ensure, host_status, host_set, host_pair, machines_list, set_machines_default, retry::retries, retry::retry_cancel, vaultsync::vault_sync, vaultsync::set_vault_sync, shared_vaults::shared_vaults_status, shared_vaults::shared_vault_create, shared_vaults::shared_vault_join, shared_vaults::shared_vault_invite, shared_vaults::shared_vault_info, shared_vaults::shared_vault_invite_revoke, shared_vaults::shared_vault_remove, shared_vaults::shared_vault_held, shared_vaults::shared_vault_recovery, shared_vaults::shared_vault_trust, shared_vaults::shared_vault_add, shared_vaults::shared_vault_pending_invite, team::team_login, team::team_me, team::team_open, team::team_create, team::team_call, team::team_peek, team::team_link, team::team_logout, sso::sso_cancel, notes_graph, notes_linked, notes_collection, views_list, view_save, view_delete, note_rail, find_notes, note_times, note_icons, note_templates, new_from_template, daily_note, favourites, set_favourites, note_touches, dictation::dictation_models, dictation::dictation_model, dictation::dictation_download, dictation::dictation_delete, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, meeting::meeting_record_start, meeting::meeting_record_stop, meeting::meeting_record_retry, meeting::meeting_import, meeting::meeting_kept, meeting::meeting_kept_discard, meeting::meeting_record_cancel, tray::tray_recording, anywhere::dictation_access, anywhere::dictation_ask_access, anywhere::dictation_pause_shortcuts, permissions::permissions, permissions::permissions_open, plugins::plugins_list, plugins::plugin_secret, plugins::plugin_forget, plugins::plugin_test, plugins::plugin_view, plugins::plugin_call, plugins::plugin_import_list, plugins::plugin_import, design::design_show, design::design_bounds, design::design_hide, share::phone_share, share::phone_shared, windows::active_window, windows::new_window, agent_skills, agent_reload, agent_plugins, agent_mcp, task_stop, task_output])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // a click on the Dock icon brings the window used last back (the main one may be hidden)
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { quit(app); pty::kill_all(app); plugins::kill_all(app); }
+            tauri::RunEvent::Exit => { quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }
@@ -3846,10 +3874,10 @@ mod machine_tests {
         assert_eq!(p["env"], json!([["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"]]));
     }
     #[test]
-    fn an_agent_under_a_broker_is_the_apps_own() {
+    fn an_agent_under_a_broker_or_the_app_is_the_apps_own() {
         let ps = "  500     1 /Applications/Relay.app/Contents/MacOS/relay\n  501   500 /Applications/Relay.app/Contents/MacOS/relay --broker /tmp/a.sock {\"program\":\"claude\"}\n  502   501 /usr/bin/claude -p --input-format stream-json\n  600   400 /usr/bin/claude\n  601   500 /usr/bin/claude -p\n";
-        assert_eq!(under_broker(ps), [502].into_iter().collect());
-        assert!(under_broker("").is_empty());
+        assert_eq!(apps_own(ps, 500), [501, 502, 601].into_iter().collect());
+        assert!(apps_own("", 500).is_empty());
     }
     #[test]
     fn a_conversation_this_macs_server_runs_is_no_terminal_session() {

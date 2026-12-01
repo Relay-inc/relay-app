@@ -20,7 +20,7 @@ import {
   stepOf,
   withNotes,
 } from "./meeting-view.ts";
-import { eventOf, meetingLanguage, withLanguage } from "./rules.ts";
+import { eventOf, meetingLanguage, notionOf, withLanguage, withNotion } from "./rules.ts";
 import { meetingOf, isView } from "../navigation/views.ts";
 import { workKey } from "../navigation/keys.ts";
 import type { Meeting } from "./types";
@@ -204,4 +204,16 @@ test("a new meeting note has the vault's shape and keeps its event id", () => {
   // the project the meeting is about, as a link
   const about = newMeetingNote(meeting, "Northwind sync", "2026-11-04", "Europe/Brussels", "Northwind");
   assert.ok(about.includes('event: "abc@100"\nabout: "[[Northwind]]"\nwith:'));
+});
+
+test("a published summary's Notion page is kept in the frontmatter", () => {
+  const text = '---\ntype: Meeting\nevent: "abc@100"\n---\n# T\nnotion: x\n';
+  const once = withNotion(text, "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f001122334450");
+  assert.equal(
+    once,
+    '---\ntype: Meeting\nevent: "abc@100"\nnotion: "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f001122334450"\n---\n# T\nnotion: x\n',
+  );
+  assert.equal(notionOf(once), "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f001122334450");
+  assert.equal(notionOf(text), null);
+  assert.equal(withNotion(once, "https://app.notion.com/p/y"), withNotion(text, "https://app.notion.com/p/y"));
 });

@@ -1,4 +1,5 @@
 // Buddy pipelines per vault project (application/buddy): what the API answers, read into what the title bar shows.
+import { buddyStateOf, type Step } from "../builds/steps.ts";
 
 /** The Buddy project linked to a vault project: its workspace domain and project name, as they go in API paths. */
 export type BuddyRef = { workspace: string; project: string };
@@ -7,7 +8,7 @@ export type Tone = "ok" | "fail" | "busy" | "none";
 /** A pipeline of the linked project: `url` is its page in Buddy. */
 export type Pipe = { id: number; name: string; url: string; tone: Tone; disabled: boolean };
 /** A pipeline's last run: when it started and finished (ISO, "" while running), on which branch, by whom, its page. */
-export type Run = { started: string; finished: string; branch: string; by: string; url: string };
+export type Run = { id: number; started: string; finished: string; branch: string; by: string; url: string };
 
 const BUSY = ["INPROGRESS", "ENQUEUED", "INITIAL", "TERMINATING"];
 /** An execution status (`last_execution_status`, `status`) as a tone; Buddy's WAITING_FOR_* count as busy. */
@@ -40,6 +41,7 @@ export const lastRunOf = (answer: unknown): Run | null => {
   const run = list(answer, "executions")[0];
   if (!run) return null;
   return {
+    id: Number(run.id),
     started: text(run.start_date),
     finished: text(run.finish_date),
     branch: text((run.branch as Json | undefined)?.name),
@@ -47,6 +49,20 @@ export const lastRunOf = (answer: unknown): Run | null => {
     url: page(run.html_url),
   };
 };
+/** GET …/executions/:id → the run's actions as steps, in Buddy's order; Buddy's action names are plain text. */
+export const stepsOf = (answer: unknown): Step[] =>
+  list(answer, "action_executions").map(a => {
+    const action = (a.action as Json | undefined) ?? {};
+    return {
+      id: "",
+      name: text(action.name),
+      state: buddyStateOf(a.status),
+      started: text(a.start_date),
+      finished: text(a.finish_date),
+      waitFor: [],
+      mono: false,
+    };
+  });
 /** GET /workspaces, then /workspaces/:w/projects per workspace → every project as an option "workspace/project". */
 export const projectsOf = (workspace: string, answer: unknown) =>
   list(answer, "projects").map(p => ({

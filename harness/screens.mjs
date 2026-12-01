@@ -179,7 +179,9 @@ const meetingLive = async fixture => {
 // section, then Wrap-up: the draft is written by the mock's ai_write in `mode`
 const meetingWrapup = async (fixture, mode) => {
   await open(page, server.url, { fixture });
-  await waitText("Sprint review Northwind Portal");
+  // Today shows it as a block in the day strip, named only by its aria-label
+  const review = page.getByLabel("Sprint review Northwind Portal", { exact: true }).first();
+  await review.waitFor();
   await page.evaluate(mode => {
     const id = `review@${new Date(window.__harness.now + 4 * 60000).toISOString()}`;
     window.__harness.wrapupMode(mode);
@@ -211,7 +213,7 @@ const meetingWrapup = async (fixture, mode) => {
       ].join("\n"),
     );
   }, mode);
-  await click("Sprint review Northwind Portal");
+  await review.click();
   await waitText("Wrap-up");
   await click("Wrap-up");
   await click("Write the summary");
@@ -1427,12 +1429,47 @@ const VIEWS = {
   },
   // Buddy's page in Integrations (region, read-only token) and its Buddy project in Settings › Projects (PR buddy)
   "settings-integration-buddy": () => integration("Buddy", { fixture: "buddy" }),
+  // Notion's page in Integrations: the token, Agent access with search and read (PR notion)
+  "settings-integration-notion": () => integration("Notion", { fixture: "notion" }),
+  // a project's Notion picker after a search by title: only what matches (PR notion picker search)
+  "settings-project-notion-search": async () => {
+    await projectTab("General", { fixture: "notion" });
+    const box = page.getByRole("searchbox", { name: "Find in Notion…" }).first();
+    await box.scrollIntoViewIfNeeded();
+    await box.fill("onboarding");
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(s =>
+        [...s.options].some(o => o.text.startsWith("Onboarding checklist")),
+      ),
+    );
+    await settle(page);
+  },
+  // Notion's Meetings section: every meeting to the Meetings database, its date and project automatic, attendees empty
+  "settings-integration-notion-meetings": async () => {
+    await integration("Notion", { fixture: "notion-meetings", height: 1500 });
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "Automatic · When"),
+    );
+    await settle(page);
+  },
   "settings-project-buddy": async () => {
     await projectTab("General", { fixture: "buddy" });
     const field = page.getByRole("combobox", { name: "Buddy", exact: true }).first();
     await field.scrollIntoViewIfNeeded();
     await page.waitForFunction(() =>
       [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "Web shop · acme"),
+    );
+    await field.scrollIntoViewIfNeeded();
+    await settle(page);
+  }, // a project's Notion page in Settings › Projects, in its own card (PR notion project link)
+  "settings-project-notion": async () => {
+    await projectTab("General", { fixture: "notion" });
+    const field = page.getByRole("combobox", { name: "Notion", exact: true }).first();
+    await field.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("select")].some(
+        s => s.selectedOptions[0]?.text === "Northwind Portal · Northwind Studio",
+      ),
     );
     await field.scrollIntoViewIfNeeded();
     await settle(page);
@@ -1454,7 +1491,10 @@ const VIEWS = {
   "drawer-security-repo": async () => {
     await open(page, server.url, { fixture: "aikido", sel: keys.orchard });
     await tab("Security");
-    await page.locator(".relay-drawer").getByRole("button", { name: /^orchard-api/ }).click();
+    await page
+      .locator(".relay-drawer")
+      .getByRole("button", { name: /^orchard-api/ })
+      .click();
     await waitText("Container runs as root");
     await settle(page);
   },
@@ -1496,13 +1536,23 @@ const VIEWS = {
   "settings-integration-cloudbuild": () => integration("Cloud Build", { fixture: "cloudbuild" }),
   "settings-project-cloudbuild": async () => {
     await projectTab("General", { fixture: "cloudbuild" });
-    const field = page.getByRole("combobox", { name: "Cloud Build", exact: true }).first();
-    await field.scrollIntoViewIfNeeded();
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll("select")].some(s => s.selectedOptions[0]?.text === "northwind-web"),
-    );
-    await field.scrollIntoViewIfNeeded();
+    await waitText("northwind-web · global");
+    await page.getByText("northwind-web · global").first().scrollIntoViewIfNeeded();
     await settle(page);
+  },
+  // several GCP projects linked to one vault project, and what its Terraform points at that is not linked yet (PR cloudbuild-detect)
+  "settings-project-cloudbuild-multi": async () => {
+    await projectTab("General", { fixture: "cloudbuild-multi" });
+    await waitText("Found in Terraform");
+    await page.getByText("Found in Terraform").first().scrollIntoViewIfNeeded();
+    await settle(page);
+  },
+  // the Builds tab with triggers from two linked GCP projects, each with its place (PR cloudbuild-detect)
+  "cloudbuild-multi": async () => {
+    await open(page, server.url, { fixture: "cloudbuild-multi", sel: keys.switchTo });
+    await tab("Builds");
+    await waitText("Deploy API");
+    await waitText("Deploy production");
   },
   "board-list": async () => {
     await VIEWS.board();
@@ -2084,22 +2134,50 @@ const VIEWS = {
   "drawer-builds": async () => {
     await open(page, server.url, { fixture: "builds", sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: /^Builds, failed/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, failed/ })
+      .first()
+      .waitFor();
     await page.screenshot({ path: `${dir}/bar-attention-failed.png` });
     await tab("Builds");
     await waitText("Manual");
+  },
+  // a build's steps: the list collapsed with a bar per row, a running Cloud Build opened (parallel steps, one waiting on
+  // others), a failed Buddy pipeline opened (its failed step boxed, the rest not run)
+  "drawer-builds-steps-collapsed": async () => {
+    await VIEWS["drawer-builds"]();
+    await page.getByText("Step 3 of 6").first().waitFor();
+  },
+  "drawer-builds-steps-running": async () => {
+    await VIEWS["drawer-builds"]();
+    await page.getByRole("button", { name: /c0ffee1/ }).click();
+    await page.getByText("waits for test, lint").waitFor();
+  },
+  "drawer-builds-steps-failed": async () => {
+    await VIEWS["drawer-builds"]();
+    await page
+      .getByRole("button", { name: /Deploy production/ })
+      .first()
+      .click();
+    await page.getByText("This step failed. The output is in Buddy.").waitFor();
   },
   // once the Builds tab was seen, its failed builds stop calling: the bar goes on with the review that waits and the build
   // that runs (the panel closed again)
   "bar-attention-seen": async () => {
     await VIEWS["drawer-builds"]();
     await page.getByRole("button", { name: "Project panel", exact: true }).click();
-    await page.getByRole("button", { name: /^Builds, running/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, running/ })
+      .first()
+      .waitFor();
   },
   "bar-attention": async () => {
     await open(page, server.url, { fixture: "builds-running", sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: /^Builds, running/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Builds, running/ })
+      .first()
+      .waitFor();
   },
   "bar-menu": async () => {
     await open(page, server.url, { sel: keys.long });
@@ -4066,6 +4144,31 @@ const VIEWS = {
     // one decision added to the project's note: it reads "Added ✓", the other is still a click
     await page.getByRole("button", { name: "Add to Northwind Portal note" }).first().click();
     await waitText("Added ✓");
+    await page.mouse.move(900, 600);
+    await settle(page);
+  },
+  // the accepted wrap-up of a project linked to a Notion page: Publish to Notion, then Open in Notion (PR notion publish)
+  "meeting-wrapup-notion": async () => {
+    await meetingWrapup("calendar-notion", "ok");
+    await click("Accept");
+    await waitText("Saved to note ✓");
+    await waitText("Publish to Notion");
+    await page.mouse.move(900, 600);
+    await settle(page);
+    await page.screenshot({ path: `${dir}/meeting-wrapup-notion-before.png` });
+    await click("Publish to Notion");
+    await waitText("Open in Notion");
+    await settle(page);
+  },
+  // the same wrap-up published, then Update in Notion after an edit (PR notion update page)
+  "meeting-wrapup-notion-update": async () => {
+    await meetingWrapup("calendar-notion", "ok");
+    await click("Accept");
+    await waitText("Saved to note ✓");
+    await click("Publish to Notion");
+    await waitText("Update in Notion");
+    await click("Update in Notion");
+    await waitText("Updated in Notion");
     await page.mouse.move(900, 600);
     await settle(page);
   },

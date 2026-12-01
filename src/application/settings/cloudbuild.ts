@@ -1,4 +1,5 @@
-import { projectsOf, refOf } from "../../domain/cloudbuild/rules";
+import { pickedOf } from "../../domain/pipeline/rules";
+import { projectsOf, refOf, refsOf, sameRef, type CloudRef, type Detected } from "../../domain/cloudbuild/rules";
 import type { Message } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
@@ -6,7 +7,7 @@ import { useSettingsStore } from "./store";
 import { save } from "./window";
 
 // Settings for Cloud Build: gcloud's login on its page in Integrations (nothing is stored, like GitHub's gh), the GCP
-// project and location per vault project in Settings › Projects.
+// projects and locations per vault project in Settings › Projects, typed or found in the project's Terraform.
 
 const current = () => useSettingsStore.getState().settings;
 
@@ -56,11 +57,30 @@ export async function testCloudbuild(): Promise<Message> {
     return { text: String(error), ok: false };
   }
 }
-/** Link a vault project to a GCP project and location, or unlink it (project ""). */
-export function linkCloudbuild(vaultProject: string, project: string, location: string) {
+/** The GCP projects and locations linked to a vault project. */
+export const linkedRefs = (vaultProject: string) => refsOf(current().cloudbuild?.[vaultProject]);
+function setRefs(vaultProject: string, refs: CloudRef[]) {
   const cloudbuild = { ...current().cloudbuild };
-  const ref = refOf(project, location);
-  if (ref) cloudbuild[vaultProject] = ref;
+  if (refs.length) cloudbuild[vaultProject] = refs;
   else delete cloudbuild[vaultProject];
   return save({ ...current(), cloudbuild });
+}
+/** Link one more GCP project and location (or several, from the Terraform); false when one is not a valid id. */
+export function addCloudbuild(vaultProject: string, refs: { project: string; location: string }[]) {
+  const add = refs.map(r => refOf(r.project, r.location));
+  if (!add.length || add.some(r => !r)) return false;
+  void setRefs(vaultProject, refsOf([...linkedRefs(vaultProject), ...add]));
+  return true;
+}
+/** Unlink one GCP project and location. */
+export const removeCloudbuild = (vaultProject: string, ref: CloudRef) =>
+  setRefs(
+    vaultProject,
+    linkedRefs(vaultProject).filter(r => !sameRef(r, ref)),
+  );
+/** What the project's Terraform points Cloud Build at, in its checkouts on this Mac (the pipeline's, with the ones
+ *  picked by hand), and only the GCP projects the gcloud login sees: a stale or mistyped id is never offered. */
+export async function detectCloudbuild(vaultProject: string, seen: { id: string }[]): Promise<Detected[]> {
+  const found = await backend.cloudbuildDetect(vaultProject, pickedOf(current().pipelines?.[vaultProject]));
+  return found.filter(d => seen.some(p => p.id === d.project));
 }

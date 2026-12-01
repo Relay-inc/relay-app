@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Detected } from "../domain/cloudbuild/rules";
 import type { FilingItem, InboxNote } from "../domain/inbox/rules";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -605,6 +606,9 @@ export const githubPrReview = (
 export const githubStatus = () => invoke<string>("github_status");
 /** The Google account gcloud is signed in with (Cloud Build). */
 export const gcloudStatus = () => invoke<string>("gcloud_status");
+/** The GCP projects and locations the project's Terraform points Cloud Build at, with the files they came from. */
+export const cloudbuildDetect = (project: string, extra: string[]) =>
+  invoke<Detected[]>("cloudbuild_detect", { project, extra });
 
 // ---------- the Pages graph and Recent
 export const notesGraph = (folder: string) => invoke<NotesGraph>("notes_graph", { folder });
@@ -681,8 +685,16 @@ export const calendarConnect = (email: string, url: string) => invoke<number>("c
 export const calendarMeetings = () => invoke<Meetings>("calendar_meetings");
 
 // ---------- board integrations (the token never reaches the webview)
-export const integrationCall = (provider: string, method: string, path: string, body: unknown) =>
-  invoke<unknown>("integration_call", { provider, method, path, body });
+/** `workspace`: for Notion, the workspace whose token the call carries (its id or name; the first one when left out). */
+export const integrationCall = (provider: string, method: string, path: string, body: unknown, workspace?: string) =>
+  invoke<unknown>(
+    "integration_call",
+    workspace ? { provider, method, path, body, workspace } : { provider, method, path, body },
+  );
+/** A Notion workspace from its integration's token: checked with Notion, kept in the keychain; its id and name back. */
+export const notionAdd = (token: string) => invoke<{ id: string; name: string }>("notion_add", { token });
+/** Forget a Notion workspace's token. */
+export const notionRemove = (id: string) => invoke<void>("notion_remove", { id });
 export const integrationUpload = (args: {
   provider: string;
   url: string;

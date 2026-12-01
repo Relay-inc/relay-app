@@ -1,3 +1,4 @@
+import { meetingsTargetOf } from "../settings/notion";
 import { currentLocale, t } from "../../shared/i18n";
 import { clockTime } from "../../shared/format";
 import {
@@ -141,7 +142,21 @@ export async function chatAbout(meeting: Meeting, how: MeetingChat) {
   if (how === "prep") {
     const existing = note ? (briefingIn(note.text) ?? "") : "";
     const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "nl";
-    prep = { language: new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code, code, existing };
+    // the project's Notion page, when Notion is on and the project is linked to a page (a database has nothing to read)
+    const project = meetingProjectOf(meeting);
+    const linked = project && settings().integrations.notion?.on === true ? settings().notion?.[project] : undefined;
+    const notion = linked?.kind === "page" ? (project ?? "") : "";
+    // the team's meetings about it, when every meeting goes to a Meetings database in the same workspace
+    const target = meetingsTargetOf();
+    const teamMeetings =
+      !!notion && target?.kind === "data_source" && (target.workspace ?? "") === (linked?.workspace ?? "");
+    prep = {
+      language: new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code,
+      code,
+      existing,
+      notion,
+      teamMeetings,
+    };
     keep = prepRunFor(existing, { id: meeting.id, title: meeting.title, start: meeting.start }, note?.text ?? null);
   }
   // under the meeting's project, so its prep and its note sit with the project's other work

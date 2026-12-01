@@ -18,6 +18,7 @@ import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { BUTTON_GLYPH, buttonClass } from "./blocks";
 import { BuddyProject } from "./BuddyProject";
+import { NotionProject } from "./NotionProject";
 import { CloudbuildProject } from "./CloudbuildProject";
 import { ChangeInput } from "./ChangeInput";
 import { Field } from "./Field";
@@ -201,6 +202,7 @@ function General({
         <Repos name={name} />
       </Section>
 
+      <NotionProject name={name} />
       <BuddyRow name={name} />
       <CloudbuildRow name={name} />
     </>

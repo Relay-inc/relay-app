@@ -151,7 +151,8 @@ if (shared)
 // buddy: Buddy switched on, the first project linked to a Buddy project (fixtures/integrations buddy); builds: both
 // Buddy and Cloud Build, for the project panel's Builds tab (builds-running: none failed, one runs)
 const buddyOn = fixture === "buddy" || fixture === "builds" || fixture === "builds-running";
-const cloudOn = fixture === "cloudbuild" || fixture === "builds" || fixture === "builds-running";
+const cloudMulti = fixture === "cloudbuild-multi";
+const cloudOn = fixture === "cloudbuild" || cloudMulti || fixture === "builds" || fixture === "builds-running";
 if (buddyOn)
   settings = {
     ...settings,
@@ -163,8 +164,38 @@ if (cloudOn)
   settings = {
     ...settings,
     integrations: { ...settings.integrations, cloudbuild: { on: true } },
-    cloudbuild: { [vault.projectNames[0]]: { project: "northwind-web", location: "global" } },
+    // cloudbuild-multi: two GCP projects linked (production in a region), as a list; the others the old single ref
+    cloudbuild: {
+      [vault.projectNames[0]]: cloudMulti
+        ? [
+            { project: "northwind-web", location: "global" },
+            { project: "northwind-api", location: "europe-west1" },
+          ]
+        : { project: "northwind-web", location: "global" },
+    },
   };
+// notion: Notion switched on with a token, the first project linked to its Notion page (fixtures/integrations notion);
+// calendar-notion: the same with the calendar fixture, for publishing a wrap-up
+const notionOn = fixture === "notion" || fixture === "calendar-notion" || fixture === "notion-meetings";
+if (notionOn)
+  settings = {
+    ...settings,
+    integrations: { ...settings.integrations, notion: { on: true, workspaces: integ.NOTION_WORKSPACES } },
+    notion: {
+      [vault.projectNames[0]]: {
+        id: "0b1d2e3f4a5b6c7d8e9f001122334450",
+        kind: "page",
+        title: "Northwind Portal",
+        workspace: integ.NOTION_WORKSPACES[0].id,
+      },
+    },
+  }; // notion-meetings: every meeting goes to the Meetings database, attendees left empty by hand
+if (fixture === "notion-meetings")
+  settings.integrations.notion = {
+    ...settings.integrations.notion,
+    meetings: { ...integ.NOTION_MEETINGS, fields: { attendees: null } },
+  };
+
 // aikido(-dark, -fail): Aikido switched on (-fail: orchard-web's issue groups answer with an error); Orchard Health's GitHub repos are two of its code repos (fixtures/integrations aikido)
 const aikidoFixture = fixture.startsWith("aikido");
 if (aikidoFixture)
@@ -1168,15 +1199,23 @@ function handle(cmd: string, a: Args): unknown {
       if (op.op === "install") {
         const found = c.available.find(p => p.id === op.plugin);
         if (!found) throw `Plugin "${op.plugin}" not found in any marketplace.`;
-        if (found.name === "tracker-sync") throw `Plugin "tracker-sync" needs options set before it installs (claude plugin configure).`;
+        if (found.name === "tracker-sync")
+          throw `Plugin "tracker-sync" needs options set before it installs (claude plugin configure).`;
         c.available = c.available.filter(p => p !== found);
         c.installed.push({ ...found, version: "1.0.0", scope: op.scope ?? "user", enabled: true });
       } else if (op.op === "uninstall" && row) {
         c.installed = c.installed.filter(p => p !== row);
-        c.available.push({ id: row.id, name: row.name, marketplace: row.marketplace, description: row.description, installs: null });
+        c.available.push({
+          id: row.id,
+          name: row.name,
+          marketplace: row.marketplace,
+          description: row.description,
+          installs: null,
+        });
       } else if (row && (op.op === "enable" || op.op === "disable")) row.enabled = op.op === "enable";
       else if (op.op === "marketplace_add") {
-        if (String(op.source).includes("bad")) throw "Failed to add marketplace: could not read a marketplace.json at that source";
+        if (String(op.source).includes("bad"))
+          throw "Failed to add marketplace: could not read a marketplace.json at that source";
         c.marketplaces.push({ name: String(op.source).split("/").pop(), from: op.source });
       } else if (op.op === "marketplace_remove") c.marketplaces = c.marketplaces.filter(m => m.name !== op.name);
       return structuredClone(c);
@@ -1855,6 +1894,19 @@ function handle(cmd: string, a: Args): unknown {
       return "lena";
     case "gcloud_status":
       return "sofie.claes@example.com";
+    // the project's Terraform: one ref already linked, one new, one the gcloud login does not see (left out)
+    case "cloudbuild_detect":
+      return cloudMulti
+        ? [
+            { project: "northwind-api", location: "europe-west1", sources: ["northwind/infra/cloudbuild.tf"] },
+            {
+              project: "northwind-api",
+              location: "us-central1",
+              sources: ["northwind/infra/jobs.tf", "northwind/infra/prod.tfvars"],
+            },
+            { project: "northwind-stage", location: "global", sources: ["northwind/infra/staging.tfvars"] },
+          ]
+        : [];
     case "github_prs":
       // review-move: the PR on ticket #312 is ready for review, so its card moves on
       return longNames
@@ -1909,7 +1961,7 @@ function handle(cmd: string, a: Args): unknown {
     // one Claude call without tools (src-tauri ai_write): findings, quick replies, an answer on a line, or a draft
     case "ai_write":
       // a meeting's wrap-up (prompts/meetings/wrapup.md): the draft as JSON, or never, or failing (__harness.wrapupMode)
-      if (/verslag van een meeting/.test(a.system)) {
+      if (/record of a meeting|verslag van een meeting/.test(a.system)) {
         if (wrapupMode === "slow") return new Promise(() => {});
         if (wrapupMode === "fail") return Promise.reject("claude exited with code 1");
         return JSON.stringify({
@@ -1928,7 +1980,7 @@ function handle(cmd: string, a: Args): unknown {
         });
       }
       // the follow-up mail after a meeting (prompts/meetings/followup.md)
-      if (/opvolgmail na een meeting/.test(a.system)) {
+      if (/follow-up mail after a meeting|opvolgmail na een meeting/.test(a.system)) {
         if (followupMode === "slow") return new Promise(() => {});
         if (followupMode === "fail") return Promise.reject("claude exited with code 1");
         return JSON.stringify({
@@ -2111,11 +2163,16 @@ function handle(cmd: string, a: Args): unknown {
         (fixture === "linear" && a.provider === "linear") ||
         (fixture === "ghprojects" && a.provider === "github-projects") ||
         (buddyOn && a.provider === "buddy") ||
-        (aikidoFixture && a.provider === "aikido")
+        (aikidoFixture && a.provider === "aikido") ||
+        (notionOn && a.provider === "notion")
       );
     case "integration_mcp":
       return { supported: a.provider === "productive", found: false };
     case "integration_token":
+      return null;
+    case "notion_add":
+      return { id: "0b1d2e3f4a5b6c7d8e9f0011223344cc", name: "Harbor Labs" };
+    case "notion_remove":
       return null;
     case "integration_call":
       if (longNames && !a.inner && ["buddy", "cloudbuild", "aikido"].includes(a.provider))
@@ -2125,6 +2182,7 @@ function handle(cmd: string, a: Args): unknown {
       if (buddyOn && a.provider === "buddy") return integ.buddy(a.path, fixture === "builds-running");
       if (cloudOn && a.provider === "cloudbuild") return integ.cloudbuild(a.path, fixture === "builds-running");
       if (aikidoFixture && a.provider === "aikido") return integ.aikido(a.path, fixture === "aikido-fail");
+      if (notionOn && a.provider === "notion") return integ.notion(a.method, a.path, a.body, a.workspace);
       if (a.provider !== "productive") throw new Error(`${a.provider} is not set up in the harness`);
       return integ.productive(a.method, a.path, a.body);
     case "integration_upload":

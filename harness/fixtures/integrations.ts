@@ -1069,6 +1069,27 @@ export const actions = [
     false,
     "auto",
   ),
+  act(
+    "notion",
+    "search",
+    "Search the Notion pages and databases shared with Relay by title, most recently edited first: id, kind, title, url.",
+    false,
+    "auto",
+  ),
+  act(
+    "notion",
+    "read",
+    "A Notion page's content as Notion-flavored markdown. Give a page id or link; a truncated page lists the ids of the parts left out, read those the same way.",
+    false,
+    "auto",
+  ),
+  act(
+    "notion",
+    "meetings",
+    "The team's meetings about a vault project in the Notion Meetings database (Settings › Integrations › Notion › Meetings), newest first: id, title, url, created. Read one with notion.read page=<id>.",
+    false,
+    "auto",
+  ),
 ];
 // the real backend has these too: Calendar's meetings and Trello's cards (a board provider that is not connected here)
 actions.push(
@@ -1342,12 +1363,44 @@ export function buddy(path: string, calm = false): unknown {
     { id: 13, name: "Tests", html_url: `${BUDDY}/13`, last_execution_status: "SUCCESSFUL" },
   ];
   if (path.startsWith("/workspaces/acme/projects/web-shop/pipelines?")) return { pipelines };
+  const detail = path.match(/pipelines\/(\d+)\/executions\/(\d+)$/);
+  if (detail) {
+    const id = Number(detail[1]);
+    const at = (m: number, sec = 0) =>
+      `2026-10-01T06:${String(55 + m).padStart(2, "0")}:${String(sec).padStart(2, "0")}Z`;
+    const action = (name: string, status: string, from?: [number, number], to?: [number, number]) => ({
+      status,
+      action: { name, type: "BUILD" },
+      ...(from ? { start_date: at(...from) } : {}),
+      ...(to ? { finish_date: at(...to) } : {}),
+    });
+    // 11 fails at its third action, 12 is at its second, the rest passed
+    const actions =
+      id === 11 && !calm
+        ? [
+            action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
+            action("composer install", "SUCCESSFUL", [0, 4], [0, 55]),
+            action("PHPUnit", "FAILED", [0, 55], [3, 8]),
+            action("Build assets", "NOT_EXECUTED"),
+            action("Deploy to staging", "NOT_EXECUTED"),
+          ]
+        : id === 12
+          ? [
+              action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]),
+              action("composer install", "INPROGRESS", [0, 4]),
+              action("Run tests", "ENQUEUED"),
+              action("Deploy to staging", "ENQUEUED"),
+            ]
+          : [action("Git checkout", "SUCCESSFUL", [0, 0], [0, 4]), action("Run tests", "SUCCESSFUL", [0, 4], [3, 1])];
+    return { id: Number(detail[2]), status: "SUCCESSFUL", action_executions: actions };
+  }
   const run = path.match(/pipelines\/(\d+)\/executions/);
   if (run) {
     const id = Number(run[1]);
     return {
       executions: [
         {
+          id: 1,
           start_date: "2026-10-01T06:55:00Z",
           finish_date: id === 12 ? "" : "2026-10-01T07:02:00Z",
           branch: { name: id === 12 ? "develop" : "main" },
@@ -1362,6 +1415,31 @@ export function buddy(path: string, calm = false): unknown {
 
 // ---------- Cloud Build (fixture "cloudbuild"): one linked project, two triggers and a manual build, read-only GETs as packages/integration-cloudbuild allows them
 const CONSOLE = "https://console.cloud.google.com/cloud-build/builds";
+// the build's steps: install, lint and test side by side, then docker build waits on all three; a running build is
+// at its test, a failed one stopped there
+function stepsOf(status: string, at: string) {
+  const t0 = Date.parse(at);
+  const stamp = (sec: number) => new Date(t0 + sec * 1000).toISOString();
+  const step = (id: string, name: string, state: string, from: number, to: number, waitFor?: string[]) => ({
+    id,
+    name,
+    status: state,
+    ...(state === "QUEUED"
+      ? {}
+      : { timing: { startTime: stamp(from), ...(state === "WORKING" ? {} : { endTime: stamp(to) }) } }),
+    ...(waitFor ? { waitFor } : {}),
+  });
+  const run = status === "WORKING";
+  const bad = status === "FAILURE";
+  return [
+    step("npm ci", "gcr.io/cloud-builders/npm", "SUCCESS", 0, 38, ["-"]),
+    step("lint", "gcr.io/cloud-builders/npm", "SUCCESS", 38, 59, ["npm ci"]),
+    step("test", "gcr.io/cloud-builders/npm", run ? "WORKING" : bad ? "FAILURE" : "SUCCESS", 38, 102, ["npm ci"]),
+    step("docker build", "gcr.io/cloud-builders/docker", run || bad ? "QUEUED" : "SUCCESS", 102, 140, ["test", "lint"]),
+    step("docker push", "gcr.io/cloud-builders/docker", run || bad ? "QUEUED" : "SUCCESS", 140, 150),
+    step("gcloud run deploy", "gcr.io/cloud-builders/gcloud", run || bad ? "QUEUED" : "SUCCESS", 150, 160),
+  ];
+}
 export function cloudbuild(path: string, calm = false): unknown {
   if (path.startsWith("/v1/projects?"))
     return {
@@ -1388,10 +1466,11 @@ export function cloudbuild(path: string, calm = false): unknown {
       ...(status === "WORKING" ? {} : { finishTime: at.replace(":00Z", ":40Z") }),
       logUrl: `${CONSOLE}/${id}?project=northwind-web`,
       substitutions: trigger ? { TRIGGER_NAME: name, BRANCH_NAME: branch, SHORT_SHA: sha } : {},
+      steps: stepsOf(status, at),
     });
     return {
       builds: [
-        build("b4", "WORKING", "t-stage", "Deploy staging", "develop", "c0ffee1", "2026-10-01T07:10:00Z"),
+        build("b4", "WORKING", "t-stage", "Deploy staging", "develop", "c0ffee1", "2026-10-01T07:27:00Z"),
         build(
           "b3",
           calm ? "SUCCESS" : "FAILURE",
@@ -1407,6 +1486,22 @@ export function cloudbuild(path: string, calm = false): unknown {
       ],
     };
   }
+  // cloudbuild-multi: production's triggers in europe-west1, one failed
+  if (path.startsWith("/v1/projects/northwind-api/locations/europe-west1/builds?"))
+    return {
+      builds: [
+        {
+          id: "a1",
+          status: "FAILURE",
+          buildTriggerId: "t-api",
+          createTime: "2026-10-01T08:00:00Z",
+          startTime: "2026-10-01T08:00:00Z",
+          finishTime: "2026-10-01T08:02:10Z",
+          logUrl: `${CONSOLE}/a1?project=northwind-api`,
+          substitutions: { TRIGGER_NAME: "Deploy API", BRANCH_NAME: "main", SHORT_SHA: "7e8f9a0" },
+        },
+      ],
+    };
   throw new Error(`Google 404: ${path}`);
 }
 
@@ -1550,4 +1645,88 @@ export function aikido(path: string, failWeb = false): unknown {
     );
   }
   throw new Error(`Aikido 404: ${path}`);
+}
+
+// ---------- Notion (fixture "notion"): two workspaces connected, four fictional pages shared with each integration
+export const NOTION_MEETINGS = {
+  id: "0b1d2e3f4a5b6c7d8e9f001122334451",
+  kind: "data_source",
+  title: "Meetings",
+  workspace: "0b1d2e3f4a5b6c7d8e9f0011223344aa",
+};
+export const NOTION_WORKSPACES = [
+  { id: "0b1d2e3f4a5b6c7d8e9f0011223344aa", name: "Northwind Studio" },
+  { id: "0b1d2e3f4a5b6c7d8e9f0011223344bb", name: "Acme Bikes" },
+];
+export const NOTION_PAGES = [
+  ["Northwind Portal", "2026-09-29T09:12:00.000Z"],
+  ["Meetings", "2026-09-28T15:40:00.000Z"],
+  ["Sales agenda", "2026-09-24T08:05:00.000Z"],
+  ["Onboarding checklist", "2026-09-12T13:30:00.000Z"],
+].map(([title, edited], i) => ({
+  object: i === 1 ? "data_source" : "page",
+  id: `0b1d2e3f4a5b6c7d8e9f00112233445${i}`,
+  url: `https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f00112233445${i}`,
+  last_edited_time: edited,
+  ...(i === 1
+    ? { title: [{ plain_text: title }] }
+    : { properties: { title: { type: "title", title: [{ plain_text: title }] } } }),
+}));
+// the second workspace shares one page of its own
+const ACME_PAGES = [
+  {
+    object: "page",
+    id: "0b1d2e3f4a5b6c7d8e9f0011223344b1",
+    url: "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f0011223344b1",
+    last_edited_time: "2026-09-20T10:00:00.000Z",
+    properties: { title: { type: "title", title: [{ plain_text: "Frame sizes" }] } },
+  },
+];
+export function notion(method: string, path: string, body?: { query?: string }, workspace?: string): unknown {
+  if (method === "POST" && path === "/v1/search") {
+    // a search by title, as Notion does it: words in the title, case aside
+    const q = (body?.query ?? "").toLowerCase();
+    const pages = workspace === NOTION_WORKSPACES[1].id ? ACME_PAGES : NOTION_PAGES;
+    const titled = (p: object) =>
+      JSON.stringify(
+        (p as { title?: unknown; properties?: unknown }).title ?? (p as { properties?: unknown }).properties,
+      );
+    const results = pages.filter(p => !q || titled(p).toLowerCase().includes(q));
+    return { object: "list", results, has_more: false };
+  }
+  if (path.endsWith("/markdown?markdown_version=v2"))
+    return {
+      object: "page_markdown",
+      markdown: "## Goal\nA portal for Northwind's dealers.",
+      truncated: false,
+      unknown_block_ids: [],
+    };
+  // the Meetings database's schema: a date, a relation to the Clients database, attendees as text
+  if (path.startsWith("/v1/data_sources/"))
+    return {
+      object: "data_source",
+      title: [{ plain_text: "Meetings" }],
+      properties: {
+        Name: { type: "title" },
+        When: { type: "date" },
+        Client: { type: "relation", relation: { data_source_id: "0b1d2e3f-4a5b-6c7d-8e9f-001122334459" } },
+        Attendees: { type: "rich_text" },
+        Notes: { type: "rich_text" },
+        Status: { type: "select" },
+      },
+    };
+  // a project's page sits in the Clients database
+  if (method === "GET" && path.startsWith("/v1/pages/"))
+    return { object: "page", parent: { type: "data_source_id", data_source_id: "0b1d2e3f4a5b6c7d8e9f001122334459" } };
+  // a published page's content replaced: Notion answers with the page as it is now
+  if (method === "PATCH" && path.endsWith("/markdown"))
+    return { object: "page_markdown", markdown: "", truncated: false, unknown_block_ids: [] };
+  // a new page: Notion answers with the page and its link
+  if (method === "POST" && path === "/v1/pages")
+    return {
+      object: "page",
+      id: "0b1d2e3f4a5b6c7d8e9f00112233446a",
+      url: "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f00112233446a",
+    };
+  throw new Error(`Notion: ${method} ${path} is not in the harness`);
 }

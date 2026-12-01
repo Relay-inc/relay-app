@@ -513,7 +513,10 @@ export function settings(fixture: string) {
       experimental: fixture === "mailexp",
     },
     calendar:
-      fixture === "calendar" || fixture === "calendar-dark" || fixture.startsWith("today-")
+      fixture === "calendar" ||
+      fixture === "calendar-dark" ||
+      fixture === "calendar-notion" ||
+      fixture.startsWith("today-")
         ? { on: true, feeds: [{ email: MAIL_ACCOUNT }, { email: MAIL_ACCOUNT_2 }] }
         : { on: false, feeds: [] },
     language: "en",

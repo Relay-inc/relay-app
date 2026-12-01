@@ -17,6 +17,60 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - **Fold a project in the sidebar**: hovering a project turns its icon into a chevron, a click on it hides or shows the project's conversations. Folded, the project's row carries the count of what waits in its pipeline. (#603)
+## [0.0.77] - 2026-11-30
+
+### Added
+
+- **Notion**: connect a Notion workspace under Settings › Integrations › Notion with an internal integration's token.
+  Relay only reads, and only the pages shared with that integration; agents search and read them with
+  `relay notion.search` and `relay notion.read` (#609).
+- **A project's Notion page**: link a vault project to a Notion page or database under Settings › Projects, and
+  agents read that page with `relay notion.read project=<project>` (#610).
+- **Publish a meeting to Notion**: once a wrap-up is accepted, a meeting whose project is linked to a Notion page or
+  database gets *Publish to Notion*: the summary with its next steps becomes a new page there, and the button then
+  opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
+  *Insert content* capability too (#612).
+- **Meeting prep reads Notion**: when a meeting's project is linked to a Notion page, its prep reads that page for the
+  briefing's goal and what happened since last time (#613).
+- **Several Notion workspaces**: add one integration token per workspace under Settings › Integrations › Notion. A
+  project's link remembers its workspace, and agents pick one with `workspace=`; without it they use the first (#614).
+- **Where meetings go in Notion**: Settings › Integrations › Notion › Meetings sends every meeting to one page or
+  database, such as a shared Meetings database. A database row also gets the meeting's date, a relation to the
+  project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand (#615).
+- **Find a Notion page by name**: the Notion pickers in Settings › Projects and Notion › Meetings get a search box, so a
+  page older than a workspace's 100 most recently edited ones can be linked too (#617).
+- **Update in Notion**: a published meeting gets *Update in Notion* next to *Open in Notion*, which replaces the page's
+  content with the summary as it is now, instead of a second page after an edit (#618).
+- **Prep reads the team's meetings**: with a Meetings database set, a meeting's prep also lists the team's meetings
+  about the client in Notion, colleagues' included, and reads the latest ones for what happened since last time.
+  Agents get the same list with `relay notion.meetings project=<project>` (#619).
+- Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
+  not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
+  steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did
+  not run. The button at the bottom opens the run in Buddy or Cloud Console; the row itself no longer does. A running
+  build is read every 5 seconds while the tab is open (#611).
+
+### Changed
+
+- Links to the Google Cloud console open in the Google account the gcloud login uses, not the browser's first one
+  (#611).
+
+## [0.0.76] - 2026-11-30
+
+### Fixed
+
+- A conversation you just closed no longer shows up again under General for a minute or two while Relay reads it for
+  the vault: Relay's own background Claude jobs are no longer listed as terminal sessions (#605).
+- Quitting Relay, or its restart after an update, no longer crashes once you have used dictation or transcribed a
+  meeting, so the next start no longer reports that Relay quit unexpectedly (#607).
+
+### Added
+
+- Cloud Build: a vault project links several GCP projects and locations (staging and production, other regions), and
+  Settings › Projects offers the ones its Terraform points at (the `google` provider's project, each
+  `google_cloudbuild_trigger`'s location, every `*.tfvars` as an environment), only those the gcloud login sees. The
+  Builds tab shows each trigger with its project and location; `relay cloudbuild.builds` takes `gcp_project=` and
+  `location=` to pick one (#604).
 
 ## [0.0.75] - 2026-11-30
 

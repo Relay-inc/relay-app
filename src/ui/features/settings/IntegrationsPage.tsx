@@ -20,6 +20,9 @@ import { go } from "../../../application/settings/window";
 import { buttonClass, HINT, TILE } from "./blocks";
 import { BoardSettings } from "./BoardSettings";
 import { BuddySettings } from "./BuddySettings";
+import { NotionSettings } from "./NotionSettings";
+import { NotionMeetings } from "./NotionMeetings";
+import { NOTION_LOGO } from "../notion/mark";
 import { CloudbuildSettings } from "./CloudbuildSettings";
 import { AikidoSettings } from "./AikidoSettings";
 import { BUDDY_LOGO } from "../buddy/mark";
@@ -52,7 +55,7 @@ const GITHUB_MARK = (
  *  its actions for agents, when it has some. `configured`: there is something to connect again. */
 type Entry = {
   id: string;
-  group: "boards" | "code" | "cicd" | "security" | "mail";
+  group: "boards" | "docs" | "code" | "cicd" | "security" | "mail";
   icon: ReactNode;
   name: string;
   status: ReactNode;
@@ -64,6 +67,7 @@ type Entry = {
 };
 const GROUPS = [
   ["boards", "int.gBoards"],
+  ["docs", "int.gDocs"],
   ["code", "int.gCode"],
   ["cicd", "int.gCicd"],
   ["security", "int.gSecurity"],
@@ -96,6 +100,8 @@ export function IntegrationsPage({ active }: { active: boolean }) {
   const buddyToken = useSettingsStore(s => !!s.integrations.tokens.buddy);
   const aikidoOn = useSettingsStore(s => s.settings.integrations.aikido?.on === true);
   const aikidoToken = useSettingsStore(s => !!s.integrations.tokens.aikido);
+  const notionOn = useSettingsStore(s => s.settings.integrations.notion?.on === true);
+  const notionToken = useSettingsStore(s => !!s.integrations.tokens.notion);
   // per provider: set up, and in use
   const boardsState = useDerived(() =>
     Object.fromEntries(
@@ -178,6 +184,23 @@ export function IntegrationsPage({ active }: { active: boolean }) {
       secret: "calendars",
       ext: "calendar",
       page: () => <CalendarSettings />,
+    },
+    {
+      id: "notion",
+      group: "docs",
+      icon: <Glyph svg={NOTION_LOGO} className="size-4" viewBox="0 0 24 24" />,
+      name: "Notion",
+      status: connected(notionOn && notionToken, t("int.connected")),
+      on: notionOn,
+      configured: notionToken,
+      secret: "token",
+      ext: "notion",
+      page: () => (
+        <>
+          <NotionSettings />
+          <NotionMeetings />
+        </>
+      ),
     },
     {
       id: "buddy",

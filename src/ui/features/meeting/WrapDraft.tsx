@@ -1,6 +1,14 @@
 import { useState } from "react";
 import type { Meeting } from "../../../domain/calendar/types";
 import { savedSummary, acceptDraft, editSummary, generateDraft, type Wrap } from "../../../application/calendar/wrapup";
+import {
+  notionTarget,
+  openInNotion,
+  publishedIn,
+  publishToNotion,
+  updateInNotion,
+  useNotionPublishStore,
+} from "../../../application/calendar/notion";
 import { Markdown } from "../../components/Markdown";
 import { useT } from "../../hooks/useT";
 import { OUTLINE, SMALL_OUTLINE, SMALL_PRIMARY } from "./buttons";
@@ -15,6 +23,9 @@ export function WrapDraft({ meeting, wrap, noteText }: { meeting: Meeting; wrap:
   const generating = wrap?.phase === "generating";
   const failed = wrap?.phase === "error";
   const shown = wrap && !saved ? wrap.summary : savedSummary(noteText) || wrap?.summary || "";
+  const notion = saved && shown ? notionTarget(meeting) : null;
+  const published = publishedIn(noteText);
+  const publish = useNotionPublishStore(s => s.runs[meeting.id]);
   return (
     <section
       aria-label={t("meet.wrap.summary")}
@@ -32,6 +43,30 @@ export function WrapDraft({ meeting, wrap, noteText }: { meeting: Meeting; wrap:
           </span>
         )}
         <span className="flex-1" />
+        {notion && published ? (
+          <>
+            <button
+              className={SMALL_OUTLINE}
+              disabled={publish?.status === "busy"}
+              title={t("nt.updateHelp")}
+              onClick={() => void updateInNotion(meeting)}
+            >
+              {publish?.status === "busy" ? t("nt.updating") : t("nt.update")}
+            </button>
+            <button className={SMALL_OUTLINE} onClick={() => openInNotion(published)}>
+              {t("nt.open")}
+            </button>
+          </>
+        ) : notion ? (
+          <button
+            className={SMALL_OUTLINE}
+            disabled={publish?.status === "busy"}
+            title={t("nt.publishTo", { title: notion.title })}
+            onClick={() => void publishToNotion(meeting)}
+          >
+            {publish?.status === "busy" ? t("nt.publishing") : t("nt.publish")}
+          </button>
+        ) : null}
         {saved || failed ? null : editing !== null ? (
           <>
             <button className={SMALL_OUTLINE} onClick={() => setEditing(null)}>
@@ -100,6 +135,9 @@ export function WrapDraft({ meeting, wrap, noteText }: { meeting: Meeting; wrap:
           <Markdown text={shown} className="md-brief text-[14.5px] leading-[1.6] select-text" />
         )}
       </div>
+      {publish?.status === "failed" ? (
+        <p className="m-0 mt-2.5 text-xs text-late wrap-anywhere">{publish.err}</p>
+      ) : null}
       {wrap?.phase === "ready" || wrap?.phase === "saving" ? (
         <p className="m-0 mt-2.5 text-xs text-secondary">
           {wrap.error ? <span className="text-late">{wrap.error} </span> : null}
