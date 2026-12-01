@@ -1923,8 +1923,20 @@ export default {
   "nt.updateHelp": "De inhoud van de Notion-pagina vervangen door deze samenvatting zoals ze nu is",
   "nt.updated": "Bijgewerkt in Notion",
   "nt.noPage": "De notion:-link van de notitie is geen Notion-pagina.",
+  "nt.oauth.help":
+    "<b>Aanmelden met Notion</b> (elke workspace waar je in zit, geen eigenaar nodig): maak op <code>notion.so/profile/integrations</code> een verbinding met OAuth, installeerbaar in elke workspace, met deze redirect-URI: <code>{uri}</code>. Plak hier de client ID en het secret; ze blijven in de sleutelhanger. Meld je dan aan en kies de pagina's die Relay mag gebruiken. Opnieuw voor een andere workspace.",
+  "nt.oauth.clientId": "OAuth client ID",
+  "nt.oauth.clientSecret": "OAuth client secret",
+  "nt.oauth.signIn": "Aanmelden met Notion",
+  "nt.oauth.saved": "Client bewaard in de sleutelhanger",
+  "nt.oauth.both": "Plak zowel de client ID als het secret.",
+  "nt.oauth.inBrowser": "Rond het aanmelden af in je browser; Relay komt hier terug.",
+  "nt.oauth.done": "{name} verbonden",
+  "nt.orToken": "Of plak een API-token",
   "nt.help":
-    "Zoekt en leest de Notion-pagina's die met Relay gedeeld zijn, voor jou in Instellingen en voor agents via <code>relay notion.search</code> en <code>relay notion.read</code>. In Notion maakt een eigenaar van de workspace een interne integratie op <code>notion.so/my-integrations</code>, met <i>Inhoud lezen</i> en <i>Inhoud invoegen</i> (om meetings te publiceren), en kopieert het token naar hier; voor een andere workspace voeg je het token van diens eigen integratie toe. Deel daarna elke pagina of teamspace die Relay mag lezen: ••• › Verbindingen › de integratie.",
+    "Zoekt en leest de Notion-pagina's die je met Relay deelt en publiceert meetings, voor jou en voor agents (<code>relay notion.*</code>). Verbind elke workspace op een van de twee manieren hieronder.",
+  "nt.tokenHelp":
+    "De interne verbinding van een workspace-eigenaar op notion.so/my-integrations (Inhoud lezen en invoegen), met elke pagina of teamspace ermee gedeeld (••• › Verbindingen).",
   "nt.projectHelp":
     "Afronden publiceert de samenvattingen van de meetings van het project daar; agents lezen ze met relay notion.read project=…",
   "nt.database": "{title} (database)",

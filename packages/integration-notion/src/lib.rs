@@ -17,6 +17,8 @@ const TEXT: Text = &[
 const API: &str = "https://api.notion.com";
 /// The API version every call names; Notion keeps old versions working, so this changes only on purpose.
 pub const VERSION: &str = "2026-03-11";
+/// Whether a call's error is Notion refusing the token (401): an OAuth token is then refreshed once.
+pub fn is_auth_error(e: &str) -> bool { e == t(TEXT, "auth") }
 
 /// A Notion id as it goes into a path: 32 hex digits, with or without the dashes of a UUID.
 pub fn id_ok(s: &str) -> bool {

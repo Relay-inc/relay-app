@@ -1941,8 +1941,20 @@ export default {
   "nt.updateHelp": "Remplacer le contenu de la page Notion par ce résumé tel qu'il est maintenant",
   "nt.updated": "Mis à jour dans Notion",
   "nt.noPage": "Le lien notion: de la note n'est pas une page Notion.",
+  "nt.oauth.help":
+    "<b>Se connecter avec Notion</b> (tout espace dont vous êtes membre, sans propriétaire) : sur <code>notion.so/profile/integrations</code>, créez une connexion OAuth, installable dans tout espace, avec cette URI de redirection : <code>{uri}</code>. Collez ici son client ID et son secret ; ils restent dans le trousseau. Puis connectez-vous et choisissez les pages que Relay peut utiliser. Recommencez pour un autre espace.",
+  "nt.oauth.clientId": "Client ID OAuth",
+  "nt.oauth.clientSecret": "Secret client OAuth",
+  "nt.oauth.signIn": "Se connecter avec Notion",
+  "nt.oauth.saved": "Client enregistré dans le trousseau",
+  "nt.oauth.both": "Collez le client ID et le secret.",
+  "nt.oauth.inBrowser": "Terminez la connexion dans votre navigateur ; Relay revient ici.",
+  "nt.oauth.done": "{name} connecté",
+  "nt.orToken": "Ou collez un jeton d'API",
   "nt.help":
-    "Cherche et lit les pages Notion partagées avec Relay, pour vous dans les Réglages et pour les agents via <code>relay notion.search</code> et <code>relay notion.read</code>. Dans Notion, un propriétaire de l'espace de travail crée une intégration interne sur <code>notion.so/my-integrations</code>, avec <i>Lire le contenu</i> et <i>Insérer du contenu</i> (pour publier les réunions), et copie son jeton ici ; pour un autre espace, ajoutez le jeton de sa propre intégration. Partagez ensuite chaque page ou espace d'équipe que Relay peut lire : ••• › Connexions › l'intégration.",
+    "Cherche et lit les pages Notion que vous partagez avec Relay et publie les réunions, pour vous et pour les agents (<code>relay notion.*</code>). Connectez chaque espace de l'une des deux façons ci-dessous.",
+  "nt.tokenHelp":
+    "La connexion interne d'un propriétaire de l'espace sur notion.so/my-integrations (lire et insérer du contenu), avec chaque page ou espace d'équipe partagé avec elle (••• › Connexions).",
   "nt.projectHelp":
     "La clôture y publie les résumés des réunions du projet ; les agents la lisent avec relay notion.read project=…",
   "nt.database": "{title} (base de données)",

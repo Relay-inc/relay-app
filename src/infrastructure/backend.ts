@@ -695,6 +695,14 @@ export const integrationCall = (provider: string, method: string, path: string, 
 export const notionAdd = (token: string) => invoke<{ id: string; name: string }>("notion_add", { token });
 /** Forget a Notion workspace's token. */
 export const notionRemove = (id: string) => invoke<void>("notion_remove", { id });
+/** Keep the user's Notion OAuth connection (both "" forgets it), or with nothing given only ask; whether one is kept. */
+export const notionOauthClient = (clientId?: string, clientSecret?: string) =>
+  invoke<boolean>("notion_oauth_client", clientId === undefined ? {} : { clientId, clientSecret });
+/** Sign in with Notion: its authorize page in the browser; the answer comes as `onNotionSignedIn`. */
+export const notionOauthStart = () => invoke<void>("notion_oauth_start");
+/** Notion came back from a sign-in: the workspace's name, or why it failed. */
+export const onNotionSignedIn = (handler: (r: { ok: boolean; name?: string; error?: string }) => void) =>
+  listen<{ ok: boolean; name?: string; error?: string }>("notion-signed-in", e => handler(e.payload));
 export const integrationUpload = (args: {
   provider: string;
   url: string;

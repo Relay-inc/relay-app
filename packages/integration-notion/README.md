@@ -13,6 +13,22 @@ integration, for the user in Settings and for agents through `relay notion.*`.
    own integration's token the same way.
 3. In Notion, share each page or teamspace Relay may read: ••• › Connections › the integration. Relay sees nothing else.
 
+## Sign in with Notion (OAuth)
+
+For a workspace where you can't create an internal connection (only owners can), each user signs in with their own
+OAuth connection (`src-tauri/src/notion.rs`). Relay's repo is public, so no client secret ships with it:
+
+1. At `notion.so/profile/integrations`, create a connection with OAuth, installable in any workspace, redirect URI
+   `https://relay-inc.github.io/relay-app/notion/callback.html`.
+2. Paste its client ID and secret under Settings › Integrations › Notion (keychain `vault-app.notion`,
+   `oauth.client_id` / `oauth.client_secret`), then *Sign in with Notion* and pick the pages Relay may use.
+
+Notion only accepts web addresses as redirect URIs (no IP, no custom scheme), so it sends the browser to that page
+(branch `gh-pages`, `notion/callback.html`), which hands `code` and `state` to `relay://notion/callback`. Relay checks
+the state, exchanges the code at `POST /v1/oauth/token` (the client as HTTP Basic) and keeps the access token under
+`ws.<bot id>` with its refresh token under `rt.<bot id>`, then adds the workspace. A call Notion refuses with 401 is
+tried once more after a refresh. The code alone is useless without the client secret.
+
 ## Workspaces
 
 One internal integration per Notion workspace (`src-tauri/src/notion.rs`): each token is in the macOS keychain at
