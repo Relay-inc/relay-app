@@ -39,8 +39,10 @@ type Props = Omit<ComponentProps<"div">, "className"> & {
   addTitle?: string; // the "+" of a project or folder row
   dragging?: boolean;
   drop?: Drop;
+  folded?: boolean; // a project shut: its rows are hidden
   onClose?: () => void;
   onAdd?: () => void;
+  onFold?: () => void; // a project folds from its icon: hovering the row turns the icon into the chevron
 };
 
 function metaClass(meta: Meta) {
@@ -96,8 +98,10 @@ export function SidebarRow({
   addTitle = "",
   dragging = false,
   drop = "",
+  folded = false,
   onClose,
   onAdd,
+  onFold,
   ...rest
 }: Props) {
   const { t } = useT();
@@ -159,6 +163,26 @@ export function SidebarRow({
           {/^[A-Z0-9]{2,3}\b/.exec(name)?.[0] ?? name.trim().charAt(0)}
         </span>
       );
+  }
+
+  if (onFold) {
+    const label = t(folded ? "nav.unfoldProject" : "nav.foldProject");
+    lead = (
+      <button
+        className="relative size-4 flex-none grid place-items-center rounded-sm cursor-default text-secondary hover:bg-fill-2 hover:text-label"
+        title={label}
+        aria-label={label}
+        aria-expanded={!folded}
+        onPointerDown={e => e.stopPropagation()}
+        onClick={fromButton(onFold)}
+      >
+        <span className="contents group-hover:hidden">{lead}</span>
+        <Icon
+          name="chevron"
+          className={`glyph size-3 stroke-2 hidden group-hover:block transition-transform duration-150 ease-out ${folded ? "-rotate-90" : ""}`}
+        />
+      </button>
+    );
   }
 
   const rowClass = closing

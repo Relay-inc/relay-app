@@ -52,6 +52,7 @@ export type ProjectBlock = {
   unseen: boolean;
   trail: Trail;
   addTitle: string;
+  open: boolean; // shut from its icon: only its own row shows
   folders: FolderBlock[];
   convs: ConvRow[];
   fold: string;

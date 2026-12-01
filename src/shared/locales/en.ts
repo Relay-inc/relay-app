@@ -236,6 +236,8 @@ const en = {
   "nav.newChatIn": "New conversation in {name}",
   "nav.newFolder": "New folder",
   "nav.folderName": "Folder name",
+  "nav.foldProject": "Collapse project",
+  "nav.unfoldProject": "Expand project",
   "nav.renameFolder": "Rename folder",
   "nav.deleteFolder": "Delete folder",
   "nav.inTerminal": "Open in the terminal",

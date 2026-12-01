@@ -74,6 +74,9 @@ export function toggleSection(id: string) {
   });
   storage.set("collapsed", sb().collapsed);
 }
+// a project's fold sits in `collapsed` next to the sections' and folders', under its own prefix
+const projectFold = (project: string) => `proj:${project}`;
+export const toggleProject = (project: string) => toggleSection(projectFold(project));
 export const toggleUnfold = (project: string) =>
   set(draft => {
     if (draft.sidebar.unfolded.has(project)) draft.sidebar.unfolded.delete(project);
@@ -292,6 +295,7 @@ function projectBlock(project: Project, allSessions: TerminalSession[]): Project
     addTitle: t("nav.newChatAbout", { name: shownName(project.name) }),
     // the label without the emoji projectLabel puts in front: the row draws the project's icon next to it already
     label: projectName(project.name),
+    open: !sb().collapsed[projectFold(project.name)],
     img: icon?.img,
     emoji: icon?.icon,
     folders: folderBlocks(project.name, inside),

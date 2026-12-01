@@ -237,6 +237,8 @@ export default {
   "nav.newChatIn": "Nieuw gesprek in {name}",
   "nav.newFolder": "Nieuwe map",
   "nav.folderName": "Naam van de map",
+  "nav.foldProject": "Project inklappen",
+  "nav.unfoldProject": "Project uitklappen",
   "nav.renameFolder": "Map hernoemen",
   "nav.deleteFolder": "Map verwijderen",
   "nav.inTerminal": "Staat open in de terminal",
