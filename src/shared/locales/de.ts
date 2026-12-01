@@ -1938,8 +1938,20 @@ export default {
   "nt.updateHelp": "Den Inhalt der Notion-Seite durch diese Zusammenfassung in ihrer jetzigen Form ersetzen",
   "nt.updated": "In Notion aktualisiert",
   "nt.noPage": "Der notion:-Link der Notiz ist keine Notion-Seite.",
+  "nt.oauth.help":
+    "<b>Mit Notion anmelden</b> (jeder Workspace, in dem du bist, ohne Owner): Erstell auf <code>notion.so/profile/integrations</code> eine Verbindung mit OAuth, in jedem Workspace installierbar, mit dieser Redirect-URI: <code>{uri}</code>. Füg hier Client-ID und Secret ein; sie bleiben im Schlüsselbund. Dann anmelden und die Seiten wählen, die Relay nutzen darf. Für einen weiteren Workspace noch einmal.",
+  "nt.oauth.clientId": "OAuth-Client-ID",
+  "nt.oauth.clientSecret": "OAuth-Client-Secret",
+  "nt.oauth.signIn": "Mit Notion anmelden",
+  "nt.oauth.saved": "Client im Schlüsselbund gespeichert",
+  "nt.oauth.both": "Füg Client-ID und Secret ein.",
+  "nt.oauth.inBrowser": "Schließ die Anmeldung im Browser ab; Relay kommt hierher zurück.",
+  "nt.oauth.done": "{name} verbunden",
+  "nt.orToken": "Oder füg ein API-Token ein",
   "nt.help":
-    "Sucht und liest die Notion-Seiten, die mit Relay geteilt sind, für dich in den Einstellungen und für Agents über <code>relay notion.search</code> und <code>relay notion.read</code>. In Notion erstellt ein Workspace-Owner auf <code>notion.so/my-integrations</code> eine interne Integration, mit <i>Inhalte lesen</i> und <i>Inhalte einfügen</i> (um Meetings zu veröffentlichen), und kopiert ihr Token hierher; für einen weiteren Workspace fügst du das Token seiner eigenen Integration hinzu. Teil dann jede Seite oder jeden Teamspace, den Relay lesen darf: ••• › Verbindungen › die Integration.",
+    "Sucht und liest die Notion-Seiten, die du mit Relay teilst, und veröffentlicht Meetings, für dich und für Agents (<code>relay notion.*</code>). Verbinde jeden Workspace auf eine der zwei Arten unten.",
+  "nt.tokenHelp":
+    "Die interne Verbindung eines Workspace-Owners auf notion.so/my-integrations (Inhalte lesen und einfügen), mit jeder Seite oder jedem Teamspace damit geteilt (••• › Verbindungen).",
   "nt.projectHelp":
     "Der Abschluss veröffentlicht dort die Zusammenfassungen der Meetings des Projekts; Agents lesen sie mit relay notion.read project=…",
   "nt.database": "{title} (Datenbank)",

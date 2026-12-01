@@ -1908,8 +1908,20 @@ const en = {
   "nt.updateHelp": "Replace the Notion page's content with this summary as it is now",
   "nt.updated": "Updated in Notion",
   "nt.noPage": "The note's notion: link is not a Notion page.",
+  "nt.oauth.help":
+    "<b>Sign in with Notion</b> (any workspace you are in, no owner needed): at <code>notion.so/profile/integrations</code>, create a connection with OAuth, installable in any workspace, with this redirect URI: <code>{uri}</code>. Paste its client ID and secret here; they stay in the keychain. Then Sign in, and pick the pages Relay may use. Again for another workspace.",
+  "nt.oauth.clientId": "OAuth client ID",
+  "nt.oauth.clientSecret": "OAuth client secret",
+  "nt.oauth.signIn": "Sign in with Notion",
+  "nt.oauth.saved": "Client saved in the keychain",
+  "nt.oauth.both": "Paste both the client ID and the secret.",
+  "nt.oauth.inBrowser": "Finish signing in in your browser; Relay comes back here.",
+  "nt.oauth.done": "{name} connected",
+  "nt.orToken": "Or paste an API token",
   "nt.help":
-    "Searches and reads the Notion pages shared with Relay, for you in Settings and for agents through <code>relay notion.search</code> and <code>relay notion.read</code>. In Notion, a workspace owner creates an internal integration at <code>notion.so/my-integrations</code>, with <i>Read content</i> and <i>Insert content</i> (to publish meetings), and copies its token here; for another workspace, add its own integration's token. Then share each page or teamspace Relay may read: ••• › Connections › the integration.",
+    "Searches and reads the Notion pages you share with Relay and publishes meetings, for you and for agents (<code>relay notion.*</code>). Connect each workspace in one of the two ways below.",
+  "nt.tokenHelp":
+    "A workspace owner's internal connection at notion.so/my-integrations (Read and Insert content), with each page or teamspace shared with it (••• › Connections).",
   "nt.projectHelp":
     "Wrap-up publishes the project's meeting summaries there; agents read it with relay notion.read project=…",
   "nt.database": "{title} (database)",
