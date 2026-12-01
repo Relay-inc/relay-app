@@ -1,2 +1,0 @@
-| Date | Decision | Rationale | Context |
-|---|---|---|---|

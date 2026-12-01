@@ -1,1 +1,0 @@
-Write in the language of the mail, short and direct, like a busy professional. No subject line, no signature with an invented name: end with a short greeting without a name. Reply with the text of the mail only.

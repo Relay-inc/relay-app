@@ -1,1 +1,0 @@
-{{reference}} Turn this mail into a ticket. Read the mail and the thread. {{where}} Pick the intake as the list: Backlog, Inbox or To do, otherwise the first open list. Create one task (no subtasks) with {{create}}: a short, clean title and a description that is only a summary. {{mail}} Reply with the link to the ticket. Never send a mail.

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Relay · Notion</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 -apple-system, system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 16px; }
+</style>
+<!-- Sign in with Notion comes back here: Notion only takes web addresses as redirect URIs. The page hands the query
+     (code and state, or error) to the Relay app on this computer. The code alone signs in nobody: Relay exchanges it
+     with the client secret that only its keychain holds. Nothing is stored or sent anywhere else. -->
+<p id="msg">Back to Relay…</p>
+<p><a id="open" href="relay://notion/callback">Open Relay</a></p>
+<script>
+  var query = location.search;
+  var to = "relay://notion/callback" + query;
+  document.getElementById("open").href = to;
+  if (/[?&](code|error)=/.test(query)) location.replace(to);
+  else document.getElementById("msg").textContent = "Nothing to hand to Relay here. Start Sign in with Notion in Relay's Settings.";
+</script>
+</html>

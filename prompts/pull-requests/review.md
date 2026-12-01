@@ -1,1 +1,0 @@
-Review PR {{url}} ({{repo}} #{{number}}: {{title}}). Fetch the diff and context with gh, and read the project note if there is one. Post nothing on GitHub: no review, comment or approve. Give your findings here, most severe first, with file and line. If I want something posted, I will ask you afterwards.
