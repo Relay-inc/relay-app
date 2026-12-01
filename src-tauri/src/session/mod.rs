@@ -1,0 +1,459 @@
+// One conversation's agent process: the decision to start, keep, switch or restart it (plan.rs), the turns it has
+// running (Turns), its frame loop (frames.rs, started by tauri_sink.rs) and what happens to it when the app quits,
+// restarts or loses the connection. The process itself is run by its broker (relay_remote::broker) so it outlives the app.
+// The commands in lib.rs are thin wrappers around send and stop here.
+
+mod account;
+mod frames;
+mod pipe;
+mod plan;
+mod tauri_sink;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use account::{account_of, limit_key};
+pub(crate) use pipe::pipe_reply;
+
+use crate::{actions, agents, broker, env_of, machine_git, machines, mirror, need_vault, orch, provider_of, tr, trc, trc_v, ui_lang_of, App, EnvBuf};
+use agent_core::{AgentProvider, Image, Launch, Turn, IMAGE_TYPES};
+use plan::{Running, Step};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter, Manager};
+
+/// The messages a process has not answered yet. `running`: sent and not answered, also in the broker's file so a
+/// restart takes them from there; at quit only an agent with a turn running stays. `picked`: the messages Claude
+/// took up in the turn running (Event::Picked), the ones its turn end answers.
+/// Every change that moves `running` is returned, for the caller to persist.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Turns { running: u32, picked: u32 }
+impl Turns {
+    pub fn new(running: u32) -> Self { Turns { running, picked: 0 } }
+    pub fn busy(&self) -> bool { self.running > 0 }
+    pub fn count(&self) -> u32 { self.running }
+    fn set(&mut self, n: u32) -> Option<u32> { (n != self.running).then(|| { self.running = n; n }) }
+    /// Live work, also a replayed one: a turn is running. Repeated model steps are no extra message.
+    pub fn working(&mut self) -> Option<u32> { self.set(self.running.max(1)) }
+    /// Claude echoed a message it took up. False when Relay sent no more than the echoes so far: a message typed
+    /// elsewhere (the phone, with Remote Control on), which no turn end of ours answers.
+    pub fn picked(&mut self) -> bool { let own = self.picked < self.running; if own { self.picked += 1; } own }
+    /// A turn end answers every message its turn took up, at least the one that started it.
+    pub fn ended(&mut self) -> Option<u32> { let n = self.running.saturating_sub(self.picked.max(1)); self.picked = 0; self.set(n) }
+    /// A message went in.
+    pub fn sent(&mut self) -> Option<u32> { self.set(self.running + 1) }
+}
+
+/// A conversation's agent. opts: the model and effort it runs with. tainted: it holds mail text (see mark_tainted),
+/// kept in its broker file for after a restart. account: the config folder it runs on ("" the CLI's own), see
+/// agents::accounts. remote: on a work machine (machines.rs), stopped and taken back through its relay-server.
+pub(crate) struct Proc { pub child: broker::Agent, pub stdin: Box<dyn Write + Send>, pub opts: (String, String), pub provider: &'static str, pub tainted: bool, pub key: String, pub turns: Turns, pub account: String, pub remote: bool }
+impl Proc {
+    fn save(&self, turns: Option<u32>) { if let Some(n) = turns { broker::save_turns(&self.key, self.child.id(), n); } }
+    pub fn working(&mut self) { let n = self.turns.working(); self.save(n); }
+    pub fn turn_ended(&mut self) { let n = self.turns.ended(); self.save(n); }
+    fn sent(&mut self) { let n = self.turns.sent(); self.save(n); }
+    fn running(&self) -> Running<'_> { Running { provider: self.provider, account: &self.account, remote: self.remote, opts: &self.opts, busy: self.turns.busy() } }
+    /// A process the app takes back after a restart: the turns its broker file says are running, not one assumed.
+    fn of_meta(agent: broker::Agent, stdin: Box<dyn Write + Send>, m: broker::Meta, provider: &'static str) -> Proc {
+        Proc { child: agent, stdin, opts: (m.model, m.effort), provider, tainted: m.tainted, key: m.key, turns: Turns::new(m.turns), account: m.account, remote: false }
+    }
+    /// Marks a session that holds mail text: it stays on this Mac (see send) and a worker's report says so. Its
+    /// permissions do not change, it runs in the user's own mode.
+    pub fn mark_tainted(&mut self) {
+        self.tainted = true;
+        if let Some(m) = broker::load_meta(&broker::meta_path(&self.key)) { broker::save_meta(&broker::Meta { tainted: true, ..m }); }
+    }
+}
+
+/// What a new process reads: the frames of its broker, the first `backlog` buffered while the app was away, and
+/// whether the model and the effort were left to the CLI.
+struct Feed { frames: Box<dyn BufRead + Send>, backlog: usize, inherit: (bool, bool) }
+
+/// What a process starts with, beyond its provider.
+struct Start<'a> {
+    project: &'a str, name: &'a str, fork: Option<&'a str>, opts: (String, String), turn: Option<&'a Turn>,
+    from_mail: bool, account: &'a str, machine: Option<&'a str>, about: Option<&'a str>,
+    /// the vault picked for a general conversation, checked (policy::picked_vault): its first start runs there
+    vault: Option<&'a str>,
+}
+
+/// A process started with a turn has it running, one started for later has none.
+fn start_turns(turn: Option<&Turn>) -> u32 { u32::from(turn.is_some()) }
+
+fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) -> Result<Proc, String> {
+    let Start { project, name, fork, opts, turn, from_mail, account, machine, about, vault } = s;
+    let main = need_vault(state)?;
+    let saved = state.sids.lock().unwrap().get(project).filter(|s| s.provider == p.id() && p.valid_session(&s.sid)).cloned();
+    let resume = saved.as_ref().map(|s| s.sid.clone());
+    // a conversation runs in one vault and only there: a resumed one in the vault it started in (the provider finds
+    // it by that folder), a new one in its project's, a new general one in the vault picked for it, the orchestrator's
+    // in the main vault
+    let dir = match &saved {
+        // its vault's folder gone (moved, a disk not mounted): refused, not resumed with the main vault's rules
+        Some(s) if !s.vault.is_empty() && !Path::new(&s.vault).is_dir() => return Err(format!("this conversation's vault is not here: {}", s.vault)),
+        Some(s) if !s.vault.is_empty() => s.vault.clone(),
+        Some(_) => main.clone(),
+        None if orch::is_orch(project) => main.clone(),
+        None => match about {
+            Some(a) => crate::project_home(state, a)?.0,
+            None => vault.map_or_else(|| main.clone(), String::from),
+        },
+    };
+    let shared = dir != main;
+    // OpenCode, Pi and Antigravity get no fence: a shared vault's conversation is Claude Code's (its own rules) or Codex's (Relay's guard)
+    if shared && !crate::policy::FENCED_AGENTS.contains(&p.id()) { return Err(trc("err.vault_agents")); }
+    let extra = if shared { dir.as_str() } else { "" };
+    // a fork carries the other conversation's transcript: only one from this same vault
+    let fork_vault = |f: &str| state.sids.lock().unwrap().values().find(|s| s.sid == f).map(|s| s.vault.clone()).unwrap_or_default();
+    let fork = fork.filter(|f| resume.is_none() && p.caps().fork && p.valid_session(f) && fork_vault(f) == extra);
+    let l = Launch { key: project, name, model: &opts.0, effort: &opts.1, resume: resume.as_deref(), fork, turn };
+    let caps = p.caps();
+    let settings = state.settings.lock().unwrap().clone();
+    // a machine for shared vaults only runs nothing (machines.rs), also when picked anyway
+    if machine.and_then(|id| machines::Machines::find(&settings, id)).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
+    // where the composer or Settings › Machines says (machines.rs); a fork copies a session of this Mac, so stays
+    // a shared vault's conversation stays on this Mac: a machine has the main vault's mirror only
+    let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, project, resume.is_some(), machine) } else { None };
+    // a work machine has its own login: no account of this Mac goes along
+    let account = if remote.is_some() { "" } else { account };
+    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: account.into(), turns: start_turns(turn) };
+    let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
+        if from_mail { return Err(trc("err.machine_mail")); }
+        let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
+        bind.cwd = machines::cwd_or_vault(bind.cwd, &info);
+        let mut eb = env_of(app, state, p);
+        // that machine's paths and its claude; no mail tools there, and the mode comes with the mirrored settings
+        eb.grants = agent_core::Grants { mail: false, machine: true, ..eb.grants };
+        // at its first start, the project's repo the page made ready there (machine_git.rs): the agent gets its folder
+        // and a line saying where it is. The conversation itself stays in the vault, so the vault's rules load
+        let repo = if resume.is_none() { machine_git::ready(project, &bind.machine) } else { None };
+        if let Some(r) = &repo { eb.grants.system = Some(machine_git::repo_line(eb.grants.system.as_deref(), r)); }
+        let eb = EnvBuf { home: info.home.clone(), vault: bind.cwd.clone(), path: info.path.clone(), bin: info.claude.clone(), pending: PathBuf::from(&info.pending), grants: eb.grants, opts: eb.opts };
+        let mut cmd = p.command(&eb.env(), &l)?;
+        cmd.current_dir(&bind.cwd).env("PATH", &info.path);
+        // the mirror gives the session there what Claude Code here has: context, plugins, permissions, the vault's memory
+        let (args, env) = mirror::session_args(&info, &bind.cwd);
+        cmd.args(args).envs(env);
+        if let Some(r) = &repo { cmd.arg("--add-dir").arg(&r.path); }
+        let c = state.machines.client(&m).launch(&meta, &broker::Spec::of(&cmd)).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
+        state.machines.set_bind(project, bind);
+        (c, false, true)
+    } else {
+        let mut eb = env_of(app, state, p);
+        eb.vault = dir.clone();
+        if p.caps().accounts { eb.opts["account"] = json!(account); }
+        if caps.control && orch::is_orch(project) { orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir)); } // the orchestrator's coordinator and workers (orch.rs)
+        // fenced and started under the vault lock, which the caller holds (taken before `procs`, policy.rs): a vault
+        // added meanwhile (policy::hold_for_vault) waits for this
+        crate::fence_in(app, state, &mut eb);
+        let mut cmd = p.command(&eb.env(), &l)?;
+        // `relay` (actions.rs) first on the PATH, and which conversation it speaks for
+        let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
+        cmd.current_dir(&dir).env("PATH", format!("{bin}{}", state.path)).env(actions::CONVERSATION, project);
+        (broker::launch(&meta, &cmd).map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
+    };
+    let broker::Conn { agent, mut stdin, frames, backlog } = c;
+    // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
+    if caps.control {
+        let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
+        if let Some(line) = p.control_init(&servers) { writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| format!("{} start: {e}", p.id()))?; }
+    }
+    // a resumed or forked session may keep its own model: only a fresh one shows the CLI's defaults
+    let fresh = resume.is_none() && fork.is_none();
+    let inherit = (fresh && opts.0.is_empty(), fresh && opts.1.is_empty());
+    let pid = agent.id();
+    let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.into(), remote };
+    tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit }, account, extra);
+    // a chat about a mail, or one that read mail before a restart, starts restricted
+    if from_mail { proc.mark_tainted(); }
+    Ok(proc)
+}
+
+/// A message for a conversation, as the webview's `send` command gives it.
+pub(crate) struct Msg {
+    pub project: String, pub text: String, pub images: Option<Vec<Value>>, pub name: Option<String>, pub fork: Option<String>,
+    pub model: Option<String>, pub effort: Option<String>, pub provider: Option<String>, pub mail: Option<bool>,
+    pub told: Option<String>, pub context: Option<String>, pub machine: Option<String>, pub about: Option<String>,
+    pub vault: Option<String>,
+}
+
+/// Sends a message to a conversation: starts its process, keeps it, switches its model or restarts it (plan.rs), and
+/// writes the turn to its stdin.
+pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
+    let Msg { project, text, images, name, fork, model, effort, provider, mail, told, context, machine, about, vault } = r;
+    let p = provider_of(state, &project, provider.as_deref());
+    // the orchestrator's conversations stay on this Mac, its tools are answered over this pipe (orch.rs)
+    let machine = if orch::is_orch(&project) { Some(String::new()) } else { machine };
+    // the project the agent is told about: the line in front of the message (agent_core::envelope)
+    // a shared vault's project by its name in that vault, not by the "Name (folder)" it shows under
+    // the user's own words, before the envelope: a pipeline coordinator acts only on a ticket they name (orch.rs gate)
+    let said = text.clone();
+    let told = told.filter(|t| !t.is_empty()).map(|t| if about.as_deref() == Some(t.as_str()) { crate::project_home(state, &t).map_or(t, |(_, n)| n) } else { t });
+    let text = match told { Some(t) => agent_core::envelope::wrap(&t, context.as_deref().unwrap_or(""), &text), None => text };
+    // pasted images, only the types the webview allows, for a provider that takes them
+    let images: Vec<Image> = if !p.caps().images { vec![] } else {
+        images.unwrap_or_default().into_iter().filter_map(|i| Some(Image { media_type: i["media_type"].as_str()?.into(), data: i["data"].as_str()?.into() }))
+            .filter(|i| IMAGE_TYPES.contains(&i.media_type.as_str())).collect()
+    };
+    if images.is_empty() && text.trim().is_empty() { return Err(tr(ui_lang_of(&state.settings.lock().unwrap()), "err.empty")); }
+    let turn = Turn { text, images, human: true };
+    // empty = the CLI default from its settings. Only aliases and model ids, never a stray flag
+    let model = model.filter(|m| agent_core::safe_model(m)).unwrap_or_default();
+    let effort = effort.filter(|e| p.efforts().iter().any(|c| c.id == *e)).unwrap_or_default();
+    let opts = (model, effort);
+    let name = name.unwrap_or_else(|| project.clone());
+    // an orchestrator conversation that heard a stranger's text stays restricted, also in a new process (orch.rs)
+    let orch_taint = orch::is_orch(&project) && orch::tainted(app, &project);
+    let mut account = account_of(state, p, &project, &opts.0);
+    let _gate = state.vault_gate.lock().unwrap();
+    let mut procs = state.procs.lock().unwrap();
+    // a vault being added stops every agent once the server answered: a turn sent now would be cut off
+    if crate::policy::adding() { return Err(trc("err.vault_adding")); }
+    // the vault picked for a general conversation, only one of the vaults here (checked under the vault lock)
+    let vault = crate::policy::picked_vault(&state.settings.lock().unwrap(), vault.as_deref())?;
+    account = plan::account_for(account, procs.get(&project).map(Proc::running).as_ref(), p.id());
+    if !p.caps().persistent {
+        // one process per turn: the next message waits for this one
+        if procs.contains_key(&project) { return Err(trc("err.agent_busy")); }
+        let x = spawn(app, state, p, Start { project: &project, name: &name, fork: fork.as_deref(), opts, turn: Some(&turn), from_mail: false, account: &account, machine: machine.as_deref(), about: about.as_deref(), vault: vault.as_deref() })?;
+        procs.insert(project, x);
+        return Ok(());
+    }
+    let mut was_tainted = false;
+    if let Some(x) = procs.get_mut(&project) {
+        let step = plan::step(&x.running(), p.id(), p.caps().live_model, &account, &opts);
+        match step {
+            Step::Restart => { if let Some(mut x) = procs.remove(&project) { x.child.kill().ok(); was_tainted = x.tainted; } }
+            Step::SetModel => {
+                if let Some(line) = p.set_model(&opts.0) { writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?; }
+                x.opts.0 = opts.0.clone();
+            }
+            Step::Keep => {}
+        }
+    }
+    if !procs.contains_key(&project) {
+        let x = spawn(app, state, p, Start { project: &project, name: &name, fork: fork.as_deref(), opts, turn: None, from_mail: mail.unwrap_or(false) || was_tainted || orch_taint, account: &account, machine: machine.as_deref(), about: about.as_deref(), vault: vault.as_deref() })?;
+        procs.insert(project.clone(), x);
+    }
+    let line = p.input(&turn).ok_or_else(|| format!("{}: no input", p.id()))?;
+    let x = procs.get_mut(&project).unwrap();
+    // the user starts this turn, unless one runs: a pipeline coordinator acts only in the user's own turn (orch.rs gate)
+    if !x.turns.busy() { orch::turn_started(&project, Some(&said)); }
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
+    x.sent();
+    Ok(())
+}
+
+/// A control line about one of a running conversation's background tasks ([`AgentProvider::stop_task`], [`AgentProvider::task_output`]).
+pub(crate) fn task_line(state: &App, project: &str, line: impl Fn(&dyn AgentProvider) -> Option<String>) -> Result<(), String> {
+    let mut procs = state.procs.lock().unwrap();
+    let x = procs.get_mut(project).ok_or("not running")?;
+    let Some(l) = crate::agents::get(x.provider).ok().and_then(|p| line(p)) else { return Ok(()) };
+    writeln!(x.stdin, "{l}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+}
+
+/// Has a running conversation pick up skills and plugins changed on disk (its answer comes as events). False: no
+/// process runs for it, or its provider cannot, and it reads them when it starts anyway.
+pub(crate) fn reload(state: &App, project: &str) -> Result<bool, String> {
+    let Some(line) = provider_of(state, project, None).reload() else { return Ok(false) };
+    let mut procs = state.procs.lock().unwrap();
+    let Some(x) = procs.get_mut(project) else { return Ok(false) };
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// `reload` for every running conversation (a provider that cannot, or one that is busy, is skipped: it reads them when it starts).
+pub(crate) fn reload_all(state: &App) {
+    let keys: Vec<String> = state.procs.lock().unwrap().keys().cloned().collect();
+    for key in keys { reload(state, &key).ok(); }
+}
+
+/// Remote Control on or off for a running conversation (the terminal's /remote-control): the answer comes back as an
+/// `agent` event of type `remote`. The process must be running, it is what claude.ai connects to.
+pub(crate) fn remote_control(state: &App, project: &str, on: bool) -> Result<(), String> {
+    let mut procs = state.procs.lock().unwrap();
+    let x = procs.get_mut(project).ok_or_else(|| trc("err.remote_idle"))?;
+    let line = provider_of(state, project, Some(x.provider)).remote_control(on).filter(|_| !x.remote).ok_or_else(|| trc("err.remote_none"))?;
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+}
+
+/// A side question (`/btw`) for a conversation: written to its running process, which answers from the conversation's
+/// context without taking it into it, also while a turn runs. The answer comes back as a `side_answer` event. A
+/// conversation with no process yet (idle for long, or after a restart) gets one started the way `send` does, resumed
+/// on its session, without a turn. `r.text` is the question; `history` the earlier question/response pairs of this aside.
+pub(crate) fn side_question(app: &AppHandle, state: &App, r: Msg, id: &str, history: &Value) -> Result<(), String> {
+    let Msg { project, text, name, model, effort, provider, machine, about, vault, .. } = r;
+    let p = provider_of(state, &project, provider.as_deref());
+    let line = p.side_question(id, &text, history).filter(|_| p.caps().persistent).ok_or_else(|| format!("{}: no side questions", p.id()))?;
+    let model = model.filter(|m| agent_core::safe_model(m)).unwrap_or_default();
+    let effort = effort.filter(|e| p.efforts().iter().any(|c| c.id == *e)).unwrap_or_default();
+    let opts = (model, effort);
+    let name = name.unwrap_or_else(|| project.clone());
+    let account = account_of(state, p, &project, &opts.0);
+    let _gate = state.vault_gate.lock().unwrap();
+    let mut procs = state.procs.lock().unwrap();
+    if crate::policy::adding() { return Err(trc("err.vault_adding")); }
+    if !procs.contains_key(&project) {
+        let vault = crate::policy::picked_vault(&state.settings.lock().unwrap(), vault.as_deref())?;
+        let x = spawn(app, state, p, Start { project: &project, name: &name, fork: None, opts, turn: None, from_mail: false, account: &account, machine: machine.as_deref(), about: about.as_deref(), vault: vault.as_deref() })?;
+        procs.insert(project.clone(), x);
+    }
+    let x = procs.get_mut(&project).unwrap();
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+}
+
+pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {
+    if orch::is_worker(project) { orch::stop(app, project); return; }
+    if let Some(mut p) = state.procs.lock().unwrap().remove(project) { p.child.kill().ok(); }
+}
+
+/// Relay itself writes a turn into a conversation of the app (the orchestrator's briefs and reports): its process
+/// is started when it is not running, on this Mac, on the model it runs with, else `model`. `taint`: the text may
+/// carry a stranger's words, so the conversation is restricted first. False, and nothing written, while a turn runs.
+pub(crate) fn spawn_or_get(app: &AppHandle, key: &str, name: &str, model: &str, taint: bool, text: &str) -> Result<bool, String> {
+    let state = app.state::<App>();
+    // the orchestrator's tools are answered over a provider's control pipe: Claude Code's, unless the conversation has another
+    let p = provider_of(&state, key, Some("claude"));
+    if !p.caps().control { return Err("the orchestrator runs on Claude Code".into()); }
+    let model = if agent_core::safe_model(model) { model.to_string() } else { String::new() };
+    let account = account_of(&state, p, key, &model);
+    let taint = taint || orch::tainted(app, key);
+    let _gate = state.vault_gate.lock().unwrap();
+    let mut procs = state.procs.lock().unwrap();
+    if crate::policy::adding() || procs.get(key).is_some_and(|x| x.turns.busy()) { return Ok(false); }
+    // its account used up and auto-switch picked another: the account is a start flag, so a new process (as in send)
+    let mut was_tainted = false;
+    if procs.get(key).is_some_and(|x| !x.remote && x.account != account) {
+        if let Some(mut x) = procs.remove(key) { x.child.kill().ok(); was_tainted = x.tainted; }
+    }
+    if !procs.contains_key(key) {
+        let x = spawn(app, &state, p, Start { project: key, name, fork: None, opts: (model, String::new()), turn: None, from_mail: taint || was_tainted, account: &account, machine: Some(""), about: None, vault: None })?;
+        procs.insert(key.to_string(), x);
+    }
+    let x = procs.get_mut(key).unwrap();
+    if taint && !x.tainted { x.mark_tainted(); }
+    let line = p.input(&Turn { text: text.to_string(), images: vec![], human: false }).ok_or_else(|| format!("{}: no input", p.id()))?;
+    orch::turn_started(key, None); // Relay starts this turn, not the user
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
+    x.sent();
+    Ok(true)
+}
+
+/// A conversation shared with the phone (share.rs), opened there: its process on this Mac, started (resuming its
+/// session, on the CLI's default model) when it has none, so the phone can follow it and write to it.
+pub(crate) fn ensure_local(app: &AppHandle, key: &str) -> Result<(), String> {
+    let state = app.state::<App>();
+    let p = provider_of(&state, key, None);
+    if !p.caps().persistent { return Err(format!("{}: a turn at a time, not from the phone", p.name())); }
+    let account = account_of(&state, p, key, "");
+    let _gate = state.vault_gate.lock().unwrap();
+    // the phone writes its turns past `send`: none while a vault is being added, which stops every agent after
+    if crate::policy::adding() { return Err(trc("err.vault_adding")); }
+    let mut procs = state.procs.lock().unwrap();
+    if procs.contains_key(key) { return Ok(()); }
+    let x = spawn(app, &state, p, Start { project: key, name: key, fork: None, opts: Default::default(), turn: None, from_mail: false, account: &account, machine: Some(""), about: None, vault: None })?;
+    procs.insert(key.into(), x);
+    Ok(())
+}
+
+/// The agent behind `pid` ended: takes its process out of the slot. A process replaced for a model or effort switch
+/// exits quietly, its successor keeps the slot: false then.
+fn release(procs: &mut HashMap<String, Proc>, key: &str, pid: u32) -> bool {
+    if procs.get(key).is_some_and(|x| x.child.id() != pid) { return false; }
+    procs.remove(key);
+    true
+}
+
+/// Only a running turn keeps a local agent alive past the app; a work machine's agents stay.
+fn dies_at_quit(x: &Proc) -> bool { !x.turns.busy() && !x.remote }
+
+/// The app quits: an agent with no turn running stops (the next message resumes its session, nothing is lost), so
+/// only a running turn keeps an agent and its broker alive while the app is closed.
+pub(crate) fn quit(app: &AppHandle) {
+    // a work machine's agents stay: that is what the machine is for, and its server winds an idle one down itself
+    for (_, mut x) in app.state::<App>().procs.lock().unwrap().drain().filter(|(_, x)| dies_at_quit(x)) { x.child.kill().ok(); broker::forget(&x.key, x.child.id()); }
+}
+
+/// Take a work machine's conversation back after its connection dropped: every few seconds while its slot still holds
+/// this agent, for at most an hour. False when it is gone (it ended there, or was stopped).
+fn reconnect(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32) -> bool {
+    let st = app.state::<App>();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return true; } // stopped or replaced: nothing to do
+        let Some(m) = st.machines.bind_of(key).and_then(|b| machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return false };
+        match st.machines.client(&m).attach(key) {
+            Ok(Some(c)) if c.agent.id() == pid => {
+                let broker::Conn { agent, stdin, frames, backlog } = c;
+                if let Some(x) = st.procs.lock().unwrap().get_mut(key) { x.stdin = stdin; x.child = agent; }
+                tauri_sink::read_agent(app, key, p, pid, Feed { frames, backlog, inherit: (false, false) }, "", "");
+                return true;
+            }
+            Ok(_) => return false,
+            Err(_) => continue,
+        }
+    }
+    false
+}
+
+/// After a restart, and every few seconds after that, a work machine's conversations: the ones whose broker runs
+/// there are the app's (again). One this Mac did not start (its phone did, on the same machine) is adopted: bound to
+/// that machine in its mirrored vault, its session recorded, and listed (`remote-chat`), so its history and replies
+/// go there like any of this Mac's. Off the setup thread, a machine that does not answer only delays its own.
+pub(crate) fn reattach_remote(app: &AppHandle) {
+    let st = app.state::<App>();
+    let list: Vec<Value> = machines::runners(&st.settings.lock().unwrap()).cloned().collect();
+    for m in list {
+        let id = m["id"].as_str().unwrap_or("").to_string();
+        let c = st.machines.client(&m);
+        let Ok((metas, sids, titles)) = c.list_named() else { continue };
+        for meta in metas {
+            if st.procs.lock().unwrap().contains_key(&meta.key) { continue; }
+            match st.machines.bind_of(&meta.key) {
+                Some(b) if b.machine == id => {}
+                Some(_) => continue,
+                // a conversation of this Mac with the same key: not the phone's
+                None if st.sids.lock().unwrap().contains_key(&meta.key) => continue,
+                None => {
+                    // the session id comes with its first turn: without one yet, the next round
+                    let (Some(sid), Ok(info)) = (sids.get(&meta.key), st.machines.info(&m)) else { continue };
+                    st.machines.set_bind(&meta.key, machines::Bind { machine: id.clone(), cwd: machines::cwd_or_vault(String::new(), &info) });
+                    let mut all = st.sids.lock().unwrap();
+                    all.insert(meta.key.clone(), agents::Sess { provider: meta.provider.clone(), sid: sid.clone(), ..Default::default() });
+                    crate::save_sids(app, &all);
+                    drop(all);
+                    app.emit("remote-chat", json!({"key": meta.key, "title": titles.get(&meta.key), "provider": meta.provider})).ok();
+                }
+            }
+            let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), c.attach(&meta.key)) else { continue };
+            let broker::Conn { agent, stdin, frames, backlog } = conn;
+            let pid = agent.id();
+            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: String::new(), remote: true };
+            st.procs.lock().unwrap().insert(meta.key.clone(), x);
+            tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, "", "");
+        }
+    }
+}
+
+/// After a restart: the conversations whose broker is still there are the app's again, the files of the others go.
+/// Each with the turns its file says are running: a turn that ended before the restart is not running again, one that
+/// ended while the app was away ends with its replayed turn end.
+pub(crate) fn reattach(app: &AppHandle) {
+    let Ok(dir) = fs::read_dir(broker::dir()) else { return };
+    for f in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
+        let Some(m) = broker::load_meta(&f) else { fs::remove_file(&f).ok(); continue };
+        let (Ok(p), Some(c)) = (agents::get(&m.provider), broker::reattach(&m.key)) else { fs::remove_file(&f).ok(); continue };
+        let broker::Conn { agent, stdin, frames, backlog } = c;
+        let pid = agent.id();
+        let (key, account) = (m.key.clone(), m.account.clone());
+        let x = Proc::of_meta(agent, stdin, m, p.id());
+        app.state::<App>().procs.lock().unwrap().insert(key.clone(), x);
+        // the vault it runs in, as its session was saved before the restart
+        let vault = app.state::<App>().sids.lock().unwrap().get(&key).map(|s| s.vault.clone()).unwrap_or_default();
+        tauri_sink::read_agent(app, &key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, &vault);
+    }
+}

@@ -1,0 +1,39 @@
+/* the settings window, after bb's settings: a sidebar of pages on the left, sections on the right. A section is a
+   title and hint above a raised card with a hairline border; in the card a field is its label and hint on the left,
+   the control on the right. Its palette is the main window's tokens (base.css), so dark mode and the accent follow;
+   settings-tailwind.css maps it to utilities (bg-s-bg …). The main window's Organisations and servers page, built from
+   the same pieces, takes the palette with .s-palette. */
+body.prefs,
+.s-palette {
+  --s-bg: var(--bg);
+  --s-fg: var(--label);
+  --s-muted: var(--secondary);
+  --s-subtle: var(--secondary);
+  --s-faint: var(--tertiary);
+  --s-border: var(--separator);
+  --s-seam: var(--separator);
+  --s-input: var(--separator-strong);
+  --s-mutedbg: var(--fill-2);
+  --s-side: var(--sidebar);
+  --s-sel: var(--accent-soft);
+  --s-hover: var(--fill);
+  --s-primary: var(--accent);
+  --s-ok: var(--ok);
+  --s-warn: var(--soon);
+  --s-err: var(--late);
+  --s-ring: var(--focus);
+}
+body.prefs {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--s-bg);
+  color: var(--s-fg);
+  font-size: 13px;
+} /* not the main window's 900px */
+/* the words of the settings search on the shown page */
+::highlight(settings-search) {
+  background-color: var(--mark);
+  color: inherit;
+}
