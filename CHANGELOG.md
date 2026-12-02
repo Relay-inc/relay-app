@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Sign in with Notion**: connect any Notion workspace you're a member of without a workspace owner: create your own
   OAuth connection in Notion with the redirect URI shown in Settings › Integrations › Notion, paste its client ID and
   secret, then Sign in with Notion and pick the pages Relay may use. Relay renews the token when Notion asks (#622).
+
 ## [0.0.77] - 2026-11-30
 
 ### Added
