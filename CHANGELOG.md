@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.78] - 2026-12-02
+
 ### Added
 
 - **Fold a project in the sidebar**: hovering a project turns its icon into a chevron, a click on it hides or shows the project's conversations. Folded, the project's row carries the count of what waits in its pipeline. (#603)
