@@ -17,6 +17,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - **Fold a project in the sidebar**: hovering a project turns its icon into a chevron, a click on it hides or shows the project's conversations. Folded, the project's row carries the count of what waits in its pipeline. (#603)
+- **Sign in with Notion**: connect any Notion workspace you're a member of without a workspace owner: create your own
+  OAuth connection in Notion with the redirect URI shown in Settings › Integrations › Notion, paste its client ID and
+  secret, then Sign in with Notion and pick the pages Relay may use. Relay renews the token when Notion asks (#622).
 ## [0.0.77] - 2026-11-30
 
 ### Added
@@ -44,9 +47,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Prep reads the team's meetings**: with a Meetings database set, a meeting's prep also lists the team's meetings
   about the client in Notion, colleagues' included, and reads the latest ones for what happened since last time.
   Agents get the same list with `relay notion.meetings project=<project>` (#619).
-- **Sign in with Notion**: connect any Notion workspace you're a member of without a workspace owner: create your own
-  OAuth connection in Notion with the redirect URI shown in Settings › Integrations › Notion, paste its client ID and
-  secret, then Sign in with Notion and pick the pages Relay may use. Relay renews the token when Notion asks (#622).
 - Builds tab: every build row has a bar with a segment per step (green done, orange running, red failed, grey waiting or
   not run), a running build says which step it is at, and a click opens the list of steps with their durations, the
   steps that wait on others and those that run side by side. A failed step is boxed, the steps after it say they did
