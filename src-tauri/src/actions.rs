@@ -176,7 +176,13 @@ fn secrets(app: &AppHandle, p: &Provider, cfg: &Value, args: &Value) -> Result<V
 }
 fn send(app: &AppHandle, p: &Provider, cfg: &Value, args: &Value, r: board_core::Req) -> Result<Value, String> {
     if !(p.ready)(cfg) { return Err(board_core::t(p.text, p.not_ready)); }
-    providers::send_with(p, cfg, r.method, &r.url, r.body, &secrets(app, p, cfg, args)?)
+    let out = providers::send_with(p, cfg, r.method, &r.url, r.body.clone(), &secrets(app, p, cfg, args)?);
+    // a Notion workspace signed in with OAuth: its token renewed once when Notion refuses it
+    if p.id == "notion" && out.as_ref().is_err_and(|e| integration_notion::is_auth_error(e))
+        && crate::notion::refresh(cfg, board_core::arg(args, "workspace").as_deref())? {
+        return providers::send_with(p, cfg, r.method, &r.url, r.body, &secrets(app, p, cfg, args)?);
+    }
+    out
 }
 
 fn acts(app: &AppHandle) -> Value { crate::relay_config::actions(&crate::vault(&app.state::<crate::App>())) }

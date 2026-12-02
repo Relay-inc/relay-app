@@ -2174,6 +2174,11 @@ function handle(cmd: string, a: Args): unknown {
       return { id: "0b1d2e3f4a5b6c7d8e9f0011223344cc", name: "Harbor Labs" };
     case "notion_remove":
       return null;
+    // a kept OAuth client in the notion fixtures, so Sign in with Notion is on
+    case "notion_oauth_client":
+      return notionOn;
+    case "notion_oauth_start":
+      return null;
     case "integration_call":
       if (longNames && !a.inner && ["buddy", "cloudbuild", "aikido"].includes(a.provider))
         return longer(handle(cmd, { ...a, inner: true }));
