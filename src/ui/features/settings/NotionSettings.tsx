@@ -1,7 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Message } from "../../../domain/settings/types";
 import { useSettingsStore } from "../../../application/settings/store";
-import { addNotionWorkspace, removeNotionWorkspace } from "../../../application/settings/notion";
+import {
+  addNotionWorkspace,
+  NOTION_REDIRECT,
+  notionClientStored,
+  onNotionSignedIn,
+  removeNotionWorkspace,
+  saveNotionClient,
+  signInWithNotion,
+} from "../../../application/settings/notion";
 import { workspacesOf } from "../../../domain/notion/rules";
 import { Html } from "../../components/Html";
 import { useT } from "../../hooks/useT";
@@ -22,9 +30,72 @@ export function NotionSettings() {
     setMessage(await addNotionWorkspace(token));
     setToken("");
   };
+  // Sign in with Notion: the client of the user's own OAuth connection, then the browser
+  const [client, setClient] = useState({ id: "", secret: "" });
+  const [stored, setStored] = useState(false);
+  const [signIn, setSignIn] = useState<Message | null>(null);
+  useEffect(() => {
+    notionClientStored().then(setStored);
+    const off = onNotionSignedIn(r =>
+      setSignIn(
+        r.ok
+          ? { text: t("nt.oauth.done", { name: r.name ?? "Notion" }), ok: true }
+          : { text: r.error ?? "", ok: false },
+      ),
+    );
+    return () => void off.then(stop => stop());
+  }, [t]);
+  const onSaveClient = async () => {
+    const said = await saveNotionClient(client.id, client.secret);
+    setSignIn(said);
+    if (said.ok) {
+      setStored(true);
+      setClient({ id: "", secret: "" });
+    }
+  };
   return (
     <Section title={t("int.connection")}>
       <Html as="p" className={HINT_IN_ROW} html={th("nt.help")} />
+      <Html as="p" className={HINT_IN_ROW} html={th("nt.oauth.help", { uri: NOTION_REDIRECT })} />
+      <Field label={t("nt.oauth.clientId")} id="notion-client-id">
+        <input
+          className={FIELD}
+          id="notion-client-id"
+          autoComplete="off"
+          placeholder={stored ? t("int.tokenStored") : ""}
+          value={client.id}
+          onChange={e => setClient({ ...client, id: e.target.value })}
+          spellCheck={false}
+        />
+      </Field>
+      <Field label={t("nt.oauth.clientSecret")} id="notion-client-secret">
+        <input
+          className={FIELD}
+          id="notion-client-secret"
+          type="password"
+          autoComplete="off"
+          placeholder={stored ? t("int.tokenStored") : ""}
+          value={client.secret}
+          onChange={e => setClient({ ...client, secret: e.target.value })}
+          spellCheck={false}
+        />
+      </Field>
+      <div className={FOOTER_IN_ROW}>
+        <Footer message={signIn}>
+          {(client.id || client.secret) && (
+            <button className={buttonClass("plain")} onClick={onSaveClient}>
+              {t("set.save")}
+            </button>
+          )}
+          <button
+            className={buttonClass("primary")}
+            disabled={!stored}
+            onClick={async () => setSignIn(await signInWithNotion())}
+          >
+            {t("nt.oauth.signIn")}
+          </button>
+        </Footer>
+      </div>
       {workspaces.map((w, i) => (
         <Field key={w.id} label={w.name} hint={i === 0 && workspaces.length > 1 ? t("nt.first") : undefined}>
           <button
@@ -36,7 +107,7 @@ export function NotionSettings() {
           </button>
         </Field>
       ))}
-      <Field label={workspaces.length ? t("nt.addAnother") : "Token"} id="notion-token">
+      <Field label={t("nt.orToken")} hint={t("nt.tokenHelp")} id="notion-token">
         <input
           className={FIELD}
           id="notion-token"

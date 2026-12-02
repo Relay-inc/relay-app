@@ -107,3 +107,30 @@ export function linkNotion(project: string, ref: NotionRef | null) {
   else delete notion[project];
   return save({ ...current(), notion });
 }
+
+// ---------- Sign in with Notion (OAuth): the user's own OAuth connection, its client in the keychain
+/** The redirect URI the OAuth connection in Notion must list (src-tauri/src/notion.rs REDIRECT, a page on GitHub Pages). */
+export const NOTION_REDIRECT = "https://relay-inc.github.io/relay-app/notion/callback.html";
+/** Notion back from a sign-in (lib.rs notion_signed_in): the workspace's name, or why it failed. */
+export const onNotionSignedIn = backend.onNotionSignedIn;
+/** Whether a client is kept. */
+export const notionClientStored = () => backend.notionOauthClient().catch(() => false);
+/** Keep the OAuth connection's client ID and secret. */
+export async function saveNotionClient(id: string, secret: string): Promise<Message> {
+  if (!id.trim() || !secret.trim()) return { text: t("nt.oauth.both"), ok: false };
+  try {
+    await backend.notionOauthClient(id.trim(), secret.trim());
+    return { text: t("nt.oauth.saved"), ok: true };
+  } catch (error) {
+    return { text: String(error), ok: false };
+  }
+}
+/** Open Notion's sign-in in the browser; how it went comes back through `onNotionSignedIn`. */
+export async function signInWithNotion(): Promise<Message> {
+  try {
+    await backend.notionOauthStart();
+    return { text: t("nt.oauth.inBrowser"), ok: true };
+  } catch (error) {
+    return { text: String(error), ok: false };
+  }
+}
