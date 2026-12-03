@@ -4263,6 +4263,17 @@ const VIEWS = {
     if (!trashed) throw new Error("no trash_path call");
     await settle(page);
   },
+  // a picture and a file attached in one conversation, then on to another: its composer is empty (#626)
+  "attached-other-conversation": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.evaluate(() =>
+      window.__harness.dropPaths(["/Users/demo/Pictures/site photo.png", "/Users/demo/Downloads/Q3 report.pdf"]),
+    );
+    await waitText("Q3 report.pdf");
+    await click("Push the portal fix");
+    await settle(page, 300);
+  },
   // dictation started in a conversation, then on to Reminders: the sidebar's row links back to it (#103)
   "recording-dictation": async () => {
     await open(page, server.url, { sel: keys.switchTo });
