@@ -236,6 +236,11 @@ export function applyAgentEvent(
       // the publish asked to open the page for the user, which Claude Code does only in its own UI
       return event.artifact.open ? [{ kind: "artifact", key, url: event.artifact.url }] : [];
     }
+    case "sent_files": {
+      const item = state.messages[key]?.find(x => x.id === event.id);
+      if (item) item.sent = { files: event.files, ...(event.caption ? { caption: event.caption } : {}) };
+      return [];
+    }
     case "turn_end":
       return onTurnEnd(state, key, event, env);
     case "error":
@@ -433,6 +438,9 @@ export function toItems(
     } else if (entry.type === "tool_output") {
       const tool = items.find(x => x.id === entry.id);
       if (tool) tool.output = entry.text;
+    } else if (entry.type === "sent_files") {
+      const tool = items.find(x => x.id === entry.id);
+      if (tool) tool.sent = { files: entry.files, ...(entry.caption ? { caption: entry.caption } : {}) };
     } else if (entry.type === "artifact") {
       const tool = items.find(x => x.id === entry.id);
       if (tool) tool.artifact = entry.artifact;

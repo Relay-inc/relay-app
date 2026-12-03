@@ -197,6 +197,8 @@ pub enum Event {
     ToolOutput { id: String, text: String },
     /// A page the agent published as a claude.ai Artifact (Claude Code's `Artifact` tool), from the result it got back.
     Artifact { id: String, artifact: Artifact },
+    /// The files the agent handed to the user (Claude Code's `SendUserFile`): absolute paths, from the result it got back.
+    SentFiles { id: String, caption: Option<String>, files: Vec<String> },
     /// A permission request or question raised in the provider's own protocol. The app writes it to the
     /// pending folder; the answer comes back through [`AgentProvider::respond`].
     Permission { request: pending::Request },

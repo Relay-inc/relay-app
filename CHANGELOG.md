@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Files Claude sends show in the conversation**: when Claude hands you a file, Relay no longer reports "not delivered".
+  A picture shows as a thumbnail, any other file as a chip, with the caption; a click opens it, Option-click shows it in Finder (PR_NUM).
+
 ## [0.0.78] - 2026-12-02
 
 ### Added

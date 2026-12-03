@@ -2652,6 +2652,7 @@ const harness = {
     question: conv.QUESTION_KEY,
     action: conv.ACTION_KEY,
     artifact: conv.ARTIFACT_KEY,
+    sentFiles: conv.SENT_FILES_KEY,
     orch: orch.ORCH,
     orchWorker: orch.workers[1].key,
     terminal: `t:${vault.terminalSessions[0].sessionId}`,

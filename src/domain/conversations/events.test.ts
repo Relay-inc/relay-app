@@ -500,3 +500,12 @@ test("a suggested next message waits for the idle conversation and goes with the
     undefined,
   );
 });
+
+test("a SendUserFile result puts the files and caption on its call", () => {
+  const { next } = run(
+    fresh(),
+    { type: "tool_call", id: "s", name: "SendUserFile", input: { files: ["chart.png"] } },
+    { type: "sent_files", id: "s", files: ["/work/chart.png"], caption: "The chart" },
+  );
+  assert.deepEqual(next.messages["c:1"][0].sent, { files: ["/work/chart.png"], caption: "The chart" });
+});
