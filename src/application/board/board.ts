@@ -405,8 +405,7 @@ export async function ticketChat(
   await select(key);
   typeInto(key, await ticketBrief(key, ticket, project));
   // the ticket's pictures as attached images: the agent cannot open the tracker's links.
-  // ponytail: lands in the composer that is open when the download ends, switch away within that second and it goes there
-  if (pictures.length) await attachPaths(await backend.ticketPictures(provider.id, pictures).catch(() => []));
+  if (pictures.length) await attachPaths(await backend.ticketPictures(provider.id, pictures).catch(() => []), key);
 }
 
 // the ticket as typed in, and the branch to work on: the agent makes the worktree itself (as it does in any

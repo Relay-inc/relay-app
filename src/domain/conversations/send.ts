@@ -18,7 +18,7 @@ export const btwQuestion = (text: string) => /^\/btw\s+(\S[\s\S]*)$/.exec(text.t
 /** `forced` text, or what is typed in the open conversation (`selected`) with its images and files; `to` a conversation
  *  that is not open (Cmd-K) with `toImages` attachments of its own. `aside`: the conversation's agent takes `/btw`. */
 export function planSend(
-  state: Pick<DraftsState, "typed" | "attached" | "files"> & Pick<ConversationsState, "outside">,
+  state: Pick<DraftsState, "typed"> & { attached: Img[]; files: string[] } & Pick<ConversationsState, "outside">,
   selected: string,
   forced?: string,
   to?: string,
