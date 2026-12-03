@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Attachments stay with their conversation**: an image or file waiting in the composer no longer shows up in another conversation when you switch before sending. It waits where you attached it, like the text you typed (#626).
+
 ## [0.0.78] - 2026-12-02
 
 ### Added
