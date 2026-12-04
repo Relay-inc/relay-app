@@ -2,7 +2,7 @@ import { t } from "../../shared/i18n";
 import type { Img } from "../../domain/conversations/types";
 import { fileName } from "../../domain/conversations/files";
 import * as backend from "../../infrastructure/backend";
-import { fileOf } from "../../infrastructure/images";
+import { blobUrl, fileOf } from "../../infrastructure/images";
 import { toast } from "../navigation/navigation";
 import { prepImages } from "./images";
 
@@ -30,6 +30,11 @@ export async function fromPaths(paths: string[]): Promise<{ images: Img[]; files
     files: read.filter((x): x is string => typeof x === "string"),
   };
 }
+
+/** A picture at `path` as a blob url to show (release it with `releaseUrl`); rejects when it cannot be read. */
+export const pictureUrl = (path: string) =>
+  backend.readImage(path).then(([mediaType, data]) => blobUrl(mediaType, data));
+export { releaseUrl } from "../../infrastructure/images";
 
 // ---------- where a drop goes: the field drawn last (Cmd-K over the composer), wherever in the window it lands
 // `at`: where the pointer is in the window's pixels (a page's editor shows the line the files would land on)

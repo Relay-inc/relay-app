@@ -83,6 +83,10 @@ artifactChat.title = "Pipeline dashboard";
 export const ARTIFACT_KEY = artifactChat.key;
 export const ARTIFACT_TITLE = "Pipeline dashboard";
 export const ARTIFACT_URL = "https://claude.ai/artifact/Fx7Hb2demoPipeline";
+// a conversation where Claude handed over files (Claude Code's SendUserFile): a picture and a spreadsheet
+const sentChat = chats.filter(c => c.project === "Harbor CRM")[2];
+sentChat.title = "Pipeline chart";
+export const SENT_FILES_KEY = sentChat.key;
 export const LONG_TITLE = "Billing sync double balances";
 export const SWITCH_TITLE = "Invoice export columns";
 export const PERMISSION_TITLE = "Push the portal fix";
@@ -283,6 +287,20 @@ export function history(key: string): Ev[] {
       ai(
         `The pipeline dashboard is up: open deals, weighted value and win rate on top, new deals per week below. It is private until you share it: [Pipeline dashboard](${ARTIFACT_URL}).`,
       ),
+    );
+  }
+  if (key === SENT_FILES_KEY) {
+    const send = tool("SendUserFile", { files: ["exports/pipeline-by-stage.png", "exports/pipeline-by-stage.xlsx"] });
+    base.push(
+      user("Send me the pipeline chart and the numbers behind it."),
+      send,
+      {
+        type: "sent_files",
+        id: send.id,
+        files: ["/harness/work/exports/pipeline-by-stage.png", "/harness/work/exports/pipeline-by-stage.xlsx"],
+        caption: "Open deals by stage, with the numbers.",
+      },
+      ai("Sent: the chart and the spreadsheet it is drawn from."),
     );
   }
   if (key === ACTION_KEY)

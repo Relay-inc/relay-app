@@ -12,6 +12,7 @@ import { UserMessage } from "./UserMessage";
 import { Answer } from "./Answer";
 import { Thinking } from "./Thinking";
 import { ToolStep } from "./ToolStep";
+import { SentFiles } from "./SentFiles";
 import { ArtifactCard } from "../artifacts/ArtifactCard";
 import { NoteLine } from "./NoteLine";
 import { LoginCard } from "./LoginCard";
@@ -33,6 +34,7 @@ export const ConversationItem = memo(function ConversationItem({ item }: { item:
     case "thinking":
       return <Thinking text={item.text} />;
     case "tool":
+      if (item.sent) return <SentFiles files={item.sent.files} caption={item.sent.caption} />;
       return item.artifact ? <ArtifactCard artifact={item.artifact} /> : <ToolStep item={item} />;
     case "allowed":
     case "denied": {

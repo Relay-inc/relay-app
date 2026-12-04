@@ -61,6 +61,8 @@ export type Item = {
   output?: string;
   /** a page the call published as a claude.ai Artifact (Claude Code): the step shows as its card */
   artifact?: Artifact;
+  /** a SendUserFile call that delivered files (Claude Code): the step shows as those files */
+  sent?: { files: string[]; caption?: string };
   /** the end of a turn: what the turn did, and what it cost when the provider says (USD) */
   receipt?: { edits: number; errors: number; agents: number; cost?: number };
   /** a turn refused because the agent is not signed in: drawn as a card with a sign-in button */

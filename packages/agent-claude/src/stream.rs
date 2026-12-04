@@ -86,6 +86,20 @@ fn artifact(content: &Value, result: &Value, call: impl FnOnce(&str) -> Option<V
     Some(Event::Artifact { id: id.into(), artifact })
 }
 
+/// The files a `SendUserFile` call delivered, from the result next to its tool result (`display: "render"` and the
+/// `attachments`, each an absolute `path`; one that failed to upload has an `upload_error` and is left out). Only for a
+/// message with one tool result, as [`artifact`].
+fn sent_files(content: &Value, result: &Value) -> Option<Event> {
+    let results: Vec<&Value> = content.as_array().into_iter().flatten().filter(|c| c["type"] == "tool_result").collect();
+    let [r] = results[..] else { return None };
+    if r["is_error"] == true || result["display"] != "render" { return None; }
+    let files: Vec<String> = result["attachments"].as_array()?.iter()
+        .filter(|a| a["upload_error"].is_null()).filter_map(|a| a["path"].as_str()).map(String::from).collect();
+    if files.is_empty() { return None; }
+    let caption = result["caption"].as_str().filter(|c| !c.is_empty()).map(String::from);
+    Some(Event::SentFiles { id: r["tool_use_id"].as_str().unwrap_or("").into(), caption, files })
+}
+
 /// The pages Claude Code published as Artifacts, and the folders their other files came from: what the app's local
 /// preview may read (`relay-artifact://`), nothing else on disk.
 static PUBLISHED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
@@ -202,6 +216,7 @@ impl State {
                 if ev["type"] == "user" {
                     out.extend(tool_output(&ev["message"]["content"], |id| self.bash.remove(id)));
                     out.extend(artifact(&ev["message"]["content"], &ev["tool_use_result"], |id| self.artifacts.remove(id)));
+                    out.extend(sent_files(&ev["message"]["content"], &ev["tool_use_result"]));
                 }
             }
         }
@@ -353,6 +368,7 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
     let call = |id: &str| out.iter().rev().find_map(|e| match e { Event::ToolCall { id: i, input, .. } if i == id => Some(input.clone()), _ => None });
     let published = artifact(c, &e["toolUseResult"], call);
     out.extend(published);
+    out.extend(sent_files(c, &e["toolUseResult"]));
     if let Some(s) = c.as_str().map(strip) { if !harness(s) { out.push(Event::User { text: s.into(), images: vec![] }); } return; }
     let Some(blocks) = c.as_array() else { return };
     let texts: Vec<&str> = blocks.iter().filter(|x| x["type"] == "text").filter_map(|x| x["text"].as_str()).map(strip).filter(|t| !harness(t)).collect();
@@ -741,6 +757,15 @@ mod tests {
         assert_eq!(ev.len(), 7); // no <command>, meta or teammate lines, other tool results, sidechains or other types
         assert_eq!(history(&p, next).0.len(), 0);
         std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn sent_user_files_become_a_sent_files_event() {
+        let result = |attachments: Value| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "s1", "content": "1 file delivered to user."}]},
+            "tool_use_result": {"display": "render", "caption": "The chart", "attachments": attachments}});
+        let out = parse_all(&[result(json!([{"path": "/w/chart.png", "size": 9, "isImage": true}, {"path": "/w/big.zip", "upload_error": "too big"}]))]);
+        assert_eq!(out.last(), Some(&Event::SentFiles { id: "s1".into(), caption: Some("The chart".into()), files: vec!["/w/chart.png".into()] }));
+        assert!(!parse_all(&[result(json!([]))]).iter().any(|e| matches!(e, Event::SentFiles { .. })));
     }
 
     #[test]

@@ -16,6 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Files Claude sends show in the conversation**: when Claude hands you a file, Relay no longer reports "not delivered".
+  A picture shows as a thumbnail, any other file as a chip, with the caption; a click opens it, Option-click shows it in Finder (#625).
 - **Attachments stay with their conversation**: an image or file waiting in the composer no longer shows up in another conversation when you switch before sending. It waits where you attached it, like the text you typed (#626).
 
 ## [0.0.78] - 2026-12-02

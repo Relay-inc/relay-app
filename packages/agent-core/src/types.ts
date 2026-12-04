@@ -45,6 +45,7 @@ export type AgentEvent =
   | { type: "tool_images"; id: string; images: Image[] } // the images a tool returned (a Read of a picture, a screenshot)
   | { type: "tool_output"; id: string; text: string } // what a command printed (Claude Code, Bash only)
   | { type: "artifact"; id: string; artifact: Artifact } // a page the agent published as a claude.ai Artifact (Claude Code)
+  | { type: "sent_files"; id: string; files: string[]; caption?: string | null } // the files the agent handed to the user (Claude Code's SendUserFile): absolute paths
   | { type: "permission"; request: PermissionRequest }
   | { type: "turn_end"; ok: boolean; error?: string | null; usage?: TurnUsage | null; duration_ms?: number | null }
   | { type: "time"; at: string }       // history only: when the transcript line after it was written

@@ -654,6 +654,12 @@ const VIEWS = {
     await waitText("The pipeline dashboard is up");
     await settle(page);
   },
+  // the files Claude sent with SendUserFile: a picture as a thumbnail, other files as chips, the caption (#PR)
+  "conversation-sent-files": async () => {
+    await open(page, server.url, { sel: keys.sentFiles });
+    await waitText("Sent: the chart and the spreadsheet");
+    await settle(page);
+  },
   // Open on the card: the Artifact drawer with the page from its file, This Mac and claude.ai to switch between (#553)
   "conversation-artifact-open": async () => {
     await open(page, server.url, { sel: keys.artifact });
