@@ -4011,6 +4011,19 @@ const SCENARIOS = {
         (await chips("Budget 2027.xlsx")) === 1 &&
         (await chips("Q3 report.pdf")) === 1,
     );
+    // what is attached stays with its conversation: another one shows none of it, coming back shows it again
+    await click(nav(page).getByText("Push the portal fix", { exact: true }), 300);
+    s.check(
+      "another conversation shows none of the attachments",
+      (await chips("Q3 report.pdf")) === 0 && (await chips("Budget 2027.xlsx")) === 0,
+    );
+    await click(nav(page).getByText("Invoice export columns", { exact: true }), 300);
+    s.check(
+      "back in the conversation they are there again",
+      (await chips("Q3 report.pdf")) === 1 &&
+        (await chips("Budget 2027.xlsx")) === 1 &&
+        (await pictures()) === picturesBefore + 1,
+    );
     // a click opens the file, Option-click shows it in Finder, a file that is gone says so
     await chip("Q3 report.pdf").click({ timeout: 4000 });
     await settle(page, 200);

@@ -131,33 +131,38 @@ export function typeInto(key: string, value: string) {
 }
 /** Images pasted or dropped into the composer. Cmd-K keeps its own list: it uses `prepImages` itself. */
 export async function attach(files: File[]) {
+  // the conversation open when they were pasted, not the one open once they are read
+  const key = selected();
   const images = await prepImages(files);
   if (!images.length) return;
   setDrafts(draft => {
-    draft.attached.push(...images);
+    (draft.attached[key] ??= []).push(...images);
   });
 }
 /** Files by their path (dropped, picked, pasted after a Finder copy): pictures join the images, the rest wait as paths. */
-export async function attachPaths(paths: string[]) {
+export async function attachPaths(paths: string[], key = selected()) {
   const { images, files } = await fromPaths(paths);
   setDrafts(draft => {
-    draft.attached.push(...images);
-    draft.files.push(...files.filter(path => !draft.files.includes(path)));
+    if (images.length) (draft.attached[key] ??= []).push(...images);
+    const waiting = (draft.files[key] ??= []);
+    waiting.push(...files.filter(path => !waiting.includes(path)));
   });
 }
 /** The + in the composer: the open dialog, its files attached by path. */
 export const pickAndAttach = async () => attachPaths(await pickedPaths());
 export function unattachFile(i: number) {
+  const key = selected();
   setDrafts(draft => {
-    draft.files.splice(i, 1);
+    draft.files[key]?.splice(i, 1);
   });
 }
 export function unattach(i: number) {
-  const gone = drafts().attached[i];
+  const key = selected();
+  const gone = drafts().attached[key]?.[i];
   if (!gone) return;
   releaseImages([gone]);
   setDrafts(draft => {
-    draft.attached.splice(i, 1);
+    draft.attached[key].splice(i, 1);
   });
 }
 
@@ -175,6 +180,13 @@ async function forkTerminalAndSend(text: string): Promise<void> {
     draft.messages[key] = [...(draft.messages[from] || []), { kind: "note", text: t("note.forked") }];
   });
   storage.set("forkedTerms", cs().forked);
+  // what was attached in the terminal conversation goes with the message
+  setDrafts(draft => {
+    if (draft.attached[from]) draft.attached[key] = draft.attached[from];
+    if (draft.files[from]) draft.files[key] = draft.files[from];
+    delete draft.attached[from];
+    delete draft.files[from];
+  });
   await select(key);
   return sendMsg(text);
 }
@@ -344,9 +356,15 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
     takeTyped();
     return void backend.openSettingsWindow(PLUGINS_PAGE);
   }
+  const open = selected();
   const plan = planSend(
-    { ...drafts(), outside: cs().outside },
-    selected(),
+    {
+      typed: drafts().typed,
+      attached: drafts().attached[open] ?? [],
+      files: drafts().files[open] ?? [],
+      outside: cs().outside,
+    },
+    open,
     forced,
     to,
     toImgs.length + toFiles.length,
@@ -360,14 +378,14 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
   const { key, text } = plan;
   if (cs().chats[key] && routeFirstMessage(key, text, forced)) return;
   const isFirst = !(cs().messages[key] || []).length;
-  const images = to ? toImgs : drafts().attached;
-  const files = to ? toFiles : drafts().files;
+  const images = to ? toImgs : (drafts().attached[key] ?? []);
+  const files = to ? toFiles : (drafts().files[key] ?? []);
   if (cs().chats[key]) startConversation(key, text, files);
   if (cs().chats[key] && text && isFirst && !isCoordKey(key)) generateTitle(key, cs().chats[key].title, text);
   if (!to)
     setDrafts(draft => {
-      draft.attached = [];
-      draft.files = [];
+      delete draft.attached[key];
+      delete draft.files[key];
     });
   queueMessage(key, text, images, files);
   await deliver(key, text, images, files);

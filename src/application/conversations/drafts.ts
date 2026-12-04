@@ -6,8 +6,8 @@ import { makeStore } from "../make-store";
  *  conversation reads depend on. `typed` is stored under `typed`, as before the split. */
 export const useDraftsStore = makeStore<DraftsState>(() => ({
   typed: storage.get<Record<string, string>>("typed", {}),
-  attached: [],
-  files: [],
+  attached: {},
+  files: {},
   machine: {},
 }));
 // typed in another Relay window

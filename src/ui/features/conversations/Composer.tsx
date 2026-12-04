@@ -186,6 +186,8 @@ function ContextUse() {
   );
 }
 
+// one empty list for every conversation with nothing attached: a fresh [] per read would re-render forever
+const NONE: never[] = [];
 /** The message field with the images and files waiting, the agent, model and effort picks and the send button. */
 export function Composer({ className }: { className: string }) {
   const { t } = useT();
@@ -194,8 +196,8 @@ export function Composer({ className }: { className: string }) {
   const workerPage = useNavigationStore(s => s.orchDetail);
   const inOrchestrator = selected === ORCH || workerPage;
   const typed = useDraftsStore(s => s.typed[selected] ?? "");
-  const attached = useDraftsStore(s => s.attached);
-  const files = useDraftsStore(s => s.files);
+  const attached = useDraftsStore(s => s.attached[selected] ?? NONE);
+  const files = useDraftsStore(s => s.files[selected] ?? NONE);
   const busy = useConversationsStore(s => s.status[selected] === "busy");
   // Claude Code's guess at the next message: the placeholder of an empty field while nothing runs. Gone with the first
   // key typed (the field is no longer empty), a new turn, or switching to another conversation
