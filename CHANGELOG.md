@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A subagent's report no longer shows as a message of yours**: when a subagent handed its report back during a turn, the report appeared in the conversation as if you had typed it, wrapped in notes meant for the agent. It stays out now, as it already did after reopening the conversation (#627).
 - **Files Claude sends show in the conversation**: when Claude hands you a file, Relay no longer reports "not delivered".
   A picture shows as a thumbnail, any other file as a chip, with the caption; a click opens it, Option-click shows it in Finder (#625).
 - **Attachments stay with their conversation**: an image or file waiting in the composer no longer shows up in another conversation when you switch before sending. It waits where you attached it, like the text you typed (#626).
