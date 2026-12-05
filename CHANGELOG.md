@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.79] - 2026-12-05
+
 ### Fixed
 
 - **A subagent's report no longer shows as a message of yours**: when a subagent handed its report back during a turn, the report appeared in the conversation as if you had typed it, wrapped in notes meant for the agent. It stays out now, as it already did after reopening the conversation (#627).
