@@ -1,15 +1,15 @@
 {
-  "version": "0.0.78",
-  "notes": "### Added\n\n- **Fold a project in the sidebar**: hovering a project turns its icon into a chevron, a click on it hides or shows the project's conversations. Folded, the project's row carries the count of what waits in its pipeline. (#603)\n- **Sign in with Notion**: connect any Notion workspace you're a member of without a workspace owner: create your own\n  OAuth connection in Notion with the redirect URI shown in Settings › Integrations › Notion, paste its client ID and\n  secret, then Sign in with Notion and pick the pages Relay may use. Relay renews the token when Notion asks (#623).",
-  "pub_date": "2026-12-02T12:06:37.418Z",
+  "version": "0.0.79",
+  "notes": "### Fixed\n\n- **A subagent's report no longer shows as a message of yours**: when a subagent handed its report back during a turn, the report appeared in the conversation as if you had typed it, wrapped in notes meant for the agent. It stays out now, as it already did after reopening the conversation (#627).\n- **Files Claude sends show in the conversation**: when Claude hands you a file, Relay no longer reports \"not delivered\".\n  A picture shows as a thumbnail, any other file as a chip, with the caption; a click opens it, Option-click shows it in Finder (#625).\n- **Attachments stay with their conversation**: an image or file waiting in the composer no longer shows up in another conversation when you switch before sending. It waits where you attached it, like the text you typed (#626).",
+  "pub_date": "2026-12-05T15:19:52.505Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmwrV0plV0thUHZoVlUwcjBmVDFTemppOE5qQThMYXFCRkpWUWdWZFljZHk1Nk5jQnhFeGdIaVVyRkN1TWQ2aFlNU1Vjay9hTERHSEgrem02c2pKcmcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjEyOTA4CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43OAo0aWxsVzZnYTRDR3JtT1U4bGlabm8xMDNFSCtiTldOVGlWZkhJa0V6QjlNWlRZRitlSHdHcWd6SkUyUkZLQkxmeUxHZURnTFFJSWhLZWw2bVByaHlDUT09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/822071537"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWnVHWHZKTVF6Y2VBdmFOeUMzaFlMQzAybEtzb0FRTWg1dzJWSWlkSjdlK1BQN1JIVnFUVVpnSWNNNDVLSC9NZ0JKVjVDeFNVNHVINHl6L3V1R3Ura2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDgzNzY3CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43OQpXMG44RmtGb1lGVGZ1Sk9XUHF0ZmNLVytzR09yVVF5ZEk5NW5vRXBoWk94U0o2cHNEbDgxZzRycFliKzYyeCt3VkRNRHJTVVhlbUVkUXdwZkZNTkZEUT09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/837148212"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmwzcWY3Ri93M3llVE5pM2o1b2kzdkx4eml0Q1I1Q1FlYXFyNGZJWmQ0VlE0WGMwMlhkb21GeVJZL2Rhc2JmUUNoNVJPTWdyTjkvb2tCYUx2cXIzd2dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjEzMDcwCWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43OAplM0Y2WlN4bUw2bWtCL2ZFaUxhb1AzMkJwMUxmRUFNS3FmNlMwNmdEYm1xWGZXZlNCWlVXQ2did1dIdTV5TTZlSXJ2UUI3V0J0NFNoV25aeTFGV2NDZz09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/822071542"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmtMVVEvYlllUXJqb2gvNmxVdlJ2MENPeDN1ZTJvTDM4Rzk5azRmREtaV05HY3Zua05RT2YyUk85YW9pMnpyRnBsOWExTUZVc0E0emZXNjNaWUFzelFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDgzODg5CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC43OQp1eGNCUVpwSWVUYzJHUDRrWkFXN1N0VitYQktWZHQra3pWTGl0WUU2WGxPcXAzcDZ3aFljME95dkZKN0hRMUJnUWl6QTV1TlRWZXRkcmFzWDNQL0pCdz09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/837148216"
     }
   }
 }
