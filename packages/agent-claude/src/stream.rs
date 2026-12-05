@@ -196,7 +196,9 @@ impl State {
             // a subagent's steps are not in the conversation: its column and page show them (subagents.rs)
             "user" | "assistant" if !ev["parent_tool_use_id"].is_null() => {}
             "user" if ev["isReplay"] == true => {
-                out.push(Event::Picked { text: user_text(&ev["message"]["content"]) });
+                let text = user_text(&ev["message"]["content"]);
+                // a subagent's report comes back as an echo too: nobody typed it, and history leaves it out as well
+                if !text.starts_with(AGENT_MESSAGE) { out.push(Event::Picked { text }); }
             }
             "assistant" => {
                 let streamed = ev["message"]["id"].as_str().is_some_and(|id| self.streamed.contains(id));
@@ -349,7 +351,8 @@ fn compacted(m: &Value, pre: &str, post: &str) -> Event {
 }
 
 /// Text the harness put in the user's turn: `<…>` lines, and a subagent's or teammate's message.
-fn harness(t: &str) -> bool { t.starts_with('<') || t.starts_with("Another Claude session sent a message") }
+const AGENT_MESSAGE: &str = "Another Claude session sent a message";
+fn harness(t: &str) -> bool { t.starts_with('<') || t.starts_with(AGENT_MESSAGE) }
 
 /// One transcript line as history: the user's messages (not the harness's ones), Claude's blocks and the diffs of its edits.
 pub fn history_line(e: &Value, out: &mut Vec<Event>) {
@@ -569,6 +572,8 @@ mod tests {
         assert_eq!(st.parse(&echo(json!("also say hi"), Value::Null)), vec![Event::Picked { text: "also say hi".into() }]);
         assert_eq!(st.parse(&echo(json!([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]), Value::Null)), vec![Event::Picked { text: "a\n\nb".into() }]);
         assert_eq!(st.parse(&echo(json!("sub"), json!("toolu_1"))), vec![]); // a subagent's prompt
+        // a subagent's report, handed back by the harness
+        assert_eq!(st.parse(&echo(json!("Another Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>"), Value::Null)), vec![]);
         // a tool result is no message of the user's
         let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}).to_string();
         assert_eq!(st.parse(&result), vec![Event::ToolResult { id: "t1".into(), error: false }]);
