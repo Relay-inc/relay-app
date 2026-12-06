@@ -31,7 +31,7 @@ import { machinePick } from "../../domain/settings/machines";
 import { ORCH, isOrchKey, pipeKey, pipeProject } from "../../domain/orchestrator/rules";
 import { workerCounts } from "../orchestrator/orchestrator";
 import { useConversationsStore } from "./store";
-import { phoneCommands } from "./phoneShare";
+import { isPhoneShared, phoneCommands } from "./phoneShare";
 import { useDraftsStore } from "./drafts";
 import { useReviewStore } from "../today/review";
 import { useGraphStore } from "../navigation/graph";
@@ -52,6 +52,10 @@ export const sessionIdOf = (key: string) => cs().sidOf[key]?.sid ?? termSid(key)
 /** Whether Remote Control can be turned on for a conversation: a Claude Code one on this Mac. */
 export const canRemote = (key: string) =>
   !!cs().chats[key] && !isTerminal(key) && !isOrchKey(key) && !cs().machines[key] && !!chatCaps(key)?.bridge;
+/** Whether it can be shared with the phone (`/share-phone`): not one about a mail, a terminal session, the
+ *  orchestrator's or one on another machine. That a phone is paired is only known to the backend, which refuses. */
+export const canPhoneShare = (key: string) =>
+  rules.canPhoneShare(cs().chats[key], isTerminal(key), isOrchKey(key), !!cs().machines[key]);
 /** The conversation's Remote Control session, while it is on. */
 export const remoteOf = (key: string) => cs().remote[key];
 /** A project's open conversations (null: the general ones), newest first. */
@@ -204,6 +208,8 @@ export function chatBar(key: string) {
     locked: !!conversation?.fromMail,
     // Remote Control is on for this conversation: the session to open on claude.ai
     remote: conversation ? (cs().remote[key] ?? null) : null,
+    // shared with the phone through Relay (/share-phone): the bar's menu stops it
+    phoneShared: isPhoneShared(key),
     noTerm: onView ? true : session ? session.kind !== "background" : agentOf(chatAgent(key))?.caps.terminal === false,
     // the view's second crumb: the project's view name when opened from a project, else a one-phrase summary
     sub: tool ? viewName : viewSummary(key),

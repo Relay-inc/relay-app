@@ -19,7 +19,7 @@ import { boardOf } from "../../../application/navigation/navigation";
 import { useConversationsStore } from "../../../application/conversations/store";
 import { useNavigationStore } from "../../../application/navigation/store";
 import { chatBar } from "../../../application/conversations/selectors";
-import { openTerminal, rename, toggleRemote } from "../../../application/conversations/actions";
+import { openTerminal, rename, togglePhoneShare, toggleRemote } from "../../../application/conversations/actions";
 import { closeTool, openProjectPanel, select, logScrolled, backTop } from "../../../application/navigation/navigation";
 import { showInGraph } from "../../../application/navigation/graph";
 import { useDerived } from "../../hooks/useDerived";
@@ -181,6 +181,7 @@ export function ConversationsView({ className }: { className: string }) {
       noTerm={bar.noTerm}
       locked={bar.locked}
       remote={bar.remote}
+      phoneShared={bar.phoneShared}
       tools={bar.tools}
       back={!!bar.tools?.back}
       actions={
@@ -202,6 +203,7 @@ export function ConversationsView({ className }: { className: string }) {
       onRename={rename}
       onOpenTerminal={openTerminal}
       onStopRemote={() => toggleRemote(selected)}
+      onStopPhoneShare={() => togglePhoneShare(selected)}
       // the pipeline's conversation, where the user follows it
       onOpenPipeline={() => bar.tools && select(pipeKey(bar.tools.project))}
       onShowInGraph={bar.renamable && !bar.session ? () => showInGraph(selected) : undefined}

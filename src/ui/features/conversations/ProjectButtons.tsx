@@ -25,19 +25,23 @@ export function ProjectButtons({
   project,
   terminal,
   remote,
+  phoneShared,
   pipeline,
   onShowInGraph,
   onOpenTerminal,
   onStopRemote,
+  onStopPhoneShare,
   onOpenPipeline,
 }: {
   project: string;
   terminal: { title: string; disabled: boolean } | null; // resume the conversation in the terminal; null when it cannot
   remote: { url: string; state: string } | null; // Remote Control is on: the session to open on claude.ai
+  phoneShared: boolean; // shared with the phone through Relay (/share-phone)
   pipeline: boolean; // the board pipeline's conversation can be opened from here
   onShowInGraph?: () => void; // the notes this conversation read and wrote, lit in the Pages graph
   onOpenTerminal: (external: boolean) => void;
   onStopRemote: () => void;
+  onStopPhoneShare: () => void;
   onOpenPipeline: () => void;
 }) {
   const { t } = useT();
@@ -83,7 +87,7 @@ export function ProjectButtons({
       {label}
     </button>
   );
-  const hasMenu = !!terminal || !!remote || !!onShowInGraph || pipeline;
+  const hasMenu = !!terminal || !!remote || phoneShared || !!onShowInGraph || pipeline;
   return (
     <>
       {calling.map(({ id, attention }) => {
@@ -136,6 +140,12 @@ export function ProjectButtons({
                   {row("globe", t("remote.open"), () => openExternal(remote.url))}
                   {row("copy", t("remote.copy"), () => copyText(remote.url))}
                   {row("close", t("remote.stop"), onStopRemote)}
+                </>
+              ) : null}
+              {phoneShared ? (
+                <>
+                  <PopHeading>{t("composer.phoneShared")}</PopHeading>
+                  {row("close", t("phone.shareStop"), onStopPhoneShare)}
                 </>
               ) : null}
               {onShowInGraph ? row("graph", t("graph.showIn"), onShowInGraph, false, t("graph.showInTitle")) : null}

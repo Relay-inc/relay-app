@@ -48,7 +48,7 @@ import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
 import { pollAgents } from "./polls";
-import { phoneCommand, setPhoneShare } from "./phoneShare";
+import { isPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
 import { captureOnClose } from "../today/capture";
 
@@ -344,12 +344,8 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
   const share = forced === undefined && !to ? phoneCommand(drafts().typed[selected()] ?? "") : null;
   if (share !== null) {
     const key = selected();
-    const conversation = cs().chats[key];
     takeTyped();
-    return note(
-      key,
-      await setPhoneShare(key, share, displayTitle(conversation?.title || ""), !!conversation?.fromMail),
-    );
+    return note(key, await sharePhone(key, share));
   }
   // `/plugin`: Claude Code's own panel needs a terminal, Relay's Plugins page does the same
   if (forced === undefined && !to && takesAside(selected()) && isPluginsCommand(drafts().typed[selected()] ?? "")) {
@@ -622,6 +618,15 @@ export async function backgroundAction(action: "hide" | "stop" | "attach", id: s
     set(draft => {
       draft.agentsList = draft.agentsList.filter(agent => agent.id !== id);
     });
+}
+/** Share a conversation with the phone through Relay, or stop: the note to show, the backend's refusal included. */
+export function sharePhone(key: string, on: boolean) {
+  const conversation = cs().chats[key];
+  return setPhoneShare(key, on, displayTitle(conversation?.title || ""), !!conversation?.fromMail);
+}
+/** The sidebar's and the bar's one tap for `/share-phone` and `/unshare-phone`; the answer is a toast. */
+export async function togglePhoneShare(key: string) {
+  toast(await sharePhone(key, !isPhoneShared(key)));
 }
 /** Remote Control (the terminal's /remote-control): continue the conversation from claude.ai or the phone, or stop that.
  *  The answer arrives as an agent event; the indicator follows it. */

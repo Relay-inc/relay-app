@@ -289,3 +289,12 @@ export const hasStarted = (s: Pick<ConversationsState, "sidOf" | "status" | "que
   s.status[key] === "busy" ||
   (s.queued[key] ?? 0) > 0 ||
   (s.messages[key] ?? []).some(item => item.kind === "me");
+
+/** Whether a conversation can be shared with the phone: one that exists and is not about a mail, a terminal session,
+ *  the orchestrator's or on another machine (the backend refuses those too). */
+export const canPhoneShare = (
+  chat: Pick<Chat, "fromMail"> | undefined,
+  terminal: boolean,
+  orch: boolean,
+  machine: boolean,
+) => !!chat && !chat.fromMail && !terminal && !orch && !machine;
