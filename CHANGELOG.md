@@ -14,30 +14,24 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
-### Changed
-
-- **Usage counts your work machines too**: the Usage view now adds the Claude tokens and cost of your conversations running on a work machine to this Mac's, per model, per conversation and in the totals. A conversation that moved between the Mac and a machine counts each message once. A machine that is offline, or runs an older relay-server, adds nothing until it answers. (#649)
-
-### Added
-
-- **Voice in the phone's composer**: a mic button next to Send dictates with Android's own speech recognition, the words coming into the field as you speak, after what you typed. Tap again to stop; the first tap asks for the microphone.
-
-### Fixed
-
-- **Links in the phone's conversations**: tapping a web or mail link did nothing. It now opens in the phone's browser or mail app.
-- **A long question on the phone**: a question whose text was longer than the card ran out of it, under the composer, and its options and Submit could not be reached. The question now scrolls with its options, the card keeps Skip and Submit in view. (#648)
-
 ## [0.0.82] - 2026-12-06
 
 ### Added
 
 - **Close a conversation from the phone**: a long press on a conversation in the phone's list offers Close. It leaves the list with an Undo bar for a few seconds, then stops (its session and transcript stay). One shared from your Mac closes on the Mac too, with the Mac’s own undo, and is no longer shared. (#643)
 - **Archive of closed conversations**: right-click a project or General › All closed conversations… opens every conversation you closed, newest first, with a search. Reopen puts one back in the sidebar; Delete takes it out of Relay for good (with Undo), its transcript stays on disk. Before, only the last 8 per project could be reopened. (#641)
+- **Voice in the phone's composer**: a mic button next to Send dictates with Android's own speech recognition, the words coming into the field as you speak, after what you typed. Tap again to stop; the first tap asks for the microphone.
+
+### Changed
+
+- **Usage counts your work machines too**: the Usage view now adds the Claude tokens and cost of your conversations running on a work machine to this Mac's, per model, per conversation and in the totals. A conversation that moved between the Mac and a machine counts each message once. A machine that is offline, or runs an older relay-server, adds nothing until it answers. (#649)
 
 ### Fixed
 
 - **Phone notifications while the laptop has the conversation open**: a question or a finished turn pushed to no device as long as any device followed the conversation, so a laptop left open silenced a locked phone. Now only the device that follows it goes without.
 - **Subagents and background work on the phone**: a conversation lists its running subagents and background commands above the composer (what each is, how far, how long), and counts as Working in the list while one still runs after the turn ended.
+- **Links in the phone's conversations**: tapping a web or mail link did nothing. It now opens in the phone's browser or mail app.
+- **A long question on the phone**: a question whose text was longer than the card ran out of it, under the composer, and its options and Submit could not be reached. The question now scrolls with its options, the card keeps Skip and Submit in view. (#648)
 
 ## [0.0.81] - 2026-12-06
 
