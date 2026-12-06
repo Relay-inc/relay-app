@@ -459,6 +459,63 @@ impl relay_remote::share::Local for Mac {
     fn close(&self, key: &str) -> Result<(), String> { self.closed.lock().unwrap().push(key.into()); Ok(()) }
     fn history(&self, key: &str) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}")], "next": 7})) }
     fn admit(&self, pk: &str, proof: &str) -> bool { self.phones.lock().unwrap().admit(pk, proof) }
+    fn work(&self, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
+        if cmd["op"] == "merge" { return Err("checks are not green".into()); }
+        Ok(serde_json::json!({"did": cmd["op"]}))
+    }
+}
+
+/// The board pipelines on the laptop's Mac reach its phone as a snapshot the server keeps (the phone reads it and only
+/// asks again for a newer one), and a phone's commands for them go to the Mac signed, never to the server's own code.
+#[test]
+fn a_phone_reads_the_pipeline_snapshot_and_commands_it_through_the_mac() {
+    use relay_remote::share::{self, Phones};
+    let s = start("work");
+    let laptop = paired(&s, "laptop");
+    let link = relay_remote::tls::random_key();
+    let phone = linked(&laptop, "phone").with_link(Some(link.clone()));
+
+    // nothing put yet; only the laptop puts, the phone reads
+    assert_eq!(phone.work_get(0).unwrap()["work"], serde_json::Value::Null);
+    assert!(phone.work_put("{}").unwrap_err().contains("not allowed from a linked device"));
+    assert!(laptop.work_put("not json").is_err());
+    assert!(laptop.work_put("[1]").is_err());
+    assert!(laptop.work_put(&format!("{{\"x\": \"{}\"}}", "a".repeat(2 << 20))).is_err(), "past the size limit");
+    laptop.work_put(r#"{"projects": [{"name": "Orchard"}]}"#).unwrap();
+    let got = phone.work_get(0).unwrap();
+    assert_eq!(got["work"]["projects"][0]["name"], "Orchard");
+    // the revision it has: nothing again until the Mac puts a new one
+    let rev = got["rev"].as_u64().unwrap();
+    assert!(phone.work_get(rev).unwrap().get("work").is_none());
+    std::thread::sleep(Duration::from_millis(5));
+    laptop.work_put(r#"{"projects": []}"#).unwrap();
+    assert_eq!(phone.work_get(rev).unwrap()["work"]["projects"], serde_json::json!([]));
+    // another laptop's phone never sees it
+    let other = paired(&s, "laptop2");
+    assert_eq!(linked(&other, "phone2").work_get(0).unwrap()["work"], serde_json::Value::Null);
+
+    // no Mac connected: the command says so instead of waiting
+    assert!(phone.work_cmd(&serde_json::json!({"op": "pause"})).unwrap_err().contains("does not answer"));
+
+    // the Mac, offering nothing to share but there: the command reaches it signed, and its answer comes back
+    let mac = std::sync::Arc::new(Mac { shared: vec![], phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
+    let (r, offer) = laptop.share(&serde_json::json!([])).unwrap();
+    let (lap, m2) = (laptop.clone(), mac.clone());
+    std::thread::spawn(move || for l in r.lines().map_while(Result::ok) {
+        let token = serde_json::from_str::<serde_json::Value>(&l).unwrap()["open"].as_str().unwrap().to_string();
+        let (lap, m) = (lap.clone(), m2.clone());
+        std::thread::spawn(move || { let (r, w) = lap.share_open(&token).unwrap(); share::serve(r, w, m).ok(); });
+    });
+    assert_eq!(phone.work_cmd(&serde_json::json!({"op": "pause", "paused": true})).unwrap()["did"], "pause");
+    // the Mac's refusal is the phone's error
+    assert!(phone.work_cmd(&serde_json::json!({"op": "merge"})).unwrap_err().contains("checks are not green"));
+    // a phone the Mac never paired, or none with a link at all, gets nothing done
+    let stranger = linked(&laptop, "phone3").with_link(Some(relay_remote::tls::random_key()));
+    assert!(stranger.work_cmd(&serde_json::json!({"op": "pause"})).unwrap_err().contains("not a phone this Mac paired"));
+    assert!(linked(&laptop, "phone4").work_cmd(&serde_json::json!({"op": "pause"})).unwrap_err().contains("pair it again"));
+    // the laptop itself is no phone: it has nothing to command
+    assert!(laptop.work_cmd(&serde_json::json!({"op": "pause"})).unwrap_err().contains("unknown request"));
+    offer.shutdown();
 }
 
 #[test]

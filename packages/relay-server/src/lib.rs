@@ -99,7 +99,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -117,6 +117,8 @@ pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
 }
 /// The biggest file a phone may share (the vault's own sync limit).
 const ATTACH_MAX: u64 = 20 << 20;
+/// The laptop's pipeline snapshot (`work_put`): one JSON text, the Mac keeps its diffs short.
+const WORK_MAX: u64 = 2 << 20;
 /// A shared file's name as a file name: its last part, letters, digits and `._-` only, at most 80 characters.
 pub(crate) fn attach_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
@@ -349,6 +351,9 @@ impl Server {
             self.revoked_closes(&fp, &w);
             return self.share_forward(ns, &req, r, w);
         }
+        // a phone's command for the pipeline on its laptop's Mac: the Mac checks the phone's signature itself, as for a
+        // shared conversation (share_forward); no Mac connected, no command
+        if parent.is_some() && op == "work_cmd" { return self.share_forward(ns, &req, r, w); }
         let s = |k: &str| req[k].as_str().unwrap_or("");
         match op {
             "pair_device" => reply(&mut w, open_pairing_for(&self.data, Some(&fp)).map(|code| json!({"code": code, "fp": self.fp})).map_err(|e| e.to_string())),
@@ -438,6 +443,12 @@ impl Server {
             "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
             "push_put" => reply(&mut w, push::put(&self.data, ns, &fp, s("url")).map(|_| json!({}))),
+            // the board pipelines as the laptop's Mac sees them, for its phone to read (work_get); the Mac keeps it small
+            "work_put" => {
+                let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), WORK_MAX)?;
+                reply(&mut w, self.work_put(ns, &body))
+            }
+            "work_get" => reply(&mut w, Ok(self.work_get(ns, req["rev"].as_u64().unwrap_or(0)))),
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
@@ -761,6 +772,21 @@ impl Server {
         if changed { write_private(&self.data.join("sids.json"), &serde_json::to_string(&*sids).unwrap()).ok(); }
     }
 
+    /// The pipeline snapshot of a laptop (work_put): its file, `{rev, work}`, rev the time of the put in ms.
+    fn work_path(&self, ns: &str) -> PathBuf { self.data.join("work").join(format!("{ns}.json")) }
+    fn work_put(&self, ns: &str, body: &[u8]) -> Result<Value, String> {
+        let work: Value = serde_json::from_slice(body).map_err(|_| "not JSON")?;
+        if !work.is_object() { return Err("not a snapshot".into()); }
+        let rev = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        write_private(&self.work_path(ns), &json!({"rev": rev, "work": work}).to_string()).map_err(|e| e.to_string())?;
+        Ok(json!({}))
+    }
+    /// `{rev, work}`; `work` left out when `rev` is the one the phone has, null before the laptop put one.
+    fn work_get(&self, ns: &str, rev: u64) -> Value {
+        let saved: Value = fs::read_to_string(self.work_path(ns)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+        let now = saved["rev"].as_u64().unwrap_or(0);
+        if now != 0 && now == rev { json!({"rev": now}) } else { json!({"rev": now, "work": saved["work"]}) }
+    }
     /// What the laptop sends about how it starts Claude here (profile_put): its Claude settings and the mirror's flags.
     fn profile_path(&self, ns: &str) -> PathBuf { self.data.join("profiles").join(format!("{ns}.json")) }
 

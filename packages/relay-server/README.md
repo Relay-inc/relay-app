@@ -205,6 +205,16 @@ Known limits:
 
 Without a RAM disk the server logs a warning and Settings › Machines says the working copy is on disk.
 
+## The Mac's board pipelines on the phone
+
+The pipelines run in Relay on the laptop's Mac, so the server only carries them. The Mac puts a snapshot of them
+(`work_put`, one JSON object up to 2 MiB: per pipeline its lanes, per PR in review its summary, checks and diff cut short)
+whenever it changed, kept in `work/<ns>.json`; the phone reads it with `work_get {rev}` (the revision it has: it gets
+`work` back only when a newer one was put). The phone's commands (`work_cmd`: pause, ignore, answer, change, merge) are
+signed by the phone like a shared conversation's lines and go to the Mac through its `share` connection (`share_forward`,
+the same path), which checks the signature and does the command itself: the server never acts on a pipeline. No Mac
+connected: "the Mac does not answer".
+
 ## A conversation from the Mac on the phone
 
 `/share-phone` in a conversation on the laptop lets its phone read and continue it, while it keeps running on the laptop

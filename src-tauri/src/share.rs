@@ -113,15 +113,15 @@ fn offered(app: &AppHandle) -> Value {
 }
 
 /// One machine: offer what is shared now, again every minute (so a connection that died quietly is replaced) and at
-/// once when that changes; nothing while nothing is. Each `open` the server writes is a request of the phone: a
+/// once when that changes. Each `open` the server writes is a request of the phone: a
 /// connection back for it, served by share::serve.
 fn hold(app: &AppHandle, id: &str) {
     loop {
         let st = app.state::<App>();
         let Some(m) = machines::Machines::find(&st.settings.lock().unwrap(), id) else { return };
         if with(app, |f| f.phones.get(id).is_none_or(Phones::is_empty)) { return; }
+        // also when nothing is shared: the phone's pipeline commands (`work_cmd`) come through this connection too
         let convs = offered(app);
-        if convs.as_array().is_none_or(|c| c.is_empty()) { std::thread::sleep(Duration::from_secs(2)); continue; }
         let c = st.machines.client(&m);
         let Ok((r, w)) = c.share(&convs) else { std::thread::sleep(Duration::from_secs(10)); continue };
         let (app2, id2) = (app.clone(), id.to_string());
@@ -166,4 +166,39 @@ impl Local for Mac {
         Ok(json!({"items": items, "next": next}))
     }
     fn admit(&self, pk: &str, proof: &str) -> bool { update(&self.app, |f| f.phones.get_mut(&self.machine).is_some_and(|p| p.admit(pk, proof))) }
+    /// A command of the phone for a board pipeline (signed, so the phone's own): the main window's runner does it with
+    /// the functions the pipeline's own tools use, except `change` and `merge`, which only a phone's tap makes (never
+    /// a tool of the pipeline's conversation, orch.rs PIPE_ACTIONS). The answer is what the runner says it did.
+    fn work(&self, cmd: &Value) -> Result<Value, String> {
+        let op = cmd["op"].as_str().unwrap_or("");
+        if !WORK_OPS.contains(&op) { return Err(format!("unknown command {op:?}")); }
+        let project = cmd["project"].as_str().unwrap_or("");
+        orch::pipe_webview(&self.app, project, op, cmd).map(|text| json!({"text": text}))
+    }
+}
+/// What a phone may ask of a pipeline.
+const WORK_OPS: [&str; 6] = ["pause", "ignore", "unignore", "answer", "change", "merge"];
+
+/// Whether a phone is paired on any machine: the pipeline snapshot is only worth making then.
+#[tauri::command]
+pub fn phone_work_wanted(app: AppHandle) -> bool { with(&app, |f| f.phones.values().any(|p| !p.is_empty())) }
+
+// the snapshot each machine was last given, so an unchanged one is not sent again
+static SENT: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// The pipelines as the main window sees them (one JSON text, diffs cut short), for the phones: put on every machine a
+/// phone is paired on, when it differs from the last one put there. The phone reads it with `work_get`.
+#[tauri::command(async)]
+pub fn phone_work_put(app: AppHandle, snapshot: String) -> Result<(), String> {
+    let st = app.state::<App>();
+    let ids: Vec<String> = with(&app, |f| f.phones.iter().filter(|(_, p)| !p.is_empty()).map(|(id, _)| id.clone()).collect());
+    let mut failed = vec![];
+    for id in ids {
+        if SENT.lock().unwrap().get(&id) == Some(&snapshot) { continue; }
+        let Some(m) = machines::Machines::find(&st.settings.lock().unwrap(), &id) else { continue };
+        match st.machines.client(&m).work_put(&snapshot) {
+            Ok(()) => { SENT.lock().unwrap().insert(id, snapshot.clone()); }
+            Err(e) => failed.push(e),
+        }
+    }
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }

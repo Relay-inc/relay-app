@@ -147,7 +147,12 @@ pub trait Local: Send + Sync {
     fn history(&self, key: &str) -> Result<Value, String>;
     /// Phones::admit on this machine's phones, saved when it pinned a key.
     fn admit(&self, pk: &str, proof: &str) -> bool;
+    /// A command of the phone for the board pipeline on this Mac (`work_cmd`), answered with what it did.
+    fn work(&self, _cmd: &Value) -> Result<Value, String> { Err("this Mac runs no pipeline".into()) }
 }
+
+/// The key a phone signs the pipeline's commands for: not a conversation, so `shared` is not asked.
+pub const WORK_KEY: &str = "work";
 
 /// One connection the server opened for a phone (`share_open`): the phone's request line as the server passed it
 /// (not trusted, not used), a challenge back, then only signed lines. `attach` streams the agent's frames to the phone
@@ -163,6 +168,9 @@ pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn L
     };
     let key = req["key"].as_str().unwrap_or("").to_string();
     let op = req["op"].as_str().unwrap_or("");
+    if op == "work_cmd" {
+        return done(&mut w, if key == WORK_KEY { local.work(&req["cmd"]) } else { Err("not the pipeline's key".into()) });
+    }
     if !local.shared(&key) {
         let why = "not shared with the phone".to_string();
         return if op == "attach" { bang(&mut w, &why) } else { done(&mut w, Err(why)) };

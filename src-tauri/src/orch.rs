@@ -366,7 +366,7 @@ static PIPE_WAIT: std::sync::Mutex<Option<HashMap<u64, std::sync::mpsc::Sender<R
 /// Long enough for a runner pass that holds the board (the panel's actions wait for it too).
 const PIPE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// Have the main window's pipeline runner do a tool call (`pipe-tool`) and wait for its answer (orch_pipe_done).
-fn pipe_webview(app: &AppHandle, project: &str, tool: &str, args: &Value) -> Result<String, String> {
+pub fn pipe_webview(app: &AppHandle, project: &str, tool: &str, args: &Value) -> Result<String, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let id = PIPE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     PIPE_WAIT.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, tx);

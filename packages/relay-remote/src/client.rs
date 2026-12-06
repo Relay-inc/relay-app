@@ -319,6 +319,16 @@ impl Client {
     /// How this Mac starts Claude there, for a phone that starts conversations while this Mac is closed: its Claude
     /// settings (`opts`) and the mirror's flags (`args`, `env`).
     pub fn profile_put(&self, profile: &Value) -> Result<(), String> { self.call(json!({"op": "profile_put", "profile": profile})).map(|_| ()) }
+    /// What the Mac's board pipelines look like now (`snapshot`, one JSON text), kept there for the phone (`work_get`).
+    pub fn work_put(&self, snapshot: &str) -> Result<(), String> {
+        self.call_bin(json!({"op": "work_put", "len": snapshot.len()}), Some(snapshot.as_bytes().to_vec()), None, Duration::ZERO).map(|_| ())
+    }
+    /// The snapshot the Mac put there: `{rev, work}`. `rev` counts the puts; a phone that sends the `rev` it has gets
+    /// no `work` back when nothing changed, and `work` is null before the Mac put one.
+    pub fn work_get(&self, rev: u64) -> Result<Value, String> { self.call(json!({"op": "work_get", "rev": rev})) }
+    /// A command for the Mac's pipeline, signed like a shared conversation's lines (the server only passes it on):
+    /// `{op: "pause" | "ignore" | "unignore" | "answer" | "change" | "merge", ...}`. The Mac's answer, or why not.
+    pub fn work_cmd(&self, cmd: &Value) -> Result<Value, String> { self.call(json!({"op": "work_cmd", "key": share::WORK_KEY, "cmd": cmd})) }
     /// Start a Claude conversation there, built by the server from the laptop's profile, in the mirrored vault.
     pub fn start(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Conn, String> {
         self.stream(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}), key)?.ok_or_else(|| "relay-server: no broker".into())

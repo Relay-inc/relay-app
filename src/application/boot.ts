@@ -44,6 +44,7 @@ import { loadPhoneShared } from "./conversations/phoneShare";
 import { loadWorkers, onOrchEvent } from "./orchestrator/orchestrator";
 import { onPipelineWorker, runPipelines } from "./pipeline/runner";
 import { onPipeTool } from "./pipeline/tools";
+import { startPhoneWork } from "./pipeline/phone-work";
 import { loadRetries, onRetryEvent } from "./conversations/retry";
 import { loadRecent, sidebarTab } from "./navigation/pages";
 
@@ -132,6 +133,7 @@ function listenToBackend() {
   backend.onVaultInvite(() => void openInvite());
   backend.onMenu(onMenu);
   watchUpdate();
+  startPhoneWork(); // the pipelines for the phone's Work tab
   void backend.onPipeTool(onPipeTool); // a pipeline conversation's tools, done by the runner like the panel's buttons
   backend.onOrch(event => {
     onOrchEvent(event);
