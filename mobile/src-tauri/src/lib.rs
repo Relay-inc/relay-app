@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+mod headless;
 mod push;
 mod speech;
 mod sealed;
@@ -74,10 +75,9 @@ fn dir(app: &AppHandle) -> Result<PathBuf, String> { app.path().app_data_dir().m
 fn saved(app: &AppHandle) -> Result<Value, String> {
     serde_json::from_str(&fs::read_to_string(dir(app)?.join("server.json")).map_err(|_| "not paired yet")?).map_err(|e| e.to_string())
 }
-fn server(app: &AppHandle) -> Result<Client, String> {
-    let s = saved(app)?;
-    let secrets = sealed::load(app, &dir(app)?)?;
-    Ok(Client::with_hosts(&hosts_of(&s), s["port"].as_u64().unwrap_or(0) as u16, s["fp"].as_str().unwrap_or(""), secrets.id).with_link(secrets.link))
+fn server(app: &AppHandle) -> Result<Client, String> { Ok(client_of(&saved(app)?, sealed::load(app, &dir(app)?)?)) }
+fn client_of(s: &Value, secrets: sealed::Secrets) -> Client {
+    Client::with_hosts(&hosts_of(s), s["port"].as_u64().unwrap_or(0) as u16, s["fp"].as_str().unwrap_or(""), secrets.id).with_link(secrets.link)
 }
 /// The server's addresses in the order they are tried: `hosts`, or `host` in a server.json from before there were several.
 fn hosts_of(s: &Value) -> Vec<String> {

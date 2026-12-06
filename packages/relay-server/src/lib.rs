@@ -686,7 +686,8 @@ impl Server {
             // tapped on the phone: relay://conversation/<key>, the key without the device's namespace (no content)
             let click = format!("relay://conversation/{}", percent(key.split_once(':').map_or(key, |x| x.1)));
             let text = format!("{what} on {}", self.info.host);
-            push::notify(&self.data, ns, &text, key.split_once(':').map_or(key, |x| x.1), &following);
+            let plain = key.split_once(':').map_or(key, |x| x.1);
+            push::notify(&self.data, ns, &text, plain, agent_claude::permission::card(plain, &ev).as_ref(), &following);
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }

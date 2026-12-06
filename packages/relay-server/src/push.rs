@@ -3,6 +3,7 @@
 //! or a finished turn is POSTed to every endpoint of the device's namespace as a small JSON (the phone's app makes
 //! the notification itself, so ntfy shows nothing of its own).
 
+use agent_core::pending::Request;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::fs;
@@ -29,8 +30,36 @@ pub fn all(data: &Path, ns: &str) -> Vec<(String, String)> {
     }).collect()
 }
 
-/// What the endpoint receives. `key` is the conversation's key without the device's namespace.
-pub fn body(text: &str, key: &str) -> String { json!({"text": text, "key": key}).to_string() }
+/// What the endpoint receives. `key` is the conversation's key without the device's namespace. A card the phone can
+/// answer from the notification adds `kind` ("tool": Allow/Deny, "question": Reply or its options) and `card` (its id),
+/// see [`answerable`]. Never the command or the question itself: this goes through the distributor (ntfy).
+pub fn body(text: &str, key: &str, card: Option<&Request>) -> String {
+    let mut v = json!({"text": text, "key": key});
+    if let Some((c, kind, options)) = card.and_then(|c| answerable(c).map(|(k, o)| (c, k, o))) {
+        v["kind"] = json!(kind);
+        v["card"] = json!(c.id);
+        if !options.is_empty() { v["options"] = json!(options); }
+    }
+    v.to_string()
+}
+
+/// The longest option label that goes into a push: a button's worth.
+const OPTION_MAX: usize = 24;
+
+/// How a card is answered from a notification: its kind and, for a question, the 2-3 short options that become the
+/// buttons (else a free reply). A card with several questions is left to the app.
+fn answerable(card: &Request) -> Option<(&'static str, Vec<String>)> {
+    match card.kind.as_str() {
+        "tool" => Some(("tool", vec![])),
+        "question" => {
+            let qs = card.input["questions"].as_array().filter(|q| q.len() == 1)?;
+            let opts: Vec<String> = qs[0]["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).map(String::from).collect();
+            let fit = qs[0]["multiSelect"] != true && (2..=3).contains(&opts.len()) && opts.iter().all(|o| !o.is_empty() && o.chars().count() <= OPTION_MAX);
+            Some(("question", if fit { opts } else { vec![] }))
+        }
+        _ => None,
+    }
+}
 
 /// Whether the push service says the endpoint is gone for good (404, 410). 507 is "no subscriber yet": kept.
 pub fn gone(status: u32) -> bool { status == 404 || status == 410 }
@@ -43,9 +72,9 @@ pub fn send(url: &str, body: &str) -> u32 {
 }
 
 /// Notify every endpoint of a namespace but those of the devices in `skip` (they follow the conversation now),
-/// dropping the ones that are gone.
-pub fn notify(data: &Path, ns: &str, text: &str, key: &str, skip: &[String]) {
-    let body = body(text, key);
+/// dropping the ones that are gone. `card`: the permission card or question that waits, when there is one.
+pub fn notify(data: &Path, ns: &str, text: &str, key: &str, card: Option<&Request>, skip: &[String]) {
+    let body = body(text, key, card);
     for (fp, url) in all(data, ns).into_iter().filter(|(fp, _)| !skip.contains(fp)) {
         let status = send(&url, &body);
         if gone(status) { put(data, ns, &fp, "").ok(); eprintln!("relay-server: dropped a gone push endpoint ({status})"); }
@@ -83,8 +112,41 @@ mod tests {
 
     #[test]
     fn the_body_has_text_and_key_only() {
-        let v: Value = serde_json::from_str(&body("Claude finished on box", "c:1")).unwrap();
+        let v: Value = serde_json::from_str(&body("Claude finished on box", "c:1", None)).unwrap();
         assert_eq!(v, json!({"text": "Claude finished on box", "key": "c:1"}));
+    }
+
+    fn card(kind: &str, input: Value) -> Request {
+        let mut r = Request::new(kind, if kind == "tool" { "Bash" } else { "AskUserQuestion" }, input);
+        r.id = "abc123abc123".into();
+        r
+    }
+    fn pushed(c: &Request) -> Value { serde_json::from_str(&body("t", "c:1", Some(c))).unwrap() }
+    fn ask(options: Value, multi: bool) -> Value { json!({"questions": [{"question": "Which?", "multiSelect": multi, "options": options}]}) }
+
+    #[test]
+    fn a_permission_card_adds_its_id_and_nothing_of_the_command() {
+        let v = pushed(&card("tool", json!({"command": "rm -rf secret"})));
+        assert_eq!(v, json!({"text": "t", "key": "c:1", "kind": "tool", "card": "abc123abc123"}));
+    }
+
+    #[test]
+    fn a_question_adds_short_options_only_when_they_fit_buttons() {
+        let opt = |l: &str| json!({"label": l, "description": "long text that stays home"});
+        let v = pushed(&card("question", ask(json!([opt("Red"), opt("Blue")]), false)));
+        assert_eq!(v, json!({"text": "t", "key": "c:1", "kind": "question", "card": "abc123abc123", "options": ["Red", "Blue"]}));
+        // one, four, a long label or a multi-select: a reply instead of buttons
+        for o in [ask(json!([opt("Red")]), false), ask(json!([opt("a"), opt("b"), opt("c"), opt("d")]), false),
+                  ask(json!([opt("Red"), opt("a label far too long for a button")]), false), ask(json!([opt("Red"), opt("Blue")]), true)] {
+            let v = pushed(&card("question", o));
+            assert_eq!((v["kind"].as_str(), v.get("options")), (Some("question"), None), "{v}");
+        }
+    }
+
+    #[test]
+    fn a_card_with_several_questions_is_left_to_the_app() {
+        let two = json!({"questions": [{"question": "A?", "options": []}, {"question": "B?", "options": []}]});
+        assert_eq!(pushed(&card("question", two)), json!({"text": "t", "key": "c:1"}));
     }
 
     /// A one-shot server answering `status`; returns its URL and the request it got.
@@ -106,7 +168,7 @@ mod tests {
             let d = tmp(&format!("drop{status}"));
             let (url, got) = answer(status);
             put(&d, "ns", "aa", &url).unwrap();
-            notify(&d, "ns", "Claude finished on box", "c:1", &[]);
+            notify(&d, "ns", "Claude finished on box", "c:1", None, &[]);
             let req = got.join().unwrap();
             assert!(req.contains("\"key\":\"c:1\""), "{req}");
             assert_eq!(all(&d, "ns").len(), kept as usize, "status {status}");
@@ -120,7 +182,7 @@ mod tests {
         let (url, got) = answer(201);
         put(&d, "ns", "phone", &url).unwrap();
         put(&d, "ns", "laptop", "http://127.0.0.1:9/never").unwrap();
-        notify(&d, "ns", "Claude is waiting for your answer on box", "c:1", &["laptop".to_string()]);
+        notify(&d, "ns", "Claude is waiting for your answer on box", "c:1", None, &["laptop".to_string()]);
         assert!(got.join().unwrap().contains("\"key\":\"c:1\""));
         assert_eq!(all(&d, "ns").len(), 2, "the skipped endpoint is kept");
         fs::remove_dir_all(d).ok();

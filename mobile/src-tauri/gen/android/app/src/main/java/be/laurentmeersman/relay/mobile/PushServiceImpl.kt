@@ -1,8 +1,9 @@
 package be.laurentmeersman.relay.mobile
 
 // Where UnifiedPush delivers: the distributor (ntfy) wakes this service also when the app is closed. relay-server POSTs
-// {"text", "key"} to the endpoint; the notification is made here, in Relay's name, and a tap opens
-// relay://conversation/<key> (src/application/mobile/phone.ts).
+// {"text", "key"} to the endpoint, and for a card that waits also "kind" ("tool", "question"), "card" and the
+// "options" of a question; the notification is made here, in Relay's name, and a tap opens relay://conversation/<key>
+// (src/application/mobile/phone.ts). Its buttons answer the card (AnswerReceiver.kt): Deny and Allow, an option or a Reply.
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
@@ -26,6 +28,50 @@ class PushServiceImpl : PushService() {
 
         fun endpoint(context: Context): String? =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("endpoint", null)
+
+        /** The conversation's notification (one per conversation, a newer one replaces the older); a tap opens it. */
+        fun post(context: Context, key: String, text: String, autoCancel: Boolean = false, actions: List<NotificationCompat.Action> = emptyList()) {
+            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Conversations", NotificationManager.IMPORTANCE_HIGH))
+            val open = Intent(Intent.ACTION_VIEW, Uri.parse("relay://conversation/" + Uri.encode(key))).setPackage(context.packageName)
+            val tap = PendingIntent.getActivity(context, key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val builder = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_relay)
+                .setContentTitle("Relay")
+                .setContentText(text)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+            actions.forEach { builder.addAction(it) }
+            // an answer's outcome is a glance, not something to keep
+            if (autoCancel) builder.setTimeoutAfter(5000)
+            NotificationManagerCompat.from(context).notify(key, 0, builder.build())
+        }
+
+        // a button that answers the card: the receiver is explicit, so the reply's mutable intent cannot be hijacked
+        private fun button(context: Context, key: String, card: String, label: String, action: String, text: String = "", reply: Boolean = false, unlock: Boolean = false): NotificationCompat.Action {
+            val intent = Intent(context, AnswerReceiver::class.java).setAction(AnswerReceiver.ANSWER)
+                .putExtra("key", key).putExtra("card", card).putExtra("action", action).putExtra("text", text)
+            // its own request code per button: a PendingIntent that only differs in extras is the same one
+            val code = (key + card + action + text).hashCode()
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (reply) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+            val builder = NotificationCompat.Action.Builder(0, label, PendingIntent.getBroadcast(context, code, intent, flags))
+            if (reply) builder.addRemoteInput(RemoteInput.Builder(AnswerReceiver.REPLY).setLabel("Reply").build())
+            // Allow lets Claude run something: on a locked phone it asks for the unlock first
+            return builder.setAuthenticationRequired(unlock).build()
+        }
+
+        /** The buttons for the card a push names: Deny and Allow; for a question its options, else a Reply (3 at most). */
+        fun actions(context: Context, key: String, kind: String, card: String, options: List<String>): List<NotificationCompat.Action> = when {
+            card.isEmpty() -> emptyList()
+            kind == "tool" -> listOf(
+                button(context, key, card, "Deny", "deny"),
+                button(context, key, card, "Allow", "allow", unlock = true),
+            )
+            kind == "question" && options.size in 2..3 -> options.map { button(context, key, card, it, "reply", text = it) }
+            kind == "question" -> listOf(button(context, key, card, "Reply", "reply", reply = true))
+            else -> emptyList()
+        }
 
         private fun store(context: Context, url: String?) =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("endpoint", url).apply()
@@ -43,19 +89,7 @@ class PushServiceImpl : PushService() {
         val text = json.optString("text")
         val key = json.optString("key")
         if (text.isEmpty() || key.isEmpty()) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Conversations", NotificationManager.IMPORTANCE_HIGH))
-        val open = Intent(Intent.ACTION_VIEW, Uri.parse("relay://conversation/" + Uri.encode(key))).setPackage(packageName)
-        val tap = PendingIntent.getActivity(this, key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_relay)
-            .setContentTitle("Relay")
-            .setContentText(text)
-            .setContentIntent(tap)
-            .setAutoCancel(true)
-            .build()
-        // one per conversation: a newer push replaces the older
-        NotificationManagerCompat.from(this).notify(key, 0, notification)
+        val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        post(this, key, text, actions = actions(this, key, json.optString("kind"), json.optString("card"), options))
     }
 }
