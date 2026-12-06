@@ -13,6 +13,7 @@ import {
   INBOX_VIEW,
   COLLECTION_VIEW,
   SERVERS,
+  ARCHIVE,
   isView,
   pluginIdOf,
   reviewOf,
@@ -91,6 +92,8 @@ export const needsYou = (key: string) => rules.needsYou(cs(), key);
 export const runningSubs = (key: string) => rules.runningSubs(cs(), key);
 /** What was closed under a project, newest first, for "Heropen". */
 export const closedOf = (project: string | null) => rules.closedOf(cs(), terminalSessions(true), project, t);
+/** The archive view: every closed app conversation, newest first, filtered by what is typed in its search. */
+export const archived = (query: string) => rules.archived(cs(), query, t);
 /** The project a general conversation seems to be about, from its items and the projects as given, so a component
  *  memoises it on them (not on every keystroke). */
 export const aboutItems = (items: Item[] | undefined, projects: Project[]) =>
@@ -175,6 +178,7 @@ export function chatBar(key: string) {
     [WAIT]: "nav.today",
     [ORCH]: "nav.orch",
     [SERVERS]: "nav.servers",
+    [ARCHIVE]: "nav.archive",
   };
   // a review of Today's work in progress: named by its PR, under its project
   const review = reviewOf(key) ? useReviewStore.getState().reviews[reviewOf(key)] : undefined;
