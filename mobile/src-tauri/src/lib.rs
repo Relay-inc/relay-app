@@ -18,6 +18,8 @@ use std::sync::Mutex;
 use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+// only Android calls it (through JNI); its tests run everywhere
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod headless;
 mod push;
 mod speech;
