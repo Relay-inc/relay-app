@@ -317,6 +317,11 @@ function emit(event: string, payload: unknown) {
 const emitAgent = (project: string, event: unknown, provider = "claude") => emit("agent", { project, provider, event });
 // the background tasks `tasksLive` shows: a build, a watcher and a subagent (its task id is the agent id, as in Claude
 // Code: the agents list shows it and can stop it, the tasks list leaves it out)
+// what the phone's mock speech recognizer "hears", a word per poll
+const SPEECH = "check why the export skips archived orders and fix it".split(" ");
+let speechWords = 0;
+let speechOn = false;
+
 const BG_TASKS = [
   { id: "bk3f9a1c2", kind: "local_bash", description: "Build the Northwind Portal bundle" },
   { id: "bq7d20e5b", kind: "local_bash", description: "Watch the portal redirect tests" },
@@ -1298,6 +1303,19 @@ function handle(cmd: string, a: Args): unknown {
       return phonePushEndpoint;
     case "push_send":
       return null;
+    // voice in the phone's composer (speech.rs): the words come in one by one while it listens, stop ends it
+    case "speech_start":
+      speechWords = 0;
+      speechOn = true;
+      return null;
+    case "speech_stop":
+    case "speech_cancel":
+      speechOn = false;
+      return null;
+    case "speech_state": {
+      if (speechOn) speechWords = Math.min(speechWords + 1, SPEECH.length);
+      return { text: SPEECH.slice(0, speechWords).join(" "), listening: speechOn, error: "" };
+    }
     case "set_hosts":
       phoneHosts = a.hosts as string[];
       return null;

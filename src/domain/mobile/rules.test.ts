@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, changeSummary, macDoesNotAnswer, matches, notPaired, sectionsOf, titleFor, type Row } from "./rules.ts";
+import {
+  ago,
+  changeSummary,
+  macDoesNotAnswer,
+  matches,
+  notPaired,
+  sectionsOf,
+  titleFor,
+  withHeard,
+  type Row,
+} from "./rules.ts";
 
 test("only an unpaired phone is not paired", () => {
   assert.equal(notPaired("not paired yet"), true);
@@ -76,4 +86,11 @@ test("the changes of a conversation count a file once", () => {
     ]),
     { files: 2, add: 42, del: 7 },
   );
+});
+
+test("dictation adds what was heard after what was typed, with one space", () => {
+  assert.equal(withHeard("", "check the export"), "check the export");
+  assert.equal(withHeard("Please ", "check the export"), "Please check the export");
+  assert.equal(withHeard("Please", "check"), "Please check");
+  assert.equal(withHeard("Please", "  "), "Please");
 });

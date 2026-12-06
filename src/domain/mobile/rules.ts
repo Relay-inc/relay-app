@@ -45,3 +45,7 @@ export function changeSummary(edits: { path: string; add: number; del: number }[
     del: edits.reduce((sum, edit) => sum + edit.del, 0),
   };
 }
+
+/** The composer's text while dictating: what was typed before the mic, then what was heard, a space between. */
+export const withHeard = (typed: string, heard: string) =>
+  !heard.trim() ? typed : !typed.trim() ? heard : `${typed.replace(/\s+$/, "")} ${heard}`;
