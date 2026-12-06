@@ -10,6 +10,9 @@ import {
   meetingRecordStart,
   meetingRecordStop,
   onTrayRecording,
+  phoneRecordingDone,
+  phoneRecordingJoin,
+  phoneRecordings,
   pickPath,
   trayRecording,
 } from "../../infrastructure/backend";
@@ -18,9 +21,12 @@ export type { LiveLine };
 import { settings } from "../settings/settings";
 import { makeStore } from "../make-store";
 import { toast } from "../navigation/navigation";
-import { meetingLanguage, meetingNoteName, withTitle, type Recording } from "../../domain/calendar/rules";
+import { meetingLanguage, meetingNoteName, withEvent, withTitle, type Recording } from "../../domain/calendar/rules";
 import { meetingNote } from "./calendar";
-import { openMeetingView } from "./meeting-view";
+import { hhmm, notesIn, withNotes } from "../../domain/calendar/meeting-view";
+import { meetingOf, noteLines, parsePhoneRecording, withLines, type PhoneRecording } from "../../domain/mobile/record";
+import { noteFor, openMeetingView, remember } from "./meeting-view";
+import * as backend from "../../infrastructure/backend";
 import { attachRecording, generateDraft } from "./wrapup";
 import { useCalendarStore } from "./store";
 
@@ -143,6 +149,59 @@ export async function importRecording(meeting: Meeting) {
       onProgress,
     );
   });
+}
+
+// the recordings from the phone tried in this run: a failed one is tried again after a restart, not every half minute
+const tried = new Set<string>();
+
+/** A recording the phone sent (it reaches the vault through the mirror: src-tauri/src/phone_recording.rs) goes the way of
+ *  an uploaded one: the meeting is the calendar's when the phone named it, else a meeting of its own, the marks and
+ *  lines typed on the phone go into its notes (so the summary reads them), and the audio is transcribed and summarised.
+ *  One at a time, and not while a recording or a save runs. */
+export async function importPhoneRecording() {
+  if (rec().phase !== "idle") return;
+  const found = (await phoneRecordings().catch(() => [])).map(parsePhoneRecording);
+  const phone = found.find((r): r is PhoneRecording => !!r && !tried.has(r.id));
+  if (!phone) return;
+  tried.add(phone.id);
+  const path = await phoneRecordingJoin(phone.id).catch(() => null);
+  if (!path || rec().phase !== "idle") return;
+  const known = useCalendarStore.getState().list.find(x => x.id === phone.meeting?.id);
+  const meeting = meetingOf(phone, known, time => t("rec.nowTitle", { time }));
+  set({ meeting });
+  await save(async (title, note, _me, _others, onProgress) => {
+    const lines = noteLines(phone, at => hhmm(new Date(at)), t("rec.marked"));
+    if (lines.length) {
+      const own = await noteFor(meeting);
+      const text = withEvent(withNotes(own.text, withLines(notesIn(own.text) ?? "", lines)), meeting.id);
+      if (text !== own.text)
+        remember(meeting, {
+          path: own.path,
+          text,
+          hash: (await backend.writeNote(own.path, text, own.hash, false)).hash,
+        });
+    }
+    const body = (await meetingNote(meeting).catch(() => null))?.text ?? null;
+    const language = meetingLanguage(body, voiceOf(settings().voice).language);
+    const { id, start, end, people, join } = meeting;
+    return meetingImport(
+      path,
+      language,
+      { id, title, start, end, people, join },
+      title,
+      note,
+      t("rec.speaker"),
+      onProgress,
+    );
+  });
+  // written out, or kept as a recording the bar offers to retry: the phone's files are no longer needed
+  if (!rec().error || rec().retry) await phoneRecordingDone(phone.id).catch(() => {});
+}
+
+/** Looks for recordings from the phone every half minute, and once at start. */
+export function followPhone() {
+  void importPhoneRecording();
+  setInterval(() => void importPhoneRecording(), 30000);
 }
 
 /** A meeting that is not in the calendar: recorded now, named after the time it started, nobody invited. */

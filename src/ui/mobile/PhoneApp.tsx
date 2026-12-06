@@ -14,6 +14,8 @@ import { Icon } from "../components/Icon";
 import { Share } from "./PhoneShare";
 import { Review } from "./PhoneReview";
 import { CaptureSheet } from "./PhoneCapture";
+import { RecordScreen } from "./PhoneRecord";
+import { useRecordStore } from "../../application/mobile/record";
 import mark from "../assets/relay-mark.svg";
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
@@ -25,6 +27,7 @@ export function PhoneApp() {
   const sharing = useShareStore(s => !!s.share);
   const capturing = useCaptureStore(s => s.open);
   const reviewing = useWorkStore(s => s.review);
+  const recording = useRecordStore(s => s.phase !== "idle");
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
@@ -41,6 +44,8 @@ export function PhoneApp() {
         <Starting />
       ) : !paired ? (
         <Pairing />
+      ) : recording ? (
+        <RecordScreen />
       ) : sharing ? (
         <Share />
       ) : reviewing ? (

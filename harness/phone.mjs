@@ -92,7 +92,28 @@ const capture = async choice => {
   await page.getByRole("button", { name: "Stop dictating" }).click(); // stop the words from running on
   if (choice) await page.getByRole("radio", { name: choice }).click();
 };
+// the recording screen: a labelled mark, a typed line, a mark without a label
+const record = async () => {
+  await go();
+  await page.getByText("Record a meeting", { exact: true }).first().click();
+  await page.getByRole("timer").waitFor();
+  const field = page.getByPlaceholder("Label a mark, or type a note");
+  await field.fill("budget decision");
+  await page.getByRole("button", { name: "Mark", exact: true }).click();
+  await field.fill("Ask Laurent about the quota");
+  await page.getByRole("button", { name: "Note", exact: true }).click();
+  await page.getByRole("button", { name: "Mark", exact: true }).click();
+};
 const SCREENS = {
+  record,
+  // stopped while the Mac's vault is locked: the recording waits on the phone
+  "record-waiting": async () => {
+    await go("waiting");
+    await page.getByText("Record a meeting", { exact: true }).first().click();
+    await page.getByRole("timer").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByText("Will transcribe when your Mac is online").waitFor();
+  },
   capture: () => capture(""),
   "capture-reminder": () => capture("Reminder"),
   // Now, the default: what needs you (a permission with Deny/Allow, a question with its options as chips, how long each

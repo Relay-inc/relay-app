@@ -13,6 +13,7 @@ import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { firstLine, glyphOf, Label, useAgo } from "./PhoneParts";
+import { RecordCard } from "./PhoneRecord";
 
 const NO_PRS: never[] = [];
 
@@ -34,6 +35,7 @@ export function NowBody({
   const prs = useWorkStore(s => s.work?.prs ?? NO_PRS).filter(pr => !done.includes(`merge:${pr.id}`));
   return (
     <>
+      <RecordCard />
       {cards.length ? (
         <section className="flex flex-col gap-2">
           <Label accent className="mx-1">

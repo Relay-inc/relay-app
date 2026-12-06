@@ -9,6 +9,7 @@ pub mod client;
 pub mod docs;
 pub mod members;
 pub mod proto;
+pub mod recording;
 pub mod share;
 pub mod sock;
 pub mod sync;

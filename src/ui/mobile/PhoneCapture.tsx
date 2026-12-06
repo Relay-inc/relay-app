@@ -9,6 +9,7 @@ import {
   toggleVoice,
   useCaptureStore,
 } from "../../application/mobile/capture";
+import { startRecording } from "../../application/mobile/record";
 import { useVoiceStore } from "../../application/mobile/voice";
 import { canCapture, TARGETS } from "../../domain/mobile/capture";
 import { Icon } from "../components/Icon";
@@ -123,6 +124,17 @@ export function CaptureSheet() {
       >
         {busy ? <span className="spinner" /> : null}
         {t(`phone.capture.go.${target}` as never)}
+      </button>
+      {/* the microphone is one or the other: the dictation ends before the recording starts */}
+      <button
+        className="h-11 rounded-xl text-sm font-semibold text-accent-text"
+        disabled={busy}
+        onClick={() => {
+          closeCapture();
+          void startRecording();
+        }}
+      >
+        {t("phone.record.instead")}
       </button>
     </Sheet>
   );

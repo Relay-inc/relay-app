@@ -71,3 +71,22 @@ export const phoneWorkGet = (rev: number) => invoke<{ rev: number; work?: Work |
 /** A command for a pipeline, signed on the phone and done by the Mac (`pause`, `ignore`, `unignore`, `answer`, `change`,
  *  `merge`, each with its `project`): what the Mac did, or why not ("the Mac does not answer"). */
 export const phoneWorkCmd = (cmd: Record<string, unknown>) => invoke<{ text: string }>("work_cmd", { cmd });
+/** What the recorder says: whether it runs, since when (ms), the loudness of the last moments (0 to 1), the meta kept for
+ *  the recording that runs, and how many recordings that ended are still on the phone, waiting to be sent. */
+export type RecorderState = {
+  recording: boolean;
+  id: string;
+  started: number;
+  level: number;
+  meta?: unknown;
+  pending: number;
+};
+/** Start recording a meeting (a foreground service); rejects "permission" (Android asks now). */
+export const recordStart = () => invoke<{ id: string; started: number }>("record_start");
+/** Stop; the audio stays on the phone until `recordSync` has sent it. */
+export const recordStop = () => invoke("record_stop");
+export const recordState = () => invoke<RecorderState>("record_state");
+/** What the phone knows about the recording `id` (marks, notes, the meeting), kept beside its audio. */
+export const recordMeta = (id: string, meta: unknown) => invoke("record_meta", { id, meta });
+/** Send the closed chunks, and the finished recordings, to the machine's vault; rejects why it could not (its vault is locked). */
+export const recordSync = () => invoke<{ busy?: boolean }>("record_sync");
