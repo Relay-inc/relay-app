@@ -103,9 +103,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **A project's Notion page**: link a vault project to a Notion page or database under Settings › Projects, and
   agents read that page with `relay notion.read project=<project>` (#610).
 - **Publish a meeting to Notion**: once a wrap-up is accepted, a meeting whose project is linked to a Notion page or
-  database gets *Publish to Notion*: the summary with its next steps becomes a new page there, and the button then
+  database gets _Publish to Notion_: the summary with its next steps becomes a new page there, and the button then
   opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
-  *Insert content* capability too (#612).
+  _Insert content_ capability too (#612).
 - **Meeting prep reads Notion**: when a meeting's project is linked to a Notion page, its prep reads that page for the
   briefing's goal and what happened since last time (#613).
 - **Several Notion workspaces**: add one integration token per workspace under Settings › Integrations › Notion. A
@@ -115,7 +115,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand (#615).
 - **Find a Notion page by name**: the Notion pickers in Settings › Projects and Notion › Meetings get a search box, so a
   page older than a workspace's 100 most recently edited ones can be linked too (#617).
-- **Update in Notion**: a published meeting gets *Update in Notion* next to *Open in Notion*, which replaces the page's
+- **Update in Notion**: a published meeting gets _Update in Notion_ next to _Open in Notion_, which replaces the page's
   content with the summary as it is now, instead of a second page after an edit (#618).
 - **Prep reads the team's meetings**: with a Meetings database set, a meeting's prep also lists the team's meetings
   about the client in Notion, colleagues' included, and reads the latest ones for what happened since last time.
