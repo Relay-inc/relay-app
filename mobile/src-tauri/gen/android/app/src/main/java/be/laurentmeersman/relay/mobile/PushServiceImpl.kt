@@ -4,6 +4,8 @@ package be.laurentmeersman.relay.mobile
 // {"text", "key"} to the endpoint, and for a card that waits also "kind" ("tool", "question"), "card" and the
 // "options" of a question; the notification is made here, in Relay's name, and a tap opens relay://conversation/<key>
 // (src/application/mobile/phone.ts). Its buttons answer the card (AnswerReceiver.kt): Deny and Allow, an option or a Reply.
+// With the Web Push keys the connector made (sent to the server with the endpoint) the push comes sealed, and the
+// connector opens it here: then it also has the conversation's "title", the "question" and the answer ("said").
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,8 +31,18 @@ class PushServiceImpl : PushService() {
         fun endpoint(context: Context): String? =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("endpoint", null)
 
-        /** The conversation's notification (one per conversation, a newer one replaces the older); a tap opens it. */
-        fun post(context: Context, key: String, text: String, autoCancel: Boolean = false, actions: List<NotificationCompat.Action> = emptyList()) {
+        /** The Web Push public key and auth secret (base64url) that came with the endpoint, absent without them. */
+        fun keys(context: Context): Pair<String, String>? {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p256dh = prefs.getString("p256dh", null) ?: return null
+            val auth = prefs.getString("auth", null) ?: return null
+            return p256dh to auth
+        }
+
+        /** The conversation's notification (one per conversation, a newer one replaces the older); a tap opens it.
+         *  `title` and `said`: what a sealed push told, the conversation's name and what Claude asked or answered; the
+         *  lock screen shows only `text` then. */
+        fun post(context: Context, key: String, text: String, autoCancel: Boolean = false, actions: List<NotificationCompat.Action> = emptyList(), title: String = "", said: String = "") {
             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Conversations", NotificationManager.IMPORTANCE_HIGH))
@@ -38,10 +50,17 @@ class PushServiceImpl : PushService() {
             val tap = PendingIntent.getActivity(context, key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_relay)
-                .setContentTitle("Relay")
-                .setContentText(text)
+                .setContentTitle(title.ifEmpty { "Relay" })
+                .setContentText(said.ifEmpty { text })
                 .setContentIntent(tap)
                 .setAutoCancel(true)
+            if (said.isNotEmpty()) {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(said))
+                // what was said stays off the lock screen: there it is only "Claude finished on <machine>"
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_relay)
+                    .setContentTitle("Relay").setContentText(text).build())
+            }
             actions.forEach { builder.addAction(it) }
             // an answer's outcome is a glance, not something to keep
             if (autoCancel) builder.setTimeoutAfter(5000)
@@ -73,12 +92,14 @@ class PushServiceImpl : PushService() {
             else -> emptyList()
         }
 
-        private fun store(context: Context, url: String?) =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("endpoint", url).apply()
+        private fun store(context: Context, url: String?, p256dh: String? = null, auth: String? = null) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("endpoint", url).putString("p256dh", p256dh).putString("auth", auth).apply()
     }
 
-    // the app reads it at its next start and tells relay-server
-    override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) = store(this, endpoint.url)
+    // the app reads it at its next start and tells relay-server, with the keys to seal the pushes
+    override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) =
+        store(this, endpoint.url, endpoint.pubKeySet?.pubKey, endpoint.pubKeySet?.auth)
 
     override fun onUnregistered(instance: String) = store(this, null)
 
@@ -90,7 +111,9 @@ class PushServiceImpl : PushService() {
         val key = json.optString("key")
         if (text.isEmpty() || key.isEmpty()) return
         val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-        post(this, key, text, actions = actions(this, key, json.optString("kind"), json.optString("card"), options))
+        // a sealed push also says what was asked or answered; a plain one (a server without this phone's keys) does not
+        val said = json.optString("question").ifEmpty { json.optString("said") }
+        post(this, key, text, actions = actions(this, key, json.optString("kind"), json.optString("card"), options), title = json.optString("title"), said = said)
         // a card raised or a turn ended: the widgets count again
         Widgets.refresh(this)
     }
