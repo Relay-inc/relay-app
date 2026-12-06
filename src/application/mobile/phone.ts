@@ -28,6 +28,7 @@ import { show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
+import { closeReview, refreshWork, useWorkStore } from "./work";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
 import {
   keepRecent,
@@ -54,7 +55,7 @@ const text = (error: unknown) =>
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 // closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
-// tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list)
+// tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list; Work: the Mac's pipelines)
 // left: per conversation where the user left it, for the catch-up card when it is opened again (the newest 50, kept
 // in the webview's localStorage: the phone has no ui-state file, and a killed app still shows the card)
 // undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
@@ -71,7 +72,7 @@ type PhoneState = {
   mac: "online" | "offline" | null;
   seen: number;
   closed: string[];
-  tab: "now" | "chats";
+  tab: "now" | "chats" | "work";
   left: Record<string, Left>;
   undo: { key: string; title: string } | null;
   busy: boolean;
@@ -104,11 +105,12 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
 }));
 const set = usePhoneStore.setState;
 
-// Android's back button: it cancels a scan and leaves a conversation; on the list it is the system's (closes the app)
+// Android's back button: it cancels a scan and leaves a PR review or a conversation; on the list it is the system's (closes the app)
 let scanning = false;
 let giveBack: Promise<() => Promise<void>> | null = null;
 function back() {
   if (scanning) cancelScan().catch(() => {});
+  else if (useWorkStore.getState().review) closeReview();
   else if (useNavigationStore.getState().selected) closeConversation();
 }
 function backIsOurs(ours: boolean) {
@@ -118,7 +120,8 @@ function backIsOurs(ours: boolean) {
     giveBack = null;
   }
 }
-const backFollows = () => backIsOurs(scanning || !!useNavigationStore.getState().selected);
+const backFollows = () =>
+  backIsOurs(scanning || !!useNavigationStore.getState().selected || !!useWorkStore.getState().review);
 
 /** Start: the language of the phone, the conversations' events, the cards, and what the machine has. */
 export async function bootPhone() {
@@ -128,6 +131,7 @@ export async function bootPhone() {
   show("");
   backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
   useNavigationStore.subscribe(backFollows);
+  useWorkStore.subscribe(backFollows);
   // the machine first: a link that arrives with the start (a widget, a notification) needs to know whether it is paired
   const booted = refresh();
   // a relay:// link: a notification or the widget's count (a conversation), the widgets' Now and Capture
@@ -148,9 +152,13 @@ export async function bootPhone() {
   setInterval(() => pollPending().catch(() => {}), 1000);
   // the list keeps itself current while it shows
   setInterval(() => {
-    if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) refresh();
+    if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) {
+      refresh();
+      void refreshWork();
+    }
   }, 5000);
   await booted;
+  void refreshWork();
 }
 
 // the numbers last handed to the widgets: they are told when they change, not on every store update

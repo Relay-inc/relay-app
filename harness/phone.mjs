@@ -177,6 +177,57 @@ const SCREENS = {
     await page.getByText("Claude asks · 1 of 2").waitFor();
     await page.getByText("Incremental").click();
   },
+  // Work: the Mac's pipeline, a question to answer, a plan, two agents, PRs to review, up next, Pause
+  work: async () => {
+    await go();
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByText("Needs a person · 2").waitFor();
+  },
+  "work-answer": async () => {
+    await go();
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    await page.getByRole("button", { name: "Per key" }).waitFor();
+  },
+  "work-paused": async () => {
+    await go();
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByRole("tab", { name: "Beacon Billing" }).click();
+    await page.getByText("Paused: no new tickets are picked up.").waitFor();
+  },
+  "work-empty": async () => {
+    await go("nowork");
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByText("No pipeline yet").waitFor();
+  },
+  // PR review: the summary, the checks, one file's diff, Claude's notes, the two buttons
+  review: async () => {
+    await go();
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByText("#203 Skip archived orders in the export").click();
+    await page.getByText("What changed").waitFor();
+  },
+  "review-file": async () => {
+    await SCREENS.review();
+    await page.getByRole("tab", { name: "OrderExporterTest.php" }).click();
+  },
+  // a check is red: no merge, the button opens the PR on GitHub
+  "review-github": async () => {
+    await go();
+    await page.getByRole("button", { name: /^Work/ }).click();
+    await page.getByText("#205 Add a health endpoint").click();
+    await page.getByText("Open on GitHub").waitFor();
+  },
+  "review-change": async () => {
+    await SCREENS.review();
+    await page.getByRole("button", { name: "Ask for a change", exact: true }).click();
+    await page.locator("textarea").fill("Name the flag includeArchived and cover the CSV header too.");
+  },
+  "review-merge": async () => {
+    await SCREENS.review();
+    await page.getByRole("button", { name: "Approve and merge", exact: true }).click();
+    await page.getByText("This ships the change.").waitFor();
+  },
   new: async () => {
     await go();
     await page.getByRole("button", { name: "New", exact: true }).click();

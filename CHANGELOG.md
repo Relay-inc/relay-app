@@ -24,6 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Capture on the phone**: a round mic in the middle of the bottom bar opens a sheet that starts dictating at once. The words land in a box you can also type in (pause and resume the mic), photos come from the camera or the gallery, and Send to picks Start agent, Vault inbox, Reminder or Ticket. Photos go into the vault on the server under `Attachments/Shared`. Start agent opens a new conversation with your words; the other three start an agent with an instruction (save as an Inbox note, add a reminder with the date you said, shape a ticket), since the phone can't write to the vault or run `relay` actions itself yet. No project picker yet: the phone doesn't know your projects. Needs relay-server from #653 for photos. (#654)
 - **Home-screen widgets on Android**: "Needs you" (2×2) shows how many cards wait on you and how many agents are working; a tap opens Now, or the conversation itself when exactly one card waits. "Capture" (2×1) opens the Capture sheet with dictation already running. The counts follow the app, each push and a refresh about every 30 minutes without opening Relay, and the widget says when it last updated. Dark mode follows the phone. (#656)
 - **Phone: catch-up after a restart, quick reply, swipe, direct share**: the "While you were away" card now also shows after the app was closed (the last 50 conversations you left are remembered). When Claude Code has a guess at your next message, it shows as a chip above the composer that fills the field. A permission card on Now swipes right to Allow and left to Deny (the buttons stay). The Capture sheet's Camera button has a camera icon. The Android share sheet's first row offers New conversation and the 3 conversations you left most recently; picking one opens Shared to Relay with Where already set. (#657)
+- **Work and PR review on the phone**: a Work tab shows the Mac's board pipelines, one project at a time: how many tickets are up next, building, in review and done, what needs a person (ignore the ticket, answer it, approve a plan, try a failed run again), each agent with its progress and step, PRs ready to review and what is up next, with Pause and Resume. A PR opens a review screen with the pipeline's own summary in plain words, CI, security and Relay's checks, the diff file by file, Claude's notes, Ask for a change (dictated or typed, it reaches the ticket's agent as review feedback) and Approve and merge, which is only there when every check is green and asks for confirmation first; otherwise it opens the PR on GitHub. Now lists the PRs waiting for review. The Mac must be open for the buttons to work. (#659)
 
 ## [0.0.82] - 2026-12-06
 
@@ -102,9 +103,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **A project's Notion page**: link a vault project to a Notion page or database under Settings › Projects, and
   agents read that page with `relay notion.read project=<project>` (#610).
 - **Publish a meeting to Notion**: once a wrap-up is accepted, a meeting whose project is linked to a Notion page or
-  database gets *Publish to Notion*: the summary with its next steps becomes a new page there, and the button then
+  database gets _Publish to Notion_: the summary with its next steps becomes a new page there, and the button then
   opens it. Agents can do the same with `relay notion.publish`, which asks first. The integration now needs Notion's
-  *Insert content* capability too (#612).
+  _Insert content_ capability too (#612).
 - **Meeting prep reads Notion**: when a meeting's project is linked to a Notion page, its prep reads that page for the
   briefing's goal and what happened since last time (#613).
 - **Several Notion workspaces**: add one integration token per workspace under Settings › Integrations › Notion. A
@@ -114,7 +115,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   project's Notion page and the attendees, each picked from the database's fields automatically or chosen by hand (#615).
 - **Find a Notion page by name**: the Notion pickers in Settings › Projects and Notion › Meetings get a search box, so a
   page older than a workspace's 100 most recently edited ones can be linked too (#617).
-- **Update in Notion**: a published meeting gets *Update in Notion* next to *Open in Notion*, which replaces the page's
+- **Update in Notion**: a published meeting gets _Update in Notion_ next to _Open in Notion_, which replaces the page's
   content with the summary as it is now, instead of a second page after an edit (#618).
 - **Prep reads the team's meetings**: with a Meetings database set, a meeting's prep also lists the team's meetings
   about the client in Notion, colleagues' included, and reads the latest ones for what happened since last time.

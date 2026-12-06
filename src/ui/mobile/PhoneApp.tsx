@@ -4,12 +4,15 @@ import { Fragment, useEffect } from "react";
 import { onPhoneLink, refresh, setTab, usePhoneStore } from "../../application/mobile/phone";
 import { openCapture, useCaptureStore } from "../../application/mobile/capture";
 import { checkShare, useShareStore } from "../../application/mobile/share";
+import { useWorkStore } from "../../application/mobile/work";
+import { waitingIn } from "../../domain/mobile/work";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
 import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
 import { Share } from "./PhoneShare";
+import { Review } from "./PhoneReview";
 import { CaptureSheet } from "./PhoneCapture";
 import mark from "../assets/relay-mark.svg";
 
@@ -21,6 +24,7 @@ export function PhoneApp() {
   const selected = useNavigationStore(s => s.selected);
   const sharing = useShareStore(s => !!s.share);
   const capturing = useCaptureStore(s => s.open);
+  const reviewing = useWorkStore(s => s.review);
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
@@ -39,6 +43,8 @@ export function PhoneApp() {
         <Pairing />
       ) : sharing ? (
         <Share />
+      ) : reviewing ? (
+        <Review key={reviewing} id={reviewing} />
       ) : selected ? (
         <Conversation key={selected} id={selected} />
       ) : (
@@ -53,15 +59,18 @@ export function PhoneApp() {
   );
 }
 
-/** Now · Capture (the round mic: a sheet, not a screen) · Chats; a badge on Now counts what waits on the user. */
+/** Now · Capture (the round mic: a sheet, not a screen) · Chats · Work; a badge on Now counts what waits on the user, one
+ *  on Work the pipeline's tickets that need a person and its PRs to review. */
 function TabBar() {
   const { t } = useT();
   const tab = usePhoneStore(s => s.tab);
   const closed = usePhoneStore(s => s.closed);
   const waiting = useConversationsStore(s => s.pendingList.filter(card => !closed.includes(card.project)).length);
+  const work = useWorkStore(s => waitingIn(s.work));
   const tabs = [
     { id: "now", icon: "bell", label: t("phone.tabNow"), badge: waiting },
     { id: "chats", icon: "chat", label: t("phone.tabChats"), badge: 0 },
+    { id: "work", icon: "workflow", label: t("phone.tabWork"), badge: work },
   ] as const;
   return (
     <nav className="flex flex-none border-t border-separator bg-bg pb-[env(safe-area-inset-bottom)]">
