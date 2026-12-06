@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Links in the phone's conversations**: tapping a web or mail link did nothing. It now opens in the phone's browser or mail app.
+
 ## [0.0.82] - 2026-12-06
 
 ### Added
