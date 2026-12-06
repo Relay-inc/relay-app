@@ -1,5 +1,6 @@
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../../domain/mobile/types";
 import { isLang, setLanguage } from "../../shared/i18n";
+import { urlOk } from "../../shared/markdown";
 import * as backend from "../../infrastructure/backend";
 import {
   cancelScan,
@@ -168,6 +169,14 @@ export const removeAddress = (host: string) =>
 /** The ntfy app on this phone's topic (`topic` is its https URL; ntfy:// is the app's own link). Rejects when the app
  *  is not there. */
 export const openNotifications = (topic: string) => backend.openUrl(topic.replace(/^https:/, "ntfy:"));
+/** A link tapped in the app (a conversation's markdown): the webview never navigates, a web or mail link opens in the
+ *  phone's browser or mail app, any other href does nothing. */
+export function onPhoneLink(e: MouseEvent) {
+  const anchor = e.target instanceof Element ? e.target.closest("a") : null;
+  if (!anchor?.href) return;
+  e.preventDefault();
+  if (urlOk(anchor.href)) void backend.openUrl(anchor.href).catch(() => {});
+}
 
 // the endpoint the machine was last told: it can change at any time (also while the app was closed), so each refresh
 // compares it with what the distributor has and tells the machine when it differs (at start: always, when there is one)

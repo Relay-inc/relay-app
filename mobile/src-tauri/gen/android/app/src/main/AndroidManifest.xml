@@ -5,6 +5,14 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- notifications from relay-server through UnifiedPush (MainActivity asks for it) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- voice in the composer: Android's SpeechRecognizer (SpeechPlugin asks for it on the first tap of the mic) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Android 11+: the speech service has to be visible to the app for SpeechRecognizer to find it -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

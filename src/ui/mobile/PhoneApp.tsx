@@ -1,5 +1,6 @@
 import { useNavigationStore } from "../../application/navigation/store";
-import { refresh, usePhoneStore } from "../../application/mobile/phone";
+import { useEffect } from "react";
+import { onPhoneLink, refresh, usePhoneStore } from "../../application/mobile/phone";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
 import { List } from "./PhoneList";
@@ -12,6 +13,10 @@ import mark from "../assets/relay-mark.svg";
 export function PhoneApp() {
   const paired = usePhoneStore(s => s.paired);
   const selected = useNavigationStore(s => s.selected);
+  useEffect(() => {
+    document.addEventListener("click", onPhoneLink);
+    return () => document.removeEventListener("click", onPhoneLink);
+  }, []);
   return (
     <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
       {paired === null ? (
