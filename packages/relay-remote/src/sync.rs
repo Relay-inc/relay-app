@@ -525,6 +525,9 @@ pub fn windows_name(rel: &str) -> bool {
     })
 }
 
+/// The ntfy topic a machine sends a phone notifications to: made from the mirror's key, so nobody guesses it and the
+/// phone (which has the key from pairing) knows it without being told.
+pub fn ntfy_url(mirror_key: &str) -> String { format!("https://ntfy.sh/relay-{}", &sha256_hex(format!("ntfy:{mirror_key}").as_bytes())[..32]) }
 pub fn sha256_hex(data: &[u8]) -> String {
     crate::tls::hex(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
 }

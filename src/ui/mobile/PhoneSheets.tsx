@@ -1,7 +1,16 @@
 import { useState } from "react";
-import { refresh, startConversation, usePhoneStore } from "../../application/mobile/phone";
+import {
+  addAddress,
+  openNotifications,
+  refresh,
+  removeAddress,
+  startConversation,
+  usePhoneStore,
+} from "../../application/mobile/phone";
+import { addressKind } from "../../domain/settings/machines";
+import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
 import { useT } from "../hooks/useT";
-import { Label, PickPill, Sheet } from "./PhoneParts";
+import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
 
 /** Start a conversation: where it runs (the server; the Mac is for later), what to do, its model and effort. */
 export function NewSheet({ onClose }: { onClose: () => void }) {
@@ -69,11 +78,28 @@ export function NewSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The machine the phone is paired with, as it says; the list asks it again here. */
+/** The machine the phone is paired with, as it says (the list asks it again here), its addresses (each labelled, the one
+ *  in use marked, Add address), Pair again, and the notifications through the ntfy app. */
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const server = usePhoneStore(s => s.server);
+  const machine = usePhoneStore(s => s.machine);
   const busy = usePhoneStore(s => s.busy);
+  const [input, setInput] = useState("");
+  const [problem, setProblem] = useState("");
+  const [copied, setCopied] = useState(false);
+  const hosts = machine?.hosts ?? [];
+  const add = async () => {
+    const failed = await addAddress(input);
+    setProblem(failed);
+    if (!failed) setInput("");
+  };
+  const topic = machine?.ntfy ?? "";
+  const notify = () => openNotifications(topic).catch(() => setProblem(t("phone.ntfyMissing")));
+  const copy = () => {
+    navigator.clipboard.writeText(topic).catch(() => {});
+    setCopied(true);
+  };
   const row = (label: string, value: string) => (
     <div className="flex min-h-11 items-center justify-between gap-3 border-b border-separator last:border-b-0">
       <span className="text-secondary">{label}</span>
@@ -106,6 +132,71 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
       >
         {t("phone.retry")}
       </button>
+      <div className="flex flex-col gap-2">
+        <Label>{t("phone.addresses")}</Label>
+        <div className="flex flex-col">
+          {hosts.map(host => (
+            <div key={host} className="flex min-h-11 items-center gap-2 border-b border-separator last:border-b-0">
+              <span className="min-w-0 flex-1 truncate font-mono text-sm">{host}</span>
+              <span className="rounded-full bg-fill-2 px-2 py-0.5 text-xs text-secondary">
+                {t(ADDRESS_KIND_KEY[addressKind(host)])}
+              </span>
+              {machine?.via === host ? <span className="text-xs text-ok">✓ {t("mc.addrInUse")}</span> : null}
+              {hosts.length > 1 ? (
+                <button
+                  className="grid size-11 flex-none place-items-center text-secondary"
+                  aria-label={t("mc.addrRemove", { host })}
+                  onClick={() => removeAddress(host).then(setProblem)}
+                >
+                  ✕
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className="h-11 min-w-0 flex-1 rounded-xl bg-well px-3.5 font-mono text-sm outline-none placeholder:text-tertiary focus:ring-3 focus:ring-accent-soft"
+            placeholder={t("mc.addrPlaceholder")}
+            aria-label={t("mc.addrAdd")}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={input}
+            onChange={e => {
+              setInput(e.target.value);
+              setProblem("");
+            }}
+          />
+          <button
+            className="h-11 rounded-xl bg-fill-2 px-4 font-semibold disabled:opacity-50"
+            disabled={!input.trim()}
+            onClick={add}
+          >
+            {t("mc.addrSave")}
+          </button>
+        </div>
+        {problem ? <p className="phone-error">{problem}</p> : null}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label>{t("phone.pairAgain")}</Label>
+        <PairActions quiet />
+      </div>
+      {topic ? (
+        <div className="flex flex-col gap-2">
+          <Label>{t("phone.notifications")}</Label>
+          <button className="h-11 rounded-xl bg-accent font-semibold text-on-accent" onClick={notify}>
+            {t("phone.notifyOn")}
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">{topic}</span>
+            <button className="h-11 px-3 font-medium text-accent-text" onClick={copy}>
+              {t(copied ? "phone.copied" : "phone.copy")}
+            </button>
+          </div>
+          <p className="text-sm text-secondary">{t("phone.notifyHelp")}</p>
+        </div>
+      ) : null}
     </Sheet>
   );
 }

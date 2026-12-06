@@ -3403,7 +3403,9 @@ async fn machine_pair_phone(app: AppHandle, state: State<'_, App>, id: String) -
     let link = relay_remote::tls::random_key();
     share::add_link(&app, &id, &link);
     let s = |k: &str| m[k].as_str().unwrap_or("").to_string();
-    let line = relay_remote::proto::PairLine { host: s("host"), port: m["port"].as_u64().unwrap_or(0) as u16, fp: s("fp"), code, key: Some(key.clone()), link: Some(link), ..Default::default() }.format();
+    // every address of the machine, so the phone pairs from whichever network it is on
+    let hosts = machines::hosts(&m);
+    let line = relay_remote::proto::PairLine { host: hosts.first().cloned().unwrap_or_default(), alts: hosts.into_iter().skip(1).collect(), port: m["port"].as_u64().unwrap_or(0) as u16, fp: s("fp"), code, key: Some(key.clone()), link: Some(link), ..Default::default() }.format();
     let qr = qrcode::QrCode::new(&line).map_err(|e| e.to_string())?.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).build();
     Ok(json!({"line": line, "qr": qr, "ntfy": ntfy_url(&key)}))
 }
@@ -3420,9 +3422,7 @@ fn machine_profile(mut opts: Value, mut grants: agent_core::Grants, info: &relay
     let (args, env) = mirror::session_args(info, &format!("{}/vault", info.work));
     json!({"opts": opts, "grants": grants, "args": args, "env": env, "notify": notify})
 }
-/// The ntfy topic a machine sends this Mac's phone notifications to: made from the mirror's key, so nobody guesses it
-/// and the phone (which has the key from pairing) knows it without being told.
-fn ntfy_url(mirror_key: &str) -> String { format!("https://ntfy.sh/relay-{}", &relay_remote::sync::sha256_hex(format!("ntfy:{mirror_key}").as_bytes())[..32]) }
+fn ntfy_url(mirror_key: &str) -> String { relay_remote::sync::ntfy_url(mirror_key) }
 /// This Mac's name, for the server's list of paired devices.
 pub(crate) fn sys_name() -> String {
     Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
