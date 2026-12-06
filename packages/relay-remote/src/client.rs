@@ -303,8 +303,13 @@ impl Client {
     }
     /// The phone's read of it: {snapshot, age (seconds, null before the Mac published), results, queued}.
     pub fn today_get(&self) -> Result<Value, String> { self.call(json!({"op": "today_get"})) }
-    /// The phone's command for the Mac: {id, kind, ...}.
-    pub fn today_cmd(&self, cmd: &Value) -> Result<(), String> { self.call(json!({"op": "today_cmd", "cmd": cmd})).map(|_| ()) }
+    /// The phone's command for the Mac: `{id, kind, ...}`, signed with this phone's key (share::sign_command) so the
+    /// server can queue it but not make one, change one or send one twice; the Mac checks it when it takes it.
+    pub fn today_cmd(&self, cmd: &Value) -> Result<(), String> {
+        let link = self.link.as_deref().ok_or("this phone cannot command the Mac yet: pair it again from the Mac (Settings › Machines › Add phone)")?;
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        self.call(json!({"op": "today_cmd", "cmd": share::sign_command(&self.id, link, cmd, ms)?})).map(|_| ())
+    }
     /// This device's UnifiedPush endpoint for the server's notifications (an empty url removes it).
     /// `keys`: the device's Web Push public key and auth secret (base64url), so the server seals what it pushes.
     pub fn push_put(&self, url: &str, keys: Option<(&str, &str)>) -> Result<(), String> {

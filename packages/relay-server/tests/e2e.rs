@@ -265,11 +265,15 @@ fn a_phone_reads_the_macs_today_and_queues_commands() {
     let none = phone.today_get().unwrap();
     assert!(none["snapshot"].is_null() && none["age"].is_null());
 
-    let cmd = serde_json::json!({"id": "a1", "kind": "done", "reminder": "r1"});
-    phone.today_cmd(&cmd).unwrap();
+    // the server queues the phone's envelope as it is (the Mac checks the signature, relay_remote::share); the test phone
+    // has no pairing link to sign with, and says so
+    assert!(phone.today_cmd(&serde_json::json!({"id": "x", "kind": "done"})).unwrap_err().contains("pair it again"));
+    let queue = |cmd: &serde_json::Value| phone.call(serde_json::json!({"op": "today_cmd", "cmd": cmd})).map(|_| ());
+    let cmd = serde_json::json!({"id": "a1", "pk": "00", "ts": 1, "body": "{}", "sig": "00"});
+    queue(&cmd).unwrap();
     assert_eq!(phone.today_get().unwrap()["queued"], serde_json::json!(["a1"]));
-    assert!(phone.today_cmd(&serde_json::json!({"kind": "done"})).is_err());
-    assert!(phone.today_cmd(&serde_json::json!({"id": "big", "kind": "x", "text": "x".repeat(20_000)})).unwrap_err().contains("too big"));
+    assert!(queue(&serde_json::json!({"body": "{}"})).is_err());
+    assert!(queue(&serde_json::json!({"id": "big", "body": "x".repeat(20_000)})).unwrap_err().contains("too big"));
     assert!(phone.today_put(&serde_json::json!({}), &[]).unwrap_err().contains("not allowed from a linked device"));
 
     // the Mac's publish answers with the waiting commands, once
@@ -283,8 +287,8 @@ fn a_phone_reads_the_macs_today_and_queues_commands() {
     assert!(got["queued"].as_array().unwrap().is_empty());
 
     // a queue that nobody empties is bounded
-    for n in 0..20 { phone.today_cmd(&serde_json::json!({"id": format!("c{n}"), "kind": "done"})).unwrap(); }
-    assert!(phone.today_cmd(&serde_json::json!({"id": "c21", "kind": "done"})).unwrap_err().contains("too many"));
+    for n in 0..20 { queue(&serde_json::json!({"id": format!("c{n}")})).unwrap(); }
+    assert!(queue(&serde_json::json!({"id": "c21"})).unwrap_err().contains("too many"));
 }
 
 /// One HTTP request off a connection: its head and its body.

@@ -102,6 +102,9 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+// the newest timestamp taken from each phone key's queued commands (relay_remote::share::verify_command)
+static LAST_COMMAND: std::sync::LazyLock<Mutex<std::collections::HashMap<String, u64>>> = std::sync::LazyLock::new(Default::default);
+
 /// The Today snapshot of this Mac (built by the window from its own stores) to each machine it has a phone on, with what
 /// it did with the phone's commands since; the answer is the commands the phones queued there. Without a snapshot it
 /// only says whether there is a phone to publish for (null: none), so the window builds nothing for nobody. A machine
@@ -115,7 +118,15 @@ pub fn today_sync(app: AppHandle, snapshot: Option<Value>, results: Vec<Value>) 
     let Some(snapshot) = snapshot else { return Some(cmds) };
     for id in ids {
         let Some(m) = machines::Machines::find(&st.settings.lock().unwrap(), &id) else { continue };
-        if let Ok(got) = st.machines.client(&m).today_put(&snapshot, &results) { cmds.extend(got); }
+        let Ok(got) = st.machines.client(&m).today_put(&snapshot, &results) else { continue };
+        // what the server queued is checked here, against the keys of the phones this Mac paired on that machine: a
+        // command that is unsigned, changed, old or sent twice is answered with why it was dropped, never run
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let mut last = LAST_COMMAND.lock().unwrap();
+        for env in got {
+            let checked = share::verify_command(&env, now, &mut last, |pk, proof| update(&app, |f| f.phones.get_mut(&id).is_some_and(|p| p.admit(pk, proof))));
+            cmds.push(checked.unwrap_or_else(|why| json!({"id": env["id"], "rejected": why})));
+        }
     }
     Some(cmds)
 }

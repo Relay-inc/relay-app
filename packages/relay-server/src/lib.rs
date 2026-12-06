@@ -593,10 +593,12 @@ impl Server {
         json!({"snapshot": t.snapshot, "age": now().saturating_sub(t.at), "results": t.results,
             "queued": t.queue.iter().filter_map(|c| c["id"].as_str()).collect::<Vec<_>>()})
     }
-    /// The phone's command, for the Mac's next publish: an object with an `id` (its own, to match the result by) and a `kind`.
+    /// The phone's command for the Mac's next publish: a signed envelope (relay_remote::share::sign_command) with the
+    /// command's `id` beside it. This server only queues it: it cannot read what the Mac will accept, so it checks
+    /// nothing but the shape and size.
     fn today_cmd(&self, ns: &str, req: &Value) -> Result<Value, String> {
         let cmd = &req["cmd"];
-        if !cmd["id"].is_string() || !cmd["kind"].is_string() { return Err("a command has an id and a kind".into()); }
+        if !cmd["id"].is_string() { return Err("a command has an id".into()); }
         if cmd.to_string().len() > TODAY_CMD_MAX { return Err("command too big".into()); }
         let mut all = self.today.lock().unwrap();
         let t = all.entry(ns.into()).or_default();

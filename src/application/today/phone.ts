@@ -178,7 +178,11 @@ export async function syncPhoneToday() {
     for (const raw of got) {
       const cmd = parseCommand(raw);
       const id = (raw as { id?: unknown } | null)?.id;
-      if (cmd) results.push(await run(cmd));
+      const rejected = (raw as { rejected?: unknown } | null)?.rejected;
+      // the Mac's own check of the phone's signature (src-tauri/src/share.rs) refused it
+      if (typeof rejected === "string" && typeof id === "string")
+        results.push({ id, ok: false, text: `not run: ${rejected}` });
+      else if (cmd) results.push(await run(cmd));
       else if (typeof id === "string") results.push({ id, ok: false, text: "unknown command" });
     }
     // the phone sees the effect (a reminder gone, a conversation begun) without waiting a minute
