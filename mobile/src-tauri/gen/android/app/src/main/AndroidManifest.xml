@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- voice in the composer: Android's SpeechRecognizer (SpeechPlugin asks for it on the first tap of the mic) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- recording a meeting with the screen off: a foreground service of type microphone (RecorderService.kt) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Android 11+: the speech service has to be visible to the app for SpeechRecognizer to find it -->
     <queries>
         <intent>
@@ -71,6 +74,12 @@
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- recording a meeting on the phone: the notification that keeps the microphone running -->
+        <service
+            android:name=".RecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- the buttons of those notifications (Deny, Allow, a reply) answer the card from here -->
         <receiver android:name=".AnswerReceiver" android:exported="false" />

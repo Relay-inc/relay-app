@@ -987,6 +987,12 @@ export const meetingImport = (
   channel.onmessage = onProgress;
   return invoke<Recording>("meeting_import", { path, language, meeting, title, note, speaker, onProgress: channel });
 };
+/** The recordings the phone sent that are all in the vault now: their manifests, as the phone wrote them. */
+export const phoneRecordings = () => invoke<unknown[]>("phone_recordings");
+/** One of them as a single audio file (the path for `meetingImport`); rejects "taken" while another window has it. */
+export const phoneRecordingJoin = (id: string) => invoke<string>("phone_recording_join", { id });
+/** Done with one (written out, or kept as a recording to retry): its files leave the vault. */
+export const phoneRecordingDone = (id: string) => invoke("phone_recording_done", { id });
 export const meetingRecordCancel = () => invoke("meeting_record_cancel");
 /** The meeting being recorded, for the menu bar icon (tray.rs); null when none is. */
 export const trayRecording = (title: string | null) => invoke("tray_recording", { title });

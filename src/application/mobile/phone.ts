@@ -43,6 +43,7 @@ import { linkOf, widgetCounts } from "../../domain/mobile/widget";
 import { anyRunning } from "../../domain/conversations/tasks";
 import { openCapture } from "./capture";
 import { t } from "../../shared/i18n";
+import { bootRecording } from "./record";
 
 // an error as text: what invoke and the plugins reject with is a string, an Error or a plain object
 const text = (error: unknown) =>
@@ -150,6 +151,7 @@ export async function bootPhone() {
   usePhoneStore.subscribe(syncWidgets);
   useConversationsStore.subscribe(syncWidgets);
   setInterval(() => pollPending().catch(() => {}), 1000);
+  void bootRecording();
   // the list keeps itself current while it shows
   setInterval(() => {
     if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) {

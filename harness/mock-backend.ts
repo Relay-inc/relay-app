@@ -333,6 +333,10 @@ const emitAgent = (project: string, event: unknown, provider = "claude") => emit
 const SPEECH = "check why the export skips archived orders and fix it".split(" ");
 let speechWords = 0;
 let speechOn = false;
+// recording a meeting on the phone (record.rs): the recorder runs from record_start; `?phone=waiting` leaves a finished one
+// on the phone that the Mac's vault did not take
+let recorder: { id: string; started: number } | null = null;
+let recorderMeta: unknown = null;
 
 const BG_TASKS = [
   { id: "bk3f9a1c2", kind: "local_bash", description: "Build the Northwind Portal bundle" },
@@ -1349,6 +1353,34 @@ function handle(cmd: string, a: Args): unknown {
       if (speechOn) speechWords = Math.min(speechWords + 1, SPEECH.length);
       return { text: SPEECH.slice(0, speechWords).join(" "), listening: speechOn, error: "" };
     }
+    case "record_start":
+      recorder = { id: "20261206143201", started: Date.now() - 754_000 };
+      return recorder;
+    case "record_stop":
+      recorder = null;
+      return null;
+    case "record_state":
+      return {
+        recording: !!recorder,
+        id: recorder?.id ?? "",
+        started: recorder?.started ?? 0,
+        level: recorder ? 0.45 + 0.2 * Math.sin(Date.now() / 300) : 0,
+        meta: recorderMeta,
+        pending: phoneState === "waiting" && !recorder ? 1 : 0,
+      };
+    case "record_meta":
+      recorderMeta = a.meta;
+      return null;
+    case "record_sync":
+      if (phoneState === "waiting") throw "mirror locked";
+      return {};
+    // a recording from the phone on the Mac (phone_recording.rs): none is waiting in the vault
+    case "phone_recordings":
+      return [];
+    case "phone_recording_join":
+      return `/Users/me/Library/Application Support/be.relay/phone-recordings/${a.id}.aac`;
+    case "phone_recording_done":
+      return null;
     // share to Relay (share.rs): the last share once, a file put in the server's vault, done with it
     case "share_pending": {
       const share = phoneShare;
