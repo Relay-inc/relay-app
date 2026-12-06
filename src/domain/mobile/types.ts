@@ -10,5 +10,8 @@ export type PhoneConversation = {
   shared: boolean; // it runs on the laptop's own Mac (/share-phone), not on the server
   busy: boolean; // a turn runs now, as the server saw it
 };
+/** Where the paired machine is: `hosts` in the order they are tried, `via` the one that answered last, `ntfy` the
+ *  topic its notifications go to (null without the mirror's key). */
+export type PhoneMachine = { hosts: string[]; port: number; via: string | null; ntfy: string | null };
 /** The machine the phone is paired with, as it says. `mirror_open`: the laptop's vault there is unlocked. */
 export type PhoneServer = { host: string; version: string; mirror_open: boolean };

@@ -124,16 +124,20 @@ pub fn read_body<R: BufRead>(r: &mut R, len: u64, max: u64) -> io::Result<Vec<u8
 /// the invite and the secret that unwraps the vault key, `&vault=<16 hex>&invite=<16 hex>&secret=<64 hex>`; the server
 /// never sees `secret` either. From key rotation on it also carries the vault creator's identity and the member list's
 /// head at invite time, `&creator=<64 hex>&head=<64 hex>` (members.rs): the joiner checks the list the server gives.
+/// A phone's line also lists the machine's other addresses, one `&also=<host>` each (`alts`, IPv6 without brackets),
+/// so the phone can pair from whichever network it is on; a phone from before them ignores the key.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PairLine {
     pub host: String, pub port: u16, pub fp: String, pub code: String, pub key: Option<String>, pub link: Option<String>,
     pub vault: Option<String>, pub invite: Option<String>, pub secret: Option<String>, pub creator: Option<String>, pub head: Option<String>,
+    pub alts: Vec<String>,
 }
 impl PairLine {
     pub fn parse(s: &str) -> Option<PairLine> {
         let (addr, frag) = s.trim().strip_prefix("relay://")?.split_once('#')?;
         let (host, port) = addr.rsplit_once(':')?;
         let host = host.trim_start_matches('[').trim_end_matches(']');
+        let mut alts = vec![];
         let hex = |v: &str, n: usize| v.len() == n && v.chars().all(|c| c.is_ascii_hexdigit());
         let (mut fp, mut code, mut key, mut link, mut vault, mut invite, mut secret) = (None, None, None, None, None, None, None);
         let (mut creator, mut head) = (None, None);
@@ -148,12 +152,12 @@ impl PairLine {
                 Some(("secret", v)) if hex(v, 64) => secret = Some(v.to_lowercase()),
                 Some(("creator", v)) if hex(v, 64) => creator = Some(v.to_lowercase()),
                 Some(("head", v)) if hex(v, 64) => head = Some(v.to_lowercase()),
+                Some(("also", v)) if valid_host(v) => alts.push(v.to_string()),
                 _ => {}
             }
         }
-        let ok_host = !host.is_empty() && host.len() <= 253 && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c));
-        ok_host.then_some(())?;
-        Some(PairLine { host: host.into(), port: port.parse().ok()?, fp: fp?, code: code?, key, link, vault, invite, secret, creator, head })
+        valid_host(host).then_some(())?;
+        Some(PairLine { host: host.into(), port: port.parse().ok()?, fp: fp?, code: code?, key, link, vault, invite, secret, creator, head, alts })
     }
     pub fn format(&self) -> String {
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
@@ -161,13 +165,18 @@ impl PairLine {
         let (key, link) = (opt("key", &self.key), opt("link", &self.link));
         let (vault, invite, secret) = (opt("vault", &self.vault), opt("invite", &self.invite), opt("secret", &self.secret));
         let (creator, head) = (opt("creator", &self.creator), opt("head", &self.head));
-        format!("relay://{host}:{}#fp={}&code={}{key}{link}{vault}{invite}{secret}{creator}{head}", self.port, self.fp, self.code)
+        let also: String = self.alts.iter().map(|a| format!("&also={a}")).collect();
+        format!("relay://{host}:{}#fp={}&code={}{key}{link}{vault}{invite}{secret}{creator}{head}{also}", self.port, self.fp, self.code)
     }
     /// A line with a vault, an invite and its secret: an invite to a shared vault, not a pairing.
     pub fn is_invite(&self) -> bool { self.vault.is_some() && self.invite.is_some() && self.secret.is_some() }
     /// "host:port" for a TCP connect, IPv6 in brackets.
     pub fn addr(&self) -> String { addr(&self.host, self.port) }
+    /// `host` first, then the alternatives: the order a client tries them in.
+    pub fn hosts(&self) -> Vec<String> { std::iter::once(self.host.clone()).chain(self.alts.iter().cloned()).collect() }
 }
+/// An address as a pairing line carries it: letters, digits and ".-:" up to 253 characters (an IPv6 address has its colons).
+pub fn valid_host(h: &str) -> bool { !h.is_empty() && h.len() <= 253 && h.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) }
 pub fn addr(host: &str, port: u16) -> String { if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") } }
 
 #[cfg(test)]
@@ -186,6 +195,10 @@ mod tests {
         let phone = PairLine { key: Some("b".repeat(64)), link: Some("c".repeat(64)), ..l.clone() };
         assert_eq!(PairLine::parse(&phone.format()), Some(phone.clone()));
         assert_eq!(PairLine::parse(&format!("{}&key=short", l.format())).unwrap().key, None);
+        let many = PairLine { alts: vec!["100.84.12.7".into(), "fe80::2".into()], ..phone.clone() };
+        assert_eq!(PairLine::parse(&many.format()), Some(many.clone()));
+        assert_eq!(many.hosts(), ["192.168.1.2", "100.84.12.7", "fe80::2"]);
+        assert_eq!(PairLine::parse(&format!("{}&also=bad host&also=", l.format())).unwrap().alts, Vec::<String>::new());
         assert!(!l.is_invite() && !phone.is_invite());
         let inv = PairLine { vault: Some("0123456789abcdef".into()), invite: Some("fedcba9876543210".into()), secret: Some("d".repeat(64)), ..l.clone() };
         assert_eq!(PairLine::parse(&inv.format()), Some(inv.clone()));

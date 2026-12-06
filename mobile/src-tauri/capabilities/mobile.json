@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "The phone only: scanning the pairing code from the laptop's screen",
+  "description": "The phone only: scanning the pairing code from the laptop's screen, opening the ntfy app",
   "windows": [
     "main"
   ],
@@ -13,6 +13,7 @@
     "barcode-scanner:allow-scan",
     "barcode-scanner:allow-cancel",
     "barcode-scanner:allow-check-permissions",
-    "barcode-scanner:allow-request-permissions"
+    "barcode-scanner:allow-request-permissions",
+    {"identifier": "opener:allow-open-url", "allow": [{"url": "ntfy://*"}]}
   ]
 }

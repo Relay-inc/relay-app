@@ -75,7 +75,14 @@ fn saved(app: &AppHandle) -> Result<Value, String> {
 fn server(app: &AppHandle) -> Result<Client, String> {
     let s = saved(app)?;
     let secrets = sealed::load(app, &dir(app)?)?;
-    Ok(Client::new(s["host"].as_str().unwrap_or(""), s["port"].as_u64().unwrap_or(0) as u16, s["fp"].as_str().unwrap_or(""), secrets.id).with_link(secrets.link))
+    Ok(Client::with_hosts(&hosts_of(&s), s["port"].as_u64().unwrap_or(0) as u16, s["fp"].as_str().unwrap_or(""), secrets.id).with_link(secrets.link))
+}
+/// The server's addresses in the order they are tried: `hosts`, or `host` in a server.json from before there were several.
+fn hosts_of(s: &Value) -> Vec<String> {
+    match s["hosts"].as_array() {
+        Some(a) => a.iter().filter_map(|h| h.as_str().map(String::from)).collect(),
+        None => s["host"].as_str().map(String::from).into_iter().collect(),
+    }
 }
 /// The mirrored vault on the server, where the conversations run (their transcripts are found by it).
 fn vault_there(c: &Client) -> Result<String, String> { Ok(format!("{}/vault", c.info()?.work)) }
@@ -93,9 +100,32 @@ fn pair(app: AppHandle, line: String, name: String) -> Result<Value, String> {
     secrets.mirror = l.key.clone();
     secrets.link = l.link.clone();
     sealed::save(&app, &d, &secrets)?;
-    let s = json!({"host": l.host, "port": l.port, "fp": l.fp});
+    let s = json!({"hosts": l.hosts(), "port": l.port, "fp": l.fp});
     fs::write(d.join("server.json"), s.to_string()).map_err(|e| e.to_string())?;
     Ok(json!({"server": s, "info": info}))
+}
+
+/// Where the paired server is: `hosts` in the order they are tried, its `port`, and `via`, the one that answered last
+/// (null before any did), and `ntfy`, the topic its notifications go to (null without the mirror's key).
+#[tauri::command]
+fn machine(app: AppHandle) -> Result<Value, String> {
+    let ntfy = sealed::load(&app, &dir(&app)?)?.mirror.map(|k| relay_remote::sync::ntfy_url(&k));
+    let s = saved(&app)?;
+    let (hosts, port) = (hosts_of(&s), s["port"].as_u64().unwrap_or(0) as u16);
+    let used = s["fp"].as_str().and_then(client::last_good);
+    let via = hosts.iter().find(|h| Some(relay_remote::proto::addr(h, port)) == used);
+    Ok(json!({"hosts": hosts, "port": port, "via": via, "ntfy": ntfy}))
+}
+
+/// Replace the addresses of the paired server (at least one, each as a pairing line carries them). The certificate
+/// stays pinned, so an address that is not the server fails to connect instead of being trusted.
+#[tauri::command]
+fn set_hosts(app: AppHandle, hosts: Vec<String>) -> Result<(), String> {
+    if hosts.is_empty() || !hosts.iter().all(|h| relay_remote::proto::valid_host(h)) { return Err("not an address".into()); }
+    let mut s = saved(&app)?;
+    s["hosts"] = json!(hosts);
+    s.as_object_mut().map(|o| o.remove("host"));
+    fs::write(dir(&app)?.join("server.json"), s.to_string()).map_err(|e| e.to_string())
 }
 
 /// What the server says about itself. A locked mirror (the server restarted, the laptop is closed) is opened with the
@@ -284,6 +314,7 @@ pub fn run() {
         .plugin(sealed::init())
         // relay://conversation/<key>: a notification tapped opens its conversation (src/application/mobile)
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // the camera, for the pairing code the laptop shows (Settings › Machines › Add phone)
             #[cfg(mobile)]
@@ -291,7 +322,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, info, conversations, running, open, send, notify, stop, pending, answer, history, history_sid])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, pending, answer, history, history_sid])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

@@ -2844,6 +2844,16 @@ export default {
   "phone.filesChanged_other": "{n} bestanden gewijzigd",
   "phone.serverOffline": "{host} · offline",
   "phone.settingsTitle": "Machine en instellingen",
+  "phone.addresses": "Adressen",
+  "phone.pairAgain": "Opnieuw koppelen",
+  "phone.notifications": "Meldingen",
+  "phone.notifyOn": "Meldingen aanzetten",
+  "phone.copy": "Kopieer",
+  "phone.copied": "Gekopieerd",
+  "phone.ntfyMissing":
+    "ntfy openen lukt niet. Installeer de ntfy-app uit de Play Store, of kopieer het onderwerp erin.",
+  "phone.notifyHelp":
+    "Installeer eerst ntfy uit de Play Store. Meldingen zeggen alleen dat Claude wacht of klaar is, niets van het gesprek.",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Open",
   "phone.vaultStateLocked": "Vergrendeld",

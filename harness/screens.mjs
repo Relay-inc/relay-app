@@ -474,7 +474,22 @@ const VIEWS = {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
-    await waitText("Claude waits on you"); // the card on top, with the first pending poll
+    await waitText("Needs you"); // the card on top, with the first pending poll
+  },
+  // the machine sheet from the gear: two addresses (the Tailscale one in use), Pair again, Notifications
+  "phone-machine": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await waitText("Turn on notifications");
+  },
+  "phone-machine-dark": async () => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await waitText("Turn on notifications");
   },
   "phone-new": async () => {
     await page.emulateMedia({ colorScheme: "light" });
@@ -487,7 +502,7 @@ const VIEWS = {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page, server.url, { path: "/mobile.html" });
-    await waitText("Claude waits on you");
+    await waitText("Needs you");
   },
   "phone-conversation-dark": async () => {
     await page.setViewportSize({ width: 390, height: 844 });
