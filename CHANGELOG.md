@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Archive of closed conversations**: right-click a project or General › All closed conversations… opens every conversation you closed, newest first, with a search. Reopen puts one back in the sidebar; Delete takes it out of Relay for good (with Undo), its transcript stays on disk. Before, only the last 8 per project could be reopened. (#641)
+
 ## [0.0.81] - 2026-12-06
 
 ### Fixed

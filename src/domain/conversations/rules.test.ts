@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  archived,
   canPhoneShare,
   activeWorkspace,
   changesVault,
@@ -212,4 +213,24 @@ test("the phone share is offered for a conversation on this Mac, not for a mail'
   assert.equal(canPhoneShare({}, false, true, false), false);
   assert.equal(canPhoneShare({}, false, false, true), false);
   assert.equal(canPhoneShare(undefined, false, false, false), false);
+});
+
+test("the archive lists closed conversations newest first, found by title or project", () => {
+  const chat = (key: string, title: string, project: string | null, closed?: number): Chat => ({
+    key,
+    title,
+    project,
+    at: 0,
+    ...(closed ? { closed } : {}),
+  });
+  const chats = {
+    a: chat("a", "Fix login", "Spardex", 1),
+    b: chat("b", "Plan sprint", null, 3),
+    c: chat("c", "Still open", "Spardex"),
+    d: chat("d", "Review PR", "Aernoudt", 2),
+  };
+  const keys = (query: string) => archived({ chats }, query, key => key).map(conversation => conversation.key);
+  assert.deepEqual(keys(""), ["b", "d", "a"]);
+  assert.deepEqual(keys("  spardex "), ["a"]);
+  assert.deepEqual(keys("PR"), ["b", "d"]);
 });
