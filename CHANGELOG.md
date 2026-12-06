@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.83] - 2026-12-06
+
 ### Added
 
 - **Reply to a finished turn from the notification**: Reply under "Claude finished" sends your answer as a new message to the conversation without opening the app; in the car Gemini dictates it. A conversation that no longer runs says to open Relay.
