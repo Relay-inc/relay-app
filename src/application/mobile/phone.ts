@@ -18,7 +18,7 @@ import {
   scanCode,
   takeBack,
 } from "../../infrastructure/mobile";
-import { sendOrStop, setTyped } from "../conversations/actions";
+import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
@@ -288,6 +288,15 @@ export async function startConversation(text: string, title = text) {
   await openConversation(key, false);
   setTyped(text);
   await sendOrStop();
+}
+
+/** A first message into a new conversation (`where` null, `title` what it is called until the machine names it) or
+ *  into one of the list, which opens. */
+export async function deliver(message: string, title: string, where: string | null) {
+  if (where === null) return startConversation(message, title);
+  await openConversation(where, true);
+  setTyped(message);
+  await sendMsg();
 }
 
 /** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else

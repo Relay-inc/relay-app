@@ -1,8 +1,7 @@
 import { messageOf, parseShare, usable, type Share } from "../../domain/mobile/share";
 import { sharePending, shareFinish, shareUpload } from "../../infrastructure/mobile";
-import { sendMsg, setTyped } from "../conversations/actions";
 import { makeStore } from "../make-store";
-import { openConversation, startConversation } from "./phone";
+import { deliver } from "./phone";
 
 // What another app shared to Relay (Android's share sheet): the "Shared to Relay" screen's state and what its Send does.
 // share: what came in, null when no screen shows; sent: the server's path per local copy, so a retry after a failure
@@ -55,12 +54,7 @@ export async function sendShare(own: string, where: string | null) {
       });
     }
     const message = messageOf(share, own, there);
-    if (where === null) await startConversation(message, own.trim() || share.subject || share.text);
-    else {
-      await openConversation(where, true);
-      setTyped(message);
-      await sendMsg();
-    }
+    await deliver(message, own.trim() || share.subject || share.text, where);
     set(draft => {
       draft.share = null;
     });

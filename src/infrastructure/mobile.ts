@@ -57,3 +57,5 @@ export const sharePending = () => invoke<unknown>("share_pending");
 export const shareUpload = (path: string, name: string) => invoke<string>("share_upload", { path, name });
 /** Done with a share: its copies go, and with `back` Relay steps back to the app that shared. */
 export const shareFinish = (paths: string[], back: boolean) => invoke("share_finish", { paths, back });
+/** A photo (base64, as `prepImages` makes it) put in the mirrored vault on the machine: the path its agent reads it at. */
+export const captureUpload = (name: string, data: string) => invoke<string>("capture_upload", { name, data });

@@ -493,7 +493,14 @@ function handle(cmd: string, a: Args): unknown {
       // addresses: the first address answers
       if (fixture === "addresses") {
         const m = settings.machines[0];
-        return { ok: true, version: "0.0.14", os: "linux", host: "lserver", update: true, via: (m.hosts ?? [m.host])[0] };
+        return {
+          ok: true,
+          version: "0.0.14",
+          os: "linux",
+          host: "lserver",
+          update: true,
+          via: (m.hosts ?? [m.host])[0],
+        };
       }
       if (fixture === "phone" || fixture === "mirror" || fixture === "every" || fixture === "nomirror" || shared)
         return { ok: true, version: "0.0.14", os: "linux", host: "server", update: true };
@@ -1302,7 +1309,12 @@ function handle(cmd: string, a: Args): unknown {
       return { host: "server", version: "0.0.15", mirror_open: true };
     // where the phone's machine is: two addresses, the Tailscale one in use; a topic for its notifications
     case "machine":
-      return { hosts: phoneHosts, port: 47800, via: "100.84.12.7", ntfy: "https://ntfy.sh/relay-0123456789abcdef0123456789abcdef" };
+      return {
+        hosts: phoneHosts,
+        port: 47800,
+        via: "100.84.12.7",
+        ntfy: "https://ntfy.sh/relay-0123456789abcdef0123456789abcdef",
+      };
     // UnifiedPush: ntfy is installed and registering works; the endpoint is there once registered
     case "push_register":
       phonePushEndpoint = "https://ntfy.example/upabc123";
@@ -1332,6 +1344,9 @@ function handle(cmd: string, a: Args): unknown {
     }
     case "share_upload":
       phoneUploads.push({ path: a.path, name: a.name });
+      return `/srv/relay/work/ns/vault/Attachments/Shared/1700000000000-${a.name}`;
+    case "capture_upload":
+      phoneUploads.push({ path: "", name: a.name });
       return `/srv/relay/work/ns/vault/Attachments/Shared/1700000000000-${a.name}`;
     case "share_finish":
       return null;

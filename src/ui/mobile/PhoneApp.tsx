@@ -1,7 +1,8 @@
 import { useNavigationStore } from "../../application/navigation/store";
 import { useConversationsStore } from "../../application/conversations/store";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { onPhoneLink, refresh, setTab, usePhoneStore } from "../../application/mobile/phone";
+import { openCapture, useCaptureStore } from "../../application/mobile/capture";
 import { checkShare, useShareStore } from "../../application/mobile/share";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
@@ -9,6 +10,7 @@ import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
 import { Share } from "./PhoneShare";
+import { CaptureSheet } from "./PhoneCapture";
 import mark from "../assets/relay-mark.svg";
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
@@ -18,6 +20,7 @@ export function PhoneApp() {
   const paired = usePhoneStore(s => s.paired);
   const selected = useNavigationStore(s => s.selected);
   const sharing = useShareStore(s => !!s.share);
+  const capturing = useCaptureStore(s => s.open);
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
@@ -39,17 +42,18 @@ export function PhoneApp() {
       ) : selected ? (
         <Conversation key={selected} id={selected} />
       ) : (
-        // the screens on the bottom bar; a later one (Capture, Today, …) is one more branch here
+        // the screens on the bottom bar; a later one (Today, …) is one more branch here
         <>
           <List />
           <TabBar />
+          {capturing ? <CaptureSheet /> : null}
         </>
       )}
     </div>
   );
 }
 
-/** Now · Chats; a badge on Now counts what waits on the user. */
+/** Now · Capture (the round mic: a sheet, not a screen) · Chats; a badge on Now counts what waits on the user. */
 function TabBar() {
   const { t } = useT();
   const tab = usePhoneStore(s => s.tab);
@@ -61,21 +65,33 @@ function TabBar() {
   ] as const;
   return (
     <nav className="flex flex-none border-t border-separator bg-bg pb-[env(safe-area-inset-bottom)]">
-      {tabs.map(item => (
-        <button
-          key={item.id}
-          aria-current={tab === item.id ? "page" : undefined}
-          className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium ${tab === item.id ? "text-accent-text" : "text-secondary"}`}
-          onClick={() => setTab(item.id)}
-        >
-          <Icon name={item.icon} className="glyph size-5.5" />
-          {item.label}
-          {item.badge ? (
-            <span className="absolute top-1.5 left-1/2 ml-2 grid min-w-4.5 place-items-center rounded-full bg-late px-1 text-[11px] leading-4.5 font-semibold text-on-accent">
-              {item.badge}
-            </span>
+      {tabs.map((item, i) => (
+        <Fragment key={item.id}>
+          {i === 1 ? (
+            <div className="flex flex-1 items-center justify-center">
+              <button
+                className="grid size-12 place-items-center rounded-full bg-accent text-on-accent shadow-lg"
+                aria-label={t("phone.capture.title")}
+                onClick={openCapture}
+              >
+                <Icon name="mic" className="glyph size-6 stroke-2" />
+              </button>
+            </div>
           ) : null}
-        </button>
+          <button
+            aria-current={tab === item.id ? "page" : undefined}
+            className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium ${tab === item.id ? "text-accent-text" : "text-secondary"}`}
+            onClick={() => setTab(item.id)}
+          >
+            <Icon name={item.icon} className="glyph size-5.5" />
+            {item.label}
+            {item.badge ? (
+              <span className="absolute top-1.5 left-1/2 ml-2 grid min-w-4.5 place-items-center rounded-full bg-late px-1 text-[11px] leading-4.5 font-semibold text-on-accent">
+                {item.badge}
+              </span>
+            ) : null}
+          </button>
+        </Fragment>
       ))}
     </nav>
   );
