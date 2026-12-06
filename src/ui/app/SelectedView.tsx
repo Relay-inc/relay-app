@@ -1,8 +1,9 @@
-import { REM, USAGE } from "../../domain/navigation/views";
+import { ARCHIVE, REM, USAGE } from "../../domain/navigation/views";
 import { boardOf } from "../../application/navigation/navigation";
 import { useNavigationStore } from "../../application/navigation/store";
 import { BoardView } from "../features/board/BoardView";
 import { UsageView } from "../features/usage/UsageView";
+import { ArchiveView } from "../features/conversations/ArchiveView";
 import { RemindersView } from "../features/reminders/RemindersView";
 import { ConversationView } from "../features/conversations/ConversationView";
 
@@ -15,5 +16,6 @@ export function SelectedView() {
   if (board) return <BoardView key={board.id} provider={board} />;
   if (selected === USAGE) return <UsageView />;
   if (selected === REM) return <RemindersView />;
+  if (selected === ARCHIVE) return <ArchiveView />;
   return <ConversationView />;
 }

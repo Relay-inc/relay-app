@@ -2227,6 +2227,21 @@ const VIEWS = {
     await waitText(`Closed: ${titles.switchTo}`, 10000).catch(() => waitText("Closed:", 1000));
     await settle(page);
   },
+  // the archive (PR conversation-archive): a conversation closed, then right-click a project › All closed conversations…
+  archive: async () => {
+    await VIEWS["closed-toast"]();
+    await page.locator('[data-project="Northwind Portal"]').first().click({ button: "right" });
+    await page.getByText("All closed conversations…").click();
+    await waitText("Reopen");
+    await settle(page);
+  },
+  // the archive's search: a word that matches nothing
+  "archive-search": async () => {
+    await VIEWS.archive();
+    await page.getByPlaceholder("Search closed conversations").fill("zzz");
+    await waitText("No closed conversation matches");
+    await settle(page);
+  },
   // a project conversation: its tools in the title bar; the drawer with the terminal, with notes; the board and the PRs
   // opened from the bar as the project's own
   "project-tools": async () => {

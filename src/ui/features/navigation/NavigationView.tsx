@@ -7,7 +7,7 @@ import {
   type Section,
   type ViewRow,
 } from "../../../domain/navigation/sidebar";
-import { USAGE } from "../../../domain/navigation/views";
+import { ARCHIVE, USAGE } from "../../../domain/navigation/views";
 import { useNavigationStore } from "../../../application/navigation/store";
 import {
   select,
@@ -216,6 +216,7 @@ export function NavigationView({ className }: { className: string }) {
       ...(anyOpen ? [{ id: "closeall", label: t("ctx.closeAll") }] : []),
       ...(others.length ? [...to("move"), ...to("copy")] : []),
       ...recent,
+      { id: "archive", label: t("ctx.archive") },
     ];
   };
   const pick = async (target: MenuTarget, itemId: string) => {
@@ -242,6 +243,7 @@ export function NavigationView({ className }: { className: string }) {
     } else if (itemId === "new") select(newChatHere(target.project));
     else if (itemId === "newfolder") addFolder(target.project ?? "");
     else if (itemId === "closeall") closeAll(target.project);
+    else if (itemId === "archive") select(ARCHIVE);
     else if (/^(move|copy):/.test(itemId) && target.project)
       setMigrating({
         project: target.project,

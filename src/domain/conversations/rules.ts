@@ -133,6 +133,15 @@ export function closedOf(
     .map(session => ({ key: session.key, title: session.title }));
   return [...closedChats, ...closedTerminals].slice(0, 8);
 }
+/** The archive: every closed app conversation, newest first, whose title or project holds the query (case ignored). */
+export function archived(s: Pick<ConversationsState, "chats">, query: string, t: Translate) {
+  const q = query.trim().toLowerCase();
+  return Object.values(s.chats)
+    .filter(conversation => conversation.closed)
+    .map(conversation => ({ ...conversation, title: displayTitle(conversation.title, t) }))
+    .filter(conversation => !q || `${conversation.title} ${conversation.project ?? ""}`.toLowerCase().includes(q))
+    .sort((newer, older) => older.closed! - newer.closed!);
+}
 /** A question with options (kind "question"; files from before the providers only have Claude's tool name). */
 export const isQuestion = (request: Pending) => request.kind === "question" || request.tool_name === "AskUserQuestion";
 
