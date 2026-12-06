@@ -34,7 +34,7 @@ pub fn counts(cards: &[Request], busy: &[String]) -> Value {
 #[tauri::command(async)]
 pub fn widget_set(_app: AppHandle, _needs: u32, _working: u32, _key: Option<String>) -> Result<(), String> {
     #[cfg(target_os = "android")]
-    _app.state::<Handle<tauri::Wry>>().0.run_mobile_plugin("set", json!({"needs": _needs, "working": _working, "key": _key})).map_err(|e| e.to_string())?;
+    _app.state::<Handle<tauri::Wry>>().0.run_mobile_plugin::<()>("set", json!({"needs": _needs, "working": _working, "key": _key})).map_err(|e| e.to_string())?;
     Ok(())
 }
 
