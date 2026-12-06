@@ -6,6 +6,8 @@ package be.laurentmeersman.relay.mobile
 // (src/application/mobile/phone.ts). Its buttons answer the card (AnswerReceiver.kt): Deny and Allow, an option or a Reply.
 // With the Web Push keys the connector made (sent to the server with the endpoint) the push comes sealed, and the
 // connector opens it here: then it also has the conversation's "title", the "question" and the answer ("said").
+// A conversation is a chat (MessagingStyle, Claude the sender) with Reply and Mark-as-read actions, which is what
+// Android Auto reads out: Gemini announces it, reads it and sends a spoken reply (res/xml/automotive_app_desc.xml).
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +18,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
@@ -42,7 +45,7 @@ class PushServiceImpl : PushService() {
         /** The conversation's notification (one per conversation, a newer one replaces the older); a tap opens it.
          *  `title` and `said`: what a sealed push told, the conversation's name and what Claude asked or answered; the
          *  lock screen shows only `text` then. */
-        fun post(context: Context, key: String, text: String, autoCancel: Boolean = false, actions: List<NotificationCompat.Action> = emptyList(), title: String = "", said: String = "") {
+        fun post(context: Context, key: String, text: String, autoCancel: Boolean = false, actions: List<NotificationCompat.Action> = emptyList(), title: String = "", said: String = "", chat: Boolean = false, invisible: List<NotificationCompat.Action> = emptyList()) {
             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Conversations", NotificationManager.IMPORTANCE_HIGH))
@@ -62,9 +65,41 @@ class PushServiceImpl : PushService() {
                     .setContentTitle("Relay").setContentText(text).build())
             }
             actions.forEach { builder.addAction(it) }
+            // for the car: a Reply where the buttons are options, and Mark as read (Android Auto wants both)
+            invisible.forEach { builder.addInvisibleAction(it) }
+            if (chat) builder.setStyle(chatOf(context, key, title, said.ifEmpty { text }))
             // an answer's outcome is a glance, not something to keep
             if (autoCancel) builder.setTimeoutAfter(5000)
             NotificationManagerCompat.from(context).notify(key, 0, builder.build())
+        }
+
+        private val claude = Person.Builder().setName("Claude").setKey("claude").build()
+        private const val HISTORY = 8
+
+        // the conversation as a chat: the messages its notification already shows, then this one (the last few kept),
+        // so the car reads what came before too
+        private fun chatOf(context: Context, key: String, title: String, message: String): NotificationCompat.MessagingStyle {
+            val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+                .firstOrNull { it.tag == key && it.id == 0 }?.notification
+            val style = shown?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
+                ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("me").build())
+            style.setConversationTitle(title.ifEmpty { "Relay" }).setGroupConversation(false)
+            style.addMessage(message, System.currentTimeMillis(), claude)
+            while (style.messages.size > HISTORY) style.messages.removeAt(0)
+            return style
+        }
+
+        /** What the car needs beside the visible buttons: Mark as read always, and a Reply for a question whose
+         *  buttons are its options (a question without them has its Reply among the buttons already). */
+        fun carActions(context: Context, key: String, kind: String, card: String, options: List<String>): List<NotificationCompat.Action> {
+            val read = Intent(context, AnswerReceiver::class.java).setAction(AnswerReceiver.ANSWER)
+                .putExtra("key", key).putExtra("card", card).putExtra("action", "read")
+            val markRead = NotificationCompat.Action.Builder(0, "Mark as read",
+                PendingIntent.getBroadcast(context, (key + "read").hashCode(), read, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
+            val reply = if (card.isNotEmpty() && kind == "question" && options.size in 2..3)
+                listOf(button(context, key, card, "Reply", "reply", reply = true)) else emptyList()
+            return reply + markRead
         }
 
         // a button that answers the card: the receiver is explicit, so the reply's mutable intent cannot be hijacked
@@ -75,7 +110,9 @@ class PushServiceImpl : PushService() {
             val code = (key + card + action + text).hashCode()
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (reply) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
             val builder = NotificationCompat.Action.Builder(0, label, PendingIntent.getBroadcast(context, code, intent, flags))
+            // a reply is the chat's Reply: the car dictates into it, no screen opens
             if (reply) builder.addRemoteInput(RemoteInput.Builder(AnswerReceiver.REPLY).setLabel("Reply").build())
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false)
             // Allow lets Claude run something: on a locked phone it asks for the unlock first
             return builder.setAuthenticationRequired(unlock).build()
         }
@@ -113,7 +150,9 @@ class PushServiceImpl : PushService() {
         val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
         // a sealed push also says what was asked or answered; a plain one (a server without this phone's keys) does not
         val said = json.optString("question").ifEmpty { json.optString("said") }
-        post(this, key, text, actions = actions(this, key, json.optString("kind"), json.optString("card"), options), title = json.optString("title"), said = said)
+        val (kind, card) = json.optString("kind") to json.optString("card")
+        post(this, key, text, actions = actions(this, key, kind, card, options), title = json.optString("title"), said = said,
+            chat = true, invisible = carActions(this, key, kind, card, options))
         // a card raised or a turn ended: the widgets count again
         Widgets.refresh(this)
     }

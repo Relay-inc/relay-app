@@ -84,6 +84,9 @@
         <!-- the buttons of those notifications (Deny, Allow, a reply) answer the card from here -->
         <receiver android:name=".AnswerReceiver" android:exported="false" />
 
+        <!-- Android Auto: the conversations' notifications are chats it reads out (PushServiceImpl.kt) -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
         <!-- home-screen widgets (Widgets.kt): Needs you, and Capture -->
         <receiver android:name=".NeedsWidget" android:exported="false">
             <intent-filter>

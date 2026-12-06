@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Relay in Android Auto**: a conversation's notification is a chat with Claude as the sender, so Android Auto lists it and Gemini reads out what Claude asked or answered; a question takes a spoken reply, and Mark as read clears it.
 - **Phone notifications say what Claude asked or answered**: the push is sealed for your phone alone (Web Push encryption, RFC 8291), so ntfy only carries ciphertext, and the notification shows the conversation's name and the question or Claude's answer. The lock screen keeps the short line.
 - **Now and Chats on the phone**: a bottom bar opens Now first: everything that waits on you across conversations, the longest waiting on top, how long each has waited, and a badge with the count. A permission has Deny and Allow right there, a question its options as buttons (or Answer… to open it), a plan opens to read. Under it, what is working. Chats is the conversation list as before. (#651)
 - **While you were away, on the phone**: a conversation opened again after a while starts with a card saying how long you were away, a line on what happened (Claude Code's own summary of the turn when it sent one, else the start of its last message) and the steps it took, unfolded on demand.
