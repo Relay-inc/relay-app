@@ -10,6 +10,7 @@ import {
   closeConversation,
   openConversation,
   pair,
+  refresh,
   scanToPair,
   startConversation,
   titleOf,
@@ -22,7 +23,7 @@ import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
-import { useUiRequest } from "../hooks/useUiRequest";
+import { useStickToBottom } from "../hooks/useStickToBottom";
 import mark from "../assets/relay-mark.svg";
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
@@ -33,17 +34,47 @@ export function PhoneApp() {
   const selected = useNavigationStore(s => s.selected);
   return (
     <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
-      {paired === null ? <Starting /> : !paired ? <Pairing /> : selected ? <Conversation id={selected} /> : <List />}
+      {paired === null ? (
+        <Starting />
+      ) : !paired ? (
+        <Pairing />
+      ) : selected ? (
+        <Conversation key={selected} id={selected} />
+      ) : (
+        <List />
+      )}
     </div>
   );
 }
 
-// while it finds out whether it is paired (a cold start reaches the machine first)
+// while it finds out whether it is paired (a cold start reaches the machine first); when the machine does not answer
+// it says so, with a way to try again
 function Starting() {
+  const { t } = useT();
+  const unreachable = usePhoneStore(s => s.unreachable);
+  const busy = usePhoneStore(s => s.busy);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6">
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 px-8">
       <img src={mark} alt="Relay" className="h-12 w-10" />
-      <span className="spinner size-5" />
+      {unreachable ? (
+        <>
+          <div className="flex flex-col items-center gap-2 text-center">
+            <h1 className="text-xl font-semibold">{t("phone.unreachable")}</h1>
+            <p className="text-secondary">{t("phone.unreachableHelp")}</p>
+            <p className="text-xs break-words text-tertiary">{unreachable}</p>
+          </div>
+          <button
+            className="inline-flex h-11 min-w-36 items-center justify-center gap-2 rounded-2xl bg-accent px-5 font-semibold text-on-accent disabled:opacity-50"
+            disabled={busy}
+            onClick={refresh}
+          >
+            {busy ? <span className="spinner" /> : null}
+            {t("phone.retry")}
+          </button>
+        </>
+      ) : (
+        <span className="spinner size-5" />
+      )}
     </div>
   );
 }
@@ -76,7 +107,7 @@ function Pairing() {
         ))}
       </ol>
       <span className="flex-1" />
-      {error ? <p className="err-box">{error}</p> : null}
+      {error ? <p className="phone-error">{error}</p> : null}
       <button
         className="inline-flex h-13 items-center justify-center gap-2.5 rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-50"
         disabled={busy}
@@ -120,6 +151,7 @@ function List() {
   const list = usePhoneStore(s => s.list);
   const server = usePhoneStore(s => s.server);
   const error = usePhoneStore(s => s.error);
+  const unreachable = usePhoneStore(s => s.unreachable);
   const pending = useConversationsStore(s => s.pendingList);
   const status = useConversationsStore(s => s.status);
   const [starting, setStarting] = useState(false);
@@ -135,7 +167,17 @@ function List() {
           </span>
         ) : null}
       </header>
-      {error ? <p className="err-box mx-4">{error}</p> : null}
+      {error ? <p className="phone-error mx-4">{error}</p> : null}
+      {unreachable ? (
+        <div className={`mx-4 mb-2 flex items-center gap-2 ${list.length ? "phone-notice" : "phone-error"}`}>
+          <span className="min-w-0 flex-1">
+            {list.length ? t("phone.offline") : `${t("phone.unreachable")}. ${unreachable}`}
+          </span>
+          <button className="h-11 flex-none px-2 font-semibold" onClick={refresh}>
+            {t("phone.retry")}
+          </button>
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto pb-32">
         {first ? (
           <div className="px-4 pt-1 pb-2">
@@ -158,7 +200,8 @@ function List() {
         {list.length ? (
           list.map(c => {
             const waits = pending.some(p => p.project === c.key);
-            const busy = status[c.key] === "busy";
+            const busy = status[c.key] === "busy" || c.busy;
+            const where = c.shared ? t("phone.onMac") : "";
             return (
               <button
                 key={c.key}
@@ -169,12 +212,14 @@ function List() {
                   <Glyph svg={glyphOf(c.provider)} className="glyph size-4" />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-px border-b border-separator py-2.5">
-                  <span className={`truncate ${waits ? "font-semibold" : ""}`}>{c.title || c.key}</span>
+                  <span className={`truncate ${waits ? "font-semibold" : ""}`}>{c.title || titleOf(c.key)}</span>
                   <span
                     className={`flex items-center gap-1.5 text-sm ${waits ? "text-accent-text" : busy ? "text-secondary" : "text-tertiary"}`}
                   >
                     {busy && !waits ? <span className="spinner size-2.5" /> : null}
-                    {waits ? t("phone.needsYou") : busy ? t("phone.working") : [c.model].filter(Boolean).join(" · ")}
+                    {[waits ? t("phone.needsYou") : busy ? t("phone.working") : c.model, where]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </span>
               </button>
@@ -256,10 +301,11 @@ function Conversation({ id }: { id: string }) {
   const typed = useDraftsStore(s => s.typed[id] ?? "");
   const entry = usePhoneStore(s => s.list.find(c => c.key === id));
   const title = useDerived(() => titleOf(id));
+  const failure = usePhoneStore(s => (s.failure?.key === id ? s.failure : null));
+  // at the bottom when the history is in, and following what streams in until the user scrolls up (the desktop's log)
   const scroller = useRef<HTMLDivElement>(null);
-  useUiRequest("scroll-bottom", () =>
-    requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight })),
-  );
+  const content = useRef<HTMLDivElement>(null);
+  const { onScroll } = useStickToBottom(scroller, content);
   const name = agent(entry?.provider || "claude")?.name ?? "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -275,14 +321,21 @@ function Conversation({ id }: { id: string }) {
           <span className="max-w-full truncate font-semibold">{title}</span>
           <span className="inline-flex items-center gap-1 text-xs text-tertiary">
             <Glyph svg={glyphOf(entry?.provider)} className="glyph size-2.75" />
-            {[name, entry?.model].filter(Boolean).join(" · ")}
+            {[name, entry?.model, entry?.shared ? t("phone.onMac") : ""].filter(Boolean).join(" · ")}
           </span>
         </div>
         <span className="size-10" />
       </header>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">
-        <ConversationView cards={false} empty={t("phone.emptyChat", { agent: name })} />
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">
+        <div ref={content}>
+          <ConversationView cards={false} empty={t("phone.emptyChat", { agent: name })} />
+        </div>
       </div>
+      {failure ? (
+        <p className={`mx-3 mb-2 flex-none ${failure.mac ? "phone-notice" : "phone-error"}`}>
+          {failure.mac ? t("phone.macOffline") : failure.text}
+        </p>
+      ) : null}
       {card ? (
         <DockedCard request={card} />
       ) : (

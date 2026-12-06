@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import {
   isView,
   pageOf,
@@ -24,6 +24,7 @@ import { closeTool, openProjectPanel, select, logScrolled, backTop } from "../..
 import { showInGraph } from "../../../application/navigation/graph";
 import { useDerived } from "../../hooks/useDerived";
 import { useUiRequest } from "../../hooks/useUiRequest";
+import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { SelectedView } from "../../app/SelectedView";
 import { PullRequestsView } from "../pull-requests/PullRequestsView";
 import { GraphView } from "../workspace/GraphView";
@@ -68,6 +69,9 @@ import { useT } from "../../hooks/useT";
 import { ToLatest, ToStart } from "./ScrollArrows";
 import { FindBar } from "./FindBar";
 
+// the log follows its end in conversations, not in the views
+const onConversation = () => !isView(useNavigationStore.getState().selected);
+
 /** The centre column: the title bar, the open conversation or view, the agents it spawned, the composer. */
 export function ConversationsView({ className }: { className: string }) {
   const { t } = useT();
@@ -97,7 +101,6 @@ export function ConversationsView({ className }: { className: string }) {
   // the content and of the log itself (a toast, the agents or a taller composer take its height), in conversations only
   const log = useRef<HTMLDivElement>(null);
   const msgs = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   // the Pull requests and Mail views scroll their list and the open item apart, so they fill the pane instead of the log
   const review = reviewOf(selected);
   // a meeting: its own header and steps, each scrolling itself
@@ -118,39 +121,21 @@ export function ConversationsView({ className }: { className: string }) {
     !!review ||
     !!meeting ||
     plugin !== undefined;
-  useEffect(() => {
-    if (ownScroll) return;
-    const logEl = log.current!;
-    const observer = new ResizeObserver(() => {
-      if (stick.current && !isView(useNavigationStore.getState().selected)) logEl.scrollTop = logEl.scrollHeight;
-    });
-    observer.observe(msgs.current!);
-    observer.observe(logEl);
-    return () => observer.disconnect();
-  }, [ownScroll]);
-  // a scroll event is dispatched a frame late, after more text may have come in: only a move up unsticks, so a
-  // stream into a log at the bottom keeps following
-  const lastTop = useRef(0);
+  const { stickRef, onScroll: followScroll } = useStickToBottom(log, msgs, !ownScroll, onConversation);
   const onScroll = () => {
+    followScroll();
     const el = log.current!;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true;
-    else if (el.scrollTop < lastTop.current) stick.current = false;
-    lastTop.current = el.scrollTop;
-    if (!onView) logScrolled(selected, stick.current ? null : el.scrollTop); // for Back from a page opened here
+    if (!onView) logScrolled(selected, stickRef.current ? null : el.scrollTop); // for Back from a page opened here
   };
-  useUiRequest("scroll-bottom", () => {
-    stick.current = true;
-    requestAnimationFrame(() => log.current && (log.current.scrollTop = log.current.scrollHeight));
-  });
   // Back from a page: the log where it was when the page opened
   useUiRequest("scroll-back", () => {
     const top = backTop();
     if (top === null) return;
-    stick.current = false;
+    stickRef.current = false;
     requestAnimationFrame(() => log.current && (log.current.scrollTop = top));
   });
   useUiRequest("scroll-top", () => {
-    stick.current = false;
+    stickRef.current = false;
     requestAnimationFrame(() => log.current && (log.current.scrollTop = 0));
   });
 
@@ -158,7 +143,7 @@ export function ConversationsView({ className }: { className: string }) {
   const jumpToNeed = (id: string) => {
     const card = document.getElementById(`pipe-need-${id}`);
     if (!card) return;
-    stick.current = false;
+    stickRef.current = false;
     card.scrollIntoView({ block: "center", behavior: "smooth" });
     card.classList.remove("need-ring");
     void card.offsetWidth; // restarts the animation when it is jumped to again
@@ -248,7 +233,7 @@ export function ConversationsView({ className }: { className: string }) {
           log={log}
           msgs={msgs}
           onJump={() => {
-            stick.current = false;
+            stickRef.current = false;
           }}
         />
       )}
@@ -263,7 +248,7 @@ export function ConversationsView({ className }: { className: string }) {
             log={log}
             selected={selected}
             go={() => {
-              stick.current = false;
+              stickRef.current = false;
               log.current?.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />
@@ -294,9 +279,9 @@ export function ConversationsView({ className }: { className: string }) {
           <ToLatest
             log={log}
             selected={selected}
-            following={() => stick.current}
+            following={() => stickRef.current}
             go={() => {
-              stick.current = true;
+              stickRef.current = true;
               log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
             }}
           />

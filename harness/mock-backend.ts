@@ -233,6 +233,10 @@ let vaultSync = {
 const movedMails = new Set<string>(); // "account:id" archived or deleted, gone from mail_list
 const moved: Record<string, { name: string; vault: string }> = {}; // migrate_project: project -> its new key and vault
 const phoneShared = new Set<string>(); // conversation keys shared with the phone (/share-phone)
+// the phone (fixture "phone"): the conversations it follows, and whether it listed the machine's yet
+const phoneFollowed = new Set<string>();
+let phoneListed = false;
+const phoneListedKeys = [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY];
 // the shared vaults on a relay-server (fixture "shared"): the last rounds, and the one vault's members and open invites
 let sharedStatus: Record<string, any> = shared ? vault.sharedStatus(Math.floor(Date.now() / 1000)) : {};
 // this Mac is an admin of the first shared vault's member list: Settings › Machines offers the documents switch
@@ -1255,16 +1259,23 @@ function handle(cmd: string, a: Args): unknown {
     // the phone (mobile.html): the paired machine, the laptop's conversations there, following one
     case "info":
       return { host: "server", version: "0.0.15", mirror_open: true };
-    case "conversations":
-      return [conv.PERMISSION_KEY, conv.LONG_KEY].map(key => ({
+    // what a relay-server lists: the brokers that run, `shared` for one on the laptop's Mac, `busy` for a turn that
+    // runs. The server also tracks the cards of every conversation, which the phone reads with this list
+    case "conversations": {
+      phoneListed = true;
+      return [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY].map(key => ({
         key,
         title: conv.conversations.find(c => c.key === key)?.title ?? null,
         provider: "claude",
         model: "sonnet",
         effort: "",
         sid: conv.sidOf(key),
+        shared: key === conv.SWITCH_KEY,
+        busy: key === conv.LONG_KEY,
       }));
+    }
     case "open":
+      phoneFollowed.add(a.project);
       return null;
     // the Git drawer: Beacon Billing's two checkouts, staged, discarded and committed in memory
     case "git_repos":
@@ -1467,6 +1478,12 @@ function handle(cmd: string, a: Args): unknown {
       return (a.from ?? 0) === 0 ? { items, next: items.length ? 4096 : 0 } : { items: [], next: a.from };
     }
     case "pending":
+      // the phone, as the real one: the cards of the conversations it follows, and (once it listed) the server's for
+      // every other conversation it lists; not the ones of conversations the machine does not run
+      if (fixture === "phone")
+        return pending.filter(
+          x => phoneFollowed.has(x.project) || (phoneListed && phoneListedKeys.includes(x.project)),
+        );
       return pending;
     case "answer":
       pending = pending.filter(x => x.id !== a.id);
@@ -1482,6 +1499,7 @@ function handle(cmd: string, a: Args): unknown {
         ].includes(a.vault)
       )
         return Promise.reject(`${a.vault} is not one of the vaults here`);
+      phoneFollowed.add(a.project); // the phone follows what it writes to
       // Claude Code echoes a message when it takes it up (--replay-user-messages); `echo: false` keeps it unread
       if (harness.echo && (a.provider ?? "claude") === "claude")
         setTimeout(() => emitAgent(a.project, { type: "picked", text: a.text }), 0);

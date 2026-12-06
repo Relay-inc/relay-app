@@ -18,6 +18,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Share with phone in one tap**: right-click a conversation and pick Share with phone (or Stop sharing with phone), whichever Claude account it runs on. While it is shared, the title bar's menu has Stop sharing. It does what `/share-phone` does, which keeps working (#629).
 
+### Fixed
+
+- **The phone copes with a machine that does not answer**: at a cold start without a connection it shows "Can't reach your machine" with a Try again button instead of spinning forever, and keeps showing the last list with an offline notice once it has one. The "vault locked" line stays when the conversations do not load, and errors on the phone are red text instead of a grey code block.
+- **A conversation opens at the bottom on the phone, and follows**: it opens at its latest message once the history is in, follows what streams in while you are at the bottom, and stays put once you scroll up. It is the desktop's stick-to-bottom, now one shared hook.
+- **The phone's list shows what waits on you in every conversation**: relay-server now tracks the open permission cards and running turns of all conversations, so "Needs you" and "Working" show for conversations you have not opened on the phone yet.
+- **No raw keys as titles on the phone**: a card whose conversation is not in the list is titled by the first thing said in it, else "Conversation".
+- **The phone marks conversations that run on your Mac**: "On your Mac" on the row and in the header, and when the Mac does not answer, a readable "Mac is offline" notice instead of a bare error.
+
 ## [0.0.79] - 2026-12-05
 
 ### Fixed

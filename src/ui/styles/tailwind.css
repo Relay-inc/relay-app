@@ -137,6 +137,13 @@
 @utility err-box {
   @apply border border-separator rounded-lg px-3.5 py-2.5 text-sm text-secondary whitespace-pre-wrap font-mono;
 }
+/* the phone's errors and notices: an error reads as one (red, plain text), where err-box is a code block */
+@utility phone-error {
+  @apply rounded-xl bg-bad/10 px-3.5 py-2.5 text-sm text-bad wrap-anywhere whitespace-pre-wrap;
+}
+@utility phone-notice {
+  @apply rounded-xl bg-soon/10 px-3.5 py-2.5 text-sm text-secondary wrap-anywhere;
+}
 @utility due-late {
   @apply text-late! font-semibold;
 }

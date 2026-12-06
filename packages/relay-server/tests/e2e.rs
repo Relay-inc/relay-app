@@ -311,6 +311,39 @@ fn a_waiting_conversation_nobody_follows_goes_to_ntfy() {
     assert!(head.lines().any(|h| h == "Click: relay://conversation/n%3A1"), "{head}");
 }
 
+/// The server follows each conversation: the cards open in it and its running turn are listed with `pending` for a device
+/// that follows nothing (a phone), until the turn ends.
+#[cfg(unix)]
+#[test]
+fn the_server_tracks_open_cards_and_running_turns() {
+    let s = start("cards");
+    let laptop = paired(&s, "laptop");
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let script = "while IFS= read -r l; do case \"$l\" in\n ask) echo '{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\"}}';;\n work) echo '{\"type\":\"assistant\"}';;\n done) echo '{\"type\":\"result\"}';;\nesac; done";
+    let spec = Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![], cwd: Some(tmp) };
+    let mut c = laptop.launch(&meta("c:1"), &spec).unwrap();
+    let poll = |want: &dyn Fn(&(Vec<serde_json::Value>, Vec<String>)) -> bool| {
+        let t = Instant::now();
+        loop {
+            let got = laptop.pending_state().unwrap();
+            if want(&got) || t.elapsed() > Duration::from_secs(3) { break got; }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    writeln!(c.stdin, "ask").unwrap();
+    writeln!(c.stdin, "work").unwrap();
+    c.stdin.flush().unwrap();
+    let (cards, busy) = poll(&|(c, b)| !c.is_empty() && !b.is_empty());
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!((cards[0]["project"].as_str(), cards[0]["tool_name"].as_str()), (Some("c:1"), Some("Bash")));
+    assert_eq!(busy, ["c:1"]);
+    // the turn ends: no card, not running
+    writeln!(c.stdin, "done").unwrap();
+    c.stdin.flush().unwrap();
+    let (cards, busy) = poll(&|(c, b)| c.is_empty() && b.is_empty());
+    assert!(cards.is_empty() && busy.is_empty(), "{cards:?} {busy:?}");
+}
+
 #[test]
 fn a_linked_device_shares_its_devices_conversations_and_nothing_more() {
     let s = start("link");
