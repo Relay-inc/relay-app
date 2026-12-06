@@ -1,3 +1,5 @@
+import type { Item, Pending } from "../conversations/types";
+
 /** What a rejected call says when the phone is not paired (before pairing, or after the laptop forgot it). */
 export const notPaired = (why: string) => why.includes("not paired");
 
@@ -49,3 +51,46 @@ export function changeSummary(edits: { path: string; add: number; del: number }[
 /** The composer's text while dictating: what was typed before the mic, then what was heard, a space between. */
 export const withHeard = (typed: string, heard: string) =>
   !heard.trim() ? typed : !typed.trim() ? heard : `${typed.replace(/\s+$/, "")} ${heard}`;
+
+/** What the Now screen asks of the user: the cards of conversations not closed from the list, the one waiting longest
+ *  first (a card without a time last). */
+export const needsNow = (cards: Pending[], closed: string[] = []) =>
+  cards
+    .filter(card => !closed.includes(card.project))
+    .sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER));
+
+/** The steps of a plan (ExitPlanMode) as a list: its numbered lines, else its bulleted ones, markdown emphasis dropped.
+ *  Empty when the plan has none (it is shown as the document it is). */
+export function planSteps(plan: string) {
+  const lines = plan.split("\n");
+  const pick = (marker: RegExp) =>
+    lines.flatMap(line => {
+      const step = marker.exec(line)?.[1];
+      return step ? [step.replace(/[*_`]/g, "").trim()] : [];
+    });
+  const numbered = pick(/^\s*\d+[.)]\s+(.+)$/);
+  return numbered.length ? numbered : pick(/^\s*[-*]\s+(.+)$/);
+}
+
+/** Where the user left a conversation: when (ms) and how many lines it had then. */
+export type Left = { at: number; seen: number };
+/** Away for less than this is not "away". */
+export const AWAY_MS = 60_000;
+
+/** What happened in a conversation since the user left it, for the card on top: the tool steps and a summary. The
+ *  provider's own one-line summary of the turn (`recap`) when it came, else a cheap one: the start of the last thing the
+ *  agent said. Null when the user was not away, or nothing happened. */
+export function catchUp(items: Item[] | undefined, left: Left | undefined, nowMs: number, recap = "") {
+  if (!items || !left || nowMs - left.at < AWAY_MS) return null;
+  const fresh = items.slice(left.seen);
+  const steps = fresh.filter(item => item.kind === "tool");
+  const said =
+    [...fresh]
+      .reverse()
+      .find(item => item.kind === "ai" && item.text.trim())
+      ?.text.trim() ?? "";
+  if (!steps.length && !said) return null;
+  const line = said.split(/\s+/).join(" ");
+  const excerpt = line.length > 200 ? `${line.slice(0, 200).replace(/\s+\S*$/, "")}…` : line;
+  return { steps, summary: recap.trim() || excerpt, real: !!recap.trim() };
+}

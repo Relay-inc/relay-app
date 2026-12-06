@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Now and Chats on the phone**: a bottom bar opens Now first: everything that waits on you across conversations, the longest waiting on top, how long each has waited, and a badge with the count. A permission has Deny and Allow right there, a question its options as buttons (or Answer… to open it), a plan opens to read. Under it, what is working. Chats is the conversation list as before. (PR)
+- **While you were away, on the phone**: a conversation opened again after a while starts with a card saying how long you were away, a line on what happened (Claude Code's own summary of the turn when it sent one, else the start of its last message) and the steps it took, unfolded on demand.
+- **Plans on the phone**: when Claude asks to leave plan mode, the plan shows as a numbered list with Change… and Approve plan.
+
 ## [0.0.82] - 2026-12-06
 
 ### Added

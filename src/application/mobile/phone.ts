@@ -27,7 +27,7 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
-import { macDoesNotAnswer, notPaired, titleFor } from "../../domain/mobile/rules";
+import { macDoesNotAnswer, notPaired, titleFor, type Left } from "../../domain/mobile/rules";
 import { t } from "../../shared/i18n";
 
 // an error as text: what invoke and the plugins reject with is a string, an Error or a plain object
@@ -41,6 +41,8 @@ const text = (error: unknown) =>
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 // closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
+// tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list)
+// left: per conversation where the user left it, for the catch-up card when it is opened again (memory only)
 // undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
 type PhoneState = {
   paired: boolean | null;
@@ -55,6 +57,8 @@ type PhoneState = {
   mac: "online" | "offline" | null;
   seen: number;
   closed: string[];
+  tab: "now" | "chats";
+  left: Record<string, Left>;
   undo: { key: string; title: string } | null;
   busy: boolean;
 };
@@ -71,6 +75,8 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   mac: null,
   seen: 0,
   closed: [],
+  tab: "now",
+  left: {},
   undo: null,
   busy: false,
 }));
@@ -294,10 +300,19 @@ export const titleOf = (key: string) => {
   );
 };
 
+/** The screen on the bottom bar. */
+export const setTab = (tab: PhoneState["tab"]) =>
+  set(draft => {
+    draft.tab = tab;
+  });
+
 /** Back to the list. */
 export function closeConversation() {
+  const key = useNavigationStore.getState().selected;
+  const seen = useConversationsStore.getState().messages[key]?.length ?? 0;
   set(draft => {
     draft.failure = null;
+    if (key) draft.left[key] = { at: Date.now(), seen };
   });
   show("");
   refresh();

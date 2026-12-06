@@ -1,10 +1,12 @@
 import { useNavigationStore } from "../../application/navigation/store";
+import { useConversationsStore } from "../../application/conversations/store";
 import { useEffect } from "react";
-import { onPhoneLink, refresh, usePhoneStore } from "../../application/mobile/phone";
+import { onPhoneLink, refresh, setTab, usePhoneStore } from "../../application/mobile/phone";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
 import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
+import { Icon } from "../components/Icon";
 import mark from "../assets/relay-mark.svg";
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
@@ -26,9 +28,45 @@ export function PhoneApp() {
       ) : selected ? (
         <Conversation key={selected} id={selected} />
       ) : (
-        <List />
+        // the screens on the bottom bar; a later one (Capture, Today, …) is one more branch here
+        <>
+          <List />
+          <TabBar />
+        </>
       )}
     </div>
+  );
+}
+
+/** Now · Chats; a badge on Now counts what waits on the user. */
+function TabBar() {
+  const { t } = useT();
+  const tab = usePhoneStore(s => s.tab);
+  const closed = usePhoneStore(s => s.closed);
+  const waiting = useConversationsStore(s => s.pendingList.filter(card => !closed.includes(card.project)).length);
+  const tabs = [
+    { id: "now", icon: "bell", label: t("phone.tabNow"), badge: waiting },
+    { id: "chats", icon: "chat", label: t("phone.tabChats"), badge: 0 },
+  ] as const;
+  return (
+    <nav className="flex flex-none border-t border-separator bg-bg pb-[env(safe-area-inset-bottom)]">
+      {tabs.map(item => (
+        <button
+          key={item.id}
+          aria-current={tab === item.id ? "page" : undefined}
+          className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium ${tab === item.id ? "text-accent-text" : "text-secondary"}`}
+          onClick={() => setTab(item.id)}
+        >
+          <Icon name={item.icon} className="glyph size-5.5" />
+          {item.label}
+          {item.badge ? (
+            <span className="absolute top-1.5 left-1/2 ml-2 grid min-w-4.5 place-items-center rounded-full bg-late px-1 text-[11px] leading-4.5 font-semibold text-on-accent">
+              {item.badge}
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </nav>
   );
 }
 

@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Item, Pending } from "../conversations/types.ts";
 import {
   ago,
+  AWAY_MS,
+  catchUp,
   changeSummary,
   macDoesNotAnswer,
   matches,
+  needsNow,
   notPaired,
+  planSteps,
   sectionsOf,
   titleFor,
   withHeard,
@@ -93,4 +98,55 @@ test("dictation adds what was heard after what was typed, with one space", () =>
   assert.equal(withHeard("Please ", "check the export"), "Please check the export");
   assert.equal(withHeard("Please", "check"), "Please check");
   assert.equal(withHeard("Please", "  "), "Please");
+});
+
+const card = (id: string, project: string, at?: number): Pending => ({ id, project, tool_name: "Bash", input: {}, at });
+
+test("Now lists what waits longest first, without the closed ones", () => {
+  const cards = [card("a", "c:1", 300), card("b", "c:2", 100), card("c", "c:3"), card("d", "c:4", 200)];
+  assert.deepEqual(
+    needsNow(cards, ["c:4"]).map(c => c.id),
+    ["b", "a", "c"],
+  );
+});
+
+test("a plan's numbered lines are its steps, else its bullets", () => {
+  const plan = "# Plan\n- context\n\n1. **Add** the `route`\n2) Test it\nnot a step";
+  assert.deepEqual(planSteps(plan), ["Add the route", "Test it"]);
+  assert.deepEqual(planSteps("- Ship it\n- Then this"), ["Ship it", "Then this"]);
+  assert.deepEqual(planSteps("Just prose."), []);
+});
+
+const tool = (name: string): Item => ({ kind: "tool", text: "", tool: { name, input: {} } });
+const said = (text: string): Item => ({ kind: "ai", text });
+const items = [
+  said("before"),
+  tool("Read"),
+  tool("Edit"),
+  said("Done.\n\nThe export now skips nothing."),
+  tool("Bash"),
+];
+
+test("the catch-up counts the steps after the ones the user saw, with the last thing said", () => {
+  const got = catchUp(items, { at: 0, seen: 1 }, 2 * AWAY_MS);
+  assert.equal(got?.steps.length, 3);
+  assert.equal(got?.summary, "Done. The export now skips nothing.");
+  assert.equal(got?.real, false);
+});
+
+test("the provider's own summary wins over the excerpt", () => {
+  const got = catchUp(items, { at: 0, seen: 1 }, 2 * AWAY_MS, " Fixed the export ");
+  assert.deepEqual([got?.summary, got?.real], ["Fixed the export", true]);
+});
+
+test("no catch-up when not away, when nothing is new, or when there is no record of leaving", () => {
+  assert.equal(catchUp(items, { at: 0, seen: 1 }, AWAY_MS - 1), null);
+  assert.equal(catchUp(items, { at: 0, seen: items.length }, 2 * AWAY_MS), null);
+  assert.equal(catchUp(items, undefined, 2 * AWAY_MS), null);
+});
+
+test("a long last message is cut at a word", () => {
+  const long = Array(80).fill("word").join(" ");
+  const got = catchUp([said(long)], { at: 0, seen: 0 }, 2 * AWAY_MS);
+  assert.ok(got && got.summary.endsWith("word…") && got.summary.length <= 201);
 });
