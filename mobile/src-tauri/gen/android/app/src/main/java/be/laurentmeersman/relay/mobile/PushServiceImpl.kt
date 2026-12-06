@@ -117,9 +117,10 @@ class PushServiceImpl : PushService() {
             return builder.setAuthenticationRequired(unlock).build()
         }
 
-        /** The buttons for the card a push names: Deny and Allow; for a question its options, else a Reply (3 at most). */
+        /** The buttons for the card a push names: Deny and Allow; for a question its options, else a Reply (3 at most).
+         *  A finished turn (no card) has a Reply that sends a new message: in the car, the spoken answer. */
         fun actions(context: Context, key: String, kind: String, card: String, options: List<String>): List<NotificationCompat.Action> = when {
-            card.isEmpty() -> emptyList()
+            card.isEmpty() -> listOf(button(context, key, "", "Reply", "message", reply = true))
             kind == "tool" -> listOf(
                 button(context, key, card, "Deny", "deny"),
                 button(context, key, card, "Allow", "allow", unlock = true),

@@ -1,7 +1,7 @@
 package be.laurentmeersman.relay.mobile
 
 // The buttons of a notification (PushServiceImpl): Deny, Allow, an option, or Reply answer the card without opening the
-// app. The answer is made in Rust (mobile/src-tauri/src/headless.rs): this opens the sealed secrets with the Keystore and
+// app; Reply under a finished turn sends a new message to the conversation (the car's spoken answer). The answer is made in Rust (mobile/src-tauri/src/headless.rs): this opens the sealed secrets with the Keystore and
 // calls it, the same mTLS connection and answer line as the app's own `answer`, with no webview. The notification then
 // says what happened.
 import android.app.NotificationManager
@@ -53,9 +53,11 @@ class AnswerReceiver : BroadcastReceiver() {
                 val done = Answer.of(context, key, card, action, text)
                 val manager = NotificationManagerCompat.from(context)
                 when {
+                    // a message to a conversation that no longer runs: the app starts it again, a notification never does
+                    done == "gone" && action == "message" -> PushServiceImpl.post(context, key, "Not sent: open Relay to continue this conversation")
                     // answered elsewhere or ended: nothing left to answer
                     done == "gone" -> manager.cancel(key, 0)
-                    done == "ok" -> PushServiceImpl.post(context, key, when (action) { "allow" -> "Allowed"; "deny" -> "Denied"; else -> "Answered" }, autoCancel = true)
+                    done == "ok" -> PushServiceImpl.post(context, key, when (action) { "allow" -> "Allowed"; "deny" -> "Denied"; "message" -> "Sent"; else -> "Answered" }, autoCancel = true)
                     else -> PushServiceImpl.post(context, key, "Could not answer: " + done.removePrefix("error: "))
                 }
             } finally {
