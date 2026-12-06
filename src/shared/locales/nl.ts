@@ -2963,7 +2963,6 @@ export default {
   "phone.today.nextNow": "Volgende vergadering · nu",
   "phone.today.prep": "Voorbereiden met Claude",
   "phone.today.record": "Opnemen",
-  "phone.today.recordSoon": "binnenkort",
   "phone.today.recording": "Opname loopt op de Mac",
   "phone.today.wrap": "Afronden",
   "phone.today.reminders": "Herinneringen",

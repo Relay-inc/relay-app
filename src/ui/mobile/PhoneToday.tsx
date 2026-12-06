@@ -1,6 +1,7 @@
 import { clockTime } from "../../shared/format";
 import type { PhoneMeeting } from "../../domain/mobile/today";
 import { setTab } from "../../application/mobile/phone";
+import { startRecording } from "../../application/mobile/record";
 import {
   ageNow,
   command,
@@ -170,13 +171,10 @@ function MeetingCard({ m, next, online }: { m: PhoneMeeting; next: boolean; onli
               {t("phone.today.prep")}
             </button>
             <button
-              className="flex h-11 flex-1 flex-col items-center justify-center rounded-xl bg-well font-semibold opacity-60"
-              disabled
+              className="h-11 flex-1 rounded-xl bg-well font-semibold"
+              onClick={() => void startRecording({ id: m.id, title: m.title, start: m.start, end: m.end })}
             >
-              <span className="leading-tight">{t("phone.today.record")}</span>
-              <span className="text-[11px] leading-tight font-normal text-secondary">
-                {t("phone.today.recordSoon")}
-              </span>
+              {t("phone.today.record")}
             </button>
           </div>
           <Status id={prep} done={t("phone.today.started")} />

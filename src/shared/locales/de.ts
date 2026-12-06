@@ -2992,7 +2992,6 @@ export default {
   "phone.today.nextNow": "Nächster Termin · jetzt",
   "phone.today.prep": "Mit Claude vorbereiten",
   "phone.today.record": "Aufnehmen",
-  "phone.today.recordSoon": "demnächst",
   "phone.today.recording": "Aufnahme läuft auf dem Mac",
   "phone.today.wrap": "Abschließen",
   "phone.today.reminders": "Erinnerungen",

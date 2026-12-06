@@ -2947,7 +2947,6 @@ const en = {
   "phone.today.nextNow": "Next meeting · now",
   "phone.today.prep": "Prep with Claude",
   "phone.today.record": "Record",
-  "phone.today.recordSoon": "coming soon",
   "phone.today.recording": "Recording on the Mac",
   "phone.today.wrap": "Wrap up",
   "phone.today.reminders": "Reminders",
