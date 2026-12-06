@@ -24,12 +24,11 @@ class SealArgs {
     lateinit var data: String // base64
 }
 
-@TauriPlugin
-class SealedPlugin(private val activity: Activity) : Plugin(activity) {
-    private val alias = "relay-secrets"
+object Sealed {
+    private const val alias = "relay-secrets"
 
     // the Keystore's key, made the first time
-    private fun key(): SecretKey {
+    fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as SecretKey?)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -43,6 +42,16 @@ class SealedPlugin(private val activity: Activity) : Plugin(activity) {
         return gen.generateKey()
     }
 
+    /** Sealed data opened (the layout `seal` makes: nonce, then ciphertext and tag); throws when it was changed or sealed with another key. */
+    fun open(sealed: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed.copyOfRange(0, 12)))
+        return cipher.doFinal(sealed, 12, sealed.size - 12)
+    }
+}
+
+@TauriPlugin
+class SealedPlugin(private val activity: Activity) : Plugin(activity) {
     private fun reply(invoke: Invoke, bytes: ByteArray) {
         val ret = JSObject()
         ret.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
@@ -55,7 +64,7 @@ class SealedPlugin(private val activity: Activity) : Plugin(activity) {
         try {
             val args = invoke.parseArgs(SealArgs::class.java)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key())
+            cipher.init(Cipher.ENCRYPT_MODE, Sealed.key())
             reply(invoke, cipher.iv + cipher.doFinal(Base64.decode(args.data, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("seal: ${e.message}")
@@ -66,10 +75,7 @@ class SealedPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun open(invoke: Invoke) {
         try {
-            val sealed = Base64.decode(invoke.parseArgs(SealArgs::class.java).data, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed.copyOfRange(0, 12)))
-            reply(invoke, cipher.doFinal(sealed, 12, sealed.size - 12))
+            reply(invoke, Sealed.open(Base64.decode(invoke.parseArgs(SealArgs::class.java).data, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("open: ${e.message}")
         }

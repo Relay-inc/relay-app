@@ -1,0 +1,59 @@
+package be.laurentmeersman.relay.mobile
+
+// The buttons of a notification (PushServiceImpl): Deny, Allow, an option, or Reply answer the card without opening the
+// app. The answer is made in Rust (mobile/src-tauri/src/headless.rs): this opens the sealed secrets with the Keystore and
+// calls it, the same mTLS connection and answer line as the app's own `answer`, with no webview. The notification then
+// says what happened.
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import java.io.File
+
+object Answer {
+    init { System.loadLibrary("relay_mobile_lib") }
+
+    // JNI (headless.rs): "ok", "gone" (the card is not open any more) or "error: why"
+    external fun run(dataDir: String, secrets: String, key: String, card: String, action: String, text: String): String
+
+    fun of(context: Context, key: String, card: String, action: String, text: String): String = try {
+        val dir = context.dataDir
+        // the app's data folder, where Tauri keeps server.json and secrets.bin (app_data_dir)
+        val base = listOf(dir, File(dir, "files")).firstOrNull { File(it, "secrets.bin").exists() } ?: return "error: not paired"
+        run(base.path, String(Sealed.open(File(base, "secrets.bin").readBytes())), key, card, action, text)
+    } catch (e: Throwable) {
+        "error: ${e.message}"
+    }
+}
+
+class AnswerReceiver : BroadcastReceiver() {
+    companion object {
+        const val ANSWER = "be.laurentmeersman.relay.mobile.ANSWER"
+        const val REPLY = "reply"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val key = intent.getStringExtra("key") ?: return
+        val card = intent.getStringExtra("card") ?: return
+        val action = intent.getStringExtra("action") ?: return
+        // a typed reply, else the label of the option that was tapped
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString() ?: intent.getStringExtra("text") ?: ""
+        val pending = goAsync()
+        Thread {
+            try {
+                val done = Answer.of(context, key, card, action, text)
+                val manager = NotificationManagerCompat.from(context)
+                when {
+                    // answered elsewhere or ended: nothing left to answer
+                    done == "gone" -> manager.cancel(key, 0)
+                    done == "ok" -> PushServiceImpl.post(context, key, when (action) { "allow" -> "Allowed"; "deny" -> "Denied"; else -> "Answered" }, autoCancel = true)
+                    else -> PushServiceImpl.post(context, key, "Could not answer: " + done.removePrefix("error: "))
+                }
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+}

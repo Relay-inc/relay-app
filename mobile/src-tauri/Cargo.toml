@@ -24,3 +24,7 @@ tauri-plugin-opener = "2"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-barcode-scanner = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# the version Tauri already uses: the notification's answer (headless.rs) is called from Kotlin
+jni = "0.21"

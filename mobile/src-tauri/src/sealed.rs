@@ -41,13 +41,18 @@ pub struct Secrets { pub id: Identity, pub mirror: Option<String>, pub link: Opt
 
 fn file(dir: &Path) -> PathBuf { dir.join("secrets.bin") }
 
+/// The secrets from their opened bytes (also what a notification's answer gets from Kotlin, headless.rs).
+pub fn parse(plain: &[u8]) -> Result<Secrets, String> {
+    let v: Value = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+    let der = |k: &str| B64.decode(v[k].as_str().unwrap_or("")).map_err(|e| e.to_string());
+    Ok(Secrets { id: Identity { cert_der: der("cert")?, key_der: der("key")? }, mirror: v["mirror"].as_str().map(String::from), link: v["link"].as_str().map(String::from) })
+}
+
 /// The secrets, made the first time: a new identity, or the plain files of a build before sealing (sealed, then
 /// removed).
 pub fn load<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> Result<Secrets, String> {
     if let Ok(sealed) = fs::read(file(dir)) {
-        let v: Value = serde_json::from_slice(&run(app, "open", &sealed)?).map_err(|e| e.to_string())?;
-        let der = |k: &str| B64.decode(v[k].as_str().unwrap_or("")).map_err(|e| e.to_string());
-        return Ok(Secrets { id: Identity { cert_der: der("cert")?, key_der: der("key")? }, mirror: v["mirror"].as_str().map(String::from), link: v["link"].as_str().map(String::from) });
+        return parse(&run(app, "open", &sealed)?);
     }
     let (crt, key) = (dir.join("phone.crt.der"), dir.join("phone.key.der"));
     let id = match (fs::read(&crt), fs::read(&key)) {
