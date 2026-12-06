@@ -17,6 +17,8 @@ export const phoneMachine = () => invoke<PhoneMachine>("machine");
 export const phoneSetHosts = (hosts: string[]) => invoke("set_hosts", { hosts });
 /** The laptop's conversations running on the machine. */
 export const phoneConversations = () => invoke<PhoneConversation[]>("conversations");
+/** Close a conversation as the laptop does (stopped, session kept): one shared from the Mac is closed there too. */
+export const phoneClose = (project: string) => invoke("close", { project });
 /** Scan a QR code with the camera: its text (the pairing line the laptop shows). Rejects when cancelled or refused. */
 export async function scanCode() {
   // the camera is asked for the first time it is needed; refused, it is "camera" (the page says what to do)

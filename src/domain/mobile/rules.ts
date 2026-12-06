@@ -16,9 +16,10 @@ export const matches = (title: string, query: string) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return words.every(word => title.toLowerCase().includes(word));
 };
-/** The list's sections: what needs the user, what runs, the rest. A search keeps the rows whose title matches. */
-export function sectionsOf(rows: Row[], query: string) {
-  const shown = rows.filter(row => matches(row.title, query));
+/** The list's sections: what needs the user, what runs, the rest. A search keeps the rows whose title matches; one
+ *  `closed` from the list is gone at once (its card too), before the machine stops listing it. */
+export function sectionsOf(rows: Row[], query: string, closed: string[] = []) {
+  const shown = rows.filter(row => matches(row.title, query) && !closed.includes(row.key));
   return {
     needs: shown.filter(row => row.waits),
     running: shown.filter(row => row.busy && !row.waits),

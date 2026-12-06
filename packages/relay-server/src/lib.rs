@@ -99,7 +99,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -336,7 +336,7 @@ impl Server {
         let pending = self.data.join("pending").join(ns);
         // a phone's request for a conversation its laptop shares from its own Mac: the laptop answers it, and checks
         // the phone's signature itself (relay_remote::share); this server only passes the bytes
-        if parent.is_some() && ["attach", "kill", "history"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
+        if parent.is_some() && ["attach", "kill", "close", "history"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
             self.revoked_closes(&fp, &w);
             return self.share_forward(ns, &req, r, w);
         }

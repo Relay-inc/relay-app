@@ -1028,6 +1028,8 @@ export const onRemindersChanged = (handler: () => void) => listen("reminders-cha
 /** A conversation this Mac's phone started on a work machine, now this Mac's too (its first thing said, when known). */
 export const onRemoteChat = (handler: (chat: { key: string; title: string | null; provider: string }) => void) =>
   listen<{ key: string; title: string | null; provider: string }>("remote-chat", e => handler(e.payload));
+/** The phone closed a conversation this Mac shared with it (share.rs stopped and unshared it already). */
+export const onPhoneClose = (handler: (key: string) => void) => listen<string>("phone-close", e => handler(e.payload));
 /** The relay:// links that launched the app: they arrive before anything listens. */
 export const launchLinks = async () => (await getCurrent()) ?? [];
 /** Every relay:// link opened while the app runs. */

@@ -48,7 +48,7 @@ import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
 import { pollAgents } from "./polls";
-import { isPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
+import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
 import { captureOnClose } from "../today/capture";
 
@@ -624,6 +624,12 @@ export function sharePhone(key: string, on: boolean) {
   const conversation = cs().chats[key];
   return setPhoneShare(key, on, displayTitle(conversation?.title || ""), !!conversation?.fromMail);
 }
+/** The phone closed a conversation shared with it: closed here too, as this Mac's own close (stopped, session kept, its
+ *  undo bar). The backend no longer shares it, so the composer's mark goes. */
+export async function closedFromPhone(key: string) {
+  await loadPhoneShared();
+  await closeChat(key);
+}
 /** The sidebar's and the bar's one tap for `/share-phone` and `/unshare-phone`; the answer is a toast. */
 export async function togglePhoneShare(key: string) {
   toast(await sharePhone(key, !isPhoneShared(key)));
@@ -758,6 +764,27 @@ export async function reopen(key: string) {
   }
   hideToast();
   await select(key);
+}
+/** The archive's Delete: a closed conversation leaves Relay for good, with Undo. Its session and transcript stay on
+ *  disk, so the agent's own history (and `claude --resume`) still has it. */
+export function deleteChat(key: string) {
+  const conversation = cs().chats[key];
+  if (!conversation?.closed) return; // only from the archive: an open one is closed first
+  const messages = cs().messages[key];
+  const title = label(key);
+  set(draft => {
+    delete draft.chats[key];
+    delete draft.messages[key];
+  });
+  saveChats();
+  toast(t("toast.deleted", { title }), () => {
+    set(draft => {
+      draft.chats[key] = conversation;
+      if (messages) draft.messages[key] = messages;
+    });
+    saveChats();
+    hideToast();
+  });
 }
 /** Cmd-Shift-T: the conversation closed last comes back, like a browser tab. */
 export async function reopenLast() {

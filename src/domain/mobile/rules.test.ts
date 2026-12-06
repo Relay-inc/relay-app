@@ -24,6 +24,14 @@ const rows: Row[] = [
   { key: "d", title: "Waiting and running", waits: true, busy: true },
 ];
 
+test("a conversation closed from the list leaves every section, also with a card open", () => {
+  const s = sectionsOf(rows, "", ["a", "b"]);
+  assert.deepEqual(
+    [...s.needs, ...s.running, ...s.earlier].map(r => r.key),
+    ["d", "c"],
+  );
+});
+
 test("the list has what needs you, what runs and the rest; a card wins over a running turn", () => {
   const s = sectionsOf(rows, "");
   assert.deepEqual(

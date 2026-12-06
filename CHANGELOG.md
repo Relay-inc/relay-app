@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Close a conversation from the phone**: a long press on a conversation in the phone's list offers Close. It leaves the list with an Undo bar for a few seconds, then stops (its session and transcript stay). One shared from your Mac closes on the Mac too, with the Mac’s own undo, and is no longer shared. (#643)
+- **Archive of closed conversations**: right-click a project or General › All closed conversations… opens every conversation you closed, newest first, with a search. Reopen puts one back in the sidebar; Delete takes it out of Relay for good (with Undo), its transcript stays on disk. Before, only the last 8 per project could be reopened. (#641)
+
 ### Fixed
 
 - **Phone notifications while the laptop has the conversation open**: a question or a finished turn pushed to no device as long as any device followed the conversation, so a laptop left open silenced a locked phone. Now only the device that follows it goes without.
