@@ -22,6 +22,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - **The phone's machine sheet: addresses, pair again, notifications**: the phone can reach its machine on several addresses (the pairing line from Add phone now carries all of them), shows each labelled with the one in use, and lets you add or remove one without pairing again. Pair again (scan or paste) works while paired, and Turn on notifications opens the ntfy app on this phone's topic.
+- **A card answered on the phone closes on the laptop**: a permission or question answered on the phone (or cancelled) stayed on the Mac, and touching it there failed. The conversation's next line now closes the card, as it does on the server.
 
 ## [0.0.80] - 2026-12-06
 

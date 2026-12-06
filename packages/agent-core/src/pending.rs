@@ -110,6 +110,13 @@ pub fn take(dir: &Path, id: &str) -> Option<Value> {
     Some(d)
 }
 
+/// Remove a request and its answer without a decision: it was settled elsewhere.
+pub fn discard(dir: &Path, id: &str) {
+    if !valid_id(id) { return; }
+    fs::remove_file(req_path(dir, id)).ok();
+    fs::remove_file(ans_path(dir, id)).ok();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
