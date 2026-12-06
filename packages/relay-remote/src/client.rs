@@ -296,6 +296,15 @@ impl Client {
         let v = self.call(json!({"op": "pending"}))?;
         Ok((v["pending"].as_array().cloned().unwrap_or_default(), serde_json::from_value(v["busy"].clone()).unwrap_or_default()))
     }
+    /// The laptop's Today for its phone: the Mac publishes `snapshot` with the `results` of commands it ran, and gets the
+    /// commands the phone queued since.
+    pub fn today_put(&self, snapshot: &Value, results: &[Value]) -> Result<Vec<Value>, String> {
+        Ok(self.call(json!({"op": "today_put", "snapshot": snapshot, "results": results}))?["cmds"].as_array().cloned().unwrap_or_default())
+    }
+    /// The phone's read of it: {snapshot, age (seconds, null before the Mac published), results, queued}.
+    pub fn today_get(&self) -> Result<Value, String> { self.call(json!({"op": "today_get"})) }
+    /// The phone's command for the Mac: {id, kind, ...}.
+    pub fn today_cmd(&self, cmd: &Value) -> Result<(), String> { self.call(json!({"op": "today_cmd", "cmd": cmd})).map(|_| ()) }
     /// This device's UnifiedPush endpoint for the server's notifications (an empty url removes it).
     /// `keys`: the device's Web Push public key and auth secret (base64url), so the server seals what it pushes.
     pub fn push_put(&self, url: &str, keys: Option<(&str, &str)>) -> Result<(), String> {

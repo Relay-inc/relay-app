@@ -159,7 +159,8 @@ export function ticketBoard(meeting: Meeting) {
 }
 
 // one step to where it goes: a reminder, or a card on the project's board; plain text goes nowhere. What became of it.
-async function route(meeting: Meeting, step: StepState) {
+// (the phone's wrap-up runs it for the steps it picks, application/today/phone.ts)
+export async function route(meeting: Meeting, step: Pick<StepState, "route" | "text" | "due">) {
   if (step.route === "reminder") {
     await addReminder(step.text, step.due, meetingProjectOf(meeting), null);
     toast(t("meet.wrap.reminderMade", { text: step.text }));

@@ -255,6 +255,38 @@ fn a_phone_puts_a_shared_file_in_the_vault() {
     assert!(phone.attach_put("big.bin", &vec![0; (20 << 20) + 1]).is_err());
 }
 
+/// The laptop's Today for its phone: the Mac publishes and takes the commands queued meanwhile, the phone reads the
+/// snapshot (with its age and the results) and queues commands; the phone cannot publish, and a command is checked.
+#[test]
+fn a_phone_reads_the_macs_today_and_queues_commands() {
+    let s = start("today");
+    let laptop = paired(&s, "laptop");
+    let phone = linked(&laptop, "phone");
+    let none = phone.today_get().unwrap();
+    assert!(none["snapshot"].is_null() && none["age"].is_null());
+
+    let cmd = serde_json::json!({"id": "a1", "kind": "done", "reminder": "r1"});
+    phone.today_cmd(&cmd).unwrap();
+    assert_eq!(phone.today_get().unwrap()["queued"], serde_json::json!(["a1"]));
+    assert!(phone.today_cmd(&serde_json::json!({"kind": "done"})).is_err());
+    assert!(phone.today_cmd(&serde_json::json!({"id": "big", "kind": "x", "text": "x".repeat(20_000)})).unwrap_err().contains("too big"));
+    assert!(phone.today_put(&serde_json::json!({}), &[]).unwrap_err().contains("not allowed from a linked device"));
+
+    // the Mac's publish answers with the waiting commands, once
+    let snap = serde_json::json!({"days": [], "reminders": [{"id": "r1"}]});
+    assert_eq!(laptop.today_put(&snap, &[]).unwrap(), vec![cmd]);
+    assert!(laptop.today_put(&snap, &[serde_json::json!({"id": "a1", "ok": true, "text": "done"})]).unwrap().is_empty());
+    let got = phone.today_get().unwrap();
+    assert_eq!(got["snapshot"], snap);
+    assert!(got["age"].as_u64().unwrap() < 5);
+    assert_eq!(got["results"][0]["id"], "a1");
+    assert!(got["queued"].as_array().unwrap().is_empty());
+
+    // a queue that nobody empties is bounded
+    for n in 0..20 { phone.today_cmd(&serde_json::json!({"id": format!("c{n}"), "kind": "done"})).unwrap(); }
+    assert!(phone.today_cmd(&serde_json::json!({"id": "c21", "kind": "done"})).unwrap_err().contains("too many"));
+}
+
 /// One HTTP request off a connection: its head and its body.
 fn read_http(c: &mut std::net::TcpStream) -> (String, String) {
     use std::io::Read;

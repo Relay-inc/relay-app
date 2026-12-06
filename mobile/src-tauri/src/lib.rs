@@ -272,6 +272,14 @@ fn history_sid(app: AppHandle, sid: String, from: Option<u64>) -> Result<Value, 
     Ok(json!({"items": items, "next": next}))
 }
 
+/// The Mac's Today as the server holds it: {snapshot, age, results, queued} (relay-server's today_get).
+#[tauri::command(async)]
+fn today(app: AppHandle) -> Result<Value, String> { server(&app)?.today_get() }
+
+/// A command for the Mac's Today (check off a reminder, prep, wrap-up ...), queued on the server until the Mac takes it.
+#[tauri::command(async)]
+fn today_command(app: AppHandle, cmd: Value) -> Result<(), String> { server(&app)?.today_cmd(&cmd) }
+
 /// A file another app shared (share.rs), put in the mirrored vault on the server: the path the agent reads it at. At
 /// most 20 MB, the server's own limit.
 #[tauri::command(async)]
@@ -378,7 +386,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, share::share_targets, share_upload, capture_upload])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, share::share_targets, share_upload, capture_upload, today, today_command])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

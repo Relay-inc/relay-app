@@ -691,6 +691,12 @@ export const mailForget = (emails: string[]) => invoke<void>("mail_forget", { em
 export const calendarConnect = (email: string, url: string) => invoke<number>("calendar_connect", { email, url });
 /** The meetings of every switched-on calendar from an hour ago to 12 hours ahead. */
 export const calendarMeetings = () => invoke<Meetings>("calendar_meetings");
+/** The meetings of `days` days from `from` (YYYY-MM-DD): Today's days on the phone. */
+export const calendarDays = (from: string, days: number) => invoke<Meetings>("calendar_days", { from, days });
+/** The Today snapshot to the machines this Mac has a phone on, with the results of commands run; the phone's queued
+ *  commands come back; without a snapshot only whether there is a phone (null: none). */
+export const todaySync = (snapshot: unknown, results: unknown[]) =>
+  invoke<unknown[] | null>("today_sync", { snapshot, results });
 
 // ---------- board integrations (the token never reaches the webview)
 /** `workspace`: for Notion, the workspace whose token the call carries (its id or name; the first one when left out). */

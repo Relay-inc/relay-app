@@ -8,6 +8,7 @@ import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { NewSheet, SettingsSheet } from "./PhoneSheets";
+import { NextMeetingCard } from "./PhoneToday";
 import { ConversationRow, NowBody } from "./PhoneNow";
 import { WorkBody } from "./PhoneWork";
 import { glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
@@ -127,6 +128,7 @@ export function List() {
             </button>
           </section>
         ) : null}
+        {tab === "now" ? <NextMeetingCard /> : null}
         {tab === "now" ? (
           <NowBody cards={view.cards} working={view.working} quiet={nothing} onHold={setHeld} />
         ) : tab === "work" ? (

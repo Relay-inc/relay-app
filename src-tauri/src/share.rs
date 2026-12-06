@@ -102,6 +102,24 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// The Today snapshot of this Mac (built by the window from its own stores) to each machine it has a phone on, with what
+/// it did with the phone's commands since; the answer is the commands the phones queued there. Without a snapshot it
+/// only says whether there is a phone to publish for (null: none), so the window builds nothing for nobody. A machine
+/// that does not answer is skipped: the phone says "Mac offline" itself once the snapshot there is old.
+#[tauri::command(async)]
+pub fn today_sync(app: AppHandle, snapshot: Option<Value>, results: Vec<Value>) -> Option<Vec<Value>> {
+    let st = app.state::<App>();
+    let ids: Vec<String> = with(&app, |f| f.phones.iter().filter(|(_, p)| !p.is_empty()).map(|(id, _)| id.clone()).collect());
+    if ids.is_empty() { return None; }
+    let mut cmds: Vec<Value> = vec![];
+    let Some(snapshot) = snapshot else { return Some(cmds) };
+    for id in ids {
+        let Some(m) = machines::Machines::find(&st.settings.lock().unwrap(), &id) else { continue };
+        if let Ok(got) = st.machines.client(&m).today_put(&snapshot, &results) { cmds.extend(got); }
+    }
+    Some(cmds)
+}
+
 /// What is offered: [{key, title, provider}], each reachable one.
 fn offered(app: &AppHandle) -> Value {
     let st = app.state::<App>();
