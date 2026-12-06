@@ -248,12 +248,12 @@ pub fn info(data: &Path, path: &str) -> Info {
 
 // ---------- serving
 
-/// `attached`: per conversation, how many devices follow it now (no notification then); `watching`: the conversations
+/// `attached`: per conversation, the devices (fingerprints) that follow it now, once per connection: no push to those; `watching`: the conversations
 /// the server follows itself; `sids`: the Claude session of each, for a device that joins after it started (a phone).
 /// `shares`: per laptop (ns), the conversations it shares with its phone from its own Mac and the connection it waits
 /// on; `opens`: a phone's request waiting for that laptop's connection, by token (see share_forward).
 pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults,
-    attached: Mutex<HashMap<String, usize>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
+    attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>> }
 
@@ -420,14 +420,14 @@ impl Server {
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
             "history" => reply(&mut w, Ok(self.history(&req))),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
-            "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"])); self.launch(ns, &req, None, r, w) }
+            "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
             "push_put" => reply(&mut w, push::put(&self.data, ns, &fp, s("url")).map(|_| json!({}))),
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
-            "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"])); self.start(ns, &req, r, w) }
-            "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"])); attach(&key(&req["key"]), r, w) }
+            "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &req, r, w) }
+            "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
             "share" => self.share(ns, &req, r, w),
             // shared vaults (vaults.rs): only ciphertext passes here, by member
             "vault_create" => reply(&mut w, self.vaults.create(&fp, &my_name, s("name"))),
@@ -635,9 +635,9 @@ impl Server {
     }
 
     /// A device follows a conversation while this lives.
-    fn attach_guard(&self, key: &str) -> Attached<'_> {
-        *self.attached.lock().unwrap().entry(key.into()).or_default() += 1;
-        Attached { s: self, key: key.into() }
+    fn attach_guard(&self, key: &str, fp: &str) -> Attached<'_> {
+        self.attached.lock().unwrap().entry(key.into()).or_default().push(fp.into());
+        Attached { s: self, key: key.into(), fp: fp.into() }
     }
     /// Follow every running conversation (watch), also the ones from before this process.
     fn watch_all(self: &Arc<Self>) {
@@ -669,13 +669,16 @@ impl Server {
             }
             let what = if ev["type"] == "control_request" && ev["request"]["subtype"] == "can_use_tool" { "Claude is waiting for your answer" }
                 else if ev["type"] == "result" { "Claude finished" } else { continue };
-            if self.attached.lock().unwrap().get(key).copied().unwrap_or(0) > 0 { continue; }
+            // a device that follows the conversation sees it already: no push to it, the others still get theirs (a laptop
+            // that follows it does not silence a locked phone)
+            let following = self.attached.lock().unwrap().get(key).cloned().unwrap_or_default();
             let url = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|p| p["notify"].as_str().map(String::from));
             // tapped on the phone: relay://conversation/<key>, the key without the device's namespace (no content)
             let click = format!("relay://conversation/{}", percent(key.split_once(':').map_or(key, |x| x.1)));
             let text = format!("{what} on {}", self.info.host);
-            push::notify(&self.data, ns, &text, key.split_once(':').map_or(key, |x| x.1));
-            if let Some(url) = url.filter(|u| push::valid(u)) { notify(&url, &text, &click); }
+            push::notify(&self.data, ns, &text, key.split_once(':').map_or(key, |x| x.1), &following);
+            // the laptop's ntfy topic is no one device's: only while no device follows
+            if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
         self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
@@ -798,11 +801,14 @@ fn transcript_title(path: &Path) -> Option<String> {
     BufReader::new(f).lines().map_while(Result::ok).take(2000).filter_map(|l| serde_json::from_str::<Value>(&l).ok()).find_map(|ev| title_of(&ev))
 }
 
-struct Attached<'a> { s: &'a Server, key: String }
+struct Attached<'a> { s: &'a Server, key: String, fp: String }
 impl Drop for Attached<'_> {
     fn drop(&mut self) {
         let mut a = self.s.attached.lock().unwrap();
-        if let Some(n) = a.get_mut(&self.key) { *n -= 1; if *n == 0 { a.remove(&self.key); } }
+        if let Some(fps) = a.get_mut(&self.key) {
+            if let Some(i) = fps.iter().position(|f| *f == self.fp) { fps.swap_remove(i); }
+            if fps.is_empty() { a.remove(&self.key); }
+        }
     }
 }
 
