@@ -118,53 +118,56 @@ function QuestionCard({ request }: { request: Pending }) {
           {t("card.skip")}
         </button>
       </div>
-      <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
-      {err ? <p className="phone-error">{err}</p> : null}
-      <div
-        role={question.multiSelect ? "group" : "radiogroup"}
-        aria-label={question.question}
-        className="flex min-h-24 flex-col gap-2 overflow-y-auto"
-      >
-        {(question.options ?? []).map(option => (
-          <label key={option.label} className={row(chosen.includes(option.label))}>
+      {/* a long question scrolls with its options, so they and Submit stay on the card */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
+        {err ? <p className="phone-error">{err}</p> : null}
+        <div
+          role={question.multiSelect ? "group" : "radiogroup"}
+          aria-label={question.question}
+          className="flex flex-col gap-2"
+        >
+          {(question.options ?? []).map(option => (
+            <label key={option.label} className={row(chosen.includes(option.label))}>
+              <input
+                type={kind}
+                name={`q${at}`}
+                className="size-5 flex-none accent-accent"
+                checked={chosen.includes(option.label)}
+                disabled={busy}
+                onChange={() => toggle(option.label)}
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-base font-medium">{option.label}</span>
+                {option.description ? <span className="text-xs text-secondary">{option.description}</span> : null}
+              </span>
+            </label>
+          ))}
+          <label className={row(typing)}>
             <input
               type={kind}
               name={`q${at}`}
               className="size-5 flex-none accent-accent"
-              checked={chosen.includes(option.label)}
+              checked={typing}
               disabled={busy}
-              onChange={() => toggle(option.label)}
+              onChange={() => toggle(OTHER)}
             />
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-base font-medium">{option.label}</span>
-              {option.description ? <span className="text-xs text-secondary">{option.description}</span> : null}
-            </span>
+            {typing ? (
+              <input
+                autoFocus
+                className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-tertiary"
+                placeholder={t("card.other")}
+                value={other[at] ?? ""}
+                onChange={e => setOther({ ...other, [at]: e.target.value })}
+              />
+            ) : (
+              <span className="text-base font-medium">{t("card.other")}</span>
+            )}
           </label>
-        ))}
-        <label className={row(typing)}>
-          <input
-            type={kind}
-            name={`q${at}`}
-            className="size-5 flex-none accent-accent"
-            checked={typing}
-            disabled={busy}
-            onChange={() => toggle(OTHER)}
-          />
-          {typing ? (
-            <input
-              autoFocus
-              className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-tertiary"
-              placeholder={t("card.other")}
-              value={other[at] ?? ""}
-              onChange={e => setOther({ ...other, [at]: e.target.value })}
-            />
-          ) : (
-            <span className="text-base font-medium">{t("card.other")}</span>
-          )}
-        </label>
+        </div>
       </div>
       <button
-        className="h-12 rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40"
+        className="h-12 flex-none rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40"
         disabled={busy || !ready}
         onClick={() => (last ? decide("submit") : setAt(at + 1))}
       >

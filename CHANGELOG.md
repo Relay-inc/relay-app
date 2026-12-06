@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long question on the phone**: a question whose text was longer than the card ran out of it, under the composer, and its options and Submit could not be reached. The question now scrolls with its options, the card keeps Skip and Submit in view.
+
 ## [0.0.82] - 2026-12-06
 
 ### Added
