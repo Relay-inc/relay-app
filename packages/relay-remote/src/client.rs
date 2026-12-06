@@ -289,6 +289,8 @@ impl Client {
         let v = self.call(json!({"op": "pending"}))?;
         Ok((v["pending"].as_array().cloned().unwrap_or_default(), serde_json::from_value(v["busy"].clone()).unwrap_or_default()))
     }
+    /// This device's UnifiedPush endpoint for the server's notifications (an empty url removes it).
+    pub fn push_put(&self, url: &str) -> Result<(), String> { self.call(json!({"op": "push_put", "url": url})).map(|_| ()) }
     pub fn answer(&self, id: &str, decision: &Value) -> Result<(), String> { self.call(json!({"op": "answer", "id": id, "decision": decision})).map(|_| ()) }
     /// A Claude session's messages there, from byte offset `from`: (items, next offset).
     pub fn history(&self, sid: &str, from: u64, cwd: &str) -> Result<(Value, u64), String> {

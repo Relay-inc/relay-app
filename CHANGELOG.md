@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Phone notifications through UnifiedPush**: Relay on the phone registers with ntfy as a UnifiedPush distributor (Machine and settings › Notifications › Turn on notifications) and tells relay-server its endpoint, which then pushes "Claude is waiting" and "Claude finished" to the phone itself: Relay's own notification, a tap opens the conversation. Without ntfy installed the topic link stays as before.
 - **The phone's machine sheet: addresses, pair again, notifications**: the phone can reach its machine on several addresses (the pairing line from Add phone now carries all of them), shows each labelled with the one in use, and lets you add or remove one without pairing again. Pair again (scan or paste) works while paired, and Turn on notifications opens the ntfy app on this phone's topic.
 
 ## [0.0.80] - 2026-12-06

@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+mod push;
 mod sealed;
 
 /// A conversation this phone follows: what goes to its agent's stdin, and its pid there (for stop).
@@ -312,6 +313,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(App::default())
         .plugin(sealed::init())
+        .plugin(push::init())
         // relay://conversation/<key>: a notification tapped opens its conversation (src/application/mobile)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -322,7 +324,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, pending, answer, history, history_sid])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

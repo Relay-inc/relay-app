@@ -1,4 +1,4 @@
-import type { PhoneConversation, PhoneMachine, PhoneServer } from "../../domain/mobile/types";
+import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../../domain/mobile/types";
 import { isLang, setLanguage } from "../../shared/i18n";
 import * as backend from "../../infrastructure/backend";
 import {
@@ -10,6 +10,9 @@ import {
   phoneSetHosts,
   phoneOpen,
   phonePair,
+  phonePushEndpoint,
+  phonePushRegister,
+  phonePushSend,
   scanCode,
   takeBack,
 } from "../../infrastructure/mobile";
@@ -39,6 +42,7 @@ type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
   machine: PhoneMachine | null;
+  push: PhonePush | null;
   list: PhoneConversation[];
   named: Record<string, string>;
   error: string;
@@ -52,6 +56,7 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   paired: null,
   server: null,
   machine: null,
+  push: null,
   list: [],
   named: {},
   error: "",
@@ -116,6 +121,7 @@ export async function refresh() {
     set(draft => {
       Object.assign(draft, { list, error: "", unreachable: "", seen: Math.floor(Date.now() / 1000) });
     });
+    syncPush().catch(() => {});
   } catch (error) {
     const why = text(error);
     set(draft => {
@@ -154,6 +160,36 @@ export const removeAddress = (host: string) =>
  *  is not there. */
 export const openNotifications = (topic: string) => backend.openUrl(topic.replace(/^https:/, "ntfy:"));
 
+// the endpoint the machine was last told: it can change at any time (also while the app was closed), so each refresh
+// compares it with what the distributor has and tells the machine when it differs (at start: always, when there is one)
+let told: string | null = null;
+async function syncPush() {
+  const endpoint = await phonePushEndpoint();
+  const url = endpoint ?? "";
+  if (url !== (told ?? "")) {
+    await phonePushSend(url);
+    told = url;
+  }
+  set(draft => {
+    if (draft.push) draft.push.endpoint = endpoint;
+    else if (endpoint) draft.push = { distributor: true, endpoint };
+  });
+  return endpoint;
+}
+
+/** Turn on notifications through UnifiedPush: register with the distributor (ntfy) and wait a few seconds for the
+ *  endpoint it gives, which goes to the machine. Without a distributor `push.distributor` is false. */
+export async function enableNotifications() {
+  const push = await phonePushRegister();
+  set(draft => {
+    draft.push = push;
+  });
+  for (let n = 0; push.distributor && n < 10; n++) {
+    if (await syncPush()) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
 /** Pair with the line from the laptop. True when it worked. */
 export async function pair(line: string) {
   set(draft => {
@@ -161,6 +197,8 @@ export async function pair(line: string) {
   });
   try {
     await phonePair(line.trim(), "phone");
+    // a new server knows no endpoint of this phone yet
+    told = null;
     await refresh();
     return true;
   } catch (error) {

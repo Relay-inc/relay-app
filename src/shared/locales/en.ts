@@ -2837,7 +2837,12 @@ const en = {
   "phone.copied": "Copied",
   "phone.ntfyMissing": "Could not open ntfy. Install the ntfy app from the Play Store, or copy the topic into it.",
   "phone.notifyHelp":
-    "Install ntfy from the Play Store first. Notifications only say that Claude waits or finished, nothing of the conversation.",
+    "Notifications only say that Claude waits or finished, nothing of the conversation. Without UnifiedPush, subscribe to the topic below in ntfy.",
+  "phone.push": "UnifiedPush",
+  "phone.pushOn": "On",
+  "phone.pushFailed": "Could not turn on notifications.",
+  "phone.pushNoDistributor": "Install ntfy from the Play Store, then try again.",
+  "phone.ntfyOpen": "Open in ntfy",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Open",
   "phone.vaultStateLocked": "Locked",

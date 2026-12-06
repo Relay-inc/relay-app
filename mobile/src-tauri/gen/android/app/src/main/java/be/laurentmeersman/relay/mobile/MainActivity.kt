@@ -9,11 +9,17 @@ import androidx.activity.enableEdgeToEdge
 // the relay-server is on the LAN, so without it every connection times out. Asked at start, it is all the app does.
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
+private const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED)
-      requestPermissions(arrayOf(LOCAL_NETWORK), 1)
+    // Android 13+: notifications from relay-server (UnifiedPush) need a runtime permission too
+    val missing = listOfNotNull(
+      LOCAL_NETWORK.takeIf { Build.VERSION.SDK_INT >= 37 },
+      POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 },
+    ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
   }
 }
