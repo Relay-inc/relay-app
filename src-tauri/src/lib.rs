@@ -5,7 +5,7 @@
 // `relay-mail`; the other providers do not get mail.
 
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -2566,11 +2566,18 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
     // the app's own conversations by their key, so the UI can show their title
     let keys: HashMap<(String, String), String> = state.sids.lock().unwrap().iter().map(|(k, s)| ((s.provider.clone(), s.sid.clone()), k.clone())).collect();
     let vault = vault(&state);
+    // the work machines that answered the poller last: only Claude Code runs there (machines.rs)
+    let remote: Vec<_> = {
+        let (settings, seen) = (state.settings.lock().unwrap(), state.machines.seen.lock().unwrap());
+        machines::runners(&settings).filter(|m| m["id"].as_str().and_then(|id| seen.get(id)).is_some_and(|s| s.info.is_some() && s.error.is_none()))
+            .map(|m| state.machines.client(m)).collect()
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let since = usage::now_ms() - usage::KEEP_MS;
         let (mut all, mut touches) = (vec![], vec![]);
         let providers: Vec<Value> = bufs.iter().map(|(p, eb)| {
-            let recs = p.usage(&eb.env(), since);
+            let mut recs = p.usage(&eb.env(), since);
+            if p.id() == "claude" { recs = with_remote(recs, &remote, since); }
             let mut v = usage::aggregate(&recs, today, week);
             for s in v["sessions"].as_array_mut().into_iter().flatten() {
                 if let Some(k) = s["sid"].as_str().and_then(|sid| keys.get(&(p.id().to_string(), sid.to_string()))) { s["key"] = json!(k); }
@@ -2583,6 +2590,19 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
         let total = usage::aggregate(&all, today, week);
         json!({"providers": providers, "today": total["today"], "week": total["week"], "vault": usage::vault_activity(&touches, &vault, today, week)})
     }).await.map_err(|e| e.to_string())
+}
+
+/// This Mac's Claude records and the machines' of this device's conversations there. A conversation that moved has
+/// its transcript on both sides, the same message counts once. A machine that fails (or predates `usage`) adds none.
+fn with_remote(mut recs: Vec<usage::Record>, remote: &[relay_remote::client::Client], since: i64) -> Vec<usage::Record> {
+    let key = |r: &usage::Record| (r.session.clone(), r.at, r.input, r.output);
+    let mut seen: HashSet<_> = recs.iter().map(key).collect();
+    for c in remote {
+        let Ok(v) = c.call(json!({"op": "usage", "since": since})) else { continue };
+        let got: Vec<usage::Record> = serde_json::from_value(v["records"].clone()).unwrap_or_default();
+        recs.extend(got.into_iter().filter(|r| seen.insert(key(r))));
+    }
+    recs
 }
 
 /// The plan or rate limits of every switched-on provider that has them, each at most once a minute.

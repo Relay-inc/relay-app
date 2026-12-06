@@ -8,6 +8,7 @@ import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendOrStop, setTyped, unattach } from "../../application/conversations/actions";
 import { closeConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { ConversationView } from "../features/conversations/ConversationView";
 import { ImageThumbs } from "../components/ImageThumbs";
 import { Icon } from "../components/Icon";
@@ -106,6 +107,10 @@ export function Conversation({ id }: { id: string }) {
   const macAsleep = !!failure?.mac;
   const changes = changeSummary(editsOf(items));
   const minutes = card?.at ? minutesSince(card.at) : 0;
+  const voice = useVoiceStore(s => s.state);
+  const voiceProblem = useVoiceStore(s => s.problem);
+  // leaving the conversation stops the mic
+  useEffect(() => () => void cancelVoice(), [id]);
   // the field grows with what is typed, to six lines
   useEffect(() => {
     const el = field.current;
@@ -165,6 +170,15 @@ export function Conversation({ id }: { id: string }) {
       ) : null}
       <PhoneTasks id={id} />
       {card ? <DockedCard request={card} /> : null}
+      {voiceProblem ? (
+        <p className="phone-error mx-3 mb-2 flex-none">
+          {voiceProblem === "permission"
+            ? t("phone.voicePermission")
+            : voiceProblem === "unavailable"
+              ? t("phone.voiceUnavailable")
+              : t("phone.voiceError", { why: voiceProblem.error })}
+        </p>
+      ) : null}
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         <div className="flex gap-1.5">
           <PickPill kind="model" chat={id} disabled={busy || macAsleep} />
@@ -203,6 +217,15 @@ export function Conversation({ id }: { id: string }) {
               value={typed}
               onChange={e => setTyped(e.target.value)}
             />
+            <button
+              className={`grid size-11 flex-none place-items-center rounded-full ${voice === "off" ? "text-secondary" : "bg-late text-on-accent"}`}
+              aria-label={t(voice === "off" ? "phone.voice" : "phone.voiceStop")}
+              aria-pressed={voice !== "off"}
+              disabled={macAsleep || voice === "finishing"}
+              onClick={() => void (voice === "off" ? startVoice() : stopVoice())}
+            >
+              <Icon name="mic" className={`glyph size-5 stroke-2 ${voice === "listening" ? "animate-pulse" : ""}`} />
+            </button>
             {busy ? (
               <button
                 className="grid size-11 flex-none place-items-center rounded-full bg-label"
@@ -216,7 +239,10 @@ export function Conversation({ id }: { id: string }) {
                 className="grid size-11 flex-none place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
                 aria-label={t("phone.send")}
                 disabled={macAsleep || (!typed.trim() && !attached.length)}
-                onClick={sendOrStop}
+                onClick={() => {
+                  void cancelVoice();
+                  sendOrStop();
+                }}
               >
                 <Icon name="send" className="glyph size-5 stroke-2" />
               </button>

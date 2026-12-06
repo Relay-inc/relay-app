@@ -43,3 +43,11 @@ export const phonePushRegister = () => invoke<PhonePush>("push_register");
 export const phonePushEndpoint = () => invoke<string | null>("push_endpoint");
 /** Tell the machine where to push this phone's notifications ("" removes it). */
 export const phonePushSend = (url: string) => invoke("push_send", { url });
+/** Voice in the composer (Android's SpeechRecognizer): rejects "permission" (Android asks now) or "unavailable". */
+export const speechStart = () => invoke("speech_start");
+/** Stop, keeping what was heard; the last words come a moment later in `speechState`. */
+export const speechStop = () => invoke("speech_stop");
+/** Stop and drop what was heard. */
+export const speechCancel = () => invoke("speech_cancel");
+/** What was heard so far, whether it still listens, and the error that ended it ("" when none). */
+export const speechState = () => invoke<{ text: string; listening: boolean; error: string }>("speech_state");
