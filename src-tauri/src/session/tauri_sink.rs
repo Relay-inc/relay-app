@@ -45,6 +45,12 @@ impl Sink for TauriSink {
         }
         pending::write(&self.pending, &r).ok();
     }
+    // the webview polls the pending folder: a card whose file is gone disappears there
+    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool) {
+        for r in pending::list(&self.pending).into_iter().filter_map(|v| serde_json::from_value::<pending::Request>(v).ok()) {
+            if r.project == self.key && closes(&r) { pending::discard(&self.pending, &r.id); }
+        }
+    }
     fn committed(&self, repos: Vec<PathBuf>) {
         for repo in unlinked_repos(&self.app, &self.key, repos) { self.app.emit("repo-unlinked", json!({"key": self.key, "repo": repo})).ok(); }
     }

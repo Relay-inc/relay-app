@@ -43,6 +43,8 @@ pub(crate) trait Sink {
     fn session(&self, sid: &str);
     /// A permission card or question raised in the provider's own protocol.
     fn permission(&self, req: &pending::Request);
+    /// Closes this conversation's open cards that `closes` picks: another device answered them (see `closes`).
+    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool);
     /// Repos whose reflog changed around a tool call, and the git worktrees a tool call made.
     fn committed(&self, repos: Vec<PathBuf>);
     fn worktrees(&self, made: Vec<String>);
@@ -53,6 +55,22 @@ pub(crate) trait Sink {
 }
 
 enum Flow { Next, Exit }
+
+/// Whether a line of the conversation closes a card, as relay-server's `track_state` reads it: a cancel closes that
+/// request's card; a tool result closes the card of that tool call (a card without a call id: any `user` line); a
+/// `result` (the turn's end) closes them all. The blanket rules skip the frames replayed from while the app was closed,
+/// they may be older than a card still waiting.
+fn closes(card: &pending::Request, ev: &Value, replay: bool) -> bool {
+    match ev["type"].as_str() {
+        Some("control_cancel_request") => card.request_id.is_some() && card.request_id.as_deref() == ev["request_id"].as_str(),
+        Some("user") => match &card.tool_use_id {
+            Some(id) => ev["message"]["content"].as_array().into_iter().flatten().any(|c| c["type"] == "tool_result" && c["tool_use_id"] == id.as_str()),
+            None => !replay,
+        },
+        Some("result") => !replay,
+        _ => false,
+    }
+}
 
 pub(crate) struct Reader {
     parse: Parser,
@@ -95,6 +113,10 @@ impl Reader {
     fn frame(&mut self, sink: &dyn Sink, n: usize, f: &str) -> Flow {
         let line = match broker::frame(f) { broker::Frame::Out(l) => l, broker::Frame::Err(l) => { self.err.push(l); return Flow::Next; } broker::Frame::Exit => return Flow::Exit };
         let replay = n < self.backlog;
+        // a card answered elsewhere (the phone) goes away; the desktop's own answer arrives here too, nothing left to close
+        if let Ok(ev) = serde_json::from_str::<Value>(&line) {
+            if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| closes(c, &ev, replay)); }
+        }
         // the events of a provider's own message (a refusal) are not work the turn did
         let mut synthetic = false;
         for ev in (self.parse)(&line) {
@@ -170,5 +192,33 @@ impl Reader {
         (self.limited, self.hint, self.worked) = (false, None, false);
         // ponytail: a turn end replayed after a restart counts again, fine while reports are rare
         self.last.clear();
+    }
+}
+
+#[cfg(test)]
+mod closing {
+    use super::*;
+    fn card(tool: Option<&str>, request: Option<&str>) -> pending::Request {
+        let mut r = pending::Request::new("tool", "Bash", json!({}));
+        (r.tool_use_id, r.request_id) = (tool.map(Into::into), request.map(Into::into));
+        r
+    }
+    #[test]
+    fn a_line_closes_the_card_it_answers() {
+        let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}});
+        assert!(closes(&card(Some("t1"), None), &result, false));
+        assert!(closes(&card(Some("t1"), None), &result, true));
+        assert!(!closes(&card(Some("t2"), None), &result, false));
+        // no call id: any user line, but not a replayed one
+        assert!(closes(&card(None, None), &result, false));
+        assert!(!closes(&card(None, None), &result, true));
+        let cancel = json!({"type": "control_cancel_request", "request_id": "r1"});
+        assert!(closes(&card(None, Some("r1")), &cancel, true));
+        assert!(!closes(&card(None, Some("r2")), &cancel, false));
+        assert!(!closes(&card(None, None), &cancel, false));
+        let end = json!({"type": "result"});
+        assert!(closes(&card(Some("t1"), None), &end, false));
+        assert!(!closes(&card(Some("t1"), None), &end, true));
+        assert!(!closes(&card(None, None), &json!({"type": "assistant"}), false));
     }
 }
