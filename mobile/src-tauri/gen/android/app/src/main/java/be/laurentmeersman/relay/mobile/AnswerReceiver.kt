@@ -43,6 +43,8 @@ class AnswerReceiver : BroadcastReceiver() {
         val key = intent.getStringExtra("key") ?: return
         val card = intent.getStringExtra("card") ?: return
         val action = intent.getStringExtra("action") ?: return
+        // Mark as read (the car, or a wearable): the conversation's notification goes, nothing is answered
+        if (action == "read") { NotificationManagerCompat.from(context).cancel(key, 0); return }
         // a typed reply, else the label of the option that was tapped
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString() ?: intent.getStringExtra("text") ?: ""
         val pending = goAsync()
