@@ -2888,7 +2888,12 @@ export default {
   "phone.ntfyMissing":
     "Impossible d'ouvrir ntfy. Installez l'application ntfy depuis le Play Store, ou copiez-y le sujet.",
   "phone.notifyHelp":
-    "Installez d'abord ntfy depuis le Play Store. Les notifications disent seulement que Claude attend ou a terminé, rien de la conversation.",
+    "Les notifications disent seulement que Claude attend ou a terminé, rien de la conversation. Sans UnifiedPush, abonnez-vous dans ntfy au sujet ci-dessous.",
+  "phone.push": "UnifiedPush",
+  "phone.pushOn": "Activé",
+  "phone.pushFailed": "Impossible d'activer les notifications.",
+  "phone.pushNoDistributor": "Installez ntfy depuis le Play Store, puis réessayez.",
+  "phone.ntfyOpen": "Ouvrir dans ntfy",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Ouvert",
   "phone.vaultStateLocked": "Verrouillé",

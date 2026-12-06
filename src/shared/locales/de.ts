@@ -2881,7 +2881,12 @@ export default {
   "phone.ntfyMissing":
     "ntfy lässt sich nicht öffnen. Installiere die ntfy-App aus dem Play Store oder kopiere das Thema hinein.",
   "phone.notifyHelp":
-    "Installiere zuerst ntfy aus dem Play Store. Benachrichtigungen sagen nur, dass Claude wartet oder fertig ist, nichts aus dem Gespräch.",
+    "Benachrichtigungen sagen nur, dass Claude wartet oder fertig ist, nichts aus dem Gespräch. Ohne UnifiedPush abonniere in ntfy das Thema unten.",
+  "phone.push": "UnifiedPush",
+  "phone.pushOn": "An",
+  "phone.pushFailed": "Benachrichtigungen lassen sich nicht einschalten.",
+  "phone.pushNoDistributor": "Installiere ntfy aus dem Play Store und versuche es erneut.",
+  "phone.ntfyOpen": "In ntfy öffnen",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Offen",
   "phone.vaultStateLocked": "Gesperrt",

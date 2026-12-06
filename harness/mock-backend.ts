@@ -241,6 +241,7 @@ let phoneListed = false;
 const phoneState = query.get("phone") || "";
 let phoneOffline = false;
 let phoneHosts = ["192.168.1.20", "100.84.12.7"];
+let phonePushEndpoint: string | null = null; // the UnifiedPush endpoint ntfy gave, once registered
 (window as unknown as { __phone: unknown }).__phone = { offline: (v: boolean) => (phoneOffline = v) };
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
@@ -1287,6 +1288,14 @@ function handle(cmd: string, a: Args): unknown {
     // where the phone's machine is: two addresses, the Tailscale one in use; a topic for its notifications
     case "machine":
       return { hosts: phoneHosts, port: 47800, via: "100.84.12.7", ntfy: "https://ntfy.sh/relay-0123456789abcdef0123456789abcdef" };
+    // UnifiedPush: ntfy is installed and registering works; the endpoint is there once registered
+    case "push_register":
+      phonePushEndpoint = "https://ntfy.example/upabc123";
+      return { distributor: true, endpoint: null };
+    case "push_endpoint":
+      return phonePushEndpoint;
+    case "push_send":
+      return null;
     case "set_hosts":
       phoneHosts = a.hosts as string[];
       return null;

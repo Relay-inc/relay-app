@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
-import type { PhoneConversation, PhoneMachine, PhoneServer } from "../domain/mobile/types";
+import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
 
 // The phone's own commands (mobile/src-tauri). The conversation commands have the desktop's names and shapes and
 // are called through backend.ts; these are what only the phone has.
@@ -35,3 +35,9 @@ export const cancelScan = () => cancel();
 export const takeBack = (handler: () => void) => onBackButtonPress(() => handler()).then(l => () => l.unregister());
 /** Follow a conversation without writing to it: what it says from now on comes as `agent` events. */
 export const phoneOpen = (project: string) => invoke("open", { project });
+/** Register with the UnifiedPush distributor on the phone (ntfy); the endpoint comes a moment later. */
+export const phonePushRegister = () => invoke<PhonePush>("push_register");
+/** The endpoint the distributor gave (null before one did, or after it unregistered). */
+export const phonePushEndpoint = () => invoke<string | null>("push_endpoint");
+/** Tell the machine where to push this phone's notifications ("" removes it). */
+export const phonePushSend = (url: string) => invoke("push_send", { url });

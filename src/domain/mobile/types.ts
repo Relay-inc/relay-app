@@ -13,5 +13,8 @@ export type PhoneConversation = {
 /** Where the paired machine is: `hosts` in the order they are tried, `via` the one that answered last, `ntfy` the
  *  topic its notifications go to (null without the mirror's key). */
 export type PhoneMachine = { hosts: string[]; port: number; via: string | null; ntfy: string | null };
+/** UnifiedPush on this phone: `distributor` whether an app that delivers it (ntfy) is installed, `endpoint` the URL it
+ *  gave Relay (null until it did). */
+export type PhonePush = { distributor: boolean; endpoint: string | null };
 /** The machine the phone is paired with, as it says. `mirror_open`: the laptop's vault there is unlocked. */
 export type PhoneServer = { host: string; version: string; mirror_open: boolean };

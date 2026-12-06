@@ -20,6 +20,7 @@ pub mod docs;
 pub mod cli;
 pub mod github;
 pub mod mirror;
+mod push;
 #[cfg(target_os = "macos")]
 pub mod ramdisk;
 pub mod oidc;
@@ -98,7 +99,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "pending", "answer", "history", "exists", "launch", "attach", "start"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -144,6 +145,7 @@ pub fn revoke(data: &Path, who: &str) -> io::Result<Vec<Client>> {
     // a revoked device's mirror goes too (a linked one has none of its own); a running server also drops its key and
     // working copy (see Server::run)
     for c in gone.iter().filter(|c| c.parent.is_none()) { fs::remove_dir_all(data.join("mirror").join(&c.fp[..16])).ok(); }
+    for c in &gone { push::forget(data, &c.parent.as_deref().unwrap_or(&c.fp)[..16], &c.fp, c.parent.is_some()); }
     Ok(gone)
 }
 
@@ -419,6 +421,8 @@ impl Server {
             "history" => reply(&mut w, Ok(self.history(&req))),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
             "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"])); self.launch(ns, &req, None, r, w) }
+            // this phone's UnifiedPush endpoint (empty: none), its own file per device
+            "push_put" => reply(&mut w, push::put(&self.data, ns, &fp, s("url")).map(|_| json!({}))),
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
@@ -669,7 +673,9 @@ impl Server {
             let url = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|p| p["notify"].as_str().map(String::from));
             // tapped on the phone: relay://conversation/<key>, the key without the device's namespace (no content)
             let click = format!("relay://conversation/{}", percent(key.split_once(':').map_or(key, |x| x.1)));
-            if let Some(url) = url.filter(|u| u.starts_with("https://") || u.starts_with("http://")) { notify(&url, &format!("{what} on {}", self.info.host), &click); }
+            let text = format!("{what} on {}", self.info.host);
+            push::notify(&self.data, ns, &text, key.split_once(':').map_or(key, |x| x.1));
+            if let Some(url) = url.filter(|u| push::valid(u)) { notify(&url, &text, &click); }
         }
         self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);

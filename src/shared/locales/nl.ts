@@ -2853,7 +2853,12 @@ export default {
   "phone.ntfyMissing":
     "ntfy openen lukt niet. Installeer de ntfy-app uit de Play Store, of kopieer het onderwerp erin.",
   "phone.notifyHelp":
-    "Installeer eerst ntfy uit de Play Store. Meldingen zeggen alleen dat Claude wacht of klaar is, niets van het gesprek.",
+    "Meldingen zeggen alleen dat Claude wacht of klaar is, niets van het gesprek. Zonder UnifiedPush abonneer je in ntfy op het onderwerp hieronder.",
+  "phone.push": "UnifiedPush",
+  "phone.pushOn": "Aan",
+  "phone.pushFailed": "Meldingen aanzetten lukt niet.",
+  "phone.pushNoDistributor": "Installeer ntfy uit de Play Store en probeer het opnieuw.",
+  "phone.ntfyOpen": "Open in ntfy",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Open",
   "phone.vaultStateLocked": "Vergrendeld",

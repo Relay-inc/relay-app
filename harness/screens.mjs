@@ -491,6 +491,15 @@ const VIEWS = {
     await page.locator('button[aria-label="Machine and settings"]').click();
     await waitText("Turn on notifications");
   },
+  // the same sheet after Turn on notifications: UnifiedPush registered, the state says On
+  "phone-machine-on": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await click("Turn on notifications");
+    await waitText("UnifiedPush");
+  },
   "phone-new": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });

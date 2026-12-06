@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   addAddress,
+  enableNotifications,
   openNotifications,
   refresh,
   removeAddress,
@@ -94,7 +95,9 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     setProblem(failed);
     if (!failed) setInput("");
   };
+  const push = usePhoneStore(s => s.push);
   const topic = machine?.ntfy ?? "";
+  const turnOn = () => enableNotifications().catch(() => setProblem(t("phone.pushFailed")));
   const notify = () => openNotifications(topic).catch(() => setProblem(t("phone.ntfyMissing")));
   const copy = () => {
     navigator.clipboard.writeText(topic).catch(() => {});
@@ -182,21 +185,29 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <Label>{t("phone.pairAgain")}</Label>
         <PairActions quiet />
       </div>
-      {topic ? (
-        <div className="flex flex-col gap-2">
-          <Label>{t("phone.notifications")}</Label>
-          <button className="h-11 rounded-xl bg-accent font-semibold text-on-accent" onClick={notify}>
+      <div className="flex flex-col gap-2">
+        <Label>{t("phone.notifications")}</Label>
+        {push?.endpoint ? (
+          row(t("phone.push"), t("phone.pushOn"))
+        ) : (
+          <button className="h-11 rounded-xl bg-accent font-semibold text-on-accent" onClick={turnOn}>
             {t("phone.notifyOn")}
           </button>
+        )}
+        {push?.distributor === false ? <p className="text-sm text-secondary">{t("phone.pushNoDistributor")}</p> : null}
+        <p className="text-sm text-secondary">{t("phone.notifyHelp")}</p>
+        {topic ? (
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">{topic}</span>
+            <button className="h-11 px-3 font-medium text-accent-text" onClick={notify}>
+              {t("phone.ntfyOpen")}
+            </button>
             <button className="h-11 px-3 font-medium text-accent-text" onClick={copy}>
               {t(copied ? "phone.copied" : "phone.copy")}
             </button>
           </div>
-          <p className="text-sm text-secondary">{t("phone.notifyHelp")}</p>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </Sheet>
   );
 }
