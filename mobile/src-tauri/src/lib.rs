@@ -218,6 +218,16 @@ fn close(app: AppHandle, state: State<App>, project: String) -> Result<(), Strin
 #[tauri::command]
 fn notify() {}
 
+/// The board pipelines on the laptop's Mac, as it last published them (relay-server keeps the snapshot): `{rev, work}`,
+/// no `work` when `rev` is the one this phone has.
+#[tauri::command(async)]
+fn work_get(app: AppHandle, rev: Option<u64>) -> Result<Value, String> { server(&app)?.work_get(rev.unwrap_or(0)) }
+
+/// A command for a pipeline (pause, ignore, answer, change, merge), signed here and checked by the Mac before it does
+/// anything (relay_remote::share). `{text}`: what the Mac says it did; "the Mac does not answer" while it is closed.
+#[tauri::command(async)]
+fn work_cmd(app: AppHandle, cmd: Value) -> Result<Value, String> { server(&app)?.work_cmd(&cmd) }
+
 /// The open cards, as the desktop's `pending` gives them.
 #[tauri::command]
 fn pending(state: State<App>) -> Vec<Value> {
@@ -366,7 +376,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, widget::widget_set, share::share_targets, share_upload, capture_upload])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, widget::widget_set, share::share_targets, share_upload, capture_upload])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

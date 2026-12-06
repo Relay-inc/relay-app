@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
+import type { Work } from "../domain/mobile/work";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
 
 // The phone's own commands (mobile/src-tauri). The conversation commands have the desktop's names and shapes and
@@ -64,3 +65,9 @@ export const widgetSet = (needs: number, working: number, key: string | null) =>
   invoke("widget_set", { needs, working, key });
 /** The direct share targets Android's share sheet shows (ids and labels, in order). */
 export const shareTargets = (ids: string[], labels: string[]) => invoke("share_targets", { ids, labels });
+/** The Mac's pipelines as it last published them: `work` is left out when `rev` is the one the phone has, null before the
+ *  Mac published any. */
+export const phoneWorkGet = (rev: number) => invoke<{ rev: number; work?: Work | null }>("work_get", { rev });
+/** A command for a pipeline, signed on the phone and done by the Mac (`pause`, `ignore`, `unignore`, `answer`, `change`,
+ *  `merge`, each with its `project`): what the Mac did, or why not ("the Mac does not answer"). */
+export const phoneWorkCmd = (cmd: Record<string, unknown>) => invoke<{ text: string }>("work_cmd", { cmd });

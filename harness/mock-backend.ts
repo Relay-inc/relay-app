@@ -18,6 +18,7 @@ import * as kb from "./fixtures/kb";
 import * as inbox from "./fixtures/inbox";
 import * as coll from "./fixtures/collections";
 import * as views from "./fixtures/views";
+import { phoneWork } from "./fixtures/phone-work";
 import * as Y from "yjs";
 import { SHIPPED } from "../src/domain/types/registry";
 import { vaultChoices } from "../src/domain/conversations/rules";
@@ -248,10 +249,13 @@ let phonePushEndpoint: string | null = null; // the UnifiedPush endpoint ntfy ga
 // window.__phone.share({subject, text, files: [{name, mime, size, path}]})
 let phoneShare: unknown = null;
 const phoneUploads: { path: string; name: string }[] = []; // the files share_upload was given
+// the Mac's pipelines (?phone=nowork: it published none) and the commands the phone signed for them
+const phoneCommands: Record<string, unknown>[] = [];
 (window as unknown as { __phone: unknown }).__phone = {
   offline: (v: boolean) => (phoneOffline = v),
   share: (share: unknown) => (phoneShare = share),
   uploaded: () => phoneUploads,
+  commands: () => phoneCommands,
 };
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
@@ -1303,6 +1307,15 @@ function handle(cmd: string, a: Args): unknown {
       return terminalAgents();
     case "running":
       return {}; // conversation key -> turns running, for the processes the app started
+    // the Mac's pipelines as the server keeps them, and a command through the Mac (the Mac "does not answer" in ?phone=asleep)
+    case "work_get":
+      if (phoneOffline) return phoneNoAnswer();
+      if (phoneState === "nowork" || phoneState === "empty") return { rev: 0, work: null };
+      return a.rev === 1 ? { rev: 1 } : { rev: 1, work: phoneWork };
+    case "work_cmd":
+      if (phoneState === "asleep") return Promise.reject("the Mac does not answer: is Relay open on it?");
+      phoneCommands.push(a.cmd);
+      return { text: "Done." };
     // the phone (mobile.html): the paired machine, the laptop's conversations there, following one
     case "info":
       if (phoneOffline) return phoneNoAnswer();

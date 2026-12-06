@@ -5,12 +5,16 @@ import { swipeChoice, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { answer } from "../../application/conversations/actions";
 import { openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { openReview, useWorkStore } from "../../application/mobile/work";
+import { canMerge, shortPr } from "../../domain/mobile/work";
 import { describe } from "../components/PermissionCard";
 import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { firstLine, glyphOf, Label, useAgo } from "./PhoneParts";
+
+const NO_PRS: never[] = [];
 
 /** Now: what needs you, longest waiting first (a permission answered right there, a question by its options, a plan to
  *  read), then what runs. `quiet`: no conversation at all, the list says so itself. */
@@ -26,6 +30,8 @@ export function NowBody({
   onHold: (row: Row) => void;
 }) {
   const { t } = useT();
+  const done = useWorkStore(s => s.done);
+  const prs = useWorkStore(s => s.work?.prs ?? NO_PRS).filter(pr => !done.includes(`merge:${pr.id}`));
   return (
     <>
       {cards.length ? (
@@ -37,7 +43,7 @@ export function NowBody({
             <NeedsCard key={card.id} card={card} />
           ))}
         </section>
-      ) : quiet ? null : (
+      ) : quiet || prs.length ? null : (
         <section className="flex flex-col items-center gap-1 rounded-2xl bg-well px-4 py-6 text-center">
           <span className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent-text">
             <Icon name="check" className="glyph size-5 stroke-2" />
@@ -46,6 +52,28 @@ export function NowBody({
           <span className="max-w-72 text-sm leading-snug text-secondary">{t("phone.nowEmptyHelp")}</span>
         </section>
       )}
+      {prs.length ? (
+        <section className="flex flex-col gap-2">
+          <Label accent className="mx-1">
+            {t("phone.now.review", { n: prs.length })}
+          </Label>
+          {prs.map(pr => (
+            <button
+              key={pr.id}
+              className="flex w-full items-center gap-3 rounded-2xl border-2 border-accent p-3.5 text-left"
+              onClick={() => openReview(pr.id)}
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="truncate text-base font-semibold">{pr.title}</span>
+                <span className="truncate text-xs text-secondary">
+                  {shortPr(pr)} · {t(canMerge(pr) ? "phone.now.green" : "phone.now.notGreen")}
+                </span>
+              </div>
+              <span className="text-sm font-semibold text-accent-text">{t("phone.work.review")}</span>
+            </button>
+          ))}
+        </section>
+      ) : null}
       {working.length ? (
         <section className="flex flex-col">
           <Label className="mx-1 mb-1">{t("phone.workingSection", { n: working.length })}</Label>

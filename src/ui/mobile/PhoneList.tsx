@@ -9,6 +9,7 @@ import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { NewSheet, SettingsSheet } from "./PhoneSheets";
 import { ConversationRow, NowBody } from "./PhoneNow";
+import { WorkBody } from "./PhoneWork";
 import { glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
 
 /** The phone's two screens on the machine, the bottom bar picks: Now (what needs you, what runs) and Chats (every
@@ -61,7 +62,9 @@ export function List() {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="flex flex-col gap-2.5 px-5 pt-2 pb-2">
         <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold tracking-tight">{t(tab === "now" ? "phone.tabNow" : "phone.tabChats")}</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            {t(tab === "now" ? "phone.tabNow" : tab === "work" ? "phone.tabWork" : "phone.tabChats")}
+          </h1>
           <RoundButton label={t("phone.settingsTitle")} className="bg-well" onClick={() => setSheet("settings")}>
             <Icon name="gear" className="glyph size-5" />
           </RoundButton>
@@ -126,6 +129,8 @@ export function List() {
         ) : null}
         {tab === "now" ? (
           <NowBody cards={view.cards} working={view.working} quiet={nothing} onHold={setHeld} />
+        ) : tab === "work" ? (
+          <WorkBody />
         ) : (
           <>
             {view.running.length ? (
@@ -146,7 +151,7 @@ export function List() {
             ) : null}
           </>
         )}
-        {nothing ? <Empty onNew={() => setSheet("new")} /> : null}
+        {nothing && tab !== "work" ? <Empty onNew={() => setSheet("new")} /> : null}
         {tab === "chats" && none && !nothing && query ? (
           <p className="px-1 py-4 text-secondary">{t("phone.noMatch", { query })}</p>
         ) : null}
@@ -162,7 +167,7 @@ export function List() {
             {t("toast.undo")}
           </button>
         </div>
-      ) : nothing || unreachable ? null : (
+      ) : nothing || unreachable || tab === "work" ? null : (
         <button
           className="absolute right-5 bottom-[max(env(safe-area-inset-bottom),1.5rem)] inline-flex h-13 items-center gap-2 rounded-full bg-accent px-5 font-semibold text-on-accent shadow-lg"
           onClick={() => setSheet("new")}
