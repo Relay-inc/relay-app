@@ -22,22 +22,30 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 #[cfg(target_os = "android")]
-fn run<R: Runtime>(app: &AppHandle<R>, cmd: &str) -> Result<Value, String> {
-    app.state::<Handle<R>>().0.run_mobile_plugin(cmd, json!({})).map_err(|e| e.to_string())
+fn run<R: Runtime>(app: &AppHandle<R>, cmd: &str, args: Value) -> Result<Value, String> {
+    app.state::<Handle<R>>().0.run_mobile_plugin(cmd, args).map_err(|e| e.to_string())
 }
 #[cfg(not(target_os = "android"))]
-fn run<R: Runtime>(_app: &AppHandle<R>, _cmd: &str) -> Result<Value, String> { Ok(json!({})) }
+fn run<R: Runtime>(_app: &AppHandle<R>, _cmd: &str, _args: Value) -> Result<Value, String> { Ok(json!({})) }
 
-/// The share that came in since the last call, `{subject, text, files: [{name, mime, size, path, error?}]}`, or null.
+/// The share that came in since the last call, `{subject, text, where, files: [{name, mime, size, path, error?}]}`, or null.
 #[tauri::command(async)]
-pub fn share_pending(app: AppHandle) -> Result<Value, String> { Ok(run(&app, "pending")?["share"].clone()) }
+pub fn share_pending(app: AppHandle) -> Result<Value, String> { Ok(run(&app, "pending", json!({}))?["share"].clone()) }
+
+/// The share sheet's direct targets (ShortcutManagerCompat): `ids[i]` is what comes back as the share's `where`,
+/// `labels[i]` what the sheet shows.
+#[tauri::command(async)]
+pub fn share_targets(app: AppHandle, ids: Vec<String>, labels: Vec<String>) -> Result<(), String> {
+    run(&app, "targets", json!({ "ids": ids, "labels": labels }))?;
+    Ok(())
+}
 
 /// Done with a share: its copies in the cache go, and Relay steps back to the app that shared (`back`: the user
 /// cancelled; after a send the conversation shows instead).
 #[tauri::command(async)]
 pub fn share_finish(app: AppHandle, paths: Vec<String>, back: bool) -> Result<(), String> {
     for p in paths.iter().filter_map(|p| shared_file(p).ok()) { std::fs::remove_file(p).ok(); }
-    if back { run(&app, "finish")?; }
+    if back { run(&app, "finish", json!({}))?; }
     Ok(())
 }
 

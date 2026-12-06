@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { asksFor, sizeOf, usable, type SharedFile } from "../../domain/mobile/share";
+import { asksFor, sizeOf, usable, whereOf, type SharedFile } from "../../domain/mobile/share";
 import { titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelShare, sendShare, useShareStore } from "../../application/mobile/share";
 import { Icon } from "../components/Icon";
@@ -19,7 +19,15 @@ export function Share() {
     usePhoneStore.getState().list.map(c => ({ key: c.key, title: titleOf(c.key), mac: c.shared })),
   );
   const [own, setOwn] = useState("");
-  const [where, setWhere] = useState<string | null>(null);
+  // a direct share target (the share sheet's first row) presets it
+  const [where, setWhere] = useState<string | null>(() =>
+    share
+      ? whereOf(
+          share,
+          usePhoneStore.getState().list.map(c => c.key),
+        )
+      : null,
+  );
   if (!share) return null;
   const withFiles = usable(share).length > 0;
   const ask = (id: string) => {

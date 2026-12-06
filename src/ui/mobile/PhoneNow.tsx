@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { Pending } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
-import type { Row } from "../../domain/mobile/rules";
+import { swipeChoice, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { answer } from "../../application/conversations/actions";
 import { openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
@@ -72,6 +72,47 @@ function Wants({ card }: { card: Pending }) {
   );
 }
 
+// a swipe this far (px) answers, any less snaps back
+const SWIPE = 96;
+/** Swipe a permission card sideways: right allows, left denies. The buttons stay (the swipe is a shortcut, not the only
+ *  way). `bind` goes on the card, `dx` is how far it has moved, `shown` the answer a release would give. */
+function useSwipe(choose: (choice: "allow" | "deny") => void, off: boolean) {
+  const [dx, setDx] = useState(0);
+  const from = useRef<number | null>(null);
+  const moved = useRef(false);
+  const end = (release: boolean) => {
+    const choice = release ? swipeChoice(dx, SWIPE) : null;
+    from.current = null;
+    setDx(0);
+    if (choice) choose(choice);
+  };
+  const bind = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (off) return;
+      from.current = e.clientX;
+      moved.current = false;
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (from.current === null) return;
+      const d = e.clientX - from.current;
+      if (!moved.current && Math.abs(d) < 8) return;
+      if (!moved.current) e.currentTarget.setPointerCapture(e.pointerId);
+      moved.current = true;
+      setDx(Math.max(-160, Math.min(160, d)));
+    },
+    onPointerUp: () => end(true),
+    onPointerCancel: () => end(false),
+    // the click that ends a drag is not a tap on the card
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!moved.current) return;
+      moved.current = false;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+  };
+  return { bind, dx, shown: swipeChoice(dx, SWIPE) };
+}
+
 /** A card that needs the user: Deny and Allow in the list for a permission, the question's summary to open for a question. */
 function NeedsCard({ card }: { card: Pending }) {
   const { t } = useT();
@@ -136,32 +177,54 @@ function NeedsCard({ card }: { card: Pending }) {
         <span className="text-sm font-semibold text-accent-text">{t("phone.planReview")}</span>
       </button>
     );
+  return <PermissionRow card={card} head={head} />;
+}
+
+// a permission card: Deny and Allow, or a swipe
+function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode }) {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
   const pick = async (choice: "allow" | "deny") => {
     setBusy(true);
     await answer(card, choice).catch(() => false);
     setBusy(false);
   };
+  const swipe = useSwipe(pick, busy);
   return (
-    <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-accent p-3.5">
-      <button className="flex flex-col gap-2.5 text-left" onClick={() => openConversation(card.project, true)}>
-        {head}
-        <Wants card={card} />
-      </button>
-      <div className="flex gap-2">
-        <button
-          className="h-11 flex-1 rounded-xl border border-separator-strong bg-bg font-semibold disabled:opacity-50"
-          disabled={busy}
-          onClick={() => pick("deny")}
+    <div className="relative overflow-hidden rounded-2xl">
+      {swipe.dx ? (
+        <div
+          aria-hidden
+          className={`absolute inset-0 flex items-center px-5 font-semibold text-on-accent ${swipe.dx > 0 ? "justify-start bg-ok" : "justify-end bg-late"} ${swipe.shown ? "" : "opacity-60"}`}
         >
-          {t("phone.deny")}
+          {t(swipe.dx > 0 ? "phone.allowButton" : "phone.deny")}
+        </div>
+      ) : null}
+      <div
+        {...swipe.bind}
+        style={{ transform: `translateX(${swipe.dx}px)`, transition: swipe.dx ? undefined : "transform 0.2s" }}
+        className="relative flex touch-pan-y flex-col gap-2.5 rounded-2xl border-2 border-accent bg-bg p-3.5"
+      >
+        <button className="flex flex-col gap-2.5 text-left" onClick={() => openConversation(card.project, true)}>
+          {head}
+          <Wants card={card} />
         </button>
-        <button
-          className="h-11 flex-1 rounded-xl bg-accent font-semibold text-on-accent disabled:opacity-50"
-          disabled={busy}
-          onClick={() => pick("allow")}
-        >
-          {t("phone.allowButton")}
-        </button>
+        <div className="flex gap-2">
+          <button
+            className="h-11 flex-1 rounded-xl border border-separator-strong bg-bg font-semibold disabled:opacity-50"
+            disabled={busy}
+            onClick={() => pick("deny")}
+          >
+            {t("phone.deny")}
+          </button>
+          <button
+            className="h-11 flex-1 rounded-xl bg-accent font-semibold text-on-accent disabled:opacity-50"
+            disabled={busy}
+            onClick={() => pick("allow")}
+          >
+            {t("phone.allowButton")}
+          </button>
+        </div>
       </div>
     </div>
   );
