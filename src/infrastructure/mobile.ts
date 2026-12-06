@@ -51,3 +51,9 @@ export const speechStop = () => invoke("speech_stop");
 export const speechCancel = () => invoke("speech_cancel");
 /** What was heard so far, whether it still listens, and the error that ended it ("" when none). */
 export const speechState = () => invoke<{ text: string; listening: boolean; error: string }>("speech_state");
+/** What another app shared since the last call (Android's share sheet), as the plugin gives it; null when nothing. */
+export const sharePending = () => invoke<unknown>("share_pending");
+/** A shared file put in the mirrored vault on the machine: the path its agent reads it at. */
+export const shareUpload = (path: string, name: string) => invoke<string>("share_upload", { path, name });
+/** Done with a share: its copies go, and with `back` Relay steps back to the app that shared. */
+export const shareFinish = (paths: string[], back: boolean) => invoke("share_finish", { paths, back });

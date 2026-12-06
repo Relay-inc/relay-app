@@ -99,7 +99,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -114,6 +114,15 @@ const KEEPER_OPS: &[&str] = &["info", "update"];
 pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
     if team::is_team(data) { return VAULT_OPS.contains(&op) || team::OPS.contains(&op) || (KEEPER_OPS.contains(&op) && team::keeps(data, fp)); }
     VAULT_OPS.contains(&op) || (KEEPER_OPS.contains(&op) && vaults::keeps(data, fp))
+}
+/// The biggest file a phone may share (the vault's own sync limit).
+const ATTACH_MAX: u64 = 20 << 20;
+/// A shared file's name as a file name: its last part, letters, digits and `._-` only, at most 80 characters.
+pub(crate) fn attach_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let name: String = base.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(80).collect();
+    let name = name.trim_start_matches('.');
+    if name.is_empty() { "file".into() } else { name.into() }
 }
 /// Held around every read-modify-write of clients.json in this process (pair, a vault's join and leave).
 static CLIENTS: Mutex<()> = Mutex::new(());
@@ -373,6 +382,11 @@ impl Server {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e.into())),
             },
+            // a file the phone shared to Relay, for the conversation's agent to read
+            "attach_put" => {
+                let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), ATTACH_MAX)?;
+                reply(&mut w, self.attach_put(ns, s("name"), &body))
+            }
             "session_put" => {
                 let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), MAX_SESSION)?;
                 reply(&mut w, self.session_put(ns, &req, &body))
@@ -629,6 +643,15 @@ impl Server {
         fs::read_dir(self.projects()).ok()?.flatten().map(|d| d.path().join(format!("{sid}.jsonl")))
             .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p))).max().map(|(_, p)| p)
     }
+    /// A file shared from the phone: into the mirrored vault under `Attachments/Shared/`, where every conversation here
+    /// starts, so the agent reads it by the path in the reply. The name is cut down to what any disk takes.
+    fn attach_put(&self, ns: &str, name: &str, body: &[u8]) -> Result<Value, String> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let rel = format!("Attachments/Shared/{}-{}", now.as_millis(), attach_name(name));
+        self.mirror.put(ns, "vault", &rel, body, now.as_secs() as i64, None)?;
+        Ok(json!({"path": self.mirror.work_of(ns).join("vault").join(&rel).to_string_lossy()}))
+    }
+
     /// A conversation moves here: its transcript goes where Claude Code looks for a session started in `cwd`, and any
     /// older copy of it here goes, so `--resume` finds this one.
     fn session_put(&self, ns: &str, req: &Value, body: &[u8]) -> Result<Value, String> {

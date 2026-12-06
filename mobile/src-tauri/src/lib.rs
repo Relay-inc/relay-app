@@ -19,6 +19,7 @@ use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 mod push;
+mod share;
 mod speech;
 mod sealed;
 
@@ -255,6 +256,15 @@ fn history_sid(app: AppHandle, sid: String, from: Option<u64>) -> Result<Value, 
     Ok(json!({"items": items, "next": next}))
 }
 
+/// A file another app shared (share.rs), put in the mirrored vault on the server: the path the agent reads it at. At
+/// most 20 MB, the server's own limit.
+#[tauri::command(async)]
+fn share_upload(app: AppHandle, path: String, name: String) -> Result<String, String> {
+    let file = share::shared_file(&path)?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > 20 << 20 { return Err("too big".into()); }
+    server(&app)?.attach_put(&name, &fs::read(file).map_err(|e| e.to_string())?)
+}
+
 /// Follow a conversation unless this phone does already: attach to its agent, or start it when it has none.
 fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str) -> Result<(), String> {
     if key.trim().is_empty() { return Err("no conversation".into()); }
@@ -329,6 +339,7 @@ pub fn run() {
         .plugin(sealed::init())
         .plugin(push::init())
         .plugin(speech::init())
+        .plugin(share::init())
         // relay://conversation/<key>: a notification tapped opens its conversation (src/application/mobile)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -339,7 +350,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, share_upload])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

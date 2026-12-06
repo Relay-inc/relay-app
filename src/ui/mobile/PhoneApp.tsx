@@ -2,11 +2,13 @@ import { useNavigationStore } from "../../application/navigation/store";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useEffect } from "react";
 import { onPhoneLink, refresh, setTab, usePhoneStore } from "../../application/mobile/phone";
+import { checkShare, useShareStore } from "../../application/mobile/share";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
 import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
+import { Share } from "./PhoneShare";
 import mark from "../assets/relay-mark.svg";
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
@@ -15,9 +17,16 @@ import mark from "../assets/relay-mark.svg";
 export function PhoneApp() {
   const paired = usePhoneStore(s => s.paired);
   const selected = useNavigationStore(s => s.selected);
+  const sharing = useShareStore(s => !!s.share);
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
+  }, []);
+  // what another app shares to Relay (Android's share sheet): at start, and while it runs (a share brings it up)
+  useEffect(() => {
+    void checkShare();
+    const timer = setInterval(checkShare, 1000);
+    return () => clearInterval(timer);
   }, []);
   return (
     <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
@@ -25,6 +34,8 @@ export function PhoneApp() {
         <Starting />
       ) : !paired ? (
         <Pairing />
+      ) : sharing ? (
+        <Share />
       ) : selected ? (
         <Conversation key={selected} id={selected} />
       ) : (

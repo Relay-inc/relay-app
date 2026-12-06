@@ -1,5 +1,6 @@
 package be.laurentmeersman.relay.mobile
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -21,5 +22,13 @@ class MainActivity : TauriActivity() {
       POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 },
     ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+    // a share that started the app (a recreated activity has the same intent: already taken)
+    if (savedInstanceState == null) ShareIntake.take(this, intent)
+  }
+
+  // a share while the app runs (launchMode singleTask)
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    ShareIntake.take(this, intent)
   }
 }

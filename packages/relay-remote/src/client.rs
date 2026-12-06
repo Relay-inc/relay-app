@@ -169,6 +169,11 @@ impl Client {
         Ok(self.call(json!({"op": "pair_device"}))?["code"].as_str().unwrap_or_default().to_string())
     }
     pub fn wipe(&self) -> Result<(), String> { self.call(json!({"op": "wipe"})).map(|_| ()) }
+    /// Put a file the phone shares in the mirrored vault there: the path the conversations' agents read it at.
+    pub fn attach_put(&self, name: &str, data: &[u8]) -> Result<String, String> {
+        let (v, _) = self.call_bin(json!({"op": "attach_put", "name": name, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO)?;
+        Ok(v["path"].as_str().unwrap_or_default().to_string())
+    }
     /// A Claude session's transcript there, to move its conversation to another place.
     pub fn session_get(&self, sid: &str) -> Result<Vec<u8>, String> {
         self.call_bin(json!({"op": "session_get", "sid": sid}), None, Some(MAX_SESSION), Duration::ZERO).map(|(_, b)| b)
