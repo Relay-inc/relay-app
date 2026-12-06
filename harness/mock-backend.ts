@@ -256,6 +256,73 @@ const phoneCommands: Record<string, unknown>[] = [];
   share: (share: unknown) => (phoneShare = share),
   uploaded: () => phoneUploads,
   commands: () => phoneCommands,
+  todayOffline: (v: boolean) => (phoneTodayOffline = v),
+};
+// the Mac's Today on the machine (relay-server today_get): meetings around now, reminders; a command is queued, then
+// answered a moment later as the Mac would. window.__phone.todayOffline(true): the Mac published long ago
+let phoneTodayOffline = false;
+const phoneTodayQueue: { id: string; kind: string; steps?: unknown[]; mail?: boolean }[] = [];
+const phoneTodayResults: { id: string; ok: boolean; text: string; actions?: unknown[] }[] = [];
+const phoneDay = (back: number) => new Date(Date.now() + back * 864e5).toLocaleDateString("sv-SE");
+const phoneToday = () => {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString();
+  const m = (id: string, title: string, from: number, to: number, extra: object = {}) => ({
+    id,
+    title,
+    start: at(from),
+    end: at(to),
+    join: "",
+    people: 4,
+    stage: to <= 0 ? "ended" : "upcoming",
+    briefing: [],
+    note: false,
+    wrap: null,
+    ...extra,
+  });
+  return {
+    today: phoneDay(0),
+    days: [
+      {
+        date: phoneDay(-1),
+        meetings: [m("y1", "Retro with the platform team", -1500, -1440, { note: true, stage: "ended" })],
+      },
+      {
+        date: phoneDay(0),
+        meetings: [
+          m("e1", "Weekly sync with the design team", -180, -120, {
+            stage: "ended",
+            note: true,
+            wrap: {
+              summary:
+                "The onboarding flow ships behind a flag on Thursday.\n\n- Copy for step 3 is final\n- Analytics events need a review before launch",
+              steps: [
+                "Send the analytics event list to Anna",
+                "Ask legal about the consent text",
+                "Book the launch review",
+              ],
+              followed: false,
+            },
+          }),
+          m("n1", "Northwind Portal: migration window", 40, 100, {
+            briefing: [
+              "Confirm the Saturday night window with Pieter",
+              "Open question: who restores the media files?",
+              "Last time: the staging sync ran 3 h, target is 90 min",
+            ],
+          }),
+          m("l1", "1:1 with Sam", 240, 270, { people: 2 }),
+        ],
+      },
+      { date: phoneDay(1), meetings: [m("t1", "Quarterly planning", 24 * 60 + 60, 24 * 60 + 150, { people: 9 })] },
+      { date: phoneDay(2), meetings: [] },
+      { date: phoneDay(3), meetings: [] },
+    ],
+    reminders: [
+      { id: "r1", text: "Send the invoice for November", date: phoneDay(-2), overdue: true },
+      { id: "r2", text: "Call the accountant about the VAT return", date: phoneDay(0), overdue: false },
+    ],
+    activity: 95,
+  };
 };
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
@@ -1400,6 +1467,31 @@ function handle(cmd: string, a: Args): unknown {
     // the home-screen widgets (widget.rs): the numbers handed over; there is no widget in a browser
     case "widget_set":
       return null;
+    case "today": {
+      return {
+        snapshot: phoneToday(),
+        age: phoneTodayOffline ? 540 : 2,
+        results: structuredClone(phoneTodayResults),
+        queued: phoneTodayQueue.map(c => c.id),
+      };
+    }
+    case "today_command": {
+      const cmd = a.cmd as { id: string; kind: string; steps?: { index: number }[]; mail?: boolean };
+      phoneTodayQueue.push(cmd);
+      setTimeout(() => {
+        phoneTodayQueue.splice(0);
+        phoneTodayResults.push({
+          id: cmd.id,
+          ok: true,
+          text: "",
+          actions: [
+            ...(cmd.steps ?? []).map(s => ({ key: `step:${s.index}`, ok: true, text: "Reminder · Tue 8 Dec" })),
+            ...(cmd.mail ? [{ key: "mail", ok: true, text: "draft saved" }] : []),
+          ],
+        });
+      }, 1500);
+      return null;
+    }
     case "set_hosts":
       phoneHosts = a.hosts as string[];
       return null;
@@ -2278,6 +2370,10 @@ function handle(cmd: string, a: Args): unknown {
           "That is no secret iCal address. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format.",
         );
       return 3;
+    // the phone's Today (application/today/phone.ts): no phone paired here, so nothing is published
+    case "today_sync":
+      return null;
+    case "calendar_days":
     case "calendar_meetings": {
       const feeds: string[] = settings.calendar?.on
         ? settings.calendar.feeds.map((f: { email: string }) => f.email)

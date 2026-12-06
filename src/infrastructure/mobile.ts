@@ -4,6 +4,7 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
 import type { Work } from "../domain/mobile/work";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
+import type { PhoneToday, TodayCommand, TodayResult } from "../domain/mobile/today";
 
 // The phone's own commands (mobile/src-tauri). The conversation commands have the desktop's names and shapes and
 // are called through backend.ts; these are what only the phone has.
@@ -90,3 +91,9 @@ export const recordState = () => invoke<RecorderState>("record_state");
 export const recordMeta = (id: string, meta: unknown) => invoke("record_meta", { id, meta });
 /** Send the closed chunks, and the finished recordings, to the machine's vault; rejects why it could not (its vault is locked). */
 export const recordSync = () => invoke<{ busy?: boolean }>("record_sync");
+/** The Mac's Today as the paired machine holds it: {snapshot, age (seconds since the Mac published; null before it ever
+ *  did), results (what the Mac made of commands), queued (command ids the Mac has not taken yet)}. */
+export const phoneToday = () =>
+  invoke<{ snapshot: PhoneToday | null; age: number | null; results: TodayResult[]; queued: string[] }>("today");
+/** A command for the Mac, queued on the machine until the Mac's next publish takes it. */
+export const phoneTodayCommand = (cmd: TodayCommand) => invoke("today_command", { cmd });

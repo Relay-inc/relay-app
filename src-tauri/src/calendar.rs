@@ -85,6 +85,15 @@ pub fn on(s: &Value, day: NaiveDate) -> Result<Value, String> {
     Ok(between(s, from, to))
 }
 
+/// The meetings of `days` local days from `first`, midnight to midnight: Today's days for the phone. One fetch of each
+/// calendar for all of them.
+pub fn range(s: &Value, first: NaiveDate, days: u32) -> Result<Value, String> {
+    let midnight = |d: NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(Local).earliest()).map(|t| t.with_timezone(&Utc));
+    let last = first.checked_add_days(chrono::Days::new(days as u64)).ok_or("bad date")?;
+    let (from, to) = midnight(first).zip(midnight(last)).ok_or("bad date")?;
+    Ok(between(s, from, to))
+}
+
 fn between(s: &Value, from: DateTime<Utc>, until: DateTime<Utc>) -> Value {
     let (mut all, mut errors) = (vec![], vec![]);
     for email in feeds(s) {

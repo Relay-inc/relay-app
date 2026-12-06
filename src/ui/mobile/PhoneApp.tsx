@@ -13,6 +13,9 @@ import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
 import { Share } from "./PhoneShare";
 import { Review } from "./PhoneReview";
+import { Today } from "./PhoneToday";
+import { Wrapup } from "./PhoneWrapup";
+import { useTodayStore } from "../../application/mobile/today";
 import { CaptureSheet } from "./PhoneCapture";
 import { RecordScreen } from "./PhoneRecord";
 import { useRecordStore } from "../../application/mobile/record";
@@ -28,6 +31,8 @@ export function PhoneApp() {
   const capturing = useCaptureStore(s => s.open);
   const reviewing = useWorkStore(s => s.review);
   const recording = useRecordStore(s => s.phase !== "idle");
+  const wrapping = useTodayStore(s => !!s.wrap);
+  const tab = usePhoneStore(s => s.tab);
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
@@ -52,10 +57,12 @@ export function PhoneApp() {
         <Review key={reviewing} id={reviewing} />
       ) : selected ? (
         <Conversation key={selected} id={selected} />
+      ) : wrapping ? (
+        <Wrapup />
       ) : (
         // the screens on the bottom bar; a later one (Today, …) is one more branch here
         <>
-          <List />
+          {tab === "today" ? <Today /> : <List />}
           <TabBar />
           {capturing ? <CaptureSheet /> : null}
         </>
@@ -64,7 +71,7 @@ export function PhoneApp() {
   );
 }
 
-/** Now · Capture (the round mic: a sheet, not a screen) · Chats · Work; a badge on Now counts what waits on the user, one
+/** Now · Chats · Capture (the round mic: a sheet, not a screen) · Today · Work; a badge on Now counts what waits on the user, one
  *  on Work the pipeline's tickets that need a person and its PRs to review. */
 function TabBar() {
   const { t } = useT();
@@ -75,13 +82,14 @@ function TabBar() {
   const tabs = [
     { id: "now", icon: "bell", label: t("phone.tabNow"), badge: waiting },
     { id: "chats", icon: "chat", label: t("phone.tabChats"), badge: 0 },
+    { id: "today", icon: "cal", label: t("phone.tabToday"), badge: 0 },
     { id: "work", icon: "workflow", label: t("phone.tabWork"), badge: work },
   ] as const;
   return (
     <nav className="flex flex-none border-t border-separator bg-bg pb-[env(safe-area-inset-bottom)]">
       {tabs.map((item, i) => (
         <Fragment key={item.id}>
-          {i === 1 ? (
+          {i === 2 ? (
             <div className="flex flex-1 items-center justify-center">
               <button
                 className="grid size-12 place-items-center rounded-full bg-accent text-on-accent shadow-lg"

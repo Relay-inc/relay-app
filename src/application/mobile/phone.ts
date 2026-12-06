@@ -27,6 +27,7 @@ import { pollPending } from "../conversations/polls";
 import { show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
+import { closeWrap, refreshToday, useTodayStore } from "./today";
 import { useConversationsStore } from "../conversations/store";
 import { closeReview, refreshWork, useWorkStore } from "./work";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
@@ -56,7 +57,7 @@ const text = (error: unknown) =>
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 // closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
-// tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list; Work: the Mac's pipelines)
+// tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list; Today: the Mac's day; Work: the Mac's pipelines)
 // left: per conversation where the user left it, for the catch-up card when it is opened again (the newest 50, kept
 // in the webview's localStorage: the phone has no ui-state file, and a killed app still shows the card)
 // undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
@@ -73,7 +74,7 @@ type PhoneState = {
   mac: "online" | "offline" | null;
   seen: number;
   closed: string[];
-  tab: "now" | "chats" | "work";
+  tab: "now" | "chats" | "today" | "work";
   left: Record<string, Left>;
   undo: { key: string; title: string } | null;
   busy: boolean;
@@ -112,6 +113,7 @@ let giveBack: Promise<() => Promise<void>> | null = null;
 function back() {
   if (scanning) cancelScan().catch(() => {});
   else if (useWorkStore.getState().review) closeReview();
+  else if (useTodayStore.getState().wrap) closeWrap();
   else if (useNavigationStore.getState().selected) closeConversation();
 }
 function backIsOurs(ours: boolean) {
@@ -122,7 +124,12 @@ function backIsOurs(ours: boolean) {
   }
 }
 const backFollows = () =>
-  backIsOurs(scanning || !!useNavigationStore.getState().selected || !!useWorkStore.getState().review);
+  backIsOurs(
+    scanning ||
+      !!useNavigationStore.getState().selected ||
+      !!useWorkStore.getState().review ||
+      !!useTodayStore.getState().wrap,
+  );
 
 /** Start: the language of the phone, the conversations' events, the cards, and what the machine has. */
 export async function bootPhone() {
@@ -133,6 +140,7 @@ export async function bootPhone() {
   backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
   useNavigationStore.subscribe(backFollows);
   useWorkStore.subscribe(backFollows);
+  useTodayStore.subscribe(backFollows);
   // the machine first: a link that arrives with the start (a widget, a notification) needs to know whether it is paired
   const booted = refresh();
   // a relay:// link: a notification or the widget's count (a conversation), the widgets' Now and Capture
@@ -157,10 +165,12 @@ export async function bootPhone() {
     if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) {
       refresh();
       void refreshWork();
+      void refreshToday();
     }
   }, 5000);
   await booted;
   void refreshWork();
+  void refreshToday();
 }
 
 // the numbers last handed to the widgets: they are told when they change, not on every store update

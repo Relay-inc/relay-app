@@ -78,6 +78,42 @@ impl<W: Write> Write for SignedLines<W> {
     fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
 }
 
+// ---------- queued commands (the phone's Today)
+// A command the phone queues on the server for its Mac to take at its next publish has no live connection to carry a
+// challenge, so it is signed on its own: the phone's key over a timestamp and the command's text. The Mac drops what
+// is not from a pinned key, was changed on the way, is older than COMMAND_FRESH_MS or not newer than the last one it
+// took from that key (so the server can neither inject, nor change, nor replay one: a restart of the Mac forgets the
+// last timestamps, and the freshness window then bounds a replay).
+
+/// How far a command's timestamp may be from the Mac's clock, in ms.
+pub const COMMAND_FRESH_MS: u64 = 10 * 60 * 1000;
+fn command_message(ts: u64, body: &str) -> Vec<u8> { format!("relay-phone-command/1\n{}", json!([ts, body])).into_bytes() }
+
+/// A phone's command, signed: `{id, pk, proof, ts, body, sig}` (`id` is the command's own, copied out for the server's
+/// queue; the Mac reads only what is signed). `ts_ms`: now, in ms since the epoch.
+pub fn sign_command(id: &Identity, link: &str, cmd: &Value, ts_ms: u64) -> Result<Value, String> {
+    let rng = SystemRandom::new();
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &id.key_der, &rng).map_err(|e| format!("signing key: {e}"))?;
+    let pk = hex(pair.public_key().as_ref());
+    let body = cmd.to_string();
+    let sig = pair.sign(&rng, &command_message(ts_ms, &body)).map(|s| hex(s.as_ref())).map_err(|e| format!("signing: {e}"))?;
+    Ok(json!({"id": cmd["id"], "pk": pk, "proof": link_proof(link, &pk), "ts": ts_ms, "body": body, "sig": sig}))
+}
+
+/// The command in a signed envelope, or why it is dropped. `last`: per key (hex) the newest timestamp taken so far.
+pub fn verify_command(env: &Value, now_ms: u64, last: &mut std::collections::HashMap<String, u64>, admit: impl FnOnce(&str, &str) -> bool) -> Result<Value, String> {
+    let pk = env["pk"].as_str().unwrap_or("").to_ascii_lowercase();
+    let (ts, body, sig) = (env["ts"].as_u64().ok_or("unsigned")?, env["body"].as_str().ok_or("unsigned")?, env["sig"].as_str().and_then(unhex).ok_or("unsigned")?);
+    if pk.is_empty() || !admit(&pk, env["proof"].as_str().unwrap_or("")) { return Err("not a phone this Mac paired".into()); }
+    let key = unhex(&pk).ok_or("bad key")?;
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key).verify(&command_message(ts, body), &sig).map_err(|_| "bad signature")?;
+    if ts.abs_diff(now_ms) > COMMAND_FRESH_MS { return Err("stale".into()); }
+    if ts <= last.get(&pk).copied().unwrap_or(0) { return Err("replayed".into()); }
+    let cmd: Value = serde_json::from_str(body).map_err(|_| "not a command")?;
+    last.insert(pk, ts);
+    Ok(cmd)
+}
+
 // ---------- the laptop
 
 /// The phones a laptop trusts on one machine: pinned public keys (hex), and the links of pairings not used yet.
@@ -341,6 +377,48 @@ mod tests {
         let mut lines = vec![];
         for _ in 0..3 { let mut l = String::new(); if got.read_line(&mut l).unwrap_or(0) == 0 { break; } lines.push(l); }
         assert_eq!(lines, ["ok1\n", "ok2\n"], "only the phone's own lines, once each");
+    }
+
+    #[test]
+    fn a_queued_command_passes_once_and_only_signed_by_a_pinned_phone_unchanged_and_fresh() {
+        use std::collections::HashMap;
+        let (phone, link) = (id(), tls::random_secret());
+        let mut phones = Phones { keys: vec![], links: vec![link.clone()] };
+        let mut last = HashMap::new();
+        let now = 1_000_000_000_000u64;
+        let cmd = json!({"id": "a1", "kind": "done", "reminder": "r1"});
+        let env = sign_command(&phone, &link, &cmd, now).unwrap();
+
+        // good: the first one pins the key through the link
+        assert_eq!(verify_command(&env, now + 5, &mut last, |pk, p| phones.admit(pk, p)).unwrap(), cmd);
+        assert_eq!(phones.keys, vec![pk_of(&phone)]);
+        // replayed: the same envelope, or an older one
+        assert_eq!(verify_command(&env, now + 6, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "replayed");
+        let older = sign_command(&phone, &link, &cmd, now - 1000).unwrap();
+        assert_eq!(verify_command(&older, now + 6, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "replayed");
+        // a newer one is fine
+        let next = sign_command(&phone, &link, &json!({"id": "a2", "kind": "fill", "date": "2026-12-07"}), now + 10).unwrap();
+        assert!(verify_command(&next, now + 11, &mut last, |pk, p| phones.admit(pk, p)).is_ok());
+        // tampered: the body, the timestamp
+        let mut t = sign_command(&phone, &link, &cmd, now + 20).unwrap();
+        t["body"] = json!(json!({"id": "a1", "kind": "done", "reminder": "other"}).to_string());
+        assert_eq!(verify_command(&t, now + 21, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "bad signature");
+        let mut t = sign_command(&phone, &link, &cmd, now + 20).unwrap();
+        t["ts"] = json!(now + 99);
+        assert_eq!(verify_command(&t, now + 21, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "bad signature");
+        // unsigned
+        assert_eq!(verify_command(&json!({"id": "a1", "body": cmd.to_string()}), now, &mut last, |_, _| true).unwrap_err(), "unsigned");
+        assert_eq!(verify_command(&json!({"kind": "done"}), now, &mut last, |_, _| true).unwrap_err(), "unsigned");
+        // stale: signed long ago (or far ahead of the Mac's clock)
+        let old = sign_command(&phone, &link, &cmd, now + 30).unwrap();
+        assert_eq!(verify_command(&old, now + 30 + COMMAND_FRESH_MS + 1, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "stale");
+        // a key the Mac never paired, and one that claims the phone's key
+        let stranger = id();
+        let e = sign_command(&stranger, "", &cmd, now + 40).unwrap();
+        assert_eq!(verify_command(&e, now + 41, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "not a phone this Mac paired");
+        let mut forged = e.clone();
+        forged["pk"] = json!(pk_of(&phone));
+        assert_eq!(verify_command(&forged, now + 41, &mut last, |pk, p| phones.admit(pk, p)).unwrap_err(), "bad signature");
     }
 
     #[test]

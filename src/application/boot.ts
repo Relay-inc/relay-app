@@ -34,6 +34,7 @@ import { loadPrs, resetPrs, loadProjectRepos, askRepo } from "./pull-requests/pr
 import { loadMails, resetMail, mailLinkClicked } from "./mail/mail";
 import { startUsage, reloadUsage } from "./usage/usage";
 import { loadMeetings, tick } from "./calendar/calendar";
+import { syncPhoneToday } from "./today/phone";
 import { listenToNudge, nudgeTick } from "./calendar/nudge";
 import { loadTodayCards } from "./today/today";
 import { loadTodayTime } from "./time/time";
@@ -319,6 +320,7 @@ function startPolls() {
   setInterval(loadTodayCards, 5 * 60000); // the user's cards under Today
   setInterval(loadTodayTime, 5 * 60000); // the day's time to book
   setInterval(tick, 30000);
+  setInterval(syncPhoneToday, 5000); // Today for the phone: the snapshot out, the phone's commands in
   void listenToNudge(); // a meeting that started without a recording: a window that asks to record it
   setInterval(nudgeTick, 30000);
   runPipelines(); // the board pipelines: ended runs on the board, PRs in review, new tickets

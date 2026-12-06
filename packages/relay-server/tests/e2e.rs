@@ -255,6 +255,42 @@ fn a_phone_puts_a_shared_file_in_the_vault() {
     assert!(phone.attach_put("big.bin", &vec![0; (20 << 20) + 1]).is_err());
 }
 
+/// The laptop's Today for its phone: the Mac publishes and takes the commands queued meanwhile, the phone reads the
+/// snapshot (with its age and the results) and queues commands; the phone cannot publish, and a command is checked.
+#[test]
+fn a_phone_reads_the_macs_today_and_queues_commands() {
+    let s = start("today");
+    let laptop = paired(&s, "laptop");
+    let phone = linked(&laptop, "phone");
+    let none = phone.today_get().unwrap();
+    assert!(none["snapshot"].is_null() && none["age"].is_null());
+
+    // the server queues the phone's envelope as it is (the Mac checks the signature, relay_remote::share); the test phone
+    // has no pairing link to sign with, and says so
+    assert!(phone.today_cmd(&serde_json::json!({"id": "x", "kind": "done"})).unwrap_err().contains("pair it again"));
+    let queue = |cmd: &serde_json::Value| phone.call(serde_json::json!({"op": "today_cmd", "cmd": cmd})).map(|_| ());
+    let cmd = serde_json::json!({"id": "a1", "pk": "00", "ts": 1, "body": "{}", "sig": "00"});
+    queue(&cmd).unwrap();
+    assert_eq!(phone.today_get().unwrap()["queued"], serde_json::json!(["a1"]));
+    assert!(queue(&serde_json::json!({"body": "{}"})).is_err());
+    assert!(queue(&serde_json::json!({"id": "big", "body": "x".repeat(20_000)})).unwrap_err().contains("too big"));
+    assert!(phone.today_put(&serde_json::json!({}), &[]).unwrap_err().contains("not allowed from a linked device"));
+
+    // the Mac's publish answers with the waiting commands, once
+    let snap = serde_json::json!({"days": [], "reminders": [{"id": "r1"}]});
+    assert_eq!(laptop.today_put(&snap, &[]).unwrap(), vec![cmd]);
+    assert!(laptop.today_put(&snap, &[serde_json::json!({"id": "a1", "ok": true, "text": "done"})]).unwrap().is_empty());
+    let got = phone.today_get().unwrap();
+    assert_eq!(got["snapshot"], snap);
+    assert!(got["age"].as_u64().unwrap() < 5);
+    assert_eq!(got["results"][0]["id"], "a1");
+    assert!(got["queued"].as_array().unwrap().is_empty());
+
+    // a queue that nobody empties is bounded
+    for n in 0..20 { queue(&serde_json::json!({"id": format!("c{n}")})).unwrap(); }
+    assert!(queue(&serde_json::json!({"id": "c21"})).unwrap_err().contains("too many"));
+}
+
 /// One HTTP request off a connection: its head and its body.
 fn read_http(c: &mut std::net::TcpStream) -> (String, String) {
     use std::io::Read;

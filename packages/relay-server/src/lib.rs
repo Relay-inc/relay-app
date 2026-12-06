@@ -100,7 +100,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd", "today_get", "today_cmd"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -267,7 +267,19 @@ pub fn info(data: &Path, path: &str) -> Info {
 pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults,
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
-    cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>> }
+    cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
+    today: Mutex<HashMap<String, Today>> }
+
+/// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
+/// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
+/// reported for the ones it ran. In memory only: after a restart the phone waits for the Mac's next publish.
+#[derive(Default)]
+struct Today { snapshot: Value, at: u64, queue: Vec<Value>, results: std::collections::VecDeque<Value> }
+/// A command's JSON at most this long, the commands waiting at most QUEUE, the results kept at most RESULTS.
+const TODAY_CMD_MAX: usize = 16 << 10;
+const TODAY_SNAPSHOT_MAX: usize = 256 << 10;
+const TODAY_QUEUE: usize = 20;
+const TODAY_RESULTS: usize = 50;
 
 /// A laptop's shared conversations (`share`): [{key, title, provider}], and the connection to ask it for a stream on.
 /// `gen` tells two registrations apart, so the end of an older one never removes a newer one.
@@ -288,7 +300,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), today: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -460,6 +472,11 @@ impl Server {
             "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &req, r, w) }
             "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
             "share" => self.share(ns, &req, r, w),
+            // the Mac's Today for its phone: the Mac publishes (and takes the phone's queued commands in the same call), the
+            // phone reads it and queues commands; the server stores and passes, it never interprets either
+            "today_put" => reply(&mut w, self.today_put(ns, &req)),
+            "today_get" => reply(&mut w, Ok(self.today_get(ns))),
+            "today_cmd" => reply(&mut w, self.today_cmd(ns, &req)),
             // shared vaults (vaults.rs): only ciphertext passes here, by member
             "vault_create" => reply(&mut w, self.vaults.create(&fp, &my_name, s("name"))),
             "vault_info" => reply(&mut w, self.vaults.info(&fp, s("vault")).map(|mut v| { if team { team::annotate(&self.data, &mut v["vault"]); } v })),
@@ -555,6 +572,40 @@ impl Server {
     }
     /// A laptop offers its shared conversations: kept until this connection ends or the laptop offers again. The laptop
     /// reads `{"open": token}` lines on it, one per request of its phone.
+    /// The Mac's publish: the snapshot replaces the last one, `results` (what it did with commands) are kept for the phone,
+    /// and the answer is the commands waiting, which are then the Mac's.
+    fn today_put(&self, ns: &str, req: &Value) -> Result<Value, String> {
+        if req["snapshot"].to_string().len() > TODAY_SNAPSHOT_MAX { return Err("snapshot too big".into()); }
+        let mut all = self.today.lock().unwrap();
+        let t = all.entry(ns.into()).or_default();
+        t.snapshot = req["snapshot"].clone();
+        t.at = now();
+        for r in req["results"].as_array().into_iter().flatten().filter(|r| r["id"].is_string()) {
+            t.results.push_back(r.clone());
+            while t.results.len() > TODAY_RESULTS { t.results.pop_front(); }
+        }
+        Ok(json!({"cmds": std::mem::take(&mut t.queue)}))
+    }
+    /// The phone's read: the snapshot, how many seconds old it is (null before the Mac ever published), the results.
+    fn today_get(&self, ns: &str) -> Value {
+        let all = self.today.lock().unwrap();
+        let Some(t) = all.get(ns) else { return json!({"snapshot": null, "age": null, "results": [], "queued": []}) };
+        json!({"snapshot": t.snapshot, "age": now().saturating_sub(t.at), "results": t.results,
+            "queued": t.queue.iter().filter_map(|c| c["id"].as_str()).collect::<Vec<_>>()})
+    }
+    /// The phone's command for the Mac's next publish: a signed envelope (relay_remote::share::sign_command) with the
+    /// command's `id` beside it. This server only queues it: it cannot read what the Mac will accept, so it checks
+    /// nothing but the shape and size.
+    fn today_cmd(&self, ns: &str, req: &Value) -> Result<Value, String> {
+        let cmd = &req["cmd"];
+        if !cmd["id"].is_string() { return Err("a command has an id".into()); }
+        if cmd.to_string().len() > TODAY_CMD_MAX { return Err("command too big".into()); }
+        let mut all = self.today.lock().unwrap();
+        let t = all.entry(ns.into()).or_default();
+        if t.queue.len() >= TODAY_QUEUE { return Err("too many commands wait for the Mac".into()); }
+        t.queue.push(cmd.clone());
+        Ok(json!({}))
+    }
     fn share(&self, ns: &str, req: &Value, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
         // what a phone's list shows of them: a key, a title and the agent, nothing that runs anything here
         let convs: Vec<Value> = req["convs"].as_array().into_iter().flatten().filter_map(|c| {

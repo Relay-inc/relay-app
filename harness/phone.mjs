@@ -162,6 +162,36 @@ const SCREENS = {
     await page.getByText("Shared to Relay").waitFor();
   },
   "now-empty": async () => go("empty"),
+  // Today: the Mac's day (an ended meeting with its note, the next one with its briefing and Prep, reminders, time), and
+  // the same with the Mac offline; the Now screen's next-meeting card sits on top of "now" above
+  today: async () => {
+    await go();
+    await tap("Today");
+    await page.getByText("Prep with Claude").waitFor();
+  },
+  "today-offline": async () => {
+    await go();
+    await page.evaluate(() => window.__phone.todayOffline(true));
+    await page.waitForTimeout(5500); // the next poll
+    await tap("Today");
+    await page.getByText(/Mac offline · updated/).waitFor();
+  },
+  // Wrap-up of the ended meeting: a reminder for the first step, a ticket for the second, the mail draft; then Do
+  wrapup: async () => {
+    await go();
+    await tap("Today");
+    await page.getByText("note ready · 3 next steps").first().click();
+    await page.getByText("Your next steps").waitFor();
+    await page.getByRole("button", { name: /^Reminder/ }).first().click();
+    await page.getByRole("button", { name: "Ticket" }).nth(1).click();
+    await page.getByRole("switch").click();
+    await page.getByRole("button", { name: "Do 3 actions" }).waitFor();
+  },
+  "wrapup-done": async () => {
+    await SCREENS.wrapup();
+    await page.getByRole("button", { name: "Do 3 actions" }).click();
+    await page.getByText("Done on the Mac").waitFor({ timeout: 10000 });
+  },
   chats: async () => {
     await go();
     await tap("Chats");
