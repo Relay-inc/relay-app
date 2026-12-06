@@ -1,0 +1,175 @@
+import { useState } from "react";
+import type { Pending, Question } from "../../domain/conversations/types";
+import { isQuestion } from "../../domain/conversations/rules";
+import { answer } from "../../application/conversations/actions";
+import { describe } from "../components/PermissionCard";
+import { useT } from "../hooks/useT";
+
+const dock = "mx-3 mb-3 flex flex-none flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
+
+/** The card of the open conversation, docked under it: a permission or a question. */
+export function DockedCard({ request }: { request: Pending }) {
+  return isQuestion(request) ? <QuestionCard request={request} /> : <PermissionCard request={request} />;
+}
+
+function PermissionCard({ request }: { request: Pending }) {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const pick = async (choice: "allow" | "always" | "deny") => {
+    setBusy(true);
+    await answer(request, choice).catch(() => false);
+    setBusy(false);
+  };
+  const bash = request.tool_name === "Bash";
+  return (
+    <div className={`${dock} p-3.5`}>
+      <span className="text-sm font-semibold text-label">
+        {bash ? t("phone.wantsToRun") : t("phone.wantsToUse", { tool: request.tool_name })}
+      </span>
+      <div className="max-h-48 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
+        {describe(request)}
+      </div>
+      <div className="flex gap-2">
+        <button
+          className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
+          disabled={busy}
+          onClick={() => pick("deny")}
+        >
+          {t("phone.deny")}
+        </button>
+        <button
+          className="h-12 flex-1 rounded-xl bg-accent text-base font-semibold text-on-accent disabled:opacity-50"
+          disabled={busy}
+          onClick={() => pick("allow")}
+        >
+          {t("phone.allowButton")}
+        </button>
+      </div>
+      {request.suggestions?.length ? (
+        <button className="h-11 text-base font-medium text-accent-text" disabled={busy} onClick={() => pick("always")}>
+          {t("phone.alwaysAllow")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+const OTHER = "\u0000other";
+
+/** AskUserQuestion on a phone: one question at a time, its options as 56px rows with a radio (a check when several
+ *  may be picked), "Other…" to type an answer, Next until the last question, then Submit. */
+function QuestionCard({ request }: { request: Pending }) {
+  const { t } = useT();
+  const questions: Question[] = request.input.questions ?? [];
+  const [at, setAt] = useState(0);
+  const [picked, setPicked] = useState<Record<number, string[]>>({});
+  const [other, setOther] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const question = questions[at];
+  if (!question) return null;
+  const chosen = picked[at] ?? [];
+  const typing = chosen.includes(OTHER);
+  const ready = chosen.some(c => c !== OTHER) || (typing && !!other[at]?.trim());
+  const last = at === questions.length - 1;
+  const toggle = (option: string) => {
+    const next = question.multiSelect
+      ? chosen.includes(option)
+        ? chosen.filter(c => c !== option)
+        : [...chosen, option]
+      : [option];
+    setPicked({ ...picked, [at]: next });
+  };
+  const decide = async (choice: "deny" | "submit") => {
+    setBusy(true);
+    try {
+      await answer(
+        request,
+        choice === "deny"
+          ? "deny"
+          : {
+              picked: questions.map((_, qi) => (picked[qi] ?? []).filter(c => c !== OTHER)),
+              other: questions.map((_, qi) => ((picked[qi] ?? []).includes(OTHER) ? (other[qi] ?? "") : "")),
+              notes: questions.map(() => ""),
+            },
+      );
+      setErr("");
+    } catch (e) {
+      setErr(String(e));
+    }
+    setBusy(false);
+  };
+  const row = (selected: boolean) =>
+    `flex min-h-14 items-center gap-3 rounded-2xl px-3.5 py-2 ${selected ? "border-2 border-accent bg-accent-soft" : "border border-separator-strong"}`;
+  const kind = question.multiSelect ? "checkbox" : "radio";
+  return (
+    <div className={`${dock} p-4`}>
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">
+          {questions.length > 1
+            ? t("phone.claudeAsks", { n: at + 1, total: questions.length })
+            : t("phone.claudeAsksOne")}
+        </span>
+        <button
+          className="-my-2 -mr-2 h-11 px-2 text-sm font-medium text-secondary"
+          disabled={busy}
+          onClick={() => decide("deny")}
+        >
+          {t("card.skip")}
+        </button>
+      </div>
+      <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
+      {err ? <p className="phone-error">{err}</p> : null}
+      <div
+        role={question.multiSelect ? "group" : "radiogroup"}
+        aria-label={question.question}
+        className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+      >
+        {(question.options ?? []).map(option => (
+          <label key={option.label} className={row(chosen.includes(option.label))}>
+            <input
+              type={kind}
+              name={`q${at}`}
+              className="size-5 flex-none accent-accent"
+              checked={chosen.includes(option.label)}
+              disabled={busy}
+              onChange={() => toggle(option.label)}
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-base font-medium">{option.label}</span>
+              {option.description ? <span className="text-xs text-secondary">{option.description}</span> : null}
+            </span>
+          </label>
+        ))}
+        <label className={row(typing)}>
+          <input
+            type={kind}
+            name={`q${at}`}
+            className="size-5 flex-none accent-accent"
+            checked={typing}
+            disabled={busy}
+            onChange={() => toggle(OTHER)}
+          />
+          {typing ? (
+            <input
+              autoFocus
+              className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-tertiary"
+              placeholder={t("card.other")}
+              value={other[at] ?? ""}
+              onChange={e => setOther({ ...other, [at]: e.target.value })}
+            />
+          ) : (
+            <span className="text-base font-medium">{t("card.other")}</span>
+          )}
+        </label>
+      </div>
+      <button
+        className="h-12 rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40"
+        disabled={busy || !ready}
+        onClick={() => (last ? decide("submit") : setAt(at + 1))}
+      >
+        {t(last ? "phone.submit" : "phone.next")}
+      </button>
+    </div>
+  );
+}
