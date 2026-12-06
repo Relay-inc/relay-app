@@ -265,6 +265,16 @@ fn share_upload(app: AppHandle, path: String, name: String) -> Result<String, St
     server(&app)?.attach_put(&name, &fs::read(file).map_err(|e| e.to_string())?)
 }
 
+/// A photo from the Capture sheet (base64), put in the mirrored vault on the server like `share_upload`'s files: the path
+/// the agent reads it at. At most 20 MB, the server's own limit.
+#[tauri::command(async)]
+fn capture_upload(app: AppHandle, name: String, data: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(data).map_err(|e| e.to_string())?;
+    if bytes.len() > 20 << 20 { return Err("too big".into()); }
+    server(&app)?.attach_put(&name, &bytes)
+}
+
 /// Follow a conversation unless this phone does already: attach to its agent, or start it when it has none.
 fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str) -> Result<(), String> {
     if key.trim().is_empty() { return Err("no conversation".into()); }
@@ -350,7 +360,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, share_upload])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, share_upload, capture_upload])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {
