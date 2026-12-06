@@ -1,5 +1,6 @@
-// Voice in the phone's composer: Android's SpeechRecognizer (mobile/src-tauri/src/speech.rs) listens, and what it
-// heard so far goes into the open conversation's field after what was typed before the mic, as it is said.
+// Voice in the phone's text fields: Android's SpeechRecognizer (mobile/src-tauri/src/speech.rs) listens, and what it
+// heard so far goes into the field after what was typed before the mic, as it is said. The open conversation's
+// composer by default, or any field given as a `Sink` (the Capture sheet's).
 import { withHeard } from "../../domain/mobile/rules";
 import { speechCancel, speechStart, speechState, speechStop } from "../../infrastructure/mobile";
 import { useDraftsStore } from "../conversations/drafts";
@@ -16,21 +17,32 @@ type VoiceState = {
 export const useVoiceStore = makeStore<VoiceState>(() => ({ state: "off", problem: "" }));
 const set = useVoiceStore.setState;
 
+/** A field the words go into: its text, a way to write it, and whether it still shows (else the mic stops). */
+export type Sink = { read: () => string; write: (text: string) => void; alive: () => boolean };
+const composer = (): Sink => {
+  const key = useNavigationStore.getState().selected;
+  return {
+    read: () => useDraftsStore.getState().typed[key] ?? "",
+    write: setTyped,
+    alive: () => useNavigationStore.getState().selected === key,
+  };
+};
+
 // shortcut: polled every 250 ms instead of events from the plugin (which need the plugin's own ACL); fine for a field
 const POLL = 250;
 let timer: number | undefined;
 let base = "";
-let key = "";
+let sink: Sink;
 
 function poll() {
   void speechState()
     .then(heard => {
-      // the conversation changed under it: stop writing into another one's field
-      if (useNavigationStore.getState().selected !== key) {
+      // the field went (another conversation, a closed sheet): stop writing into the wrong one
+      if (!sink.alive()) {
         void cancelVoice();
         return;
       }
-      setTyped(withHeard(base, heard.text));
+      sink.write(withHeard(base, heard.text));
       if (heard.listening) return;
       clearInterval(timer);
       set({ state: "off", problem: heard.error ? { error: heard.error } : "" });
@@ -38,11 +50,11 @@ function poll() {
     .catch(() => {});
 }
 
-/** Start dictating into the open conversation's field, after what it holds now. */
-export async function startVoice() {
+/** Start dictating into a field (the open conversation's by default), after what it holds now. */
+export async function startVoice(into: Sink = composer()) {
   if (useVoiceStore.getState().state !== "off") return;
-  key = useNavigationStore.getState().selected;
-  base = useDraftsStore.getState().typed[key] ?? "";
+  sink = into;
+  base = sink.read();
   set({ problem: "" });
   try {
     await speechStart();

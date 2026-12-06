@@ -9,6 +9,7 @@
 //! still have, "" absent, left out by an older app: no check), `sync_put_many {root,files:[{path,len,mtime,expect}]}`
 //! (the files' bytes follow one after the other, the reply has `errors` per path), `sync_delete {root,path,hash}`, `wipe`, moving
 //! a conversation's `session_get {sid}` (len and bytes like sync_get) and `session_put {sid,cwd,len}` (bytes follow),
+//! `attach_put {name,len}` (a file the phone shares; the bytes follow, the reply has the `path` to read it at),
 //! `update {version,sha256,len}` (relay-server's binary follows, the server goes on in it after the reply),
 //! GitHub there (github.rs on the server): `github_status`, `github_login_start` (a device flow: the code to type),
 //! `github_login_poll`, `github_logout`, and its repos: `repos`, `repo_ensure {repo}` (an `owner/repo` on GitHub,

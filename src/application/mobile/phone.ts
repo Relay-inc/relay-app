@@ -18,7 +18,7 @@ import {
   scanCode,
   takeBack,
 } from "../../infrastructure/mobile";
-import { sendOrStop, setTyped } from "../conversations/actions";
+import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
@@ -278,15 +278,25 @@ export async function openConversation(key: string, running: boolean) {
   }
 }
 
-/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). */
-export async function startConversation(text: string) {
+/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). `title` is what
+ *  it is called until the machine names it (the message's start). */
+export async function startConversation(text: string, title = text) {
   const key = `c:${Date.now().toString(36)}`;
   set(draft => {
-    draft.named[key] = text.split(/\s+/).join(" ").slice(0, 80);
+    draft.named[key] = title.split(/\s+/).join(" ").slice(0, 80);
   });
   await openConversation(key, false);
   setTyped(text);
   await sendOrStop();
+}
+
+/** A first message into a new conversation (`where` null, `title` what it is called until the machine names it) or
+ *  into one of the list, which opens. */
+export async function deliver(message: string, title: string, where: string | null) {
+  if (where === null) return startConversation(message, title);
+  await openConversation(where, true);
+  setTyped(message);
+  await sendMsg();
 }
 
 /** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else

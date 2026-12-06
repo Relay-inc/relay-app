@@ -69,7 +69,32 @@ const away = async detail => {
   await tap("Billing sync double balances");
   await page.getByText("While you were away").waitFor();
 };
+// the Capture sheet: dictation already running (the mock's words come in one per poll), a photo from the gallery
+const capture = async choice => {
+  await go();
+  await page.getByRole("button", { name: "Capture", exact: true }).click();
+  await page.waitForTimeout(2500);
+  const jpeg = await page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 480, height: 320 });
+    const g = c.getContext("2d");
+    const fill = g.createLinearGradient(0, 0, 480, 320);
+    fill.addColorStop(0, "#d9a05b");
+    fill.addColorStop(1, "#3b6ea5");
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 480, 320);
+    return c.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.locator('input[type="file"]:not([capture])').setInputFiles({
+    name: "whiteboard.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(jpeg, "base64"),
+  });
+  await page.getByRole("button", { name: "Stop dictating" }).click(); // stop the words from running on
+  if (choice) await page.getByRole("radio", { name: choice }).click();
+};
 const SCREENS = {
+  capture: () => capture(""),
+  "capture-reminder": () => capture("Reminder"),
   // Now, the default: what needs you (a permission with Deny/Allow, a question with its options as chips, how long each
   // waited), then what runs
   now: async () => {

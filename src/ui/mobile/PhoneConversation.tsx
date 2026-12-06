@@ -17,7 +17,7 @@ import { useDerived } from "../hooks/useDerived";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
-import { PickPill, RoundButton, useAgo } from "./PhoneParts";
+import { PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
 
 const NONE: never[] = [];
 const TASKS: BgTask[] = [];
@@ -156,7 +156,6 @@ export function Conversation({ id }: { id: string }) {
   const changes = changeSummary(editsOf(items));
   const minutes = card?.at ? minutesSince(card.at) : 0;
   const voice = useVoiceStore(s => s.state);
-  const voiceProblem = useVoiceStore(s => s.problem);
   // leaving the conversation stops the mic
   useEffect(() => () => void cancelVoice(), [id]);
   // the field grows with what is typed, to six lines
@@ -219,15 +218,7 @@ export function Conversation({ id }: { id: string }) {
       ) : null}
       <PhoneTasks id={id} />
       {card ? <DockedCard request={card} /> : null}
-      {voiceProblem ? (
-        <p className="phone-error mx-3 mb-2 flex-none">
-          {voiceProblem === "permission"
-            ? t("phone.voicePermission")
-            : voiceProblem === "unavailable"
-              ? t("phone.voiceUnavailable")
-              : t("phone.voiceError", { why: voiceProblem.error })}
-        </p>
-      ) : null}
+      <VoiceProblem className="mx-3 mb-2 flex-none" />
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         <div className="flex gap-1.5">
           <PickPill kind="model" chat={id} disabled={busy || macAsleep} />

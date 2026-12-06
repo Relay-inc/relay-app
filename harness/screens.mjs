@@ -533,6 +533,37 @@ const VIEWS = {
     await click("Turn on notifications");
     await waitText("UnifiedPush");
   },
+  // a mail shared to Relay from another app (Android's share sheet): the preview, the asks, where, the composer
+  "phone-share": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await waitText("Needs you");
+    await page.evaluate(() =>
+      window.__phone.share({
+        subject: "Re: Invoice export columns",
+        text: "Hi, could the export also include the due date and the VAT number? Our accountant needs both before the 15th.",
+        files: [
+          { name: "export-sample.pdf", mime: "application/pdf", size: 348160, path: "/cache/relay-share/1/0-export-sample.pdf" },
+          { name: "IMG_2041.jpg", mime: "image/jpeg", size: 1572864, path: "/cache/relay-share/1/1-IMG_2041.jpg" },
+          { name: "backup.zip", mime: "application/zip", size: 30000000, path: "", error: "tooBig" },
+        ],
+      }),
+    );
+    await waitText("Shared to Relay");
+    await click("Summarize this");
+  },
+  "phone-share-dark": async () => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await waitText("Needs you");
+    await page.evaluate(() =>
+      window.__phone.share({ text: "https://example.com/blog/relay-on-the-phone", subject: "Relay on the phone", files: [] }),
+    );
+    await waitText("Shared to Relay");
+    await click("Estimate the change");
+  },
   "phone-new": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });

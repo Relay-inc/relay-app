@@ -3,6 +3,7 @@ import type { PickKind } from "../../domain/agents/types";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
 import { pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
+import { useVoiceStore } from "../../application/mobile/voice";
 import { agent } from "../../shared/plugins";
 import { useDerived } from "../hooks/useDerived";
 import { useDismiss } from "../hooks/useDismiss";
@@ -112,6 +113,22 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
         {children}
       </div>
     </div>
+  );
+}
+
+/** Why dictation could not start or stopped, when it did not work. */
+export function VoiceProblem({ className = "" }: { className?: string }) {
+  const { t } = useT();
+  const problem = useVoiceStore(s => s.problem);
+  if (!problem) return null;
+  return (
+    <p className={`phone-error ${className}`}>
+      {problem === "permission"
+        ? t("phone.voicePermission")
+        : problem === "unavailable"
+          ? t("phone.voiceUnavailable")
+          : t("phone.voiceError", { why: problem.error })}
+    </p>
   );
 }
 

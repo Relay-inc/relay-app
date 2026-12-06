@@ -239,6 +239,22 @@ fn start_builds_claude_from_the_laptops_profile() {
     assert_eq!(laptop.list().unwrap().iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["p:1"]);
 }
 
+/// A file the phone shares lands in the mirrored vault, where the conversations' agents start: only on a linked device
+/// with the mirror open, under a name that cannot leave `Attachments/Shared`, and not past the size limit.
+#[test]
+fn a_phone_puts_a_shared_file_in_the_vault() {
+    let s = start("attach");
+    let laptop = paired(&s, "laptop");
+    let phone = linked(&laptop, "phone");
+    assert!(phone.attach_put("a.txt", b"hi").unwrap_err().contains("locked"));
+    phone.unlock(&relay_remote::tls::random_key()).unwrap();
+    let path = phone.attach_put("../../evil name?.pdf", b"%PDF").unwrap();
+    assert!(path.contains("/vault/Attachments/Shared/") && path.ends_with("-evil_name_.pdf"), "{path}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"%PDF");
+    assert!(phone.attach_put("", b"x").unwrap().ends_with("-file"));
+    assert!(phone.attach_put("big.bin", &vec![0; (20 << 20) + 1]).is_err());
+}
+
 /// One HTTP request off a connection: its head and its body.
 fn read_http(c: &mut std::net::TcpStream) -> (String, String) {
     use std::io::Read;
