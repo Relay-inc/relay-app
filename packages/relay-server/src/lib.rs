@@ -419,6 +419,7 @@ impl Server {
             }
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
             "history" => reply(&mut w, Ok(self.history(&req))),
+            "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
             "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
@@ -609,6 +610,15 @@ impl Server {
         let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &Value::Null };
         let (items, next) = agent_claude::PROVIDER.history(&env, sid, from);
         json!({"items": items, "next": next})
+    }
+
+    /// Claude Code's token usage here since `since`, of this device's conversations only: those in its working copy.
+    fn usage(&self, ns: &str, since: i64) -> Value {
+        let work = self.mirror.work_of(ns);
+        // Claude files a session under the folder as it resolves it (/tmp is /private/tmp on a Mac)
+        let work = fs::canonicalize(&work).unwrap_or(work).to_string_lossy().into_owned();
+        let recs = agent_claude::usage_log::records_under(&[self.projects()], &agent_claude::slug(&work), &agent_claude::slug(&format!("{work}/vault")), since);
+        json!({"records": recs})
     }
 
     /// Claude Code's transcripts here, one folder per working directory.

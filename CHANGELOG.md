@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Changed
+
+- **Usage counts your work machines too**: the Usage view now adds the Claude tokens and cost of your conversations running on a work machine to this Mac's, per model, per conversation and in the totals. A conversation that moved between the Mac and a machine counts each message once. A machine that is offline, or runs an older relay-server, adds nothing until it answers. (#649)
+
 ### Added
 
 - **Voice in the phone's composer**: a mic button next to Send dictates with Android's own speech recognition, the words coming into the field as you speak, after what you typed. Tap again to stop; the first tap asks for the microphone.

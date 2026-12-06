@@ -3,7 +3,7 @@
 //! records per provider (today, this week, per model, the vault's conversations) and over all providers.
 //! (c) The files its tool calls read, wrote and searched ([`Touch`]), for the vault's own numbers.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -38,7 +38,7 @@ impl Limits {
 }
 
 /// One model call (or turn) in a provider's logs.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     /// Epoch ms.
     pub at: i64,
