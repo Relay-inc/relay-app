@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- **Share with phone in one tap**: right-click a conversation and pick Share with phone (or Stop sharing with phone), whichever Claude account it runs on. While it is shared, the title bar's menu has Stop sharing. It does what `/share-phone` does, which keeps working.
+- **Share with phone in one tap**: right-click a conversation and pick Share with phone (or Stop sharing with phone), whichever Claude account it runs on. While it is shared, the title bar's menu has Stop sharing. It does what `/share-phone` does, which keeps working (#629).
 
 ## [0.0.79] - 2026-12-05
 
