@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 /// The binary launchd runs: this Relay's, when it is an installed app.
 fn exe() -> Option<String> {
@@ -29,11 +30,22 @@ fn domain() -> String {
     let uid = Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     format!("gui/{uid}")
 }
+/// Tries `f` up to `n` times, `gap` apart, until it holds.
+fn until(n: u32, gap: Duration, mut f: impl FnMut() -> bool) -> bool {
+    (0..n).any(|i| {
+        if i > 0 { std::thread::sleep(gap); }
+        f()
+    })
+}
 /// (Re)load the LaunchAgent from its file: bootout first, a loaded one would refuse the bootstrap.
 fn load() -> Result<(), String> {
     let d = domain();
     launchctl(&["bootout", &format!("{d}/{LAUNCH_LABEL}")]).ok();
-    launchctl(&["bootstrap", &d, &plist_path().to_string_lossy()]).map(|_| ())
+    // bootout returns before the old server has exited (it ejects its RAM disk first), and a bootstrap until then
+    // fails: the server would stay off after an update
+    let mut err = String::new();
+    let plist = plist_path();
+    if until(20, Duration::from_millis(500), || launchctl(&["bootstrap", &d, &plist.to_string_lossy()]).map_err(|e| err = e).is_ok()) { Ok(()) } else { Err(err) }
 }
 
 pub fn status() -> Value {
@@ -56,6 +68,8 @@ pub fn set(on: bool) -> Result<Value, String> {
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(&path, plist(&exe)).map_err(|e| e.to_string())?;
         load()?;
+        // the page shows what this returns: wait for the server and its RAM disk, not the moment after bootstrap
+        until(20, Duration::from_millis(500), || { let s = status(); s["running"] == true && s["ram"] == true });
     } else {
         launchctl(&["bootout", &format!("{}/{LAUNCH_LABEL}", domain())]).ok();
         fs::remove_file(plist_path()).ok();
@@ -82,6 +96,15 @@ pub fn refresh() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn until_stops_at_the_first_success_and_gives_up_after_n() {
+        let mut calls = 0;
+        assert!(until(5, Duration::ZERO, || { calls += 1; calls == 3 }));
+        assert_eq!(calls, 3);
+        calls = 0;
+        assert!(!until(4, Duration::ZERO, || { calls += 1; false }));
+        assert_eq!(calls, 4);
+    }
     #[test]
     fn plist_runs_this_binary_as_server_with_its_version() {
         let p = plist("/Applications/Relay.app/Contents/MacOS/relay");
