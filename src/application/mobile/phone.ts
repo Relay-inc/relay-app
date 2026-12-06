@@ -29,7 +29,15 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
-import { keepRecent, macDoesNotAnswer, notPaired, recentKeys, titleFor, type Left, type Row } from "../../domain/mobile/rules";
+import {
+  keepRecent,
+  macDoesNotAnswer,
+  notPaired,
+  recentKeys,
+  titleFor,
+  type Left,
+  type Row,
+} from "../../domain/mobile/rules";
 import { linkOf, widgetCounts } from "../../domain/mobile/widget";
 import { anyRunning } from "../../domain/conversations/tasks";
 import { openCapture } from "./capture";
