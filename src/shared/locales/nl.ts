@@ -1488,6 +1488,7 @@ export default {
   "tasks.output": "Toon wat het afdrukte",
   "tasks.noOutput": "Nog niets afgedrukt",
   "tasks.command": "Opdracht",
+  "tasks.agent": "Subagent",
   "tasks.completed": "Klaar",
   "tasks.failed": "Mislukt",
   "tasks.killed": "Gestopt",

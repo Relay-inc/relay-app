@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Subagents and background work on the phone**: a conversation lists its running subagents and background commands above the composer (what each is, how far, how long), and counts as Working in the list while one still runs after the turn ended.
+
 ## [0.0.81] - 2026-12-06
 
 ### Fixed

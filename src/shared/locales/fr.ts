@@ -1500,6 +1500,7 @@ export default {
   "tasks.output": "Voir ce qu'elle a affiché",
   "tasks.noOutput": "Rien d'affiché pour l'instant",
   "tasks.command": "Commande",
+  "tasks.agent": "Sous-agent",
   "tasks.completed": "Terminée",
   "tasks.failed": "Échouée",
   "tasks.killed": "Arrêtée",

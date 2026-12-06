@@ -1497,6 +1497,7 @@ export default {
   "tasks.output": "Zeigen, was sie ausgegeben hat",
   "tasks.noOutput": "Noch nichts ausgegeben",
   "tasks.command": "Befehl",
+  "tasks.agent": "Subagent",
   "tasks.completed": "Fertig",
   "tasks.failed": "Fehlgeschlagen",
   "tasks.killed": "Gestoppt",

@@ -469,6 +469,28 @@ async function phoneQuestionLong(scheme) {
   await settle(page);
 }
 const VIEWS = {
+  // the phone's conversation with a subagent and a command still running after the turn (PR phone-tasks): the list
+  // above the composer, and the conversation counts as Working in the list
+  "phone-tasks": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByText("Invoice export columns").first().click();
+    await page.locator("textarea").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.switchTo, {
+        type: "tasks",
+        tasks: [
+          { id: "a1", kind: "local_agent", agent: "Explore", description: "Find where pushes are skipped" },
+          { id: "b1", kind: "local_bash", description: "cargo test -p relay-server --lib" },
+        ],
+      });
+      h.emitAgent(h.keys.switchTo, { type: "task_progress", id: "a1", tool_uses: 7, last_tool: "Grep" });
+    });
+    await waitText("Find where pushes are skipped");
+    await settle(page);
+  },
   // the phone (mobile.html) at an iPhone's width: the conversation list, and one with a permission card
   "phone-list": async () => {
     await page.emulateMedia({ colorScheme: "light" });
