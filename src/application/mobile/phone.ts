@@ -17,6 +17,7 @@ import {
   phonePushSend,
   scanCode,
   takeBack,
+  widgetSet,
 } from "../../infrastructure/mobile";
 import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
@@ -27,7 +28,10 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
-import { macDoesNotAnswer, notPaired, titleFor, type Left } from "../../domain/mobile/rules";
+import { macDoesNotAnswer, notPaired, titleFor, type Left, type Row } from "../../domain/mobile/rules";
+import { linkOf, widgetCounts } from "../../domain/mobile/widget";
+import { anyRunning } from "../../domain/conversations/tasks";
+import { openCapture } from "./capture";
 import { t } from "../../shared/i18n";
 
 // an error as text: what invoke and the plugins reject with is a string, an Error or a plain object
@@ -106,17 +110,48 @@ export async function bootPhone() {
   show("");
   backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
   useNavigationStore.subscribe(backFollows);
-  // a notification tapped (relay-server's ntfy Click): its conversation
+  // the machine first: a link that arrives with the start (a widget, a notification) needs to know whether it is paired
+  const booted = refresh();
+  // a relay:// link: a notification or the widget's count (a conversation), the widgets' Now and Capture
   onLinks(url => {
-    const key = /^relay:\/\/conversation\/(.+)$/.exec(url)?.[1];
-    if (key) openConversation(decodeURIComponent(key), true);
+    const link = linkOf(url);
+    if (link?.to === "conversation") openConversation(link.key, true);
+    else if (link)
+      void booted.then(() => {
+        if (!usePhoneStore.getState().paired) return;
+        if (useNavigationStore.getState().selected) closeConversation();
+        setTab("now");
+        if (link.to === "capture") openCapture();
+      });
   }).catch(() => {});
+  // what the home-screen widgets show follows the list and the cards
+  usePhoneStore.subscribe(syncWidgets);
+  useConversationsStore.subscribe(syncWidgets);
   setInterval(() => pollPending().catch(() => {}), 1000);
   // the list keeps itself current while it shows
   setInterval(() => {
     if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) refresh();
   }, 5000);
-  await refresh();
+  await booted;
+}
+
+// the numbers last handed to the widgets: they are told when they change, not on every store update
+let widgetShown = "";
+function syncWidgets() {
+  const { paired, list, closed } = usePhoneStore.getState();
+  if (!paired) return;
+  const { pendingList, status, tasks } = useConversationsStore.getState();
+  const rows: Row[] = list.map(c => ({
+    key: c.key,
+    title: c.key,
+    waits: pendingList.some(p => p.project === c.key),
+    busy: status[c.key] === "busy" || c.busy || anyRunning(tasks[c.key]),
+  }));
+  const { needs, working, key } = widgetCounts(rows, pendingList, closed);
+  const shown = `${needs}/${working}/${key}`;
+  if (shown === widgetShown) return;
+  widgetShown = shown;
+  widgetSet(needs, working, key).catch(() => {});
 }
 
 /** Whether it is paired, the machine, and the conversations there. A machine that does not answer is not "not paired":

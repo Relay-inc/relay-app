@@ -73,6 +73,20 @@
         <!-- the buttons of those notifications (Deny, Allow, a reply) answer the card from here -->
         <receiver android:name=".AnswerReceiver" android:exported="false" />
 
+        <!-- home-screen widgets (Widgets.kt): Needs you, and Capture -->
+        <receiver android:name=".NeedsWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_needs_info" />
+        </receiver>
+        <receiver android:name=".CaptureWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture_info" />
+        </receiver>
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

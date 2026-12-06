@@ -1,0 +1,9 @@
+<resources>
+    <!-- the app's own palette (src/ui/styles/base.css), light -->
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_label">#1C1C1E</color>
+    <color name="widget_secondary">#636369</color>
+    <color name="widget_accent">#3A5FFB</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_late">#C2362B</color>
+</resources>

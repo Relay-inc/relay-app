@@ -24,6 +24,9 @@ mod headless;
 mod push;
 mod share;
 mod speech;
+// the counts for JNI are only called on Android; its tests run everywhere
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod widget;
 mod sealed;
 
 /// A conversation this phone follows: what goes to its agent's stdin, and its pid there (for stop).
@@ -352,6 +355,7 @@ pub fn run() {
         .plugin(push::init())
         .plugin(speech::init())
         .plugin(share::init())
+        .plugin(widget::init())
         // relay://conversation/<key>: a notification tapped opens its conversation (src/application/mobile)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -362,7 +366,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, share_upload, capture_upload])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, widget::widget_set, share_upload, capture_upload])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

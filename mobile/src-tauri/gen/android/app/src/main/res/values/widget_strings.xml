@@ -1,0 +1,16 @@
+<resources>
+    <string name="widget_needs_description">What waits on you in Relay, and how many agents work</string>
+    <string name="widget_capture_description">Dictate a note or a task to Relay in one tap</string>
+    <string name="widget_capture_label">Capture</string>
+    <string name="widget_open">Open Relay</string>
+    <string name="widget_clear">Nothing waits on you</string>
+    <string name="widget_updated">Updated %s</string>
+    <plurals name="widget_needs">
+        <item quantity="one">needs you</item>
+        <item quantity="other">need you</item>
+    </plurals>
+    <plurals name="widget_working">
+        <item quantity="one">%d agent working</item>
+        <item quantity="other">%d agents working</item>
+    </plurals>
+</resources>

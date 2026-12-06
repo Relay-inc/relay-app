@@ -1350,6 +1350,9 @@ function handle(cmd: string, a: Args): unknown {
       return `/srv/relay/work/ns/vault/Attachments/Shared/1700000000000-${a.name}`;
     case "share_finish":
       return null;
+    // the home-screen widgets (widget.rs): the numbers handed over; there is no widget in a browser
+    case "widget_set":
+      return null;
     case "set_hosts":
       phoneHosts = a.hosts as string[];
       return null;
