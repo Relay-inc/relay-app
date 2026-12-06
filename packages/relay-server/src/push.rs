@@ -32,15 +32,32 @@ pub fn all(data: &Path, ns: &str) -> Vec<(String, String)> {
 
 /// What the endpoint receives. `key` is the conversation's key without the device's namespace. A card the phone can
 /// answer from the notification adds `kind` ("tool": Allow/Deny, "question": Reply or its options) and `card` (its id),
-/// see [`answerable`]. Never the command or the question itself: this goes through the distributor (ntfy).
+/// see [`answerable`]. A permission card's text is its [`summary`] (tool and a short command); a question's text never
+/// has the question: this goes through the distributor (ntfy), on a private topic.
 pub fn body(text: &str, key: &str, card: Option<&Request>) -> String {
     let mut v = json!({"text": text, "key": key});
+    if let Some(c) = card.filter(|c| c.kind == "tool") { v["text"] = json!(summary(c)); }
     if let Some((c, kind, options)) = card.and_then(|c| answerable(c).map(|(k, o)| (c, k, o))) {
         v["kind"] = json!(kind);
         v["card"] = json!(c.id);
         if !options.is_empty() { v["options"] = json!(options); }
     }
     v.to_string()
+}
+
+/// The longest command or path a push shows, in characters.
+const TARGET_MAX: usize = 60;
+
+/// What a permission card asks, for its notification: the tool and a short command or target, "Bash: git push origin
+/// main" or "Edit: src/a.php", cut with an ellipsis; the tool alone when its input has none.
+pub fn summary(card: &Request) -> String {
+    let target = ["command", "file_path", "path", "url", "pattern"].iter().filter_map(|k| card.input[k].as_str())
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).find(|t| !t.is_empty());
+    match target {
+        None => card.tool_name.clone(),
+        Some(t) if t.chars().count() > TARGET_MAX => format!("{}: {}…", card.tool_name, t.chars().take(TARGET_MAX).collect::<String>().trim_end()),
+        Some(t) => format!("{}: {t}", card.tool_name),
+    }
 }
 
 /// The longest option label that goes into a push: a button's worth.
@@ -125,9 +142,20 @@ mod tests {
     fn ask(options: Value, multi: bool) -> Value { json!({"questions": [{"question": "Which?", "multiSelect": multi, "options": options}]}) }
 
     #[test]
-    fn a_permission_card_adds_its_id_and_nothing_of_the_command() {
-        let v = pushed(&card("tool", json!({"command": "rm -rf secret"})));
-        assert_eq!(v, json!({"text": "t", "key": "c:1", "kind": "tool", "card": "abc123abc123"}));
+    fn a_permission_card_shows_its_tool_and_command() {
+        let v = pushed(&card("tool", json!({"command": "git push origin fix/portal-redirect"})));
+        assert_eq!(v, json!({"text": "Bash: git push origin fix/portal-redirect", "key": "c:1", "kind": "tool", "card": "abc123abc123"}));
+    }
+
+    #[test]
+    fn a_long_command_is_cut_and_a_tool_without_one_shows_its_name() {
+        let long = format!("echo {}\nnext", "x".repeat(100));
+        let t = summary(&card("tool", json!({"command": long})));
+        assert_eq!(t.chars().count(), "Bash: ".len() + TARGET_MAX + 1);
+        assert!(t.starts_with("Bash: echo xxx") && t.ends_with('…') && !t.contains('\n'), "{t}");
+        assert_eq!(summary(&card("tool", json!({"file_path": "src/CartTotals.php"}))), "Bash: src/CartTotals.php");
+        assert_eq!(summary(&card("tool", json!({"x": 1}))), "Bash");
+        assert_eq!(summary(&card("tool", json!({"command": "  "}))), "Bash");
     }
 
     #[test]
