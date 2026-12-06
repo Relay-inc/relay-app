@@ -82,17 +82,17 @@ function QuestionCard({ request }: { request: Pending }) {
   };
   const decide = async (choice: "deny" | "submit") => {
     setBusy(true);
+    // built outside the try: the React compiler can't handle conditionals inside one
+    const reply =
+      choice === "deny"
+        ? ("deny" as const)
+        : {
+            picked: questions.map((_, qi) => (picked[qi] ?? []).filter(c => c !== OTHER)),
+            other: questions.map((_, qi) => ((picked[qi] ?? []).includes(OTHER) ? (other[qi] ?? "") : "")),
+            notes: questions.map(() => ""),
+          };
     try {
-      await answer(
-        request,
-        choice === "deny"
-          ? "deny"
-          : {
-              picked: questions.map((_, qi) => (picked[qi] ?? []).filter(c => c !== OTHER)),
-              other: questions.map((_, qi) => ((picked[qi] ?? []).includes(OTHER) ? (other[qi] ?? "") : "")),
-              notes: questions.map(() => ""),
-            },
-      );
+      await answer(request, reply);
       setErr("");
     } catch (e) {
       setErr(String(e));
