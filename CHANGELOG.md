@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Voice in the phone's composer**: a mic button next to Send dictates with Android's own speech recognition, the words coming into the field as you speak, after what you typed. Tap again to stop; the first tap asks for the microphone.
+
 ### Fixed
 
 - **Links in the phone's conversations**: tapping a web or mail link did nothing. It now opens in the phone's browser or mail app.

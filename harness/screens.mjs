@@ -469,6 +469,17 @@ async function phoneQuestionLong(scheme) {
   await settle(page);
 }
 const VIEWS = {
+  // the phone's composer while dictating (PR phone-voice): the mic lit up, the words coming into the field
+  "phone-voice": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByText("Invoice export columns").first().click();
+    await page.locator("textarea").waitFor();
+    await page.locator('button[aria-label="Dictate"]').click();
+    await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("archived"));
+    await settle(page);
+  },
   // the phone's conversation with a subagent and a command still running after the turn (PR phone-tasks): the list
   // above the composer, and the conversation counts as Working in the list
   "phone-tasks": async () => {
