@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::BufRead;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 struct File { #[serde(default)] shared: BTreeMap<String, String>, #[serde(default)] phones: BTreeMap<String, Phones> }
@@ -150,6 +150,13 @@ impl Local for Mac {
         if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return Err("not that conversation's agent".into()); }
         session::stop(&self.app, &st, key);
         Ok(())
+    }
+    /// Closed from the phone's list: stopped at once and no longer shared (so it leaves that list); the window marks it
+    /// closed as its own close does (`phone-close`), session kept, with its undo.
+    fn close(&self, key: &str) -> Result<(), String> {
+        session::stop(&self.app, &self.app.state::<App>(), key);
+        update(&self.app, |f| f.shared.remove(key));
+        self.app.emit("phone-close", key).map_err(|e| e.to_string())
     }
     fn history(&self, key: &str) -> Result<Value, String> {
         let st = self.app.state::<App>();

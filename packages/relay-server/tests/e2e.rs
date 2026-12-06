@@ -423,8 +423,8 @@ fn pair() -> std::io::Result<(std::net::TcpStream, std::net::TcpStream)> {
 }
 
 /// The laptop's own Mac in the share tests: one stand-in agent per attach that answers `got <line>`, the phones it
-/// trusts, and what was stopped.
-struct Mac { shared: Vec<String>, phones: std::sync::Mutex<relay_remote::share::Phones>, killed: std::sync::Mutex<Vec<String>> }
+/// trusts, and what was stopped and closed.
+struct Mac { shared: Vec<String>, phones: std::sync::Mutex<relay_remote::share::Phones>, killed: std::sync::Mutex<Vec<String>>, closed: std::sync::Mutex<Vec<String>> }
 impl relay_remote::share::Local for Mac {
     fn shared(&self, key: &str) -> bool { self.shared.iter().any(|k| k == key) }
     fn attach(&self, _key: &str) -> Result<relay_remote::broker::Conn, String> {
@@ -440,6 +440,7 @@ impl relay_remote::share::Local for Mac {
         self.killed.lock().unwrap().push(key.into());
         Ok(())
     }
+    fn close(&self, key: &str) -> Result<(), String> { self.closed.lock().unwrap().push(key.into()); Ok(()) }
     fn history(&self, key: &str) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}")], "next": 7})) }
     fn admit(&self, pk: &str, proof: &str) -> bool { self.phones.lock().unwrap().admit(pk, proof) }
 }
@@ -453,7 +454,7 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     let phone = linked(&laptop, "phone").with_link(Some(link.clone()));
 
     // the Mac offers c:mac (and the server is told about c:unshared too, which the Mac itself does not share)
-    let mac = std::sync::Arc::new(Mac { shared: vec!["c:mac".into()], phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default() });
+    let mac = std::sync::Arc::new(Mac { shared: vec!["c:mac".into()], phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
     let convs = serde_json::json!([{"key": "c:mac", "title": "On the Mac", "provider": "claude"}, {"key": "c:unshared", "title": "", "provider": "claude"}]);
     let (r, offer) = laptop.share(&convs).unwrap();
     let (lap, m2) = (laptop.clone(), mac.clone());
@@ -480,12 +481,17 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     assert_eq!(phone.history_key("c:mac").unwrap(), (serde_json::json!(["said in c:mac"]), 7));
     phone.kill("c:mac", 42).unwrap();
     assert_eq!(*mac.killed.lock().unwrap(), ["c:mac"]);
+    // closed from the phone's list: closed on the Mac, through the same signed connection
+    phone.close("c:mac").unwrap();
+    assert_eq!(*mac.closed.lock().unwrap(), ["c:mac"]);
     // the phone never forks it onto the server
     assert!(phone.start("c:mac", "x", "", "", None).err().unwrap().contains("runs on the Mac"));
 
     // what the Mac does not share is not reachable, also when the server forwards it
     assert_eq!(phone.attach("c:unshared").err().unwrap(), "not shared with the phone");
     assert!(phone.history_key("c:unshared").unwrap_err().contains("not shared"));
+    assert!(phone.close("c:unshared").unwrap_err().contains("not shared"));
+    assert_eq!(*mac.closed.lock().unwrap(), ["c:mac"]);
     // and what nobody shares goes nowhere near the Mac
     assert!(phone.attach("c:other").unwrap().is_none());
 

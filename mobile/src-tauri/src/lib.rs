@@ -193,6 +193,19 @@ fn stop(app: AppHandle, state: State<App>, project: String) -> Result<(), String
     server(&app)?.kill(&project, pid)
 }
 
+/// Close a conversation from the list, as the laptop closes one: its agent stops, its session stays. One shared from
+/// the laptop's Mac is closed there (signed like every line to it), which stops sharing it; one on the server is
+/// stopped there, which takes it off the server's list. Neither transcript goes.
+#[tauri::command(async)]
+fn close(app: AppHandle, state: State<App>, project: String) -> Result<(), String> {
+    if !state.shared.lock().unwrap().contains(&project) {
+        return match stop(app, state, project) { Err(e) if e == "not running" => Ok(()), r => r };
+    }
+    state.live.lock().unwrap().remove(&project);
+    state.wanted.lock().unwrap().remove(&project);
+    server(&app)?.close(&project)
+}
+
 /// The desktop's banner for a turn that ended while its window was away (the conversation code asks for it): the
 /// phone hears about its conversations from relay-server's notifications (ntfy) instead, so nothing here.
 #[tauri::command]
@@ -324,7 +337,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

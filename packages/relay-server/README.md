@@ -210,7 +210,7 @@ Without a RAM disk the server logs a warning and Settings › Machines says the 
 `/share-phone` in a conversation on the laptop lets its phone read and continue it, while it keeps running on the laptop
 (`/unshare-phone` stops it). The laptop never listens on a port: Relay keeps a `share` connection open to the server the
 phone is paired with, listing the shared conversations (key, title, agent). The phone sees them in its list. For each
-request of the phone for one of them (`attach`, `kill`, `history {key}`) the server writes `{"open": token}` on that
+request of the phone for one of them (`attach`, `kill`, `close`, `history {key}`) the server writes `{"open": token}` on that
 connection, the laptop connects back with `share_open {token}`, and the server passes the bytes both ways. `start` for a
 shared key is refused, so the phone never forks it onto the server.
 

@@ -48,7 +48,7 @@ import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
 import { pollAgents } from "./polls";
-import { isPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
+import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
 import { captureOnClose } from "../today/capture";
 
@@ -623,6 +623,12 @@ export async function backgroundAction(action: "hide" | "stop" | "attach", id: s
 export function sharePhone(key: string, on: boolean) {
   const conversation = cs().chats[key];
   return setPhoneShare(key, on, displayTitle(conversation?.title || ""), !!conversation?.fromMail);
+}
+/** The phone closed a conversation shared with it: closed here too, as this Mac's own close (stopped, session kept, its
+ *  undo bar). The backend no longer shares it, so the composer's mark goes. */
+export async function closedFromPhone(key: string) {
+  await loadPhoneShared();
+  await closeChat(key);
 }
 /** The sidebar's and the bar's one tap for `/share-phone` and `/unshare-phone`; the answer is a toast. */
 export async function togglePhoneShare(key: string) {

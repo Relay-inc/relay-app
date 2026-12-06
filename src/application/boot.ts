@@ -24,7 +24,7 @@ import { terminalOf } from "./conversations/selectors";
 import { onAgentEvent, sawModel } from "./conversations/events";
 import { ensureHistory, tailTerm, tailOutside } from "./conversations/history";
 import { pollPending, pollAgents, pollSubs, agentsStale, fetchAgents, setSessions } from "./conversations/polls";
-import { closeChat, reopenLast } from "./conversations/actions";
+import { closeChat, closedFromPhone, reopenLast } from "./conversations/actions";
 import { loadAgents, sawDefaults } from "./agents/agents";
 import { useNavigationStore } from "./navigation/store";
 import { select, newHere, watchUpdate } from "./navigation/navigation";
@@ -301,6 +301,7 @@ function startPolls() {
     });
     saveChats();
   });
+  backend.onPhoneClose(closedFromPhone);
   setInterval(checkFavicons, 60 * 60000); // a project new in work-state gets its icon within the hour
   if (selected() !== PRS) loadPrs(); // select() already loads it when the view is open
   setInterval(loadPrs, 5 * 60000);
