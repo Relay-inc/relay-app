@@ -556,6 +556,8 @@ export const setMachinesDefault = (id: string) => invoke("set_machines_default",
 /** The vault folders that stay on this Mac, out of a machine's mirror. */
 export const setMachineMirror = (id: string, exclude: string[], every: number) =>
   invoke("set_machine_mirror", { id, exclude, every });
+/** A machine's addresses in the order they are tried; the backend refuses one that is not a host. */
+export const setMachineHosts = (id: string, hosts: string[]) => invoke("set_machine_hosts", { id, hosts });
 /** The last sync round of a machine's mirror, null before the first. */
 export const mirrorStatus = (id: string) => invoke<MirrorStatus | null>("mirror_status", { id });
 /** The deletes a machine's mirror holds back go through in its next round. */

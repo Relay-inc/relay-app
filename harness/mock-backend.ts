@@ -1,7 +1,7 @@
 // The Tauri backend, mocked at the IPC boundary: every command the frontend invokes, the event plugin, the window.
 // Loaded as the first script of index.html and settings.html (harness/vite.config.ts), before the app's entry.
 // Nothing here knows the app's internals: it answers commands with the shapes src-tauri/src/*.rs returns and emits the
-// events the backend emits. Query: ?fixture=default|dark|graphite|icons|onboarding|calendar|accounts|mailexp|machines|phone|mirror|nomirror|orch|plugins|plugins-dark|shared|shared-invite|shared-member|shared-member-dark|shared-keeper|shared-live|shared-live-dark, ?sel=<selection key> (what the window
+// events the backend emits. Query: ?fixture=default|dark|graphite|icons|onboarding|calendar|accounts|mailexp|machines|phone|mirror|nomirror|addresses|orch|plugins|plugins-dark|shared|shared-invite|shared-member|shared-member-dark|shared-keeper|shared-live|shared-live-dark, ?sel=<selection key> (what the window
 // opens on), ?link=<relay:// url> (the deep link the app was launched with), ?window=<label> (main-2: a window Cmd-N opened),
 // ?platform=windows (the app as it runs on Windows).
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -473,6 +473,11 @@ function handle(cmd: string, a: Args): unknown {
     case "machine_status":
       // shared-keeper: a server older than this Relay, so its row offers the update
       if (fixture === "shared-keeper") return { ok: true, version: "0.0.3", os: "linux", host: "server", update: true };
+      // addresses: the first address answers
+      if (fixture === "addresses") {
+        const m = settings.machines[0];
+        return { ok: true, version: "0.0.14", os: "linux", host: "lserver", update: true, via: (m.hosts ?? [m.host])[0] };
+      }
       if (fixture === "phone" || fixture === "mirror" || fixture === "every" || fixture === "nomirror" || shared)
         return { ok: true, version: "0.0.14", os: "linux", host: "server", update: true };
       if (fixture === "github")
@@ -729,6 +734,17 @@ function handle(cmd: string, a: Args): unknown {
       }
       setTimeout(() => emit("shared-vaults", structuredClone(sharedStatus)), 300);
       return null;
+    case "set_machine_hosts": {
+      if (!a.hosts.length || !a.hosts.every((h: string) => /^[A-Za-z0-9.:-]{1,253}$/.test(h)))
+        return Promise.reject("Not a valid address for a work machine");
+      settings = {
+        ...settings,
+        machines: settings.machines.map((m: { id: string }) =>
+          m.id === a.id ? { ...m, host: a.hosts[0], hosts: a.hosts } : m,
+        ),
+      };
+      return null;
+    }
     case "set_machines_default":
       settings = { ...settings, machines_default: a.id };
       return null;

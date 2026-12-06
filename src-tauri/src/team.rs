@@ -132,7 +132,7 @@ fn open(app: &AppHandle, state: &crate::App, fp: &str, w: &Value, folder: String
     k.ensure();
     shared_vaults::save_key(&crate::data_dir(app), &id, &k)?;
     let l = find(&state.settings.lock().unwrap(), fp)?;
-    let v = Shared { id, name: s("name"), host: l.host, port: l.port, fp: l.fp, folder, role: s("role"), team: true, nohistory: w["nohistory"] == true };
+    let v = Shared { id, name: s("name"), host: l.host, port: l.port, fp: l.fp, folder, role: s("role"), team: true, nohistory: w["nohistory"] == true, ..Default::default() };
     shared_vaults::add(app, state, &v)
 }
 

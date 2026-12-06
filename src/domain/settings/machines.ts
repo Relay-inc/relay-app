@@ -11,6 +11,47 @@ export function machinePick(list: MachineChoice[] | undefined, picked: string | 
   return list.find(machine => machine.default)?.id ?? "";
 }
 
+/** A machine's addresses in the order they are tried: `hosts`, or for settings from before there were several, `host`. */
+export const machineHosts = (machine: Pick<Machine, "host" | "hosts">) =>
+  machine.hosts?.length ? machine.hosts : [machine.host];
+
+export type AddressKind = "tailscale" | "lan" | "internet";
+/** What an address is, from the address itself: Tailscale (100.64.0.0/10, *.ts.net), the local network (private ranges,
+ *  link-local, *.local), else the internet. */
+export function addressKind(host: string): AddressKind {
+  const name = host.trim().toLowerCase().replace(/\.$/, "");
+  const ip = name.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])];
+    if (a === 100 && b >= 64 && b <= 127) return "tailscale";
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254))
+      return "lan";
+    return "internet";
+  }
+  if (name.endsWith(".ts.net")) return "tailscale";
+  if (name.endsWith(".local") || /^fe[89ab][0-9a-f]:/.test(name)) return "lan";
+  return "internet";
+}
+
+/** An address typed in Add address, as pairing takes it: letters, digits and ".-:" up to 253 characters (an IPv6 address
+ *  may come in brackets, and must have its colons: "host:port" is not an address). Null when it is not one. */
+export function addressInput(input: string): string | null {
+  const host = input.trim().replace(/^\[|\]$/g, "");
+  const colons = host.split(":").length - 1;
+  if (!host || host.length > 253 || !/^[A-Za-z0-9.:-]+$/.test(host) || colons === 1) return null;
+  return host;
+}
+/** The addresses with `input` added at the end: an error when it is not an address, or is there already. */
+export function withAddress(hosts: string[], input: string): { hosts: string[] } | { error: "invalid" | "duplicate" } {
+  const host = addressInput(input);
+  if (!host) return { error: "invalid" };
+  if (hosts.some(known => known.toLowerCase() === host.toLowerCase())) return { error: "duplicate" };
+  return { hosts: [...hosts, host] };
+}
+/** The addresses without `host`; the last one stays (a machine needs an address). */
+export const withoutAddress = (hosts: string[], host: string) =>
+  hosts.length > 1 ? hosts.filter(known => known !== host) : hosts;
+
 /** Settings › Workspaces: the shared vaults each machine keeps (the vault's server pinned by that machine's fingerprint),
  *  and the rest, on a server that is not one of this Mac's machines: a vault this Mac joined with a link. */
 export function vaultsByMachine(machines: Machine[], vaults: SharedVault[]) {

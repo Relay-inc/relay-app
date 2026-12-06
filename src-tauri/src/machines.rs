@@ -36,12 +36,33 @@ pub struct Machines {
     pub seen: Mutex<HashMap<String, Seen>>,
 }
 
-/// A machine from settings.machines that is complete: id, address, 64-hex fingerprint.
+/// A machine's addresses in the order they are tried: `hosts`, or for settings written before there were several only
+/// `host`. Empty when it has none.
+pub fn hosts(m: &Value) -> Vec<String> {
+    match m["hosts"].as_array().filter(|a| !a.is_empty()) {
+        Some(a) => a.iter().map(|h| h.as_str().unwrap_or("").to_string()).collect(),
+        None => m["host"].as_str().filter(|h| !h.is_empty()).map(String::from).into_iter().collect(),
+    }
+}
+/// Writes `hosts` (read from `host` when it is not there) and keeps `host` the first of them, which older builds read.
+pub fn normalize(m: &mut Value) {
+    let h = hosts(m);
+    if let Some(first) = h.first() { m["host"] = json!(first); m["hosts"] = json!(h); }
+}
+/// The address of a machine that last answered, one of its `hosts` (the row's "via"); None before any did.
+pub fn via(m: &Value) -> Option<String> {
+    let (fp, port) = (m["fp"].as_str()?, m["port"].as_u64()? as u16);
+    let used = relay_remote::client::last_good(fp)?;
+    hosts(m).into_iter().find(|h| relay_remote::proto::addr(h, port) == used)
+}
+
+/// A machine from settings.machines that is complete: id, addresses, 64-hex fingerprint.
 pub fn valid(m: &Value) -> bool {
     let s = |k: &str| m[k].as_str().unwrap_or("");
     let hex = |v: &str, n: usize| v.len() == n && v.chars().all(|c| c.is_ascii_hexdigit());
-    hex(s("id"), 12) && hex(s("fp"), 64) && !s("host").is_empty() && s("host").len() <= 253
-        && s("host").chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) && m["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p))
+    let host = |h: &String| !h.is_empty() && h.len() <= 253 && h.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c));
+    let hosts = hosts(m);
+    hex(s("id"), 12) && hex(s("fp"), 64) && !hosts.is_empty() && hosts.iter().all(host) && m["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p))
         && s("name").chars().count() <= 60
         && crate::mirror::valid(m)
 }
@@ -93,7 +114,7 @@ impl Machines {
     fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
 
     pub fn client(&self, m: &Value) -> Client {
-        Client::new(m["host"].as_str().unwrap_or(""), m["port"].as_u64().unwrap_or(0) as u16, m["fp"].as_str().unwrap_or(""), self.id.clone())
+        Client::with_hosts(&hosts(m), m["port"].as_u64().unwrap_or(0) as u16, m["fp"].as_str().unwrap_or(""), self.id.clone())
     }
     /// The machine with this id in the settings.
     pub fn find(settings: &Value, id: &str) -> Option<Value> {
@@ -197,11 +218,37 @@ mod tests {
         assert_eq!(rewrite(&out, &srv, &mac), t, "and back again");
     }
     #[test]
+    fn addresses_read_from_host_or_hosts_and_host_stays_the_first() {
+        let old = json!({"id": "0123456789ab", "name": "LServer", "host": "192.168.1.20", "port": 47800, "fp": "a".repeat(64)});
+        assert_eq!(hosts(&old), ["192.168.1.20"]);
+        let mut m = old.clone();
+        normalize(&mut m);
+        assert_eq!(m["hosts"], json!(["192.168.1.20"]));
+        // two addresses: valid, `host` is the first one, whatever it said before
+        m["hosts"] = json!(["100.84.12.7", "192.168.1.20"]);
+        normalize(&mut m);
+        assert!(valid(&m) && m["host"] == "100.84.12.7" && hosts(&m).len() == 2);
+        // no address at all, or an empty list without a host, is not a machine
+        for none in [json!({"hosts": [], "host": ""}), json!({"hosts": []})] {
+            let mut b = old.clone();
+            b["host"] = json!("");
+            for (k, v) in none.as_object().unwrap() { b[k] = v.clone(); }
+            assert!(!valid(&b), "{none}");
+        }
+        // an empty list falls back to `host`
+        let mut e = old.clone();
+        e["hosts"] = json!([]);
+        assert!(valid(&e) && hosts(&e) == ["192.168.1.20"]);
+        // the client of a machine tries every address
+        assert_eq!(Client::with_hosts(&hosts(&m), 47800, &"a".repeat(64), Identity::generate().unwrap()).addr, "100.84.12.7:47800");
+        assert_eq!(via(&m), None);
+    }
+    #[test]
     fn machines_validate_and_bind() {
         // an older settings file still has project folders: ignored
         let m = json!({"id": "0123456789ab", "name": "LServer", "host": "192.168.1.2", "port": 47800, "fp": "a".repeat(64), "folders": {"Orchard": "/home/l/orchard"}});
         assert!(valid(&m));
-        for bad in [json!({"host": "a b"}), json!({"port": 0}), json!({"fp": "xyz"})] {
+        for bad in [json!({"host": "a b"}), json!({"port": 0}), json!({"fp": "xyz"}), json!({"hosts": ["192.168.1.2", "a b"]}), json!({"hosts": ["192.168.1.2", ""]}), json!({"hosts": ["192.168.1.2", 7]})] {
             let mut b = m.clone();
             for (k, v) in bad.as_object().unwrap() { b[k] = v.clone(); }
             assert!(!valid(&b), "{bad}");

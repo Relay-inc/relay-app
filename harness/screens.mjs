@@ -504,6 +504,21 @@ const VIEWS = {
     await waitText("How often it syncs");
     await waitText("up to 15 minutes later");
   },
+  // a machine's page, online, with two addresses (LAN, Tailscale): each labelled, the LAN one in use, "via LAN" in the status
+  "settings-machines-addresses": async () => {
+    await serversItem("addresses", "LServer", 900);
+    await waitText("via LAN");
+    await waitText("in use");
+  },
+  // a machine's page, online, with a bad address typed in Add address: the message under it
+  "settings-machines-addresses-add": async () => {
+    await serversItem("addresses", "LServer", 900);
+    await waitText("via LAN");
+    await button("+ Add address").click();
+    await page.getByRole("textbox", { name: "Add address" }).fill("not an address");
+    await page.getByRole("textbox", { name: "Add address" }).press("Enter");
+    await waitText("Not an address");
+  },
   // a machine's page, online, with GitHub connected and three repos: clean, 2 commits not pushed, work
   // not committed
   "settings-machines-github": async () => {

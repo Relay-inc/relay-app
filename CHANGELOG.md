@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Several addresses per machine**: a work machine can have a LAN and a Tailscale address (Settings › Machines › Add address). Each is labelled from the address itself, Relay tries the one that worked last first and falls back to the others (1.5 s per try), the row says which one is in use ("via LAN"), and shared vaults on that machine follow. A machine with one address behaves as before.
 - **The phone's new design**: the list has Needs you (Deny / Allow right in the list, a question opens), Running and Earlier, a search by title and a New button; a conversation has a docked permission card, a model and effort pill, an auto-growing field, photos and a card of the files it changed; a question shows its options as rows, one at a time; the new-conversation sheet says where it runs (the Mac comes later). When the Mac is offline the phone says you can read along, and the field is off.
 - **Share with phone in one tap**: right-click a conversation and pick Share with phone (or Stop sharing with phone), whichever Claude account it runs on. While it is shared, the title bar's menu has Stop sharing. It does what `/share-phone` does, which keeps working (#629).
 

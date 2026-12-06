@@ -1,6 +1,13 @@
 import { t } from "../../shared/i18n";
 import type { DeviceCode, Machine, MachineGithub } from "../../domain/settings/types";
-import { excludePath, SETUP_FOLDERS, type SetupPlatform } from "../../domain/settings/machines";
+import {
+  excludePath,
+  machineHosts,
+  SETUP_FOLDERS,
+  withAddress,
+  withoutAddress,
+  type SetupPlatform,
+} from "../../domain/settings/machines";
 import * as backend from "../../infrastructure/backend";
 import { checkAgents } from "./agents-page";
 import { commit } from "./window";
@@ -133,6 +140,25 @@ export async function pairMachine(line: string, name: string, sharedOnly: boolea
     });
   }
 }
+/** Saves a machine's addresses and checks it again, which says which one answers. Resolves with an error to show, or "". */
+async function saveHosts(machine: Machine, hosts: string[]) {
+  try {
+    await backend.setMachineHosts(machine.id, hosts);
+    await reload();
+    checkMachine(machine.id);
+    return "";
+  } catch (error) {
+    return String(error);
+  }
+}
+/** Adds an address after the machine's others. Resolves with an error to show, or "". */
+export async function addMachineAddress(machine: Machine, input: string) {
+  const next = withAddress(machineHosts(machine), input);
+  if ("error" in next) return t(next.error === "invalid" ? "mc.addrErrInvalid" : "mc.addrErrDuplicate");
+  return saveHosts(machine, next.hosts);
+}
+export const removeMachineAddress = (machine: Machine, host: string) =>
+  saveHosts(machine, withoutAddress(machineHosts(machine), host));
 /** Update a machine's relay-server to this Relay's version, sent from here; then check it again. */
 export async function updateMachine(id: string) {
   change(draft => {
