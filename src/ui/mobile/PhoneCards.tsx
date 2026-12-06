@@ -1,15 +1,73 @@
 import { useState } from "react";
 import type { Pending, Question } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
+import { planSteps } from "../../domain/mobile/rules";
 import { answer } from "../../application/conversations/actions";
+import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
 import { useT } from "../hooks/useT";
 
 const dock = "mx-3 mb-3 flex flex-none flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
 
-/** The card of the open conversation, docked under it: a permission or a question. */
+/** The card of the open conversation, docked under it: a permission, a plan to approve or a question. */
 export function DockedCard({ request }: { request: Pending }) {
-  return isQuestion(request) ? <QuestionCard request={request} /> : <PermissionCard request={request} />;
+  return isQuestion(request) ? (
+    <QuestionCard request={request} />
+  ) : request.tool_name === "ExitPlanMode" && typeof request.input.plan === "string" ? (
+    <PlanCard request={request} plan={request.input.plan} />
+  ) : (
+    <PermissionCard request={request} />
+  );
+}
+
+/** Claude asks to leave plan mode: its plan as a numbered list (as a document when it has no list), Change… to send it
+ *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. */
+function PlanCard({ request, plan }: { request: Pending; plan: string }) {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const steps = planSteps(plan);
+  const pick = async (choice: "allow" | "deny") => {
+    setBusy(true);
+    await answer(request, choice).catch(() => false);
+    setBusy(false);
+  };
+  return (
+    <div className={`${dock} max-h-3/4 p-3.5`}>
+      <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">{t("phone.planTitle")}</span>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {steps.length ? (
+          <ol className="flex flex-col gap-2.5">
+            {steps.map((step, i) => (
+              <li key={i} className="flex items-start gap-3 text-base leading-snug">
+                <span className="grid size-6 flex-none place-items-center rounded-full bg-fill-2 text-sm font-semibold text-secondary">
+                  {i + 1}
+                </span>
+                <span className="min-w-0 wrap-anywhere">{step}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <Markdown className="md-note" text={plan} />
+        )}
+      </div>
+      <div className="flex gap-2">
+        <button
+          className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
+          disabled={busy}
+          onClick={() => pick("deny")}
+        >
+          {t("phone.planChange")}
+        </button>
+        <button
+          className="h-12 flex-1 rounded-xl bg-accent text-base font-semibold text-on-accent disabled:opacity-50"
+          disabled={busy}
+          onClick={() => pick("allow")}
+        >
+          {t("phone.planApprove")}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function PermissionCard({ request }: { request: Pending }) {

@@ -20,7 +20,87 @@ const go = async (state = "") => {
   await page.waitForTimeout(1200); // the first pending poll
 };
 const tap = async text => page.getByText(text, { exact: true }).first().click();
+// a card the next pending poll brings, on the Mac-shared conversation
+const card = (id, tool_name, input, kind = "tool") =>
+  page.evaluate(
+    ([id, tool_name, input, kind]) =>
+      window.__harness.addPending({
+        id,
+        project: window.__harness.keys.switchTo,
+        provider: "claude",
+        kind,
+        tool_name,
+        input,
+        relay: true,
+        at: Date.now() - 9 * 60000,
+      }),
+    [id, tool_name, input, kind],
+  );
+// leave the long conversation, let it do two steps meanwhile, and open it two hours later
+const away = async detail => {
+  await go();
+  await page.evaluate(() => (window.__real = Date.now));
+  await tap("Billing sync double balances");
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.evaluate(detail => {
+    const h = window.__harness;
+    h.emitAgent(h.keys.long, {
+      type: "tool_call",
+      id: "away1",
+      name: "Read",
+      input: { file_path: "src/BalanceSync.php" },
+    });
+    h.emitAgent(h.keys.long, {
+      type: "tool_call",
+      id: "away2",
+      name: "Edit",
+      input: { file_path: "src/BalanceSync.php", old_string: "a", new_string: "b" },
+    });
+    h.emitAgent(h.keys.long, {
+      type: "text",
+      text: "Matched credit notes by reference before the sync writes a balance, so a credit note that arrives first no longer creates a second one. Tests pass.",
+    });
+    if (detail) h.emitAgent(h.keys.long, { type: "turn_summary", category: "completed", detail, needs_action: "" });
+    const real = window.__real;
+    Date.now = () => real() + 2 * 3600e3;
+  }, detail);
+  await tap("Chats");
+  await tap("Billing sync double balances");
+  await page.getByText("While you were away").waitFor();
+};
 const SCREENS = {
+  // Now, the default: what needs you (a permission with Deny/Allow, a question with its options as chips, how long each
+  // waited), then what runs
+  now: async () => {
+    await go();
+    await card(
+      "ask-chips",
+      "AskUserQuestion",
+      { questions: [{ question: "Keep the old export columns?", options: [{ label: "Keep" }, { label: "Drop" }] }] },
+      "question",
+    );
+    await page.waitForTimeout(1500);
+  },
+  "now-empty": async () => go("empty"),
+  chats: async () => {
+    await go();
+    await tap("Chats");
+  },
+  plan: async () => {
+    await go();
+    await card("plan-1", "ExitPlanMode", {
+      plan: "# Credit notes before their invoice\n\n1. **Read the invoice table** in `BalanceSync.php`\n2. Match credit notes by reference\n3. Recompute the balance\n4. Add a test for the credit note that comes first\n",
+    });
+    await page.getByText("Review plan").waitFor({ timeout: 8000 });
+    await page.getByText("Review plan").click();
+    await page.getByText("Approve plan").waitFor();
+  },
+  catchup: async () => {
+    await away("");
+    await tap("Show all 2 steps");
+  },
+  "catchup-summary": async () => away("Fixed the double balance when a credit note arrives first"),
   list: async () => go(),
   conversation: async () => {
     await go();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { BgTask, Item } from "../../domain/conversations/types";
-import { changeSummary } from "../../domain/mobile/rules";
+import { catchUp, changeSummary } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
 import { agent } from "../../shared/plugins";
@@ -17,7 +17,7 @@ import { useDerived } from "../hooks/useDerived";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
-import { PickPill, RoundButton } from "./PhoneParts";
+import { PickPill, RoundButton, useAgo } from "./PhoneParts";
 
 const NONE: never[] = [];
 const TASKS: BgTask[] = [];
@@ -87,6 +87,54 @@ function PhoneTasks({ id }: { id: string }) {
   );
 }
 
+// a step in a line: the tool and what it works on
+const stepLine = (item: Item) => {
+  const input = item.tool?.input ?? {};
+  const on = [input.command, item.path, input.pattern, input.description].find(v => typeof v === "string" && v);
+  return [item.tool?.name, typeof on === "string" ? on.split("\n")[0].slice(0, 80) : ""].filter(Boolean).join(" · ");
+};
+
+/** On top of a conversation opened after being away: how long, what happened since (Claude Code's own one-line summary
+ *  of the turn when it came, else the start of the last thing it said) and the steps it took, unfolded on demand. */
+function CatchUp({ id }: { id: string }) {
+  const { t, tn } = useT();
+  const ago = useAgo();
+  const [open, setOpen] = useState(false);
+  const left = usePhoneStore(s => s.left[id]);
+  const items = useConversationsStore(s => s.messages[id]);
+  const recap = useConversationsStore(s => s.recap[id]?.detail ?? "");
+  const [now] = useState(Date.now);
+  const got = catchUp(items, left, now, recap);
+  if (!got) return null;
+  return (
+    <section className="flex flex-col gap-2 rounded-2xl bg-accent-soft p-3.5">
+      <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">
+        {t("phone.awayFor", { time: ago(left.at / 1000) })}
+      </span>
+      {got.summary ? <p className="text-sm leading-snug">{got.summary}</p> : null}
+      {got.steps.length ? (
+        <>
+          <button
+            className="-mb-1 h-9 self-start text-sm font-semibold text-accent-text"
+            onClick={() => setOpen(!open)}
+          >
+            {open ? t("phone.hideSteps") : tn("phone.showSteps", got.steps.length)}
+          </button>
+          {open ? (
+            <ul className="flex flex-col gap-1 text-xs text-secondary">
+              {got.steps.map((step, i) => (
+                <li key={step.id ?? i} className="truncate">
+                  {stepLine(step)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 /** One conversation: the desktop's own log, what changed, the card that waits, and the composer. */
 export function Conversation({ id }: { id: string }) {
   const { t, tn } = useT();
@@ -135,6 +183,7 @@ export function Conversation({ id }: { id: string }) {
       </header>
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
         <div ref={content} className="flex flex-col gap-3">
+          <CatchUp id={id} />
           <ConversationView cards={false} empty={t("phone.emptyChat", { agent: name })} />
           {changes.files ? (
             <div className="flex items-center gap-2.5 rounded-2xl border border-separator px-3.5 py-3">
