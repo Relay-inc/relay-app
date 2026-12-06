@@ -11,18 +11,27 @@ use crate::vault::{self, Keys, SealedRemote};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read};
-use std::sync::mpsc;
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 /// Connecting and the handshake; a work machine is in the LAN, so this is generous.
 const CONNECT: Duration = Duration::from_secs(4);
+/// A try at one of several addresses; the last one keeps CONNECT, and a single address is never shortened.
+const FIRST: Duration = Duration::from_millis(1500);
+/// The address that worked last for each server (by fingerprint), tried first next time. In memory only: the server
+/// is pinned by its certificate, not by where it was reached, so a stale entry costs one failed try.
+static LAST_GOOD: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// The address that last connected to the server with this fingerprint ("host:port").
+pub fn last_good(fp: &str) -> Option<String> { LAST_GOOD.lock().unwrap().get(&fp.to_lowercase()).cloned() }
+
 /// A request's answer (history reads a transcript, which can take a moment).
 const ANSWER: Duration = Duration::from_secs(10);
 
 /// A paired machine: where it is and the certificate it must show. `link`: a phone's secret from the laptop's QR, to
 /// sign what it sends to the laptop's shared conversations (share.rs); without one a phone cannot reach them.
 #[derive(Clone)]
-pub struct Client { pub addr: String, pub fp: String, id: Identity, link: Option<String> }
+pub struct Client { pub addr: String, alts: Vec<String>, pub fp: String, id: Identity, link: Option<String> }
 
 /// Join a shared vault with an invite link (docs/workspaces.md): connect pinned to the link's server with this
 /// device's identity, prove the link's code, and unwrap the vault key the server kept for the invite with the link's
@@ -30,7 +39,7 @@ pub struct Client { pub addr: String, pub fp: String, id: Identity, link: Option
 pub fn vault_join(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Joined, Keys), String> {
     let l = PairLine::parse(line).filter(PairLine::is_invite).ok_or("not an invite link (relay://host:port#fp=…&vault=…&invite=…&secret=…)")?;
     let (vault, invite, secret) = (l.vault.clone().unwrap_or_default(), l.invite.clone().unwrap_or_default(), l.secret.clone().unwrap_or_default());
-    let c = Client { addr: l.addr(), fp: l.fp.clone(), id: id.clone(), link: None };
+    let c = Client { addr: l.addr(), alts: vec![], fp: l.fp.clone(), id: id.clone(), link: None };
     let proof = tls::proof(&l.code, &id.fingerprint(), &l.fp);
     let v = c.call(json!({"op": "vault_join", "vault": vault, "invite": invite, "name": name, "proof": proof}))?;
     let r: VaultRef = field(v.clone(), "vault")?;
@@ -75,7 +84,7 @@ pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), S
     let l = PairLine::parse(line).ok_or("not a pairing line (relay://host:port#fp=…&code=…)")?;
     // an invite would burn one of the owner's pairing tries and answer with a meaningless error
     if l.is_invite() { return Err("this is an invite to a shared vault: use Join with a link under Settings › General › Shared vaults".into()); }
-    let c = Client { addr: l.addr(), fp: l.fp.clone(), id: id.clone(), link: None };
+    let c = Client { addr: l.addr(), alts: vec![], fp: l.fp.clone(), id: id.clone(), link: None };
     let proof = tls::proof(&l.code, &id.fingerprint(), &l.fp);
     c.call(json!({"op": "pair", "name": name, "proof": proof}))?;
     let info = c.info()?;
@@ -83,7 +92,13 @@ pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), S
 }
 
 impl Client {
-    pub fn new(host: &str, port: u16, fp: &str, id: Identity) -> Client { Client { addr: proto::addr(host, port), fp: fp.to_lowercase(), id, link: None } }
+    pub fn new(host: &str, port: u16, fp: &str, id: Identity) -> Client { Client { addr: proto::addr(host, port), alts: vec![], fp: fp.to_lowercase(), id, link: None } }
+    /// A server with several addresses, one port: `hosts` in order (the first is `addr`), the one that worked last first.
+    pub fn with_hosts(hosts: &[String], port: u16, fp: &str, id: Identity) -> Client {
+        let mut c = Client::new(hosts.first().map_or("", String::as_str), port, fp, id);
+        c.alts = hosts.iter().skip(1).map(|h| proto::addr(h, port)).collect();
+        c
+    }
     pub fn with_link(self, link: Option<String>) -> Client { Client { link, ..self } }
 
     /// A request answered by the laptop of a shared conversation starts with its challenge instead of the answer:
@@ -96,9 +111,21 @@ impl Client {
     }
 
     fn open(&self) -> Result<(BufReader<tls::Reader>, tls::Writer), String> {
-        let d = tls::connect(&self.addr, &self.id, &self.fp, CONNECT).map_err(|e| format!("{}: {e}", self.addr))?;
-        let (r, w) = d.split();
-        Ok((BufReader::new(r), w))
+        let mut order: Vec<&String> = std::iter::once(&self.addr).chain(&self.alts).collect();
+        let good = last_good(&self.fp);
+        if let Some(i) = order.iter().position(|a| Some(a.as_str()) == good.as_deref()) { order[..=i].rotate_right(1); }
+        let mut errs = vec![];
+        for (i, a) in order.iter().enumerate() {
+            match tls::connect(a, &self.id, &self.fp, if i + 1 < order.len() { FIRST } else { CONNECT }) {
+                Ok(d) => {
+                    LAST_GOOD.lock().unwrap().insert(self.fp.clone(), a.to_string());
+                    let (r, w) = d.split();
+                    return Ok((BufReader::new(r), w));
+                }
+                Err(e) => errs.push(format!("{a}: {e}")),
+            }
+        }
+        Err(errs.join("; "))
     }
 
     /// One request and its answer, given up after ANSWER. The work runs on its own thread so a hung server never
@@ -110,7 +137,7 @@ impl Client {
     fn call_bin(&self, req: Value, body: Option<Vec<u8>>, want_body: Option<u64>, longer: Duration) -> Result<(Value, Vec<u8>), String> {
         let (tx, rx) = mpsc::channel();
         let me = self.clone();
-        let wait = ANSWER + CONNECT + longer + Duration::from_secs(body.as_ref().map_or(0, |b| b.len() as u64 >> 20));
+        let wait = ANSWER + CONNECT + FIRST * self.alts.len() as u32 + longer + Duration::from_secs(body.as_ref().map_or(0, |b| b.len() as u64 >> 20));
         std::thread::spawn(move || {
             let res = (|| {
                 let (mut r, mut w) = me.open()?;
@@ -365,3 +392,72 @@ impl sync::Remote for RemoteRoot {
 
 /// A reply's `key`, as T.
 fn field<T: serde::de::DeserializeOwned>(v: Value, key: &str) -> Result<T, String> { serde_json::from_value(v[key].clone()).map_err(|e| format!("{key}: {e}")) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// A server that answers every request with {"ok": true}: its address and how many requests it has served.
+    fn server(id: &Identity) -> (String, Arc<AtomicUsize>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, hits, acc) = (l.local_addr().unwrap().to_string(), Arc::new(AtomicUsize::new(0)), tls::Acceptor::new(id));
+        let h = hits.clone();
+        std::thread::spawn(move || {
+            for tcp in l.incoming().flatten() {
+                let Ok((d, _)) = acc.accept(tcp, Duration::from_secs(5), Arc::new(|_| true)) else { continue };
+                let (r, mut w) = d.split();
+                proto::read_json(&mut BufReader::new(r), MAX_REPLY).ok();
+                h.fetch_add(1, Ordering::SeqCst);
+                proto::write_json(&mut w, &json!({"ok": true})).ok();
+                w.shutdown();
+            }
+        });
+        (addr, hits)
+    }
+    /// A local port nothing listens on: connecting is refused at once.
+    fn dead() -> String { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string() }
+    fn client(addrs: &[&String], server: &Identity) -> Client {
+        Client { addr: addrs[0].clone(), alts: addrs[1..].iter().map(|a| a.to_string()).collect(), fp: server.fingerprint(), id: Identity::generate().unwrap(), link: None }
+    }
+
+    #[test]
+    fn falls_back_to_the_next_address_and_sticks_to_the_one_that_worked() {
+        let srv = Identity::generate().unwrap();
+        let (live, hits) = server(&srv);
+        let c = client(&[&dead(), &live], &srv);
+        assert_eq!(last_good(&c.fp), None);
+        c.call(json!({"op": "x"})).unwrap();
+        assert_eq!(last_good(&c.fp), Some(live.clone()), "the second address answered");
+        // the next call starts with it: put the dead one first again and the order still leads with the good one
+        let first = dead();
+        let c = client(&[&first, &live], &srv);
+        c.call(json!({"op": "x"})).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert_eq!(last_good(&c.fp), Some(live));
+    }
+
+    #[test]
+    fn tries_the_last_good_address_before_the_rest_in_order() {
+        let srv = Identity::generate().unwrap();
+        let ((a, ha), (b, hb)) = (server(&srv), server(&srv));
+        let c = client(&[&a, &b], &srv);
+        c.call(json!({"op": "x"})).unwrap();
+        assert_eq!((ha.load(Ordering::SeqCst), hb.load(Ordering::SeqCst)), (1, 0), "in order while nothing is known");
+        LAST_GOOD.lock().unwrap().insert(c.fp.clone(), b.clone());
+        c.call(json!({"op": "x"})).unwrap();
+        assert_eq!((ha.load(Ordering::SeqCst), hb.load(Ordering::SeqCst)), (1, 1), "the one that worked last goes first");
+    }
+
+    #[test]
+    fn one_address_fails_with_its_own_error_and_all_dead_ones_are_named() {
+        let srv = Identity::generate().unwrap();
+        let (one, two) = (dead(), dead());
+        let e = client(&[&one], &srv).call(json!({"op": "x"})).unwrap_err();
+        assert!(e.starts_with(&format!("{one}: ")) && !e.contains("; "), "{e}");
+        let e = client(&[&one, &two], &srv).call(json!({"op": "x"})).unwrap_err();
+        assert!(e.contains(&one) && e.contains(&two), "{e}");
+    }
+}
