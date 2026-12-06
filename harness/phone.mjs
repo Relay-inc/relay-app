@@ -107,6 +107,39 @@ const SCREENS = {
     );
     await page.waitForTimeout(1500);
   },
+  // a permission card dragged part of the way right (PR phone-v3-gaps): Allow shows behind it, the buttons stay
+  "now-swipe": async () => {
+    await go();
+    const box = await page.getByRole("button", { name: "Allow", exact: true }).first().boundingBox();
+    await page.mouse.move(box.x + 20, box.y - 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 70, box.y - 30, { steps: 5 });
+    await page.mouse.move(box.x + 130, box.y - 30, { steps: 5 });
+  },
+  // Claude Code's guess at the next message as a chip above the composer; it fills, it does not send
+  chips: async () => {
+    await go();
+    await tap("Chats");
+    await tap("Billing sync double balances");
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.long, { type: "turn_done" });
+      h.emitAgent(h.keys.long, { type: "suggestion", text: "Run the billing sync tests again" });
+    });
+    await page.getByText("Run the billing sync tests again").waitFor();
+  },
+  // opened from the share sheet's direct target "Billing sync double balances": Where is set
+  "share-direct": async () => {
+    await go();
+    await page.evaluate(() =>
+      window.__phone.share({
+        text: "https://example.com/invoice-export-spec",
+        where: window.__harness.keys.long,
+      }),
+    );
+    await page.getByText("Shared to Relay").waitFor();
+  },
   "now-empty": async () => go("empty"),
   chats: async () => {
     await go();

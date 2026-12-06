@@ -6,7 +6,8 @@ export const MAX_SHARED_BYTES = 20 << 20;
 
 /** One shared file: copied to the app's cache at `path` (empty when it could not be: `error`). */
 export type SharedFile = { name: string; mime: string; size: number; path: string; error?: "tooBig" | "unreadable" };
-export type Share = { subject: string; text: string; files: SharedFile[] };
+/** `where`: the direct share target it was shared to (a conversation's key, "new" for a new one), "" from the plain share sheet. */
+export type Share = { subject: string; text: string; files: SharedFile[]; where?: string };
 
 /** The payload from the plugin, checked: fields of the wrong type are left out, a file without a name or a path gets
  *  an error or a placeholder name, a size over the limit is `tooBig`. Null when nothing usable was shared. */
@@ -27,7 +28,7 @@ export function parseShare(raw: unknown): Share | null {
           : undefined;
     return [{ name: str(o.name) || "file", mime: str(o.mime) || "application/octet-stream", size, path, error }];
   });
-  const share = { subject: str(r.subject).trim(), text: str(r.text).trim(), files };
+  const share = { subject: str(r.subject).trim(), text: str(r.text).trim(), files, where: str(r.where) };
   return share.subject || share.text || files.length ? share : null;
 }
 
@@ -71,3 +72,6 @@ export function messageOf(share: Share, own: string, paths: string[]) {
     parts.push(`Files shared from my phone, in the vault; read them with your tools:\n${files.join("\n")}`);
   return parts.filter(Boolean).join("\n\n");
 }
+
+/** Where a direct share target presets the Where choice: the conversation it names when the list has it, else a new one (null). */
+export const whereOf = (share: Share, keys: string[]) => (keys.includes(share.where ?? "") ? share.where! : null);

@@ -94,3 +94,25 @@ export function catchUp(items: Item[] | undefined, left: Left | undefined, nowMs
   const excerpt = line.length > 200 ? `${line.slice(0, 200).replace(/\s+\S*$/, "")}…` : line;
   return { steps, summary: recap.trim() || excerpt, real: !!recap.trim() };
 }
+
+/** How many conversations' leave times are kept. */
+export const LEFT_KEPT = 50;
+/** The newest `n` of the leave times: the map is stored, so it stays bounded. */
+export const keepRecent = (left: Record<string, Left>, n = LEFT_KEPT) =>
+  Object.fromEntries(
+    Object.entries(left)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, n),
+  );
+
+/** The conversations the share sheet offers directly: the `n` listed ones the user left most recently. */
+export const recentKeys = (list: { key: string }[], left: Record<string, Left>, n = 3) =>
+  list
+    .filter(c => left[c.key])
+    .sort((a, b) => left[b.key].at - left[a.key].at)
+    .slice(0, n)
+    .map(c => c.key);
+
+/** A swipe on a permission card: right allows, left denies, but only from `threshold` px on. */
+export const swipeChoice = (dx: number, threshold: number) =>
+  dx >= threshold ? "allow" : dx <= -threshold ? "deny" : null;

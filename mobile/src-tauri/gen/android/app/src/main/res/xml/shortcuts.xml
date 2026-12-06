@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct share: the dynamic shortcuts SharePlugin.targets sets (category below) show in the share sheet's first row -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="be.laurentmeersman.relay.mobile.MainActivity">
+        <data android:mimeType="text/*" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="application/pdf" />
+        <data android:mimeType="message/rfc822" />
+        <category android:name="be.laurentmeersman.relay.mobile.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

@@ -1342,6 +1342,8 @@ function handle(cmd: string, a: Args): unknown {
       phoneShare = null;
       return share;
     }
+    case "share_targets":
+      return null;
     case "share_upload":
       phoneUploads.push({ path: a.path, name: a.name });
       return `/srv/relay/work/ns/vault/Attachments/Shared/1700000000000-${a.name}`;

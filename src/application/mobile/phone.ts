@@ -10,6 +10,7 @@ import {
   phoneInfo,
   phoneMachine,
   phoneSetHosts,
+  shareTargets,
   phoneOpen,
   phonePair,
   phonePushEndpoint,
@@ -28,7 +29,7 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
-import { macDoesNotAnswer, notPaired, titleFor, type Left, type Row } from "../../domain/mobile/rules";
+import { keepRecent, macDoesNotAnswer, notPaired, recentKeys, titleFor, type Left, type Row } from "../../domain/mobile/rules";
 import { linkOf, widgetCounts } from "../../domain/mobile/widget";
 import { anyRunning } from "../../domain/conversations/tasks";
 import { openCapture } from "./capture";
@@ -46,7 +47,8 @@ const text = (error: unknown) =>
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 // closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
 // tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list)
-// left: per conversation where the user left it, for the catch-up card when it is opened again (memory only)
+// left: per conversation where the user left it, for the catch-up card when it is opened again (the newest 50, kept
+// in the webview's localStorage: the phone has no ui-state file, and a killed app still shows the card)
 // undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
 type PhoneState = {
   paired: boolean | null;
@@ -66,6 +68,14 @@ type PhoneState = {
   undo: { key: string; title: string } | null;
   busy: boolean;
 };
+const LEFT_KEY = "phone-left";
+function savedLeft(): Record<string, Left> {
+  try {
+    return keepRecent(JSON.parse(localStorage.getItem(LEFT_KEY) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
 export const usePhoneStore = makeStore<PhoneState>(() => ({
   paired: null,
   server: null,
@@ -80,7 +90,7 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   seen: 0,
   closed: [],
   tab: "now",
-  left: {},
+  left: savedLeft(),
   undo: null,
   busy: false,
 }));
@@ -173,6 +183,7 @@ export async function refresh() {
       draft.closed = draft.closed.filter(key => key === draft.undo?.key || list.some(c => c.key === key));
     });
     syncPush().catch(() => {});
+    syncTargets();
   } catch (error) {
     const why = text(error);
     set(draft => {
@@ -357,8 +368,13 @@ export function closeConversation() {
   const seen = useConversationsStore.getState().messages[key]?.length ?? 0;
   set(draft => {
     draft.failure = null;
-    if (key) draft.left[key] = { at: Date.now(), seen };
+    if (key) draft.left = keepRecent({ ...draft.left, [key]: { at: Date.now(), seen } });
   });
+  try {
+    localStorage.setItem(LEFT_KEY, JSON.stringify(usePhoneStore.getState().left));
+  } catch {
+    /* no localStorage: the card then shows for this run only */
+  }
   show("");
   refresh();
 }
@@ -398,4 +414,22 @@ async function finishClose() {
       draft.closed = draft.closed.filter(k => k !== key);
       draft.error = failed;
     });
+}
+
+// Android's share sheet offers "New conversation" and the 3 conversations left most recently as direct targets (the
+// id is what comes back as the share's `where`); told again only when they change
+let targets = "";
+function syncTargets() {
+  const { list, left } = usePhoneStore.getState();
+  const keys = recentKeys(list, left);
+  const next = [["new", t("phone.share.newConversation")], ...keys.map(key => [key, titleOf(key)])];
+  const sig = JSON.stringify(next);
+  if (sig === targets) return;
+  targets = sig;
+  shareTargets(
+    next.map(([id]) => id),
+    next.map(([, label]) => label),
+  ).catch(() => {
+    targets = "";
+  });
 }

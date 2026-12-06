@@ -32,7 +32,7 @@ export function CaptureSheet() {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, [text]);
-  const pick = (ref: React.RefObject<HTMLInputElement | null>, label: string, icon: "add" | "vault") => (
+  const pick = (ref: React.RefObject<HTMLInputElement | null>, label: string, icon: "camera" | "vault") => (
     <button
       className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-well text-sm font-semibold"
       onClick={() => ref.current?.click()}
@@ -87,7 +87,7 @@ export function CaptureSheet() {
       <VoiceProblem />
       <div className="flex flex-col gap-2">
         <div className="flex gap-2">
-          {pick(camera, t("phone.capture.camera"), "add")}
+          {pick(camera, t("phone.capture.camera"), "camera")}
           {pick(gallery, t("phone.capture.gallery"), "vault")}
         </div>
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} />

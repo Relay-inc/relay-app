@@ -62,3 +62,5 @@ export const captureUpload = (name: string, data: string) => invoke<string>("cap
 /** Hand the home-screen widgets the numbers the list shows (needs you, working, the one conversation to open or null). */
 export const widgetSet = (needs: number, working: number, key: string | null) =>
   invoke("widget_set", { needs, working, key });
+/** The direct share targets Android's share sheet shows (ids and labels, in order). */
+export const shareTargets = (ids: string[], labels: string[]) => invoke("share_targets", { ids, labels });

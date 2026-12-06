@@ -6,7 +6,7 @@ import { liveTasks } from "../../domain/conversations/tasks";
 import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
-import { attach, sendOrStop, setTyped, unattach } from "../../application/conversations/actions";
+import { attach, sendOrStop, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { closeConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { ConversationView } from "../features/conversations/ConversationView";
@@ -156,6 +156,8 @@ export function Conversation({ id }: { id: string }) {
   const changes = changeSummary(editsOf(items));
   const minutes = card?.at ? minutesSince(card.at) : 0;
   const voice = useVoiceStore(s => s.state);
+  // Claude Code's guess at the next message (the desktop's Tab), once the turn is over and nothing is typed
+  const suggestion = useConversationsStore(s => (busy || typed ? "" : (s.suggestion[id] ?? "")));
   // leaving the conversation stops the mic
   useEffect(() => () => void cancelVoice(), [id]);
   // the field grows with what is typed, to six lines
@@ -220,6 +222,17 @@ export function Conversation({ id }: { id: string }) {
       {card ? <DockedCard request={card} /> : null}
       <VoiceProblem className="mx-3 mb-2 flex-none" />
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        {suggestion && !card && !macAsleep ? (
+          <button
+            className="min-h-11 self-start rounded-full border border-accent bg-accent-soft px-4 py-2 text-left text-sm font-medium text-accent-text"
+            onClick={() => {
+              typeInto(id, suggestion);
+              field.current?.focus();
+            }}
+          >
+            <span className="line-clamp-2">{suggestion}</span>
+          </button>
+        ) : null}
         <div className="flex gap-1.5">
           <PickPill kind="model" chat={id} disabled={busy || macAsleep} />
           <PickPill kind="effort" chat={id} disabled={busy || macAsleep} />

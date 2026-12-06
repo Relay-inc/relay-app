@@ -6,12 +6,15 @@ import {
   AWAY_MS,
   catchUp,
   changeSummary,
+  keepRecent,
   macDoesNotAnswer,
   matches,
   needsNow,
   notPaired,
   planSteps,
+  recentKeys,
   sectionsOf,
+  swipeChoice,
   titleFor,
   withHeard,
   type Row,
@@ -149,4 +152,24 @@ test("a long last message is cut at a word", () => {
   const long = Array(80).fill("word").join(" ");
   const got = catchUp([said(long)], { at: 0, seen: 0 }, 2 * AWAY_MS);
   assert.ok(got && got.summary.endsWith("word…") && got.summary.length <= 201);
+});
+
+test("only the newest leave times are kept", () => {
+  const left = { a: { at: 1, seen: 0 }, b: { at: 3, seen: 0 }, c: { at: 2, seen: 0 } };
+  assert.deepEqual(Object.keys(keepRecent(left, 2)).sort(), ["b", "c"]);
+  assert.deepEqual(keepRecent(left), left);
+});
+
+test("the share sheet offers the listed conversations left most recently", () => {
+  const list = [{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }];
+  const left = { a: { at: 1, seen: 0 }, c: { at: 5, seen: 0 }, d: { at: 3, seen: 0 }, gone: { at: 9, seen: 0 } };
+  assert.deepEqual(recentKeys(list, left, 2), ["c", "d"]);
+  assert.deepEqual(recentKeys(list, {}), []);
+});
+
+test("a swipe decides from the threshold on", () => {
+  assert.equal(swipeChoice(95, 96), null);
+  assert.equal(swipeChoice(96, 96), "allow");
+  assert.equal(swipeChoice(-96, 96), "deny");
+  assert.equal(swipeChoice(-10, 96), null);
 });

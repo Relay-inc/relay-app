@@ -366,7 +366,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, widget::widget_set, share_upload, capture_upload])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, share::share_pending, share::share_finish, widget::widget_set, share::share_targets, share_upload, capture_upload])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

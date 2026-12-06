@@ -18,7 +18,7 @@ object ShareIntake {
 
     @Volatile private var pending: JSObject? = null
 
-    /** The payload of the last share, once: {subject, text, files: [{name, mime, size, path, error?}]}. */
+    /** The payload of the last share, once: {subject, text, where, files: [{name, mime, size, path, error?}]}. */
     fun collect(): JSObject? = pending.also { pending = null }
 
     private fun streams(intent: Intent): List<Uri> {
@@ -43,13 +43,15 @@ object ShareIntake {
         val uris = streams(intent).filter { it.scheme == "content" && it.authority != "${activity.packageName}.fileprovider" }
         if (subject.isBlank() && text.isBlank() && uris.isEmpty()) return
         val type = intent.type
+        // a direct share target (SharePlugin.targets) names itself: its id is a conversation's key, or "new"
+        val where = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID).orEmpty()
         Thread {
             val root = File(activity.cacheDir, "relay-share")
             root.listFiles()?.forEach { it.deleteRecursively() }
             val dir = File(root, System.currentTimeMillis().toString()).apply { mkdirs() }
             val files = JSArray()
             uris.forEachIndexed { i, uri -> files.put(copy(activity, uri, dir, i, type)) }
-            pending = JSObject().apply { put("subject", subject); put("text", text); put("files", files) }
+            pending = JSObject().apply { put("subject", subject); put("text", text); put("where", where); put("files", files) }
         }.start()
     }
 

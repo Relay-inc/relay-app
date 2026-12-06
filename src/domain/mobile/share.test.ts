@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { asksFor, kindOf, MAX_SHARED_BYTES, messageOf, parseShare, sizeOf, usable, type Share } from "./share.ts";
+import {
+  asksFor,
+  kindOf,
+  MAX_SHARED_BYTES,
+  messageOf,
+  parseShare,
+  sizeOf,
+  usable,
+  whereOf,
+  type Share,
+} from "./share.ts";
 
 const file = (name: string, mime: string, size = 10) => ({ name, mime, size, path: `/c/${name}` });
 
@@ -13,6 +23,7 @@ test("nothing shared is no share, a share with no stream is its text", () => {
     subject: "",
     text: "https://example.com",
     files: [],
+    where: "",
   });
 });
 
@@ -73,4 +84,12 @@ test("sizes read as the chips show them", () => {
   assert.equal(sizeOf(900), "900 B");
   assert.equal(sizeOf(340 * 1024), "340 KB");
   assert.equal(sizeOf(1.5 * 1024 * 1024), "1.5 MB");
+});
+
+test("a direct share target presets the conversation it names, a new one otherwise", () => {
+  const share = (where: string) => parseShare({ text: "hi", where })!;
+  assert.equal(whereOf(share("c:1"), ["c:0", "c:1"]), "c:1");
+  assert.equal(whereOf(share("c:9"), ["c:0", "c:1"]), null);
+  assert.equal(whereOf(share("new"), ["c:0", "c:1"]), null);
+  assert.equal(whereOf(share(""), ["c:0"]), null);
 });
