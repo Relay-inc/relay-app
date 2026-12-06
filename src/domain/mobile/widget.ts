@@ -1,5 +1,6 @@
 import type { Pending } from "../conversations/types.ts";
 import { needsNow, sectionsOf, type Row } from "./rules.ts";
+import type { PhoneToday } from "./today.ts";
 
 // The Android home-screen widgets (mobile/src-tauri/gen/android Widgets.kt): the numbers they show and what a tap on
 // them opens.
@@ -15,13 +16,28 @@ export function widgetCounts(rows: Row[], cards: Pending[], closed: string[] = [
   };
 }
 
-/** Where a relay:// link goes: a conversation (a notification, the widget's count), Now, or the Capture sheet (the
- *  Capture widget); null for anything else. */
-export type Link = { to: "conversation"; key: string } | { to: "now" } | { to: "capture" };
+/** What "Next meeting" shows: the first meeting that has not ended, if it starts within a day. Epoch milliseconds, so the
+ *  widget works out "in N min" when it draws. */
+export type WidgetMeeting = { id: string; title: string; start: number; end: number };
+export function widgetMeeting(today: PhoneToday, now: number): WidgetMeeting | null {
+  const next = today.days
+    .flatMap(d => d.meetings)
+    .map(m => ({ id: m.id, title: m.title, start: Date.parse(m.start), end: Date.parse(m.end) }))
+    .filter(m => m.end > now && m.start <= now + 24 * 3600_000)
+    .sort((a, b) => a.start - b.start)[0];
+  return next ?? null;
+}
+
+/** Where a relay:// link goes: a conversation (a notification, the widget's count), Now, the Capture sheet (the Capture
+ *  widget), or recording a meeting (the Next meeting widget); null for anything else. */
+export type Link =
+  { to: "conversation"; key: string } | { to: "now" } | { to: "capture" } | { to: "record"; meeting: string };
 export function linkOf(url: string): Link | null {
   const conversation = /^relay:\/\/conversation\/(.+)$/.exec(url)?.[1];
   if (conversation) return { to: "conversation", key: decodeURIComponent(conversation) };
   if (/^relay:\/\/now\/?$/.test(url)) return { to: "now" };
   if (/^relay:\/\/capture\/?$/.test(url)) return { to: "capture" };
+  const record = /^relay:\/\/record\?meeting=([^&]+)$/.exec(url)?.[1];
+  if (record) return { to: "record", meeting: decodeURIComponent(record) };
   return null;
 }

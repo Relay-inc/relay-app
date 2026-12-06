@@ -1466,6 +1466,7 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     // the home-screen widgets (widget.rs): the numbers handed over; there is no widget in a browser
     case "widget_set":
+    case "widget_meeting":
       return null;
     case "today": {
       return {

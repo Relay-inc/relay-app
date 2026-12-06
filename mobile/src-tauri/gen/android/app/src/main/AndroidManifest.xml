@@ -87,7 +87,7 @@
         <!-- Android Auto: the conversations' notifications are chats it reads out (PushServiceImpl.kt) -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
 
-        <!-- home-screen widgets (Widgets.kt): Needs you, and Capture -->
+        <!-- home-screen widgets (Widgets.kt): Needs you, Capture and Next meeting -->
         <receiver android:name=".NeedsWidget" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -99,6 +99,13 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture_info" />
+        </receiver>
+
+        <receiver android:name=".MeetingWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_meeting_info" />
         </receiver>
 
         <provider

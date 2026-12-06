@@ -1,10 +1,13 @@
 package be.laurentmeersman.relay.mobile
 
-// The home-screen widgets: "Needs you" (what waits on the user, what runs) and Capture (one tap: the Capture sheet with
-// dictation running). They draw from a small store, never from the network: the app writes it when its list refreshes
+// The home-screen widgets: "Needs you" (what waits on the user, what runs), Capture (one tap: the Capture sheet with
+// dictation running) and "Next meeting" (the meeting from the app's Today, Record starts the phone recording for it;
+// "in N min" is worked out when it draws, and an alarm redraws it at the meeting's start, end and every 5 minutes in the
+// hour before, else with the 30-minute tick). They draw from a small store, never from the network: the app writes it when its list refreshes
 // (WidgetPlugin), the push service and the periodic update (about every 30 minutes, the least Android allows) refresh it
 // without the UI through Rust (widget.rs, the connection headless.rs uses), and a failed refresh keeps what was there,
 // the "Updated" time telling how old it is. Taps are relay:// links, which the app routes (src/domain/mobile/links.ts).
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -12,6 +15,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.text.format.DateFormat
 import android.widget.RemoteViews
 import org.json.JSONObject
@@ -39,8 +43,19 @@ object Widgets {
         updateAll(context)
     }
 
+    /** The next meeting kept (null: none within a day), with when the Mac last published it; the widget redrawn. */
+    fun storeMeeting(context: Context, m: MeetingArg?, updated: Long) {
+        prefs(context).edit().putString("m_id", m?.id).putString("m_title", m?.title).putLong("m_start", m?.start ?: 0)
+            .putLong("m_end", m?.end ?: 0).putLong("m_updated", updated).putBoolean("m_known", true).apply()
+        updateAll(context)
+    }
+
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
+        ids(context, MeetingWidget::class.java).let { all ->
+            all.forEach { manager.updateAppWidget(it, meeting(context)) }
+            schedule(context, all.isNotEmpty())
+        }
         ids(context, NeedsWidget::class.java).forEach { manager.updateAppWidget(it, needs(context)) }
         ids(context, CaptureWidget::class.java).forEach { manager.updateAppWidget(it, capture(context)) }
     }
@@ -95,6 +110,65 @@ object Widgets {
         return views
     }
 
+    private const val MINUTE = 60_000L
+    const val TICK = "be.laurentmeersman.relay.mobile.MEETING_TICK"
+
+    /** The next redraw: the meeting's start, its end while it runs, and every 5 minutes in the hour before it. Inexact:
+     *  Android may defer it a little, and the draw works from the clock, so a late one only shows a late minute. */
+    private fun schedule(context: Context, any: Boolean) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val tick = PendingIntent.getBroadcast(
+            context, 4, Intent(context, MeetingWidget::class.java).setAction(TICK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        alarms.cancel(tick)
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
+        val start = p.getLong("m_start", 0)
+        val end = p.getLong("m_end", 0)
+        if (!any || p.getString("m_id", null) == null || end <= now) return
+        val next = if (start <= now) end else minOf(start, if (start - now <= 60 * MINUTE) now + 5 * MINUTE else Long.MAX_VALUE)
+        if (next != Long.MAX_VALUE) alarms.set(AlarmManager.RTC, next, tick)
+    }
+
+    private fun meeting(context: Context): RemoteViews {
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
+        val id = p.getString("m_id", null)
+        val start = p.getLong("m_start", 0)
+        val updated = p.getLong("m_updated", 0)
+        val r = context.resources
+        val views = RemoteViews(context.packageName, R.layout.widget_meeting)
+        val time = DateFormat.getTimeFormat(context)
+        // a meeting that has ended since the app last wrote is none; nothing stored yet says "Open Relay"
+        val shown = if (id != null && p.getLong("m_end", 0) > now) id else null
+        val when_ = when {
+            shown == null -> ""
+            start <= now -> context.getString(R.string.widget_meeting_now)
+            else -> {
+                val min = ((start - now + MINUTE - 1) / MINUTE).toInt()
+                if (min < 60) r.getString(R.string.widget_meeting_in_min, min) else r.getString(R.string.widget_meeting_in_h, (min + 30) / 60)
+            }
+        }
+        val head = if (shown == null) "" else time.format(Date(start)) + " · " + when_
+        val title = when {
+            shown != null -> p.getString("m_title", "") ?: ""
+            p.getBoolean("m_known", false) -> context.getString(R.string.widget_meeting_none)
+            else -> context.getString(R.string.widget_open)
+        }
+        views.setTextViewText(R.id.widget_when, head)
+        views.setTextViewText(R.id.widget_title, title)
+        // the Mac has not published for a while: say how old this is (the app writes it every 5 minutes while it shows the Mac's day)
+        val stale = shown != null && updated != 0L && now - updated > 10 * MINUTE
+        views.setTextViewText(R.id.widget_updated, if (stale) context.getString(R.string.widget_updated, time.format(Date(updated))) else "")
+        views.setViewVisibility(R.id.widget_record, if (shown == null) View.GONE else View.VISIBLE)
+        if (shown != null) views.setOnClickPendingIntent(R.id.widget_record, link(context, "relay://record?meeting=" + Uri.encode(shown), 5))
+        views.setOnClickPendingIntent(R.id.widget_mic, link(context, "relay://capture", 6))
+        views.setOnClickPendingIntent(R.id.widget_root, link(context, "relay://now", 7))
+        views.setContentDescription(R.id.widget_text, listOf(head, title).filter { it.isNotEmpty() }.joinToString(". "))
+        return views
+    }
+
     private fun capture(context: Context) = RemoteViews(context.packageName, R.layout.widget_capture).apply {
         setOnClickPendingIntent(R.id.widget_root, link(context, "relay://capture", 3))
     }
@@ -111,4 +185,15 @@ class NeedsWidget : AppWidgetProvider() {
 
 class CaptureWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.updateAll(context)
+}
+
+class MeetingWidget : AppWidgetProvider() {
+    // the 30-minute tick and the alarm both redraw from the store; no network
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.updateAll(context)
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Widgets.TICK) Widgets.updateAll(context) else super.onReceive(context, intent)
+    }
+
+    override fun onDisabled(context: Context) = Widgets.updateAll(context) // schedule() cancels the alarm
 }
