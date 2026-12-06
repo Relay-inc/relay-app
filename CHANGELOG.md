@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **This Mac as a machine keeps running after an update**: updating Relay on a Mac that runs conversations for other Macs could leave its server stopped until you switched it off and on. Switching it on now also shows Running once the server is up, instead of Stopped (#631).
 - **The phone copes with a machine that does not answer**: at a cold start without a connection it shows "Can't reach your machine" with a Try again button instead of spinning forever, and keeps showing the last list with an offline notice once it has one. The "vault locked" line stays when the conversations do not load, and errors on the phone are red text instead of a grey code block.
 - **A conversation opens at the bottom on the phone, and follows**: it opens at its latest message once the history is in, follows what streams in while you are at the bottom, and stays put once you scroll up. It is the desktop's stick-to-bottom, now one shared hook.
 - **The phone's list shows what waits on you in every conversation**: relay-server now tracks the open permission cards and running turns of all conversations, so "Needs you" and "Working" show for conversations you have not opened on the phone yet.
