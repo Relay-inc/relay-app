@@ -11,6 +11,7 @@ export const {
   inbox: INBOX_VIEW,
   collection: COLLECTION_VIEW,
   servers: SERVERS,
+  archive: ARCHIVE,
 } = VIEW;
 
 /** The id of the provider whose board a selection key opens (application/navigation's `boardOf` gives the provider). */

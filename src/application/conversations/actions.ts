@@ -759,6 +759,27 @@ export async function reopen(key: string) {
   hideToast();
   await select(key);
 }
+/** The archive's Delete: a closed conversation leaves Relay for good, with Undo. Its session and transcript stay on
+ *  disk, so the agent's own history (and `claude --resume`) still has it. */
+export function deleteChat(key: string) {
+  const conversation = cs().chats[key];
+  if (!conversation?.closed) return; // only from the archive: an open one is closed first
+  const messages = cs().messages[key];
+  const title = label(key);
+  set(draft => {
+    delete draft.chats[key];
+    delete draft.messages[key];
+  });
+  saveChats();
+  toast(t("toast.deleted", { title }), () => {
+    set(draft => {
+      draft.chats[key] = conversation;
+      if (messages) draft.messages[key] = messages;
+    });
+    saveChats();
+    hideToast();
+  });
+}
 /** Cmd-Shift-T: the conversation closed last comes back, like a browser tab. */
 export async function reopenLast() {
   const closed = Object.values(cs().chats).filter(conversation => conversation.closed);

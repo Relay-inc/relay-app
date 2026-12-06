@@ -9,6 +9,7 @@ import {
   MAIL,
   PRS,
   REM,
+  ARCHIVE,
   SERVERS,
   USAGE,
   WAIT,
@@ -256,7 +257,7 @@ export function ConversationsView({ className }: { className: string }) {
         <div
           ref={msgs}
           id="msgs"
-          className={`mx-auto flex flex-col gap-5 ${board ? "px-5" : selected === REM ? "max-w-180 px-8" : selected === USAGE ? "w-full max-w-245 px-7" : `w-full ${chatWidth} px-8`}`}
+          className={`mx-auto flex flex-col gap-5 ${board ? "px-5" : selected === REM || selected === ARCHIVE ? "max-w-180 px-8" : selected === USAGE ? "w-full max-w-245 px-7" : `w-full ${chatWidth} px-8`}`}
         >
           {agentPage ? (
             <AgentPage key={agentPage} id={agentPage} />
