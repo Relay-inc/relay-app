@@ -1,22 +1,29 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Pending } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { sectionsOf, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { answer } from "../../application/conversations/actions";
-import { openConversation, refresh, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import {
+  closeFromList,
+  openConversation,
+  refresh,
+  titleOf,
+  undoClose,
+  usePhoneStore,
+} from "../../application/mobile/phone";
 import { describe } from "../components/PermissionCard";
 import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { NewSheet, SettingsSheet } from "./PhoneSheets";
-import { firstLine, glyphOf, Label, RoundButton, useAgo } from "./PhoneParts";
+import { firstLine, glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
 
 const sortNewest = (a: Pending, b: Pending) => (b.at ?? 0) - (a.at ?? 0);
 
 /** The conversations of the machine: what needs you on top (a permission answered right there, a question opened), what
- *  runs, the rest; a search by title; New at the bottom. */
+ *  runs, the rest; a search by title; New at the bottom. A long press on a conversation offers to close it. */
 export function List() {
   const { t } = useT();
   const server = usePhoneStore(s => s.server);
@@ -27,9 +34,11 @@ export function List() {
   const seen = usePhoneStore(s => s.seen);
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<"new" | "settings" | null>(null);
+  const [held, setHeld] = useState<Row | null>(null);
+  const undo = usePhoneStore(s => s.undo);
   const ago = useAgo();
   const view = useDerived(() => {
-    const { list } = usePhoneStore.getState();
+    const { list, closed } = usePhoneStore.getState();
     const { pendingList, status } = useConversationsStore.getState();
     const rows: Row[] = list.map(c => ({
       key: c.key,
@@ -41,7 +50,7 @@ export function List() {
     for (const p of pendingList)
       if (!rows.some(r => r.key === p.project))
         rows.push({ key: p.project, title: titleOf(p.project), waits: true, busy: false });
-    const sections = sectionsOf(rows, query);
+    const sections = sectionsOf(rows, query, closed);
     const cards = pendingList.filter(p => sections.needs.some(r => r.key === p.project)).sort(sortNewest);
     return { cards, running: sections.running, earlier: sections.earlier, total: rows.length };
   });
@@ -126,7 +135,7 @@ export function List() {
           <section className="flex flex-col">
             <Label className="mx-1 mb-1">{t("phone.running")}</Label>
             {view.running.map(row => (
-              <ConversationRow key={row.key} row={row} />
+              <ConversationRow key={row.key} row={row} onHold={() => setHeld(row)} />
             ))}
           </section>
         ) : null}
@@ -134,7 +143,7 @@ export function List() {
           <section className="flex flex-col">
             <Label className="mx-1 mb-1">{t("phone.earlier")}</Label>
             {view.earlier.map(row => (
-              <ConversationRow key={row.key} row={row} />
+              <ConversationRow key={row.key} row={row} onHold={() => setHeld(row)} />
             ))}
           </section>
         ) : null}
@@ -142,7 +151,17 @@ export function List() {
         {none && !nothing && query ? <p className="px-1 py-4 text-secondary">{t("phone.noMatch", { query })}</p> : null}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-linear-to-b from-transparent to-bg to-55%" />
-      {nothing || unreachable ? null : (
+      {undo ? (
+        <div
+          role="status"
+          className="absolute inset-x-4 bottom-[max(env(safe-area-inset-bottom),1.5rem)] flex min-h-13 items-center gap-3 rounded-2xl bg-label py-1 pr-1 pl-4 text-bg shadow-lg"
+        >
+          <span className="min-w-0 flex-1 truncate">{t("toast.closed", { title: undo.title })}</span>
+          <button className="h-11 rounded-xl px-4 font-semibold" onClick={undoClose}>
+            {t("toast.undo")}
+          </button>
+        </div>
+      ) : nothing || unreachable ? null : (
         <button
           className="absolute right-5 bottom-[max(env(safe-area-inset-bottom),1.5rem)] inline-flex h-13 items-center gap-2 rounded-full bg-accent px-5 font-semibold text-on-accent shadow-lg"
           onClick={() => setSheet("new")}
@@ -153,6 +172,7 @@ export function List() {
       )}
       {sheet === "new" ? <NewSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "settings" ? <SettingsSheet onClose={() => setSheet(null)} /> : null}
+      {held ? <CloseSheet row={held} onClose={() => setHeld(null)} /> : null}
     </div>
   );
 }
@@ -247,16 +267,41 @@ function useLastSaid(key: string) {
   });
 }
 
-function ConversationRow({ row }: { row: Row }) {
+// a press this long on a row is a hold (its menu), not a tap
+const HOLD_MS = 500;
+
+function ConversationRow({ row, onHold }: { row: Row; onHold: () => void }) {
   const { t } = useT();
   const entry = usePhoneStore(s => s.list.find(c => c.key === row.key));
   const said = useLastSaid(row.key);
   const state = row.busy ? t("phone.working") : "";
   const preview = [state, said || (row.busy ? "" : (entry?.model ?? ""))].filter(Boolean).join(" · ");
+  // a long press holds (the timer, or the webview's own context menu on a long press); the tap that ends it opens nothing
+  const timer = useRef(0);
+  const held = useRef(false);
+  const hold = () => {
+    held.current = true;
+    onHold();
+  };
+  const release = () => clearTimeout(timer.current);
   return (
     <button
-      className={`flex min-h-11 w-full items-center gap-3 px-1 py-2.5 text-left active:bg-fill ${row.busy ? "" : "border-b border-separator last:border-b-0"}`}
-      onClick={() => openConversation(row.key, true)}
+      className={`flex min-h-11 w-full items-center gap-3 px-1 py-2.5 text-left select-none active:bg-fill ${row.busy ? "" : "border-b border-separator last:border-b-0"}`}
+      onPointerDown={() => {
+        held.current = false;
+        timer.current = window.setTimeout(hold, HOLD_MS);
+      }}
+      onPointerUp={release}
+      onPointerLeave={release}
+      onPointerCancel={release}
+      onContextMenu={e => {
+        e.preventDefault();
+        release();
+        if (!held.current) hold();
+      }}
+      onClick={() => {
+        if (!held.current) openConversation(row.key, true);
+      }}
     >
       <span
         className={`grid size-9 flex-none place-items-center rounded-full ${row.busy ? "bg-accent-soft text-accent-text" : "bg-well"}`}
@@ -272,6 +317,34 @@ function ConversationRow({ row }: { row: Row }) {
         <span className="text-xs text-secondary">{entry?.shared ? t("phone.onMac") : t("phone.server")}</span>
       </span>
     </button>
+  );
+}
+
+/** What a held conversation offers: closing it, as on the laptop (stopped, session kept, undo for a few seconds). */
+function CloseSheet({ row, onClose }: { row: Row; onClose: () => void }) {
+  const { t } = useT();
+  const shared = usePhoneStore(s => s.list.find(c => c.key === row.key)?.shared);
+  return (
+    <Sheet onClose={onClose}>
+      <div className="flex flex-col gap-1 px-1">
+        <h2 className="truncate text-lg font-semibold">{row.title}</h2>
+        <p className="text-sm leading-snug text-secondary">{t(shared ? "phone.closeHelpMac" : "phone.closeHelp")}</p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <button
+          className="h-12 rounded-xl bg-bad/10 font-semibold text-bad"
+          onClick={() => {
+            onClose();
+            closeFromList(row.key);
+          }}
+        >
+          {t("phone.close")}
+        </button>
+        <button className="h-12 rounded-xl bg-well font-semibold" onClick={onClose}>
+          {t("phone.cancel")}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

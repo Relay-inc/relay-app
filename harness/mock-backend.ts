@@ -235,6 +235,8 @@ const moved: Record<string, { name: string; vault: string }> = {}; // migrate_pr
 const phoneShared = new Set<string>(); // conversation keys shared with the phone (/share-phone)
 // the phone (fixture "phone"): the conversations it follows, and whether it listed the machine's yet
 const phoneFollowed = new Set<string>();
+// the conversations closed from the phone's list: the machine lists them no more
+const phoneClosed = new Set<string>();
 let phoneListed = false;
 // ?phone=empty: the machine has no conversations; ?phone=asleep: opening the one shared from the Mac says the Mac does
 // not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
@@ -1304,17 +1306,24 @@ function handle(cmd: string, a: Args): unknown {
     case "conversations": {
       phoneListed = true;
       if (phoneState === "empty") return [];
-      return [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY].map(key => ({
-        key,
-        title: conv.conversations.find(c => c.key === key)?.title ?? null,
-        provider: "claude",
-        model: "sonnet",
-        effort: "",
-        sid: conv.sidOf(key),
-        shared: key === conv.SWITCH_KEY,
-        busy: key === conv.LONG_KEY,
-      }));
+      return phoneListedKeys
+        .filter(key => !phoneClosed.has(key))
+        .map(key => ({
+          key,
+          title: conv.conversations.find(c => c.key === key)?.title ?? null,
+          provider: "claude",
+          model: "sonnet",
+          effort: "",
+          sid: conv.sidOf(key),
+          shared: key === conv.SWITCH_KEY,
+          busy: key === conv.LONG_KEY,
+        }));
     }
+    // closing from the phone's list: stopped there (a Mac-shared one closes on the Mac), gone from the list
+    case "close":
+      phoneClosed.add(a.project);
+      phoneFollowed.delete(a.project);
+      return null;
     case "open":
       if (phoneState === "asleep" && a.project === conv.SWITCH_KEY)
         return Promise.reject("the Mac does not answer: is Relay open on it?");
@@ -1526,6 +1535,7 @@ function handle(cmd: string, a: Args): unknown {
       if (fixture === "phone" && phoneState === "empty") return [];
       if (fixture === "phone")
         return pending
+          .filter(x => !phoneClosed.has(x.project))
           .filter(x => phoneFollowed.has(x.project) || (phoneListed && phoneListedKeys.includes(x.project)))
           .map(x => ({ ...x, at: Math.floor(x.at / 1000) })); // the server's cards carry seconds
       return pending;

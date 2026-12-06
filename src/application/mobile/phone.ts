@@ -4,6 +4,7 @@ import * as backend from "../../infrastructure/backend";
 import {
   cancelScan,
   onLinks,
+  phoneClose,
   phoneConversations,
   phoneInfo,
   phoneMachine,
@@ -38,6 +39,8 @@ const text = (error: unknown) =>
 // unreachable: why the last refresh failed ("" when it worked), the list then is what the phone saw last.
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
+// closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
+// undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
 type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
@@ -50,6 +53,8 @@ type PhoneState = {
   failure: { key: string; mac: boolean; text: string } | null;
   mac: "online" | "offline" | null;
   seen: number;
+  closed: string[];
+  undo: { key: string; title: string } | null;
   busy: boolean;
 };
 export const usePhoneStore = makeStore<PhoneState>(() => ({
@@ -64,6 +69,8 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   failure: null,
   mac: null,
   seen: 0,
+  closed: [],
+  undo: null,
   busy: false,
 }));
 const set = usePhoneStore.setState;
@@ -120,6 +127,8 @@ export async function refresh() {
     const list = await phoneConversations();
     set(draft => {
       Object.assign(draft, { list, error: "", unreachable: "", seen: Math.floor(Date.now() / 1000) });
+      // a closed one the machine no longer lists is done; the Mac stops offering one a moment after it closed it
+      draft.closed = draft.closed.filter(key => key === draft.undo?.key || list.some(c => c.key === key));
     });
     syncPush().catch(() => {});
   } catch (error) {
@@ -283,4 +292,41 @@ export function closeConversation() {
   });
   show("");
   refresh();
+}
+
+let undoTimer = 0;
+/** Close a conversation from the list, as the laptop's close: it leaves the list at once, with an undo bar; when the
+ *  bar goes (a few seconds, or another one closed) it stops and its session stays, and one shared from the Mac closes
+ *  on the Mac too. */
+export function closeFromList(key: string) {
+  finishClose();
+  set(draft => {
+    draft.closed.push(key);
+    draft.undo = { key, title: titleOf(key) };
+  });
+  undoTimer = window.setTimeout(finishClose, 5000);
+}
+/** The undo bar's button: the conversation is back in the list, nothing was stopped. */
+export function undoClose() {
+  clearTimeout(undoTimer);
+  set(draft => {
+    draft.closed = draft.closed.filter(key => key !== draft.undo?.key);
+    draft.undo = null;
+  });
+}
+async function finishClose() {
+  clearTimeout(undoTimer);
+  const key = usePhoneStore.getState().undo?.key;
+  if (!key) return;
+  set(draft => {
+    draft.undo = null;
+  });
+  const failed = await phoneClose(key).then(() => "", text);
+  await refresh();
+  // not closed (the Mac does not answer, say): back in the list, with why
+  if (failed)
+    set(draft => {
+      draft.closed = draft.closed.filter(k => k !== key);
+      draft.error = failed;
+    });
 }
