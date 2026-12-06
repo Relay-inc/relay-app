@@ -1,0 +1,176 @@
+import { useEffect, useRef } from "react";
+import type { Item } from "../../domain/conversations/types";
+import { changeSummary } from "../../domain/mobile/rules";
+import { agent } from "../../shared/plugins";
+import { useConversationsStore } from "../../application/conversations/store";
+import { useDraftsStore } from "../../application/conversations/drafts";
+import { attach, sendOrStop, setTyped, unattach } from "../../application/conversations/actions";
+import { closeConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { ConversationView } from "../features/conversations/ConversationView";
+import { ImageThumbs } from "../components/ImageThumbs";
+import { Icon } from "../components/Icon";
+import { changeOf } from "../components/tool-change";
+import { useDerived } from "../hooks/useDerived";
+import { useStickToBottom } from "../hooks/useStickToBottom";
+import { useT } from "../hooks/useT";
+import { DockedCard } from "./PhoneCards";
+import { PickPill, RoundButton } from "./PhoneParts";
+
+const NONE: never[] = [];
+const minutesSince = (at: number) => Math.max(0, Math.floor((Date.now() / 1000 - at) / 60));
+
+// what the file edits of a conversation added and removed: the provider's patch when it sent one, else the old and new text
+function editsOf(items: Item[] | undefined) {
+  return (items ?? []).flatMap(item => {
+    const tool = item.tool;
+    const path = item.path ?? (typeof tool?.input?.file_path === "string" ? tool.input.file_path : "");
+    if (!tool || !path) return [];
+    if (item.hunks?.length) {
+      const lines = item.hunks.flatMap(hunk => hunk.lines);
+      return [{ path, add: lines.filter(l => l[0] === "+").length, del: lines.filter(l => l[0] === "-").length }];
+    }
+    const change = changeOf(tool.name, tool.input);
+    return change ? [{ path, add: change.add.length, del: change.del.length }] : [];
+  });
+}
+
+/** One conversation: the desktop's own log, what changed, the card that waits, and the composer. */
+export function Conversation({ id }: { id: string }) {
+  const { t, tn } = useT();
+  const busy = useConversationsStore(s => s.status[id] === "busy");
+  const card = useConversationsStore(s => s.pendingList.find(p => p.project === id));
+  const items = useConversationsStore(s => s.messages[id]);
+  const typed = useDraftsStore(s => s.typed[id] ?? "");
+  const attached = useDraftsStore(s => s.attached[id] ?? NONE);
+  const entry = usePhoneStore(s => s.list.find(c => c.key === id));
+  const failure = usePhoneStore(s => (s.failure?.key === id ? s.failure : null));
+  const title = useDerived(() => titleOf(id));
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const photos = useRef<HTMLInputElement>(null);
+  const { onScroll } = useStickToBottom(scroller, content);
+  const name = agent(entry?.provider || "claude")?.name ?? "";
+  const macAsleep = !!failure?.mac;
+  const changes = changeSummary(editsOf(items));
+  const minutes = card?.at ? minutesSince(card.at) : 0;
+  // the field grows with what is typed, to six lines
+  useEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [typed]);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
+        <RoundButton label={t("phone.back")} className="text-accent-text" onClick={closeConversation}>
+          <Icon name="left" className="glyph size-5.5 stroke-2" />
+        </RoundButton>
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-0.5">
+          <span className="max-w-full truncate text-base font-semibold">{title}</span>
+          <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
+            <span className={`size-1.75 rounded-full ${macAsleep ? "bg-soon" : "bg-ok"}`} />
+            {entry?.shared ? t("phone.onMac") : t("phone.server")}
+          </span>
+        </div>
+        <span className="size-11 flex-none" />
+      </header>
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
+        <div ref={content} className="flex flex-col gap-3">
+          <ConversationView cards={false} empty={t("phone.emptyChat", { agent: name })} />
+          {changes.files ? (
+            <div className="flex items-center gap-2.5 rounded-2xl border border-separator px-3.5 py-3">
+              <Icon name="branch" className="glyph size-4.5 flex-none text-secondary" />
+              <span className="min-w-0 flex-1 text-sm font-semibold">{tn("phone.filesChanged", changes.files)}</span>
+              <span className="font-mono text-xs">
+                <span className="text-add-fg">+{changes.add}</span> <span className="text-del-fg">−{changes.del}</span>
+              </span>
+            </div>
+          ) : null}
+          {card ? (
+            <div className="flex items-center gap-2 text-sm text-accent-text">
+              <span className="size-2 rounded-full bg-accent" />
+              {minutes ? t("phone.waitingLine", { min: minutes }) : t("phone.waitingNow")}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {failure && !macAsleep ? <p className="phone-error mx-3 mb-2 flex-none">{failure.text}</p> : null}
+      {macAsleep ? (
+        <section className="mx-3 mb-2 flex flex-none flex-col gap-2 rounded-2xl bg-well p-3.5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 flex-none place-items-center rounded-full bg-fill-2 text-secondary">
+              <Icon name="laptop" className="glyph size-5" />
+            </span>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-base font-medium">{title}</span>
+              <span className="text-xs text-secondary">{t("phone.macAsleep")}</span>
+            </div>
+          </div>
+          <p className="text-sm leading-snug">{t("phone.macOffline")}</p>
+        </section>
+      ) : null}
+      {card ? <DockedCard request={card} /> : null}
+      <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        <div className="flex gap-1.5">
+          <PickPill kind="model" chat={id} disabled={busy || macAsleep} />
+          <PickPill kind="effort" chat={id} disabled={busy || macAsleep} />
+        </div>
+        <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
+          {attached.length ? (
+            <ImageThumbs className="px-3 pt-3" urls={attached.map(image => image.url)} onRemove={unattach} />
+          ) : null}
+          <div className="flex items-end gap-1 py-1 pr-1 pl-1.5">
+            <button
+              className="grid size-11 flex-none place-items-center text-secondary"
+              aria-label={t("phone.addPhoto")}
+              disabled={macAsleep}
+              onClick={() => photos.current?.click()}
+            >
+              <Icon name="add" className="glyph size-5 stroke-2" />
+            </button>
+            <input
+              ref={photos}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={e => {
+                attach(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
+            <textarea
+              ref={field}
+              className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:text-tertiary"
+              rows={1}
+              disabled={macAsleep}
+              placeholder={t("phone.message", { agent: name })}
+              value={typed}
+              onChange={e => setTyped(e.target.value)}
+            />
+            {busy ? (
+              <button
+                className="grid size-11 flex-none place-items-center rounded-full bg-label"
+                aria-label={t("phone.stop")}
+                onClick={sendOrStop}
+              >
+                <span className="size-3 rounded-xs bg-bg" />
+              </button>
+            ) : (
+              <button
+                className="grid size-11 flex-none place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
+                aria-label={t("phone.send")}
+                disabled={macAsleep || (!typed.trim() && !attached.length)}
+                onClick={sendOrStop}
+              >
+                <Icon name="send" className="glyph size-5 stroke-2" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
