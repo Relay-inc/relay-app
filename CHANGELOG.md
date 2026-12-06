@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.82] - 2026-12-06
+
 ### Added
 
 - **Close a conversation from the phone**: a long press on a conversation in the phone's list offers Close. It leaves the list with an Undo bar for a few seconds, then stops (its session and transcript stay). One shared from your Mac closes on the Mac too, with the Mac’s own undo, and is no longer shared. (#643)
