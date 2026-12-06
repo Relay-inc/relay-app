@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.80] - 2026-12-06
+
 ### Added
 
 - **Several addresses per machine**: a work machine can have a LAN and a Tailscale address (Settings › Machines › Add address). Each is labelled from the address itself, Relay tries the one that worked last first and falls back to the others (1.5 s per try), the row says which one is in use ("via LAN"), and shared vaults on that machine follow. A machine with one address behaves as before.
