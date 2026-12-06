@@ -175,6 +175,7 @@ fn norm(mut v: Value) -> Value {
     if !v["terminal"].as_str().is_some_and(|t| t == "auto" || TERMINALS.iter().any(|(id, _)| *id == t)) { v["terminal"] = json!("auto"); }
     // work machines (machines.rs): only complete ones, a broken entry is dropped rather than half used
     if !v["machines"].is_array() { v["machines"] = json!([]); }
+    v["machines"].as_array_mut().unwrap().iter_mut().for_each(machines::normalize);
     v["machines"].as_array_mut().unwrap().retain(machines::valid);
     // where new conversations run: "" this Mac, or a paired machine's id (not one for shared vaults only)
     let known = machines::runners(&v).any(|m| m["id"] == v["machines_default"]);
@@ -3434,7 +3435,7 @@ async fn machine_status(state: State<'_, App>, id: String) -> Result<Value, Stri
     let r = tauri::async_runtime::spawn_blocking(move || c.info_any()).await.map_err(|e| e.to_string())?;
     let proto = relay_remote::proto::PROTO;
     Ok(match r {
-        Ok(i) if i.proto == proto => json!({"ok": true, "host": i.host, "version": i.version, "os": i.os, "update": i.update, "repos": !i.repos.is_empty()}),
+        Ok(i) if i.proto == proto => json!({"ok": true, "host": i.host, "via": machines::via(&m), "version": i.version, "os": i.os, "update": i.update, "repos": !i.repos.is_empty()}),
         // it answers but speaks another protocol: the page says which side to update, with the commands
         Ok(i) => json!({"ok": false, "outdated": if i.proto < proto { "server" } else { "app" }, "version": i.version, "update": i.update,
             "error": format!("relay-server {} speaks protocol {}, this Relay {proto}", i.version, i.proto)}),

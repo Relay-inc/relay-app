@@ -25,12 +25,18 @@ fn b64(b: &[u8]) -> String { base64::engine::general_purpose::STANDARD.encode(b)
 /// device's role there ("admin" or "member", on a team server also "reader"). `team`: on a team server (team.rs), whose
 /// key the server keeps; `nohistory`: a team workspace made without history (docs/workspaces.md, Teams).
 #[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-pub struct Shared { pub id: String, pub name: String, pub host: String, pub port: u16, pub fp: String, pub folder: String, #[serde(default)] pub role: String,
+pub struct Shared { #[serde(skip)] pub hosts: Vec<String>, pub id: String, pub name: String, pub host: String, pub port: u16, pub fp: String, pub folder: String, #[serde(default)] pub role: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub team: bool, #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub nohistory: bool }
 
-/// The shared vaults in the settings; an entry that does not read, or whose id is not one, is left out.
+/// The shared vaults in the settings; an entry that does not read, or whose id is not one, is left out. On a server
+/// that is a paired machine (same fingerprint) `hosts` are that machine's addresses; not kept with the vault.
 pub fn list(s: &Value) -> Vec<Shared> {
-    s["sharedVaults"].as_array().into_iter().flatten().filter_map(|v| serde_json::from_value::<Shared>(v.clone()).ok()).filter(|v| valid_id(&v.id)).collect()
+    let machines = s["machines"].as_array().cloned().unwrap_or_default();
+    s["sharedVaults"].as_array().into_iter().flatten().filter_map(|v| serde_json::from_value::<Shared>(v.clone()).ok()).filter(|v| valid_id(&v.id))
+        .map(|mut v| {
+            v.hosts = machines.iter().find(|m| m["fp"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(&v.fp))).map(crate::machines::hosts).unwrap_or_default();
+            v
+        }).collect()
 }
 /// A vault id as the server makes them: 16 lowercase hex. It names files here (the key, the base), so nothing else
 /// a server answers ever reaches a path.
@@ -112,7 +118,9 @@ fn docs_dir(data: &Path, id: &str) -> PathBuf { data.join("shared-docs").join(id
 fn base_path(data: &Path, id: &str) -> PathBuf { data.join("shared-base").join(format!("{id}.json")) }
 
 /// The server of a vault, reached with this Mac's own certificate.
-pub fn client(v: &Shared, me: &Identity) -> Client { Client::new(&v.host, v.port, &v.fp, me.clone()) }
+pub fn client(v: &Shared, me: &Identity) -> Client {
+    if v.hosts.is_empty() { Client::new(&v.host, v.port, &v.fp, me.clone()) } else { Client::with_hosts(&v.hosts, v.port, &v.fp, me.clone()) }
+}
 
 /// What a shared vault syncs. Claude Code runs what lies in a project's config folder (settings, hooks, and the
 /// scripts, skills and agents those point at) as plain code, so a member's file there would run on every other
@@ -911,6 +919,19 @@ mod tests {
         assert!(find(&s, "nope").is_err());
         assert!(list(&json!({})).is_empty());
         assert!(valid_id("0123456789abcdef") && !valid_id("0123456789ABCDEF") && !valid_id("../../etc/passwd") && !valid_id("0123456789abcde"));
+    }
+    #[test]
+    fn a_vault_on_a_paired_machine_connects_with_the_machines_addresses() {
+        let fp = "a".repeat(64);
+        let vault = |fp: &str| json!({"id": "0123456789abcdef", "name": "Team", "host": "192.168.1.20", "port": 47800, "fp": fp, "folder": "/Users/me/Team"});
+        let s = json!({"machines": [{"id": "aaaaaaaaaaaa", "host": "100.84.12.7", "hosts": ["100.84.12.7", "192.168.1.20"], "port": 47800, "fp": fp.to_uppercase()}], "sharedVaults": [vault(&fp)]});
+        let v = &list(&s)[0];
+        assert_eq!(v.hosts, ["100.84.12.7", "192.168.1.20"]);
+        assert_eq!(client(v, &relay_remote::tls::Identity::generate().unwrap()).addr, "100.84.12.7:47800");
+        // another server, or nothing paired: the vault's own address, and none of it is saved with the vault
+        assert!(list(&json!({"sharedVaults": [vault(&fp)]}))[0].hosts.is_empty());
+        assert!(list(&json!({"machines": s["machines"], "sharedVaults": [vault(&"b".repeat(64))]}))[0].hosts.is_empty());
+        assert!(serde_json::to_value(v).unwrap().get("hosts").is_none());
     }
     #[test]
     fn an_admin_keeps_the_server_its_vault_is_on() {
