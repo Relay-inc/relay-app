@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
-import type { Item } from "../../domain/conversations/types";
+import { useEffect, useRef, useState } from "react";
+import type { BgTask, Item } from "../../domain/conversations/types";
 import { changeSummary } from "../../domain/mobile/rules";
+import { formatDuration } from "../../domain/conversations/rules";
+import { liveTasks } from "../../domain/conversations/tasks";
 import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
@@ -17,6 +19,8 @@ import { DockedCard } from "./PhoneCards";
 import { PickPill, RoundButton } from "./PhoneParts";
 
 const NONE: never[] = [];
+const TASKS: BgTask[] = [];
+const RESULT = { completed: "tasks.completed", failed: "tasks.failed", killed: "tasks.killed" } as const;
 const minutesSince = (at: number) => Math.max(0, Math.floor((Date.now() / 1000 - at) / 60));
 
 // what the file edits of a conversation added and removed: the provider's patch when it sent one, else the old and new text
@@ -32,6 +36,54 @@ function editsOf(items: Item[] | undefined) {
     const change = changeOf(tool.name, tool.input);
     return change ? [{ path, add: change.add.length, del: change.del.length }] : [];
   });
+}
+
+/** What runs on in the background of a conversation, subagents included (the phone has no agents list): per task what
+ *  it is, how far it is and how long it runs. Read-only; a finished one stays a few seconds with its result. */
+function PhoneTasks({ id }: { id: string }) {
+  const { t, tn } = useT();
+  const tasks = useConversationsStore(s => s.tasks[id] ?? TASKS);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const shown = liveTasks(tasks, now);
+  if (!shown.length) return null;
+  const kind = (task: BgTask) =>
+    task.kind === "local_agent"
+      ? task.agent || t("tasks.agent")
+      : task.kind === "local_bash"
+        ? t("tasks.command")
+        : task.kind.replace(/^local_/, "");
+  return (
+    <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
+      {shown.map(task => (
+        <li key={task.id} className="flex min-h-7 items-center gap-2 text-sm">
+          <span
+            className={`size-2 flex-none rounded-full ${task.status === "running" ? "bg-accent" : task.status === "failed" ? "bg-late" : "bg-separator"}`}
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={`truncate ${task.status === "running" ? "" : "text-secondary"}`}>{task.description}</span>
+            <span className="truncate text-xs text-secondary">
+              {[
+                kind(task),
+                task.status === "running"
+                  ? task.summary ||
+                    [task.tools ? tn("tasks.steps", task.tools) : "", task.last].filter(Boolean).join(" · ")
+                  : t(RESULT[task.status]),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </span>
+          <span className="flex-none text-xs text-secondary tabular-nums">
+            {formatDuration(((task.end ?? now) - task.since) / 1000)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** One conversation: the desktop's own log, what changed, the card that waits, and the composer. */
@@ -111,6 +163,7 @@ export function Conversation({ id }: { id: string }) {
           <p className="text-sm leading-snug">{t("phone.macOffline")}</p>
         </section>
       ) : null}
+      <PhoneTasks id={id} />
       {card ? <DockedCard request={card} /> : null}
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         <div className="flex gap-1.5">

@@ -22,6 +22,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - **Phone notifications while the laptop has the conversation open**: a question or a finished turn pushed to no device as long as any device followed the conversation, so a laptop left open silenced a locked phone. Now only the device that follows it goes without.
+- **Subagents and background work on the phone**: a conversation lists its running subagents and background commands above the composer (what each is, how far, how long), and counts as Working in the list while one still runs after the turn ended.
 
 ## [0.0.81] - 2026-12-06
 

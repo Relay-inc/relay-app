@@ -32,7 +32,13 @@ export function endTask(tasks: BgTask[] = [], id: string, status: BgTask["status
   return tasks.map(t => (t.id === id && t.status === "running" ? { ...t, status, end: now } : t));
 }
 
-/** What the list shows at `now`: the running tasks and the ones that ended a moment ago. Subagents are left out: the
- *  conversation's agents list already shows them. */
-export const shownTasks = (tasks: BgTask[], now: number) =>
-  tasks.filter(t => t.kind !== "local_agent" && (t.status === "running" || now - (t.end ?? 0) < TASK_LINGER));
+/** The running tasks and the ones that ended a moment ago, subagents included: the phone's list, which has no agents
+ *  list of its own. */
+export const liveTasks = (tasks: BgTask[], now: number) =>
+  tasks.filter(t => t.status === "running" || now - (t.end ?? 0) < TASK_LINGER);
+
+/** What the desktop's list shows at `now`: the live tasks but subagents, the conversation's agents list shows them. */
+export const shownTasks = (tasks: BgTask[], now: number) => liveTasks(tasks, now).filter(t => t.kind !== "local_agent");
+
+/** Whether a subagent or background command still runs: the conversation works on after its turn ended. */
+export const anyRunning = (tasks: BgTask[] | undefined) => !!tasks?.some(t => t.status === "running");

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Pending } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
+import { anyRunning } from "../../domain/conversations/tasks";
 import { sectionsOf, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { answer } from "../../application/conversations/actions";
@@ -39,12 +40,13 @@ export function List() {
   const ago = useAgo();
   const view = useDerived(() => {
     const { list, closed } = usePhoneStore.getState();
-    const { pendingList, status } = useConversationsStore.getState();
+    const { pendingList, status, tasks } = useConversationsStore.getState();
     const rows: Row[] = list.map(c => ({
       key: c.key,
       title: c.title || titleOf(c.key),
       waits: pendingList.some(p => p.project === c.key),
-      busy: status[c.key] === "busy" || c.busy,
+      // a subagent or command that runs on after the turn ended still works
+      busy: status[c.key] === "busy" || c.busy || anyRunning(tasks[c.key]),
     }));
     // a card can name a conversation the list does not have
     for (const p of pendingList)

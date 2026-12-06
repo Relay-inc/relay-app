@@ -4,7 +4,7 @@ import { produce, enableMapSet } from "immer";
 import { applyAgentEvent } from "./events.ts";
 import { initialConversations } from "./state.ts";
 import type { AgentEvent } from "../agents/types";
-import { applyTasks, endTask, shownTasks, TASK_LINGER } from "./tasks.ts";
+import { anyRunning, applyTasks, endTask, liveTasks, shownTasks, TASK_LINGER } from "./tasks.ts";
 
 enableMapSet();
 const bash = { id: "b1", kind: "local_bash", description: "Run the portal build" };
@@ -47,6 +47,19 @@ test("subagents stay out of the list: the agents list already shows them", () =>
     shownTasks(applyTasks([], [bash, agent], 0), 0).map(t => t.id),
     ["b1"],
   );
+});
+
+test("the phone lists subagents too, and a conversation works while any task runs", () => {
+  const tasks = applyTasks([], [bash, agent], 1000);
+  assert.deepEqual(
+    liveTasks(tasks, 1000).map(t => t.id),
+    ["b1", "a1"],
+  );
+  assert.equal(anyRunning(tasks), true);
+  const ended = endTask(endTask(tasks, "b1", "completed", 2000), "a1", "failed", 2000);
+  assert.equal(anyRunning(ended), false);
+  assert.equal(anyRunning(undefined), false);
+  assert.deepEqual(liveTasks(ended, 2000 + TASK_LINGER), []);
 });
 
 test("a task that vanished without an end is dropped, and an empty set clears the list", () => {

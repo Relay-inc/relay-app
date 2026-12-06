@@ -1477,6 +1477,7 @@ const en = {
   "tasks.output": "Show what it printed",
   "tasks.noOutput": "Nothing printed yet",
   "tasks.command": "Command",
+  "tasks.agent": "Subagent",
   "tasks.completed": "Done",
   "tasks.failed": "Failed",
   "tasks.killed": "Stopped",
