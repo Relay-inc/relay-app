@@ -59,3 +59,6 @@ export const shareUpload = (path: string, name: string) => invoke<string>("share
 export const shareFinish = (paths: string[], back: boolean) => invoke("share_finish", { paths, back });
 /** A photo (base64, as `prepImages` makes it) put in the mirrored vault on the machine: the path its agent reads it at. */
 export const captureUpload = (name: string, data: string) => invoke<string>("capture_upload", { name, data });
+/** Hand the home-screen widgets the numbers the list shows (needs you, working, the one conversation to open or null). */
+export const widgetSet = (needs: number, working: number, key: string | null) =>
+  invoke("widget_set", { needs, working, key });

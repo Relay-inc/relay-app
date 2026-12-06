@@ -91,5 +91,7 @@ class PushServiceImpl : PushService() {
         if (text.isEmpty() || key.isEmpty()) return
         val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
         post(this, key, text, actions = actions(this, key, json.optString("kind"), json.optString("card"), options))
+        // a card raised or a turn ended: the widgets count again
+        Widgets.refresh(this)
     }
 }

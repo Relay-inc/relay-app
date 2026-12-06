@@ -1,0 +1,9 @@
+<resources>
+    <!-- dark -->
+    <color name="widget_bg">#161618</color>
+    <color name="widget_label">#EDEDEF</color>
+    <color name="widget_secondary">#A1A1A8</color>
+    <color name="widget_accent">#5A77FF</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_late">#F0776B</color>
+</resources>

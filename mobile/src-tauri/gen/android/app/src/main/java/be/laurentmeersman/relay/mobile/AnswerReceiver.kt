@@ -18,11 +18,16 @@ object Answer {
     // JNI (headless.rs): "ok", "gone" (the card is not open any more) or "error: why"
     external fun run(dataDir: String, secrets: String, key: String, card: String, action: String, text: String): String
 
-    fun of(context: Context, key: String, card: String, action: String, text: String): String = try {
+    /** The app's data folder (where Tauri keeps server.json and secrets.bin, app_data_dir) and the secrets opened with the Keystore; throws when not paired. */
+    fun secrets(context: Context): Pair<File, String> {
         val dir = context.dataDir
-        // the app's data folder, where Tauri keeps server.json and secrets.bin (app_data_dir)
-        val base = listOf(dir, File(dir, "files")).firstOrNull { File(it, "secrets.bin").exists() } ?: return "error: not paired"
-        run(base.path, String(Sealed.open(File(base, "secrets.bin").readBytes())), key, card, action, text)
+        val base = listOf(dir, File(dir, "files")).firstOrNull { File(it, "secrets.bin").exists() } ?: throw IllegalStateException("not paired")
+        return base to String(Sealed.open(File(base, "secrets.bin").readBytes()))
+    }
+
+    fun of(context: Context, key: String, card: String, action: String, text: String): String = try {
+        val (base, secrets) = secrets(context)
+        run(base.path, secrets, key, card, action, text)
     } catch (e: Throwable) {
         "error: ${e.message}"
     }
@@ -52,7 +57,8 @@ class AnswerReceiver : BroadcastReceiver() {
                     else -> PushServiceImpl.post(context, key, "Could not answer: " + done.removePrefix("error: "))
                 }
             } finally {
-                pending.finish()
+                // the card is answered or gone: the widgets count again
+                Widgets.refresh(context) { pending.finish() }
             }
         }.start()
     }
