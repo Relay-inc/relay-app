@@ -31,6 +31,7 @@ const text = (error: unknown) =>
 // named: the first message of a conversation started here, its title until the machine names it.
 // unreachable: why the last refresh failed ("" when it worked), the list then is what the phone saw last.
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
+// mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
@@ -39,6 +40,8 @@ type PhoneState = {
   error: string;
   unreachable: string;
   failure: { key: string; mac: boolean; text: string } | null;
+  mac: "online" | "offline" | null;
+  seen: number;
   busy: boolean;
 };
 export const usePhoneStore = makeStore<PhoneState>(() => ({
@@ -49,6 +52,8 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   error: "",
   unreachable: "",
   failure: null,
+  mac: null,
+  seen: 0,
   busy: false,
 }));
 const set = usePhoneStore.setState;
@@ -104,7 +109,7 @@ export async function refresh() {
     });
     const list = await phoneConversations();
     set(draft => {
-      Object.assign(draft, { list, error: "", unreachable: "" });
+      Object.assign(draft, { list, error: "", unreachable: "", seen: Math.floor(Date.now() / 1000) });
     });
   } catch (error) {
     const why = text(error);
@@ -166,10 +171,17 @@ export async function openConversation(key: string, running: boolean) {
   try {
     await ensureHistory(key);
     if (running) await phoneOpen(key);
+    // a conversation shared from the Mac that opened: the Mac is there
+    if (usePhoneStore.getState().list.find(c => c.key === key)?.shared)
+      set(draft => {
+        draft.mac = "online";
+      });
   } catch (error) {
     const why = text(error);
+    const mac = macDoesNotAnswer(why);
     set(draft => {
-      draft.failure = { key, mac: macDoesNotAnswer(why), text: why };
+      draft.failure = { key, mac, text: why };
+      if (mac) draft.mac = "offline";
     });
   }
 }

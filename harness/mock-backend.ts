@@ -236,6 +236,13 @@ const phoneShared = new Set<string>(); // conversation keys shared with the phon
 // the phone (fixture "phone"): the conversations it follows, and whether it listed the machine's yet
 const phoneFollowed = new Set<string>();
 let phoneListed = false;
+// ?phone=empty: the machine has no conversations; ?phone=asleep: opening the one shared from the Mac says the Mac does
+// not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
+const phoneState = query.get("phone") || "";
+let phoneOffline = false;
+(window as unknown as { __phone: unknown }).__phone = { offline: (v: boolean) => (phoneOffline = v) };
+const phoneNoAnswer = () =>
+  Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
 const phoneListedKeys = [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY];
 // the shared vaults on a relay-server (fixture "shared"): the last rounds, and the one vault's members and open invites
 let sharedStatus: Record<string, any> = shared ? vault.sharedStatus(Math.floor(Date.now() / 1000)) : {};
@@ -1274,11 +1281,13 @@ function handle(cmd: string, a: Args): unknown {
       return {}; // conversation key -> turns running, for the processes the app started
     // the phone (mobile.html): the paired machine, the laptop's conversations there, following one
     case "info":
+      if (phoneOffline) return phoneNoAnswer();
       return { host: "server", version: "0.0.15", mirror_open: true };
     // what a relay-server lists: the brokers that run, `shared` for one on the laptop's Mac, `busy` for a turn that
     // runs. The server also tracks the cards of every conversation, which the phone reads with this list
     case "conversations": {
       phoneListed = true;
+      if (phoneState === "empty") return [];
       return [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY].map(key => ({
         key,
         title: conv.conversations.find(c => c.key === key)?.title ?? null,
@@ -1291,6 +1300,8 @@ function handle(cmd: string, a: Args): unknown {
       }));
     }
     case "open":
+      if (phoneState === "asleep" && a.project === conv.SWITCH_KEY)
+        return Promise.reject("the Mac does not answer: is Relay open on it?");
       phoneFollowed.add(a.project);
       return null;
     // the Git drawer: Beacon Billing's two checkouts, staged, discarded and committed in memory
@@ -1496,10 +1507,11 @@ function handle(cmd: string, a: Args): unknown {
     case "pending":
       // the phone, as the real one: the cards of the conversations it follows, and (once it listed) the server's for
       // every other conversation it lists; not the ones of conversations the machine does not run
+      if (fixture === "phone" && phoneState === "empty") return [];
       if (fixture === "phone")
-        return pending.filter(
-          x => phoneFollowed.has(x.project) || (phoneListed && phoneListedKeys.includes(x.project)),
-        );
+        return pending
+          .filter(x => phoneFollowed.has(x.project) || (phoneListed && phoneListedKeys.includes(x.project)))
+          .map(x => ({ ...x, at: Math.floor(x.at / 1000) })); // the server's cards carry seconds
       return pending;
     case "answer":
       pending = pending.filter(x => x.id !== a.id);
