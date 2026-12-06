@@ -240,6 +240,7 @@ let phoneListed = false;
 // not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
 const phoneState = query.get("phone") || "";
 let phoneOffline = false;
+let phoneHosts = ["192.168.1.20", "100.84.12.7"];
 (window as unknown as { __phone: unknown }).__phone = { offline: (v: boolean) => (phoneOffline = v) };
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
@@ -1283,6 +1284,12 @@ function handle(cmd: string, a: Args): unknown {
     case "info":
       if (phoneOffline) return phoneNoAnswer();
       return { host: "server", version: "0.0.15", mirror_open: true };
+    // where the phone's machine is: two addresses, the Tailscale one in use; a topic for its notifications
+    case "machine":
+      return { hosts: phoneHosts, port: 47800, via: "100.84.12.7", ntfy: "https://ntfy.sh/relay-0123456789abcdef0123456789abcdef" };
+    case "set_hosts":
+      phoneHosts = a.hosts as string[];
+      return null;
     // what a relay-server lists: the brokers that run, `shared` for one on the laptop's Mac, `busy` for a turn that
     // runs. The server also tracks the cards of every conversation, which the phone reads with this list
     case "conversations": {

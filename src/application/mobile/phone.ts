@@ -1,4 +1,4 @@
-import type { PhoneConversation, PhoneServer } from "../../domain/mobile/types";
+import type { PhoneConversation, PhoneMachine, PhoneServer } from "../../domain/mobile/types";
 import { isLang, setLanguage } from "../../shared/i18n";
 import * as backend from "../../infrastructure/backend";
 import {
@@ -6,6 +6,8 @@ import {
   onLinks,
   phoneConversations,
   phoneInfo,
+  phoneMachine,
+  phoneSetHosts,
   phoneOpen,
   phonePair,
   scanCode,
@@ -19,6 +21,7 @@ import { show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { useConversationsStore } from "../conversations/store";
+import { withAddress, withoutAddress } from "../../domain/settings/machines";
 import { macDoesNotAnswer, notPaired, titleFor } from "../../domain/mobile/rules";
 import { t } from "../../shared/i18n";
 
@@ -35,6 +38,7 @@ const text = (error: unknown) =>
 type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
+  machine: PhoneMachine | null;
   list: PhoneConversation[];
   named: Record<string, string>;
   error: string;
@@ -47,6 +51,7 @@ type PhoneState = {
 export const usePhoneStore = makeStore<PhoneState>(() => ({
   paired: null,
   server: null,
+  machine: null,
   list: [],
   named: {},
   error: "",
@@ -102,10 +107,10 @@ export async function refresh() {
     draft.busy = true;
   });
   try {
-    const server = await phoneInfo();
+    const [server, machine] = await Promise.all([phoneInfo(), phoneMachine()]);
     // the machine answered: paired, and the header (vault locked) shows even when its conversations do not come
     set(draft => {
-      Object.assign(draft, { paired: true, server });
+      Object.assign(draft, { paired: true, server, machine });
     });
     const list = await phoneConversations();
     set(draft => {
@@ -123,6 +128,31 @@ export async function refresh() {
     });
   }
 }
+
+/** The machine's addresses replaced; the problem as text, "" when it worked. */
+async function saveHosts(hosts: string[]) {
+  const problem = await phoneSetHosts(hosts).then(() => "", text);
+  if (!problem)
+    set(draft => {
+      if (draft.machine) draft.machine.hosts = hosts;
+    });
+  refresh();
+  return problem;
+}
+/** Add an address typed by the user to the machine's. */
+export function addAddress(input: string) {
+  const hosts = usePhoneStore.getState().machine?.hosts ?? [];
+  const next = withAddress(hosts, input);
+  if ("error" in next)
+    return Promise.resolve(t(next.error === "invalid" ? "mc.addrErrInvalid" : "mc.addrErrDuplicate"));
+  return saveHosts(next.hosts);
+}
+export const removeAddress = (host: string) =>
+  saveHosts(withoutAddress(usePhoneStore.getState().machine?.hosts ?? [], host));
+
+/** The ntfy app on this phone's topic (`topic` is its https URL; ntfy:// is the app's own link). Rejects when the app
+ *  is not there. */
+export const openNotifications = (topic: string) => backend.openUrl(topic.replace(/^https:/, "ntfy:"));
 
 /** Pair with the line from the laptop. True when it worked. */
 export async function pair(line: string) {

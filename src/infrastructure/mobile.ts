@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
-import type { PhoneConversation, PhoneServer } from "../domain/mobile/types";
+import type { PhoneConversation, PhoneMachine, PhoneServer } from "../domain/mobile/types";
 
 // The phone's own commands (mobile/src-tauri). The conversation commands have the desktop's names and shapes and
 // are called through backend.ts; these are what only the phone has.
@@ -11,6 +11,10 @@ import type { PhoneConversation, PhoneServer } from "../domain/mobile/types";
 export const phoneInfo = () => invoke<PhoneServer>("info");
 /** Pair with the line the laptop made (Settings › Machines › Add phone). */
 export const phonePair = (line: string, name: string) => invoke<{ info: PhoneServer }>("pair", { line, name });
+/** Where the paired machine is (its addresses, the one in use, its notification topic). */
+export const phoneMachine = () => invoke<PhoneMachine>("machine");
+/** Replace the machine's addresses; rejects when one is not an address or the list is empty. */
+export const phoneSetHosts = (hosts: string[]) => invoke("set_hosts", { hosts });
 /** The laptop's conversations running on the machine. */
 export const phoneConversations = () => invoke<PhoneConversation[]>("conversations");
 /** Scan a QR code with the camera: its text (the pairing line the laptop shows). Rejects when cancelled or refused. */

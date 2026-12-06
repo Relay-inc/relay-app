@@ -39,7 +39,7 @@ pub struct Client { pub addr: String, alts: Vec<String>, pub fp: String, id: Ide
 pub fn vault_join(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Joined, Keys), String> {
     let l = PairLine::parse(line).filter(PairLine::is_invite).ok_or("not an invite link (relay://host:port#fp=…&vault=…&invite=…&secret=…)")?;
     let (vault, invite, secret) = (l.vault.clone().unwrap_or_default(), l.invite.clone().unwrap_or_default(), l.secret.clone().unwrap_or_default());
-    let c = Client { addr: l.addr(), alts: vec![], fp: l.fp.clone(), id: id.clone(), link: None };
+    let c = Client::with_hosts(&l.hosts(), l.port, &l.fp, id.clone());
     let proof = tls::proof(&l.code, &id.fingerprint(), &l.fp);
     let v = c.call(json!({"op": "vault_join", "vault": vault, "invite": invite, "name": name, "proof": proof}))?;
     let r: VaultRef = field(v.clone(), "vault")?;
@@ -84,7 +84,7 @@ pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), S
     let l = PairLine::parse(line).ok_or("not a pairing line (relay://host:port#fp=…&code=…)")?;
     // an invite would burn one of the owner's pairing tries and answer with a meaningless error
     if l.is_invite() { return Err("this is an invite to a shared vault: use Join with a link under Settings › General › Shared vaults".into()); }
-    let c = Client { addr: l.addr(), alts: vec![], fp: l.fp.clone(), id: id.clone(), link: None };
+    let c = Client::with_hosts(&l.hosts(), l.port, &l.fp, id.clone());
     let proof = tls::proof(&l.code, &id.fingerprint(), &l.fp);
     c.call(json!({"op": "pair", "name": name, "proof": proof}))?;
     let info = c.info()?;

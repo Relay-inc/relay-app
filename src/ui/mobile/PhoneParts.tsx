@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
+import { pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
 import { agent } from "../../shared/plugins";
 import { useDerived } from "../hooks/useDerived";
 import { useDismiss } from "../hooks/useDismiss";
@@ -130,3 +131,51 @@ export const Label = ({
     {children}
   </span>
 );
+
+/** Pairing with the laptop, from the first screen and from the machine's sheet (Pair again): scan the code, or paste the
+ *  line. `quiet` for the sheet, where it is not the one thing to do. */
+export function PairActions({ quiet = false }: { quiet?: boolean }) {
+  const { t } = useT();
+  const error = usePhoneStore(s => s.error);
+  const busy = usePhoneStore(s => s.busy);
+  const [line, setLine] = useState("");
+  return (
+    <>
+      {error ? <p className="phone-error">{error}</p> : null}
+      <button
+        className={`inline-flex items-center justify-center gap-2.5 rounded-2xl font-semibold disabled:opacity-50 ${quiet ? "h-11 bg-fill-2" : "h-13 bg-accent text-lg text-on-accent"}`}
+        disabled={busy}
+        onClick={scanToPair}
+      >
+        {busy ? <span className="spinner" /> : <Icon name="qr" className="glyph size-5" />}
+        {t(busy ? "phone.pairing" : "phone.scan")}
+      </button>
+      <details className="group flex flex-col">
+        <summary className="flex h-11 cursor-pointer list-none items-center justify-center font-medium text-accent-text group-open:hidden">
+          {t("phone.paste")}
+        </summary>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-2">
+            <span className="pl-1 text-sm text-tertiary">{t("phone.line")}</span>
+            <textarea
+              className="min-h-24 resize-none rounded-2xl bg-well px-4 py-3.5 font-mono text-sm break-all outline-none placeholder:text-tertiary focus:ring-3 focus:ring-accent-soft"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="relay://…"
+              value={line}
+              onChange={e => setLine(e.target.value)}
+            />
+          </label>
+          <button
+            className="h-11 rounded-2xl bg-fill-2 font-semibold disabled:opacity-50"
+            disabled={busy || !line.trim()}
+            onClick={() => pair(line)}
+          >
+            {t("phone.pair")}
+          </button>
+        </div>
+      </details>
+    </>
+  );
+}

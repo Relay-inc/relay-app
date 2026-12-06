@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **The phone's machine sheet: addresses, pair again, notifications**: the phone can reach its machine on several addresses (the pairing line from Add phone now carries all of them), shows each labelled with the one in use, and lets you add or remove one without pairing again. Pair again (scan or paste) works while paired, and Turn on notifications opens the ntfy app on this phone's topic.
+
 ## [0.0.80] - 2026-12-06
 
 ### Added

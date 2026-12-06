@@ -2879,6 +2879,16 @@ export default {
   "phone.filesChanged_other": "{n} fichiers modifiés",
   "phone.serverOffline": "{host} · hors ligne",
   "phone.settingsTitle": "Machine et réglages",
+  "phone.addresses": "Adresses",
+  "phone.pairAgain": "Associer à nouveau",
+  "phone.notifications": "Notifications",
+  "phone.notifyOn": "Activer les notifications",
+  "phone.copy": "Copier",
+  "phone.copied": "Copié",
+  "phone.ntfyMissing":
+    "Impossible d'ouvrir ntfy. Installez l'application ntfy depuis le Play Store, ou copiez-y le sujet.",
+  "phone.notifyHelp":
+    "Installez d'abord ntfy depuis le Play Store. Les notifications disent seulement que Claude attend ou a terminé, rien de la conversation.",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Ouvert",
   "phone.vaultStateLocked": "Verrouillé",

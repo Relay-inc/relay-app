@@ -2872,6 +2872,16 @@ export default {
   "phone.filesChanged_other": "{n} Dateien geändert",
   "phone.serverOffline": "{host} · offline",
   "phone.settingsTitle": "Maschine und Einstellungen",
+  "phone.addresses": "Adressen",
+  "phone.pairAgain": "Erneut koppeln",
+  "phone.notifications": "Benachrichtigungen",
+  "phone.notifyOn": "Benachrichtigungen einschalten",
+  "phone.copy": "Kopieren",
+  "phone.copied": "Kopiert",
+  "phone.ntfyMissing":
+    "ntfy lässt sich nicht öffnen. Installiere die ntfy-App aus dem Play Store oder kopiere das Thema hinein.",
+  "phone.notifyHelp":
+    "Installiere zuerst ntfy aus dem Play Store. Benachrichtigungen sagen nur, dass Claude wartet oder fertig ist, nichts aus dem Gespräch.",
   "phone.vault": "Vault",
   "phone.vaultStateOpen": "Offen",
   "phone.vaultStateLocked": "Gesperrt",
