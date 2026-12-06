@@ -1864,6 +1864,12 @@ function handle(cmd: string, a: Args): unknown {
     }
     case "phone_shared":
       return [...phoneShared];
+    // the pipelines for the phone: no phone is paired in the harness
+    case "phone_work_wanted":
+      return false;
+    case "phone_work_put":
+    case "github_pr_merge":
+      return null;
     case "notify":
     case "open_settings_window":
     case "record_nudge":

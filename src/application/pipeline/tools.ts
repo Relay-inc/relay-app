@@ -2,6 +2,7 @@ import { ticketByRef, ticketOf, type AnswerKind } from "../../domain/pipeline/ru
 import type { PipeToolCall } from "../../domain/pipeline/types";
 import type { Worker } from "../../domain/orchestrator/types";
 import * as backend from "../../infrastructure/backend";
+import { askChange, mergePr } from "./phone-work";
 import {
   answerTicket,
   createTicket,
@@ -86,6 +87,9 @@ async function run({ project, tool, args }: PipeToolCall): Promise<string> {
       ? `The pipeline is paused and ${running.length} running agent(s) stopped: ${running.map(w => `#${ticketOf(w)?.number ?? w.key}`).join(", ") || "none"}.`
       : "The pipeline is paused: no new tickets, running agents finish their step.";
   }
+  // only a phone's tap makes these (src-tauri share.rs work): the pipeline's conversation has no such tools
+  if (tool === "change") return askChange(args);
+  if (tool === "merge") return mergePr(args);
   if (tool === "create_ticket") {
     const title = str(args.title);
     if (!title) throw new Error("a ticket needs a title");

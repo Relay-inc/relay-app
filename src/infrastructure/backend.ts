@@ -541,6 +541,10 @@ export const phoneShare = (key: string, on: boolean, title: string, mail: boolea
   invoke("phone_share", { key, on, title, mail });
 /** The conversations shared with the phone. */
 export const phoneShared = () => invoke<string[]>("phone_shared");
+/** Whether a phone is paired on any machine: the pipelines are only published to the phone's server then. */
+export const phoneWorkWanted = () => invoke<boolean>("phone_work_wanted");
+/** The pipelines for the phone (one JSON text, domain/mobile/work.ts), put on every machine a phone is paired on. */
+export const phoneWorkPut = (snapshot: string) => invoke<void>("phone_work_put", { snapshot });
 /** This Relay's version and the relay-server image that speaks its protocol, for setting up a machine. */
 export const serverSetup = () => invoke<ServerSetup>("server_setup");
 /** This Mac as a work machine: whether its LaunchAgent and server run. */
@@ -605,6 +609,8 @@ export const githubPrReview = (
   body: string,
   comments: { path: string; line: number; side: "LEFT" | "RIGHT"; body: string }[],
 ) => invoke<void>("github_pr_review", { repo, number, event, body, comments });
+/** Merge a PR with the repo's own merge method: only from a phone's confirmed tap (application/pipeline/phone-work.ts). */
+export const githubPrMerge = (repo: string, number: number) => invoke<void>("github_pr_merge", { repo, number });
 export const githubStatus = () => invoke<string>("github_status");
 /** The Google account gcloud is signed in with (Cloud Build). */
 export const gcloudStatus = () => invoke<string>("gcloud_status");
