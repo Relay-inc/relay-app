@@ -50,6 +50,22 @@ fn merged_cards(mut local: Vec<pending::Request>, remote: &[pending::Request], f
     local
 }
 
+/// The card to answer by id: one of this phone's own, else one only the server knows (a conversation not followed yet).
+fn find_card(local: &[pending::Request], remote: &[pending::Request], id: &str) -> Option<pending::Request> {
+    local.iter().chain(remote.iter().filter(|r| r.relay)).find(|r| r.id == id).cloned()
+}
+
+/// What a conversation's next line says about its open cards, as relay-server's `track_state` reads it: a cancel closes
+/// that request's card, a tool result (`user`) or the end of the turn (`result`) closes them all. This is how a card
+/// answered on another device (the laptop) goes away here.
+fn close_cards(cards: &mut Vec<pending::Request>, key: &str, ev: &Value) {
+    match ev["type"].as_str() {
+        Some("control_cancel_request") => cards.retain(|c| c.project != key || c.request_id.as_deref() != ev["request_id"].as_str()),
+        Some("user" | "result") => cards.retain(|c| c.project != key),
+        _ => {}
+    }
+}
+
 /// The app's data folder: the sealed secrets (sealed.rs) and where the paired server is (`server.json`, no secret).
 fn dir(app: &AppHandle) -> Result<PathBuf, String> { app.path().app_data_dir().map_err(|e| e.to_string()) }
 
@@ -159,15 +175,21 @@ fn pending(state: State<App>) -> Vec<Value> {
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
 }
 
-/// Answer a card: Claude's answer line goes to its conversation. The laptop may still show the same card until it
-/// is touched there (answers go to stdin, no line says so).
-#[tauri::command]
-fn answer(state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    let r = { let mut cards = state.cards.lock().unwrap(); let i = cards.iter().position(|r| r.id == id).ok_or("no such card")?; cards.remove(i) };
+/// Answer a card: Claude's answer line goes to its conversation, which is followed first when it is not (a card only
+/// the server listed). The other device's copy of the card closes when the conversation's next line says so (`read`).
+#[tauri::command(async)]
+fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
+    let r = find_card(&state.cards.lock().unwrap(), &state.remote.lock().unwrap().0, &id).ok_or("no such card")?;
     let line = PROVIDER.respond(&r, &decision).ok_or("no answer for this card")?;
-    let mut live = state.live.lock().unwrap();
-    let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
-    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+    follow(&app, &state, &r.project, "", "")?;
+    {
+        let mut live = state.live.lock().unwrap();
+        let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
+        writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
+    }
+    state.cards.lock().unwrap().retain(|c| c.id != id);
+    state.remote.lock().unwrap().0.retain(|c| c.id != id);
+    Ok(())
 }
 
 /// A conversation's whole transcript, by its session on the server (desktop: `history`).
@@ -221,11 +243,16 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
-        if let Some(r) = serde_json::from_str::<Value>(&line).ok().and_then(|v| agent_claude::permission::card(key, &v)) {
-            st.cards.lock().unwrap().push(r.clone());
+        let raw = serde_json::from_str::<Value>(&line).ok();
+        if let Some(r) = raw.as_ref().and_then(|v| agent_claude::permission::card(key, v)) {
+            // a replay after `follow` brings the cards the server listed already
+            let mut cards = st.cards.lock().unwrap();
+            if !cards.iter().any(|c| c.id == r.id) { cards.push(r.clone()); }
+            drop(cards);
             emit(json!({"type": "permission", "request": r}));
             continue;
         }
+        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v); }
         for ev in parse(&line) {
             match &ev {
                 Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited => continue,
@@ -293,6 +320,33 @@ mod tests {
         let cards = merged_cards(local, &remote, &HashSet::from(["c:1".to_string()]));
         // c:2 from the server, oldest first; the server's card of c:3 is a dead one from before
         assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_card_only_the_server_knows_can_be_answered() {
+        let (local, remote) = (vec![card("a", "c:1", 5.0, true)], vec![card("b", "c:2", 3.0, true), card("old", "c:3", 1.0, false)]);
+        assert_eq!(find_card(&local, &remote, "a").unwrap().project, "c:1");
+        assert_eq!(find_card(&local, &remote, "b").unwrap().project, "c:2");
+        // the server's dead cards (not answered through the pipe) and unknown ids are not
+        assert!(find_card(&local, &remote, "old").is_none());
+        assert!(find_card(&local, &remote, "zzz").is_none());
+    }
+
+    #[test]
+    fn a_card_answered_elsewhere_closes_on_the_next_line() {
+        let open = || vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("c", "c:2", 3.0, true)];
+        let ids = |v: &[pending::Request]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        let mut cards = open();
+        close_cards(&mut cards, "c:1", &json!({"type": "assistant"}));
+        assert_eq!(ids(&cards), ["a", "b", "c"]);
+        // card() has no request id: only the cancel of that request closes its own
+        close_cards(&mut cards, "c:1", &json!({"type": "control_cancel_request", "request_id": "r9"}));
+        assert_eq!(ids(&cards), ["a", "b", "c"]);
+        // the tool's result closes the conversation's cards, not another conversation's
+        close_cards(&mut cards, "c:1", &json!({"type": "user"}));
+        assert_eq!(ids(&cards), ["c"]);
+        close_cards(&mut cards, "c:2", &json!({"type": "result"}));
+        assert!(cards.is_empty());
     }
 
     #[test]
