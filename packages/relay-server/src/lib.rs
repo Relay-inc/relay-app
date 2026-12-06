@@ -252,7 +252,8 @@ pub fn info(data: &Path, path: &str) -> Info {
 /// on; `opens`: a phone's request waiting for that laptop's connection, by token (see share_forward).
 pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults,
     attached: Mutex<HashMap<String, usize>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
-    titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>> }
+    titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
+    cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>> }
 
 /// A laptop's shared conversations (`share`): [{key, title, provider}], and the connection to ask it for a stream on.
 /// `gen` tells two registrations apart, so the end of an older one never removes a newer one.
@@ -273,7 +274,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -409,7 +410,11 @@ impl Server {
                 reply(&mut w, Ok(v))
             }
             "kill" => reply(&mut w, kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
-            "pending" => reply(&mut w, Ok(json!({"pending": agent_core::pending::list(&pending)}))),
+            "pending" => {
+                let mut cards = agent_core::pending::list(&pending);
+                cards.extend(self.open_cards(ns));
+                reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns)})))
+            }
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
             "history" => reply(&mut w, Ok(self.history(&req))),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
@@ -652,6 +657,7 @@ impl Server {
         for l in c.frames.lines().map_while(Result::ok) {
             let broker::Frame::Out(o) = broker::frame(&l) else { if l.starts_with('x') { break } else { continue } };
             let Ok(ev) = serde_json::from_str::<Value>(&o) else { continue };
+            self.track_state(key, &ev);
             if let Some(sid) = ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
             // the first thing said in it names it in a phone's list
             if !self.titles.lock().unwrap().contains_key(key) {
@@ -667,6 +673,43 @@ impl Server {
         }
         self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
+        self.cards.lock().unwrap().remove(key);
+        self.busy.lock().unwrap().remove(key);
+    }
+    /// The permission cards a conversation has open, from the lines it passes: a `can_use_tool` request opens one (its
+    /// id the one the app derives, so a device that follows the conversation later sees the same card), a cancel, the
+    /// tool's result or the end of the turn closes it. This is what `pending` answers for conversations no device
+    /// follows now (a phone lists them as waiting before it opens any).
+    fn track_state(&self, key: &str, ev: &Value) {
+        // a turn runs from its first output to its `result` (the server never sees what a device writes)
+        match ev["type"].as_str() {
+            Some("assistant" | "stream_event") => { self.busy.lock().unwrap().insert(key.into()); }
+            Some("result") => { self.busy.lock().unwrap().remove(key); }
+            _ => {}
+        }
+        let plain = key.split_once(':').map_or(key, |x| x.1);
+        let mut cards = self.cards.lock().unwrap();
+        if let Some(card) = agent_claude::permission::card(plain, ev) {
+            let open = cards.entry(key.into()).or_default();
+            if !open.iter().any(|c| c.id == card.id) { open.push(card); }
+        } else if ev["type"] == "control_cancel_request" {
+            if let Some(open) = cards.get_mut(key) { open.retain(|c| c.request_id.as_deref() != ev["request_id"].as_str()); }
+        } else if ev["type"] == "user" || ev["type"] == "result" {
+            cards.remove(key);
+        }
+    }
+    /// The device's conversations whose turn runs, by the app's names.
+    fn busy_keys(&self, ns: &str) -> Vec<String> {
+        let pre = format!("{ns}:");
+        self.busy.lock().unwrap().iter().filter_map(|k| k.strip_prefix(&pre).map(String::from)).collect()
+    }
+    /// The open cards of one device's conversations, keyed by the app's names (no namespace).
+    fn open_cards(&self, ns: &str) -> Vec<Value> {
+        let pre = format!("{ns}:");
+        let cards = self.cards.lock().unwrap();
+        let mut out: Vec<&agent_core::pending::Request> = cards.iter().filter(|(k, _)| k.starts_with(&pre)).flat_map(|(_, v)| v).collect();
+        out.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+        out.into_iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
     }
     /// A conversation's session, kept in sids.json too: after a restart its broker still runs, the line is long gone.
     fn set_sid(&self, key: &str, sid: Option<&str>) {

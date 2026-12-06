@@ -34,6 +34,20 @@ struct App {
     cards: Mutex<Vec<pending::Request>>,
     /// the conversations the last list said run on the laptop's Mac: never started on the server
     shared: Mutex<HashSet<String>>,
+    /// what the server saw at the last list: the cards open in ALL conversations (also those this phone does not
+    /// follow) and the conversations whose turn runs
+    remote: Mutex<(Vec<pending::Request>, HashSet<String>)>,
+}
+
+/// The cards the phone shows: the ones raised in conversations it follows (its own lines, the ones it can answer), plus
+/// the server's for every other conversation, so the list says what waits before any is opened. The server's old
+/// cards (not answered through the pipe) never count.
+fn merged_cards(mut local: Vec<pending::Request>, remote: &[pending::Request], followed: &HashSet<String>) -> Vec<pending::Request> {
+    for r in remote {
+        if r.relay && !followed.contains(&r.project) && !local.iter().any(|l| l.id == r.id) { local.push(r.clone()); }
+    }
+    local.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+    local
 }
 
 /// The app's data folder: the sealed secrets (sealed.rs) and where the paired server is (`server.json`, no secret).
@@ -80,14 +94,21 @@ fn info(app: AppHandle) -> Result<Value, String> {
     Ok(json!(c.info()?))
 }
 
-/// The laptop's conversations on the server: [{key, title, provider, model, effort, sid, shared}], `sid` and `title`
-/// (the first thing said in it) where the server saw them, `shared` for one that runs on the laptop's Mac.
+/// The laptop's conversations on the server: [{key, title, provider, model, effort, sid, shared, busy}], `sid` and
+/// `title` (the first thing said in it) where the server saw them, `shared` for one that runs on the laptop's Mac,
+/// `busy` for a turn that runs now. The cards open in any of them are kept for `pending`.
 #[tauri::command(async)]
 fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
-    let (metas, sids, titles, shared) = server(&app)?.listing()?;
+    let c = server(&app)?;
+    let (metas, sids, titles, shared) = c.listing()?;
     *state.shared.lock().unwrap() = shared.iter().cloned().collect();
+    // a server that does not track them yet (older) answers without: the list still shows
+    if let Ok((cards, busy)) = c.pending_state() {
+        *state.remote.lock().unwrap() = (cards.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(), busy.into_iter().collect());
+    }
+    let busy = state.remote.lock().unwrap().1.clone();
     Ok(json!(metas.iter().map(|m| json!({"key": m.key, "title": titles.get(&m.key), "provider": m.provider, "model": m.model, "effort": m.effort,
-        "sid": sids.get(&m.key), "shared": shared.contains(&m.key)})).collect::<Vec<_>>()))
+        "sid": sids.get(&m.key), "shared": shared.contains(&m.key), "busy": busy.contains(&m.key)})).collect::<Vec<_>>()))
 }
 
 /// The conversations whose agent runs, with the turns each has in flight as this phone saw them (desktop: `running`).
@@ -133,8 +154,8 @@ fn notify() {}
 /// The open cards, as the desktop's `pending` gives them.
 #[tauri::command]
 fn pending(state: State<App>) -> Vec<Value> {
-    let mut cards = state.cards.lock().unwrap().clone();
-    cards.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+    let followed: HashSet<String> = state.live.lock().unwrap().keys().cloned().collect();
+    let cards = merged_cards(state.cards.lock().unwrap().clone(), &state.remote.lock().unwrap().0, &followed);
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
 }
 
@@ -254,4 +275,33 @@ pub fn run() {
                 for k in keys { follow(app, &st, &k, "", "").ok(); }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(id: &str, project: &str, at: f64, relay: bool) -> pending::Request {
+        pending::Request { id: id.into(), project: project.into(), provider: "claude".into(), kind: "tool".into(), tool_name: "Bash".into(),
+            input: Value::Null, tool_use_id: None, request_id: None, suggestions: vec![], relay, at }
+    }
+
+    #[test]
+    fn the_list_knows_cards_of_conversations_it_does_not_follow() {
+        let local = vec![card("a", "c:1", 5.0, true)];
+        let remote = vec![card("b", "c:2", 3.0, true), card("old", "c:3", 1.0, false)];
+        let cards = merged_cards(local, &remote, &HashSet::from(["c:1".to_string()]));
+        // c:2 from the server, oldest first; the server's card of c:3 is a dead one from before
+        assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_followed_conversation_is_what_this_phone_saw() {
+        // answered here: the server may still list it until the conversation says more
+        let remote = vec![card("a", "c:1", 5.0, true)];
+        let followed = HashSet::from(["c:1".to_string()]);
+        assert!(merged_cards(vec![], &remote, &followed).is_empty());
+        // before it follows c:1 the same card shows
+        assert_eq!(merged_cards(vec![], &remote, &HashSet::new()).len(), 1);
+    }
 }

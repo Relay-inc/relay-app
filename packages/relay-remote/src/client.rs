@@ -256,6 +256,12 @@ impl Client {
     pub fn pending(&self) -> Result<Vec<Value>, String> {
         Ok(self.call(json!({"op": "pending"}))?["pending"].as_array().cloned().unwrap_or_default())
     }
+    /// The open cards as the server tracked them from the conversations' lines (also of conversations this device does not
+    /// follow) and the conversations whose turn runs there.
+    pub fn pending_state(&self) -> Result<(Vec<Value>, Vec<String>), String> {
+        let v = self.call(json!({"op": "pending"}))?;
+        Ok((v["pending"].as_array().cloned().unwrap_or_default(), serde_json::from_value(v["busy"].clone()).unwrap_or_default()))
+    }
     pub fn answer(&self, id: &str, decision: &Value) -> Result<(), String> { self.call(json!({"op": "answer", "id": id, "decision": decision})).map(|_| ()) }
     /// A Claude session's messages there, from byte offset `from`: (items, next offset).
     pub fn history(&self, sid: &str, from: u64, cwd: &str) -> Result<(Value, u64), String> {

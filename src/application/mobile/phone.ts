@@ -18,6 +18,8 @@ import { pollPending } from "../conversations/polls";
 import { show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
+import { useConversationsStore } from "../conversations/store";
+import { macDoesNotAnswer, notPaired, titleFor } from "../../domain/mobile/rules";
 import { t } from "../../shared/i18n";
 
 // an error as text: what invoke and the plugins reject with is a string, an Error or a plain object
@@ -26,13 +28,17 @@ const text = (error: unknown) =>
 
 // The phone (mobile.html): pairing, the laptop's conversations on the machine, opening one. A conversation itself
 // runs on the desktop's stores and use cases (application/conversations), against the phone's backend.
-// named: the first message of a conversation started here, its title until the machine names it
+// named: the first message of a conversation started here, its title until the machine names it.
+// unreachable: why the last refresh failed ("" when it worked), the list then is what the phone saw last.
+// failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
 type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
   list: PhoneConversation[];
   named: Record<string, string>;
   error: string;
+  unreachable: string;
+  failure: { key: string; mac: boolean; text: string } | null;
   busy: boolean;
 };
 export const usePhoneStore = makeStore<PhoneState>(() => ({
@@ -41,6 +47,8 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   list: [],
   named: {},
   error: "",
+  unreachable: "",
+  failure: null,
   busy: false,
 }));
 const set = usePhoneStore.setState;
@@ -77,27 +85,32 @@ export async function bootPhone() {
   setInterval(() => pollPending().catch(() => {}), 1000);
   // the list keeps itself current while it shows
   setInterval(() => {
-    if (usePhoneStore.getState().paired && !useNavigationStore.getState().selected) refresh();
+    if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) refresh();
   }, 5000);
   await refresh();
 }
 
-/** Whether it is paired, the machine, and the conversations there. */
+/** Whether it is paired, the machine, and the conversations there. A machine that does not answer is not "not paired":
+ *  the phone says so (`unreachable`) and keeps what it has, and the next refresh tries again. */
 export async function refresh() {
   set(draft => {
     draft.busy = true;
   });
   try {
     const server = await phoneInfo();
+    // the machine answered: paired, and the header (vault locked) shows even when its conversations do not come
+    set(draft => {
+      Object.assign(draft, { paired: true, server });
+    });
     const list = await phoneConversations();
     set(draft => {
-      Object.assign(draft, { paired: true, server, list, error: "" });
+      Object.assign(draft, { list, error: "", unreachable: "" });
     });
   } catch (error) {
     const why = text(error);
     set(draft => {
-      draft.paired = why.includes("not paired") ? false : draft.paired;
-      draft.error = why.includes("not paired") ? "" : why;
+      if (notPaired(why)) Object.assign(draft, { paired: false, error: "", unreachable: "" });
+      else draft.unreachable = why;
     });
   } finally {
     set(draft => {
@@ -146,13 +159,17 @@ export async function scanToPair() {
 
 /** Open a conversation: what it said so far, then live. One without an agent yet starts with the first message. */
 export async function openConversation(key: string, running: boolean) {
+  set(draft => {
+    draft.failure = null;
+  });
   show(key);
   try {
     await ensureHistory(key);
     if (running) await phoneOpen(key);
   } catch (error) {
+    const why = text(error);
     set(draft => {
-      draft.error = text(error);
+      draft.failure = { key, mac: macDoesNotAnswer(why), text: why };
     });
   }
 }
@@ -168,14 +185,22 @@ export async function startConversation(text: string) {
   await sendOrStop();
 }
 
-/** A conversation's title on the phone: the machine's, the one started here, else its key. */
+/** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else
+ *  "Conversation". Never its key: a card can name a conversation the list does not have. */
 export const titleOf = (key: string) => {
   const { list, named } = usePhoneStore.getState();
-  return list.find(c => c.key === key)?.title || named[key] || key;
+  const first = useConversationsStore.getState().messages[key]?.find(item => item.kind === "me")?.text;
+  return titleFor(
+    [list.find(c => c.key === key)?.title, named[key], first?.split(/\s+/).join(" ").slice(0, 80)],
+    t("phone.untitled"),
+  );
 };
 
 /** Back to the list. */
 export function closeConversation() {
+  set(draft => {
+    draft.failure = null;
+  });
   show("");
   refresh();
 }
