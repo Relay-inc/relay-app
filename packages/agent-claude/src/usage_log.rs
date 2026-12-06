@@ -80,6 +80,17 @@ pub fn records(roots: &[std::path::PathBuf], vault_dir: &str, since: i64) -> Vec
     for root in roots { refresh(t, root, since); }
     t.records().into_iter().map(|r| to_record(r, vault_dir)).collect()
 }
+/// The same, only from the folders whose slug starts with `under` (a relay-server device's working copy): the
+/// server's Claude also runs other devices' conversations, which are not this device's to see.
+pub fn records_under(roots: &[std::path::PathBuf], under: &str, vault_dir: &str, since: i64) -> Vec<Record> {
+    let mut t = TAIL.lock().unwrap();
+    let t = t.get_or_insert_with(Tail::default);
+    for root in roots { refresh(t, root, since); }
+    t.records().into_iter().filter(|r| in_folder(&r.dir, under)).map(|r| to_record(r, vault_dir)).collect()
+}
+/// A transcript folder (a slug) for `under` itself or a folder in it. The next char too: a device's folder is 16 hex,
+/// one must not match another device's that starts the same.
+fn in_folder(dir: &str, under: &str) -> bool { dir == under || dir.strip_prefix(under).is_some_and(|r| r.starts_with('-')) }
 fn refresh(t: &mut Tail<Rec>, root: &Path, since: i64) {
     t.refresh(root, "jsonl", since, |r| r.at, |p, text, seen| {
         let dir = p.strip_prefix(root).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string()).unwrap_or_default();
@@ -216,6 +227,16 @@ not json
         let s = keychain_service("/Users/me/.claude-work");
         assert!(s.starts_with("Claude Code-credentials-") && s.len() == 32 && s != keychain_service("/Users/me/.claude-home"));
     }
+    #[test]
+    fn a_device_sees_only_its_own_folders() {
+        let me = "-srv-work-0123456789abcdef";
+        assert!(in_folder(me, me));
+        assert!(in_folder("-srv-work-0123456789abcdef-vault", me));
+        assert!(!in_folder("-srv-work-0123456789abcdef0", me));
+        assert!(!in_folder("-srv-work-fedcba9876543210-vault", me));
+        assert!(!in_folder("-home-other", me));
+    }
+
     #[test]
     fn prices_by_prefix() {
         assert_eq!(price("claude-opus-5-5"), Some((4.0, 20.0, 0.2)));
