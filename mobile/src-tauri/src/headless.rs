@@ -5,7 +5,7 @@
 //! conversation that is not running is never started (that would fork a Mac's shared conversation onto the server).
 
 use agent_claude::PROVIDER;
-use agent_core::{pending::Request, AgentProvider};
+use agent_core::{pending::Request, AgentProvider, Turn};
 use serde_json::{json, Value};
 use std::io::Write;
 
@@ -46,7 +46,23 @@ pub fn answer(server: &Value, secrets: crate::sealed::Secrets, key: &str, id: &s
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
 }
 
+/// The line a reply to a finished turn writes: the user's message, as the app's `send` writes it. Empty: nothing.
+pub fn message_line(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() { return None; }
+    PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true })
+}
+
+/// A reply to a finished turn (the car's spoken answer): a new message in conversation `key`, only while it runs
+/// (`Gone` when it does not: the app starts it, never a notification).
+pub fn message(server: &Value, secrets: crate::sealed::Secrets, key: &str, text: &str) -> Result<(), Failed> {
+    let line = message_line(text).ok_or_else(|| Failed::Other("empty reply".into()))?;
+    let mut conn = crate::client_of(server, secrets).attach(key).map_err(Failed::Other)?.ok_or(Failed::Gone)?;
+    writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
+}
+
 /// The JNI side: `Answer.run(dataDir, secrets, key, card, action, text)` in Kotlin, "ok", "gone" or "error: why".
+/// `action` "message" (no card) sends `text` as a new message instead of answering a card.
 #[cfg(target_os = "android")]
 mod jni_entry {
     use super::*;
@@ -59,7 +75,9 @@ mod jni_entry {
         let mut next = || s.next().unwrap();
         let (dir, secrets, key, card, action, text) = (next()?, next()?, next()?, next()?, next()?, next()?);
         let server = std::fs::read_to_string(std::path::Path::new(&dir).join("server.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| Failed::Other("not paired".into()))?;
-        answer(&server, crate::sealed::parse(secrets.as_bytes()).map_err(Failed::Other)?, &key, &card, &action, &text)
+        let secrets = crate::sealed::parse(secrets.as_bytes()).map_err(Failed::Other)?;
+        if action == "message" { return message(&server, secrets, &key, &text); }
+        answer(&server, secrets, &key, &card, &action, &text)
     }
 
     #[no_mangle]
@@ -127,5 +145,13 @@ mod tests {
         assert!(find(vec![v(&card("tool", json!({})))], "c:1", "bb").is_none());
         assert!(find(vec![v(&dead)], "c:1", "aa").is_none());
         assert!(find(vec![v(&other)], "c:1", "aa").is_none());
+    }
+
+    #[test]
+    fn a_reply_to_a_finished_turn_is_the_users_message() {
+        let line: Value = serde_json::from_str(&message_line("  check the totals  ").unwrap()).unwrap();
+        assert_eq!(line["type"], "user");
+        assert!(line.to_string().contains("check the totals"), "{line}");
+        assert!(message_line("   ").is_none());
     }
 }
