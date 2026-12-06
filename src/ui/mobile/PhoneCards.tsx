@@ -100,10 +100,10 @@ function QuestionCard({ request }: { request: Pending }) {
     setBusy(false);
   };
   const row = (selected: boolean) =>
-    `flex min-h-14 items-center gap-3 rounded-2xl px-3.5 py-2 ${selected ? "border-2 border-accent bg-accent-soft" : "border border-separator-strong"}`;
+    `flex min-h-14 flex-none items-center gap-3 rounded-2xl px-3.5 py-2 ${selected ? "border-2 border-accent bg-accent-soft" : "border border-separator-strong"}`;
   const kind = question.multiSelect ? "checkbox" : "radio";
   return (
-    <div className={`${dock} p-4`}>
+    <div className={`${dock} max-h-3/4 p-4`}>
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">
           {questions.length > 1
@@ -123,7 +123,7 @@ function QuestionCard({ request }: { request: Pending }) {
       <div
         role={question.multiSelect ? "group" : "radiogroup"}
         aria-label={question.question}
-        className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+        className="flex min-h-24 flex-col gap-2 overflow-y-auto"
       >
         {(question.options ?? []).map(option => (
           <label key={option.label} className={row(chosen.includes(option.label))}>

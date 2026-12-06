@@ -422,6 +422,52 @@ async function recordFromTitleBar(fixture) {
   await page.evaluate(() => window.__harness.recordingTick(754, 0.35, 0.25));
   await waitText("12:34");
 }
+/** the phone's conversation "Invoice export columns" with a long AskUserQuestion card, in a colour scheme */
+async function phoneQuestionLong(scheme) {
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, server.url, { path: "/mobile.html" });
+  await page.evaluate(() =>
+    window.__harness.addPending({
+      id: "ask-long",
+      project: window.__harness.keys.switchTo,
+      provider: "claude",
+      kind: "question",
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_long",
+      at: Date.now(),
+      input: {
+        questions: [
+          {
+            question:
+              "The bakery's opening hours differ between the shop page, the footer and the order form, so customers see three different times on a Sunday. Which source should the other two follow from now on?",
+            multiSelect: false,
+            options: [
+              {
+                label: "Opening hours table (Recommended)",
+                description:
+                  "One table in the settings with a row per weekday and a holiday list. The shop page, the footer and the order form all read it, so a change in one place shows everywhere. Needs a small migration for the old footer text.",
+              },
+              {
+                label: "Footer text per language",
+                description:
+                  "Keep the footer as the source and parse the times from it. Cheap to build, but a typo in one language breaks the order form's pickup slots for that language only.",
+              },
+              {
+                label: "Order form pickup slots",
+                description:
+                  "Derive the hours from the pickup slots the bakery already maintains for orders. Closest to what customers can actually book, but holidays and the shop's own hours would need a second rule.",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.getByText("Invoice export columns").first().click();
+  await waitText("Other answer");
+  await settle(page);
+}
 const VIEWS = {
   // the phone (mobile.html) at an iPhone's width: the conversation list, and one with a permission card
   "phone-list": async () => {
@@ -471,6 +517,14 @@ const VIEWS = {
     await open(page, server.url, { path: "/mobile.html" });
     await page.locator("button:has(span.font-semibold)").nth(1).click(); // the row that needs you
     await waitText("Always allow"); // the card, with the next pending poll
+  },
+  // a question with a long text and long option descriptions, docked under the conversation (the rows keep their height,
+  // the options scroll inside the card)
+  "phone-question-long": async () => {
+    await phoneQuestionLong("light");
+  },
+  "phone-question-long-dark": async () => {
+    await phoneQuestionLong("dark");
   },
   // Settings › Updates, Install and restart pressed: the download's progress
   "settings-updates-install": async () => {

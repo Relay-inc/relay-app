@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A card on the phone can always be answered**: a question or permission the phone listed for a conversation it had not opened yet failed with "no such card" on Submit. Answering now follows the conversation first and writes the answer to it. A card answered on the laptop (or cancelled) also closes on the phone once the conversation moves on, instead of staying behind. The laptop's own copy of a card answered on the phone is a follow-up.
+- **Long answers in the phone's question card**: the option rows keep their height instead of squeezing into each other, and the options scroll inside the card while the question and Submit stay in view.
+
 ### Added
 
 - **The phone's machine sheet: addresses, pair again, notifications**: the phone can reach its machine on several addresses (the pairing line from Add phone now carries all of them), shows each labelled with the one in use, and lets you add or remove one without pairing again. Pair again (scan or paste) works while paired, and Turn on notifications opens the ntfy app on this phone's topic.
