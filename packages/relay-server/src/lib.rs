@@ -21,6 +21,7 @@ pub mod cli;
 pub mod github;
 pub mod mirror;
 mod push;
+mod webpush;
 #[cfg(target_os = "macos")]
 pub mod ramdisk;
 pub mod oidc;
@@ -442,7 +443,11 @@ impl Server {
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
             "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
-            "push_put" => reply(&mut w, push::put(&self.data, ns, &fp, s("url")).map(|_| json!({}))),
+            // the phone's Web Push keys too, when its distributor gave them (else it gets the plain push)
+            "push_put" => {
+                let keys = Some((s("p256dh"), s("auth"))).filter(|(p, a)| !p.is_empty() && !a.is_empty());
+                reply(&mut w, push::put(&self.data, ns, &fp, s("url"), keys).map(|_| json!({})))
+            }
             // the board pipelines as the laptop's Mac sees them, for its phone to read (work_get); the Mac keeps it small
             "work_put" => {
                 let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), WORK_MAX)?;
@@ -721,7 +726,8 @@ impl Server {
             let click = format!("relay://conversation/{}", percent(key.split_once(':').map_or(key, |x| x.1)));
             let text = format!("{what} on {}", self.info.host);
             let plain = key.split_once(':').map_or(key, |x| x.1);
-            push::notify(&self.data, ns, &text, plain, agent_claude::permission::card(plain, &ev).as_ref(), &following);
+            let title = self.titles.lock().unwrap().get(key).cloned();
+            push::notify(&self.data, ns, &text, plain, agent_claude::permission::card(plain, &ev).as_ref(), title.as_deref(), ev["result"].as_str(), &following);
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }

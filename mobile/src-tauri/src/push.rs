@@ -49,4 +49,10 @@ pub fn push_endpoint(app: AppHandle) -> Result<Option<String>, String> { endpoin
 
 /// Tell the paired server where to push this phone's notifications ("" removes it).
 #[tauri::command(async)]
-pub fn push_send(app: AppHandle, url: String) -> Result<(), String> { super::server(&app)?.push_put(&url) }
+pub fn push_send(app: AppHandle, url: String) -> Result<(), String> {
+    // the keys the distributor's connector made with this endpoint: the server seals the push for this phone alone
+    let ep = run(&app, "endpoint")?;
+    let keys = (ep["p256dh"].as_str().unwrap_or(""), ep["auth"].as_str().unwrap_or(""));
+    let keys = Some(keys).filter(|(p, a)| !url.is_empty() && !p.is_empty() && !a.is_empty());
+    super::server(&app)?.push_put(&url, keys)
+}

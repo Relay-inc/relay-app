@@ -32,6 +32,8 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
     fun endpoint(invoke: Invoke) {
         val ret = JSObject()
         ret.put("endpoint", PushServiceImpl.endpoint(activity))
+        // the Web Push keys the connector made with it (base64url): the server seals the pushes with them
+        PushServiceImpl.keys(activity)?.let { (p256dh, auth) -> ret.put("p256dh", p256dh); ret.put("auth", auth) }
         invoke.resolve(ret)
     }
 }
