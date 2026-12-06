@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phone notifications while the laptop has the conversation open**: a question or a finished turn pushed to no device as long as any device followed the conversation, so a laptop left open silenced a locked phone. Now only the device that follows it goes without.
+
 ## [0.0.81] - 2026-12-06
 
 ### Fixed
