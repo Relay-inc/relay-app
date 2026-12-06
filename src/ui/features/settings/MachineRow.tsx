@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Machine } from "../../../domain/settings/types";
-import { newerVersion, setupCommands } from "../../../domain/settings/machines";
+import { addressKind, machineHosts, newerVersion, setupCommands } from "../../../domain/settings/machines";
 import { useSettingsStore } from "../../../application/settings/store";
 import { forgetMachine, pairPhone, updateMachine } from "../../../application/settings/machines-page";
 import { Html } from "../../components/Html";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT_IN_ROW, PILL, ROW_ACTIONS, ROW_DETAILS, ROW_HEAD } from "./blocks";
+import { ADDRESS_KIND_KEY, MachineAddresses } from "./MachineAddresses";
 import { MachineGithub } from "./MachineGithub";
 import { MachineMirror } from "./MachineMirror";
 import { MachineRepos } from "./MachineRepos";
@@ -50,16 +51,26 @@ export function MachineRow({ machine }: { machine: Machine }) {
     ) : !status.ok ? (
       <StatusLine level="warn">{t("mc.offline")}</StatusLine>
     ) : (
-      <StatusLine level="ok">{[t("mc.online"), status.version, status.os].filter(Boolean).join(" · ")}</StatusLine>
+      <StatusLine level="ok">
+        {[
+          t("mc.online"),
+          status.version,
+          status.os,
+          // which address answers, when there is a choice
+          status.via && machineHosts(machine).length > 1
+            ? t("mc.via", { kind: t(ADDRESS_KIND_KEY[addressKind(status.via)]) })
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </StatusLine>
     );
   return (
     <div className="grid min-w-0 grid-cols-1 gap-2.5 border-b border-s-border px-3.5 py-3 last:border-b-0">
       <div className={ROW_HEAD}>
         <div className={ROW_DETAILS}>
           <span className="text-[13px] font-semibold text-s-fg">{machine.name}</span>
-          <span className="font-mono text-xs text-s-muted">
-            {machine.host}:{machine.port}
-          </span>
+          <span className="font-mono text-xs text-s-muted">:{machine.port}</span>
           {statusLine}
           <span className={`${PILL} font-mono`} title={t("mc.fingerprint")}>
             {(machine.fp ?? "").slice(0, 16)}
@@ -99,6 +110,7 @@ export function MachineRow({ machine }: { machine: Machine }) {
           )}
         </div>
       </div>
+      <MachineAddresses machine={machine} via={status && status !== "checking" ? status.via : undefined} />
       {confirming ? <Html as="p" className={HINT_IN_ROW} html={th("mc.forgetHelp", { name: machine.name })} /> : null}
       {status && status !== "checking" && (status.outdated === "server" || (behind && !status.update)) && setup ? (
         <CommandBlock

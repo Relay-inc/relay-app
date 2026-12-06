@@ -397,13 +397,16 @@ export function settings(fixture: string) {
     fixture === "github" ||
     fixture === "mirror" ||
     fixture === "every" ||
+    fixture === "addresses" ||
     fixture === "nomirror"
       ? {
           machines: [
             {
               id: "a1b2c3d4e5f6",
-              name: "Server",
-              host: "192.168.1.2",
+              name: fixture === "addresses" ? "LServer" : "Server",
+              host: fixture === "addresses" ? "192.168.1.20" : "192.168.1.2",
+              // addresses: the LAN one first, then Tailscale
+              ...(fixture === "addresses" ? { hosts: ["192.168.1.20", "100.84.12.7"] } : {}),
               port: 47800,
               fp: "0f9534960dd3570a".padEnd(64, "0"),
               mirror: { exclude: [], ...(fixture === "every" ? { every: 15 } : {}) },

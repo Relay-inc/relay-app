@@ -41,7 +41,8 @@ export type SidebarCfg = {
 export type Machine = {
   id: string;
   name: string;
-  host: string;
+  host: string; // the first of `hosts`, kept for older builds
+  hosts?: string[]; // every address in the order they are tried; older settings have only `host` (machineHosts)
   port: number;
   fp: string;
   // exclude: vault folders that stay on this Mac, out of the machine's mirror; every: minutes between rounds (0 = all the time)
@@ -75,6 +76,7 @@ export type MirrorProgress = {
 export type MachineStatus = {
   ok: boolean;
   host?: string;
+  via?: string; // the address that answered, one of the machine's hosts
   version?: string;
   os?: string;
   error?: string;

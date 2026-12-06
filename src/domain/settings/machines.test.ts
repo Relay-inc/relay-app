@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  addressInput,
+  addressKind,
   agoParts,
   conflictPath,
   excludePath,
+  machineHosts,
   machinePick,
   setupCommands,
   SETUP_FOLDERS,
@@ -12,6 +15,8 @@ import {
   repoWorkOf,
   snapshotBranch,
   vaultsByMachine,
+  withAddress,
+  withoutAddress,
 } from "./machines.ts";
 
 const list = [
@@ -151,4 +156,60 @@ test("shared vaults go under the machine whose fingerprint pins their server, th
   // a member with no machines sees every vault in the section, and an empty fingerprint never matches
   assert.deepEqual(vaultsByMachine([], [made]), { on: {}, elsewhere: [made] });
   assert.equal(vaultsByMachine([{ ...server, fp: "" }], [vault("v5", "")]).elsewhere.length, 1);
+});
+
+test("an address is labelled from the address itself", () => {
+  for (const host of ["100.84.12.7", "100.64.0.1", "100.127.255.254", "lserver.tail1234.ts.net", "LServer.TS.NET."]) {
+    assert.equal(addressKind(host), "tailscale", host);
+  }
+  for (const host of [
+    "192.168.1.20",
+    "10.0.0.5",
+    "172.16.0.1",
+    "172.31.255.1",
+    "169.254.1.1",
+    "lserver.local",
+    "fe80::1",
+  ]) {
+    assert.equal(addressKind(host), "lan", host);
+  }
+  // the edges of the ranges, and anything else
+  for (const host of [
+    "100.63.0.1",
+    "100.128.0.1",
+    "172.15.0.1",
+    "172.32.0.1",
+    "8.8.8.8",
+    "example.com",
+    "lserver",
+    "2001:db8::1",
+  ]) {
+    assert.equal(addressKind(host), "internet", host);
+  }
+});
+
+test("a machine's addresses come from hosts, else from host", () => {
+  assert.deepEqual(machineHosts({ host: "192.168.1.20" }), ["192.168.1.20"]);
+  assert.deepEqual(machineHosts({ host: "192.168.1.20", hosts: [] }), ["192.168.1.20"]);
+  assert.deepEqual(machineHosts({ host: "100.84.12.7", hosts: ["100.84.12.7", "192.168.1.20"] }), [
+    "100.84.12.7",
+    "192.168.1.20",
+  ]);
+});
+
+test("Add address takes what pairing takes, and says why not", () => {
+  assert.equal(addressInput("  192.168.1.20 "), "192.168.1.20");
+  assert.equal(addressInput("[fe80::1]"), "fe80::1");
+  assert.equal(addressInput("lserver.tail1234.ts.net"), "lserver.tail1234.ts.net");
+  for (const bad of ["", "   ", "a b", "192.168.1.20:47800", "exa_mple.com", "http://example.com", "a".repeat(254)]) {
+    assert.equal(addressInput(bad), null, bad);
+  }
+  assert.deepEqual(withAddress(["192.168.1.20"], "100.84.12.7"), { hosts: ["192.168.1.20", "100.84.12.7"] });
+  assert.deepEqual(withAddress(["192.168.1.20"], "a b"), { error: "invalid" });
+  assert.deepEqual(withAddress(["Example.com"], " example.COM "), { error: "duplicate" });
+});
+
+test("an address can be removed unless it is the last one", () => {
+  assert.deepEqual(withoutAddress(["192.168.1.20", "100.84.12.7"], "192.168.1.20"), ["100.84.12.7"]);
+  assert.deepEqual(withoutAddress(["192.168.1.20"], "192.168.1.20"), ["192.168.1.20"]);
 });

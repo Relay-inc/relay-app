@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Several addresses per machine**: a work machine can have a LAN and a Tailscale address (Settings › Machines › Add address). Each is labelled from the address itself, Relay tries the one that worked last first and falls back to the others (1.5 s per try), the row says which one is in use ("via LAN"), and shared vaults on that machine follow. A machine with one address behaves as before.
 - **Share with phone in one tap**: right-click a conversation and pick Share with phone (or Stop sharing with phone), whichever Claude account it runs on. While it is shared, the title bar's menu has Stop sharing. It does what `/share-phone` does, which keeps working (#629).
 
 ### Fixed
