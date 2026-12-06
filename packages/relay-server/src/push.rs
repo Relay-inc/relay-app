@@ -42,10 +42,11 @@ pub fn send(url: &str, body: &str) -> u32 {
     out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
 }
 
-/// Notify every endpoint of a namespace, dropping the ones that are gone.
-pub fn notify(data: &Path, ns: &str, text: &str, key: &str) {
+/// Notify every endpoint of a namespace but those of the devices in `skip` (they follow the conversation now),
+/// dropping the ones that are gone.
+pub fn notify(data: &Path, ns: &str, text: &str, key: &str, skip: &[String]) {
     let body = body(text, key);
-    for (fp, url) in all(data, ns) {
+    for (fp, url) in all(data, ns).into_iter().filter(|(fp, _)| !skip.contains(fp)) {
         let status = send(&url, &body);
         if gone(status) { put(data, ns, &fp, "").ok(); eprintln!("relay-server: dropped a gone push endpoint ({status})"); }
         else if !(200..300).contains(&status) && status != 507 { eprintln!("relay-server: a push to a device failed ({status})"); }
@@ -105,11 +106,23 @@ mod tests {
             let d = tmp(&format!("drop{status}"));
             let (url, got) = answer(status);
             put(&d, "ns", "aa", &url).unwrap();
-            notify(&d, "ns", "Claude finished on box", "c:1");
+            notify(&d, "ns", "Claude finished on box", "c:1", &[]);
             let req = got.join().unwrap();
             assert!(req.contains("\"key\":\"c:1\""), "{req}");
             assert_eq!(all(&d, "ns").len(), kept as usize, "status {status}");
             fs::remove_dir_all(d).ok();
         }
+    }
+
+    #[test]
+    fn a_device_that_follows_gets_no_push_the_others_do() {
+        let d = tmp("skip");
+        let (url, got) = answer(201);
+        put(&d, "ns", "phone", &url).unwrap();
+        put(&d, "ns", "laptop", "http://127.0.0.1:9/never").unwrap();
+        notify(&d, "ns", "Claude is waiting for your answer on box", "c:1", &["laptop".to_string()]);
+        assert!(got.join().unwrap().contains("\"key\":\"c:1\""));
+        assert_eq!(all(&d, "ns").len(), 2, "the skipped endpoint is kept");
+        fs::remove_dir_all(d).ok();
     }
 }
