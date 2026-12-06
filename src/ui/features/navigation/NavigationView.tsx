@@ -38,6 +38,7 @@ import {
 import { markSeen, markUnseen, newChatHere } from "../../../application/conversations/chats";
 import { useConversationsStore } from "../../../application/conversations/store";
 import {
+  canPhoneShare,
   canRemote,
   chatsOf,
   closedOf,
@@ -45,7 +46,14 @@ import {
   sessionIdOf,
   terminalSessions,
 } from "../../../application/conversations/selectors";
-import { closeAll, closeChat, reopen, toggleRemote } from "../../../application/conversations/actions";
+import { isPhoneShared } from "../../../application/conversations/phoneShare";
+import {
+  closeAll,
+  closeChat,
+  reopen,
+  togglePhoneShare,
+  toggleRemote,
+} from "../../../application/conversations/actions";
 import { usageSummary } from "../../../application/usage/usage";
 import { useDerived } from "../../hooks/useDerived";
 import { filesOn } from "../../../application/settings/settings";
@@ -175,6 +183,9 @@ export function NavigationView({ className }: { className: string }) {
         ...(canRemote(target.chatKey)
           ? [{ id: "remote", label: t(remoteOf(target.chatKey) ? "ctx.remoteOff" : "ctx.remoteOn") }]
           : []),
+        ...(canPhoneShare(target.chatKey)
+          ? [{ id: "phone", label: t(isPhoneShared(target.chatKey) ? "ctx.phoneOff" : "ctx.phoneOn") }]
+          : []),
         { id: "close", label: t("nav.close") },
         ...(others.length
           ? [
@@ -223,6 +234,7 @@ export function NavigationView({ className }: { className: string }) {
     else if (itemId === "markunread") markUnseen(target.chatKey);
     else if (itemId === "copyid") copyText(sessionIdOf(target.chatKey));
     else if (itemId === "remote") toggleRemote(target.chatKey);
+    else if (itemId === "phone") togglePhoneShare(target.chatKey);
     else if (itemId === "close") closeChat(target.chatKey);
     else if (itemId.startsWith("chatto:")) {
       const error = await moveChatTo(target.chatKey, itemId.slice("chatto:".length));

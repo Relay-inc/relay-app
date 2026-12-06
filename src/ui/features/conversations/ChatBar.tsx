@@ -32,6 +32,7 @@ export function ChatBar({
   noTerm,
   locked,
   remote,
+  phoneShared,
   tools,
   back,
   actions,
@@ -39,6 +40,7 @@ export function ChatBar({
   onRename,
   onOpenTerminal,
   onStopRemote,
+  onStopPhoneShare,
   onOpenPipeline,
   onShowInGraph,
 }: {
@@ -54,6 +56,7 @@ export function ChatBar({
   noTerm: boolean;
   locked: boolean; // the terminal would resume a conversation that touched mail without the app's restrictions
   remote: { url: string; state: string } | null; // Remote Control is on: the session to open on claude.ai
+  phoneShared: boolean; // shared with the phone through Relay (/share-phone)
   tools: BarTools | null; // a vault project is open (or its board or PRs): its tool icons show on the right
   back: boolean; // the project's board or PRs is shown: the heading goes back to the conversation
   actions?: ReactNode; // a view's own buttons and quiet text, on the right before the project's tools
@@ -61,6 +64,7 @@ export function ChatBar({
   onRename: (title: string) => void;
   onOpenTerminal: (external: boolean) => void;
   onStopRemote: () => void;
+  onStopPhoneShare: () => void;
   onOpenPipeline: () => void;
   onShowInGraph?: () => void;
 }) {
@@ -174,10 +178,12 @@ export function ChatBar({
               : null
           }
           remote={remote}
+          phoneShared={phoneShared}
           pipeline={tools.pipeline && !tools.pipeOpen}
           onShowInGraph={onShowInGraph}
           onOpenTerminal={onOpenTerminal}
           onStopRemote={onStopRemote}
+          onStopPhoneShare={onStopPhoneShare}
           onOpenPipeline={onOpenPipeline}
         />
       ) : null}

@@ -1119,6 +1119,25 @@ const VIEWS = {
     await waitText("Open on claude.ai");
     await settle(page, 300);
   },
+  // Share with phone (Relay's own path, /share-phone as one tap): the sidebar menu's item, and the title bar's menu
+  // once shared, with Stop sharing
+  "conversation-phone-share-menu": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await waitText("Share with phone");
+    await settle(page, 300);
+  },
+  "conversation-phone-shared-popover": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await click("Share with phone");
+    await waitText("Shared with your phone");
+    await more();
+    await waitText("Stop sharing");
+    await settle(page, 300);
+  },
   "conversation-unread": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);

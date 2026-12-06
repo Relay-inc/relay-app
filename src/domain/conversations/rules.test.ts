@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canPhoneShare,
   activeWorkspace,
   changesVault,
   chatVault,
@@ -202,4 +203,13 @@ test("a conversation started once a message went out or a session runs", () => {
   assert.equal(hasStarted(s("ai"), "a"), false);
   assert.equal(hasStarted(s("ai", 1), "a"), true);
   assert.equal(hasStarted(s("me"), "a"), true);
+});
+
+test("the phone share is offered for a conversation on this Mac, not for a mail's, a terminal's, the orchestrator's or a machine's", () => {
+  assert.equal(canPhoneShare({}, false, false, false), true);
+  assert.equal(canPhoneShare({ fromMail: true }, false, false, false), false);
+  assert.equal(canPhoneShare({}, true, false, false), false);
+  assert.equal(canPhoneShare({}, false, true, false), false);
+  assert.equal(canPhoneShare({}, false, false, true), false);
+  assert.equal(canPhoneShare(undefined, false, false, false), false);
 });
