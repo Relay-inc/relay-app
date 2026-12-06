@@ -278,11 +278,12 @@ export async function openConversation(key: string, running: boolean) {
   }
 }
 
-/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). */
-export async function startConversation(text: string) {
+/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). `title` is what
+ *  it is called until the machine names it (the message's start). */
+export async function startConversation(text: string, title = text) {
   const key = `c:${Date.now().toString(36)}`;
   set(draft => {
-    draft.named[key] = text.split(/\s+/).join(" ").slice(0, 80);
+    draft.named[key] = title.split(/\s+/).join(" ").slice(0, 80);
   });
   await openConversation(key, false);
   setTyped(text);

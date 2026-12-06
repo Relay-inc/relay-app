@@ -19,6 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Now and Chats on the phone**: a bottom bar opens Now first: everything that waits on you across conversations, the longest waiting on top, how long each has waited, and a badge with the count. A permission has Deny and Allow right there, a question its options as buttons (or Answer… to open it), a plan opens to read. Under it, what is working. Chats is the conversation list as before. (#651)
 - **While you were away, on the phone**: a conversation opened again after a while starts with a card saying how long you were away, a line on what happened (Claude Code's own summary of the turn when it sent one, else the start of its last message) and the steps it took, unfolded on demand.
 - **Plans on the phone**: when Claude asks to leave plan mode, the plan shows as a numbered list with Change… and Approve plan.
+- **Share to Relay from your Android phone**: Relay appears in the share sheet for text, pictures, PDFs and mails. A "Shared to Relay" screen previews what you shared, offers asks that fit it (estimate the change, draft a reply, shape a ticket, save as thread; describe a picture; summarize a file), and starts a new conversation or adds to one in your list, with your own words and the model pick. Files go into the vault on the server under `Attachments/Shared` (20 MB at most) and the message names their paths, so Claude can read them. Needs relay-server from this version for files; text works with any.
 
 ## [0.0.82] - 2026-12-06
 

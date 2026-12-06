@@ -244,7 +244,15 @@ const phoneState = query.get("phone") || "";
 let phoneOffline = false;
 let phoneHosts = ["192.168.1.20", "100.84.12.7"];
 let phonePushEndpoint: string | null = null; // the UnifiedPush endpoint ntfy gave, once registered
-(window as unknown as { __phone: unknown }).__phone = { offline: (v: boolean) => (phoneOffline = v) };
+// what another app shared to the phone (Android's share sheet), until share_pending hands it over:
+// window.__phone.share({subject, text, files: [{name, mime, size, path}]})
+let phoneShare: unknown = null;
+const phoneUploads: { path: string; name: string }[] = []; // the files share_upload was given
+(window as unknown as { __phone: unknown }).__phone = {
+  offline: (v: boolean) => (phoneOffline = v),
+  share: (share: unknown) => (phoneShare = share),
+  uploaded: () => phoneUploads,
+};
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
 const phoneListedKeys = [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY];
@@ -1316,6 +1324,17 @@ function handle(cmd: string, a: Args): unknown {
       if (speechOn) speechWords = Math.min(speechWords + 1, SPEECH.length);
       return { text: SPEECH.slice(0, speechWords).join(" "), listening: speechOn, error: "" };
     }
+    // share to Relay (share.rs): the last share once, a file put in the server's vault, done with it
+    case "share_pending": {
+      const share = phoneShare;
+      phoneShare = null;
+      return share;
+    }
+    case "share_upload":
+      phoneUploads.push({ path: a.path, name: a.name });
+      return `/srv/relay/work/ns/vault/Attachments/Shared/1700000000000-${a.name}`;
+    case "share_finish":
+      return null;
     case "set_hosts":
       phoneHosts = a.hosts as string[];
       return null;
