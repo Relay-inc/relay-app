@@ -1805,6 +1805,10 @@ function handle(cmd: string, a: Args): unknown {
       return "main";
     case "new_window":
       return null;
+    case "ui_state_log":
+      return null;
+    case "chat_projects":
+      return {};
     case "ui_state_set":
       localStorage.setItem(a.key, a.value);
       if (keepState) sessionStorage.setItem(`mockUi:${a.key}`, a.value);

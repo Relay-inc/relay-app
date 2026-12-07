@@ -373,6 +373,8 @@ export const agentReload = (project: string) => invoke<boolean>("agent_reload", 
 export const chats = () => invoke<string[]>("chats");
 /** Sign the conversation's agent in on this Mac: resolves once the login in the browser is done. */
 export const agentLogin = (key: string) => invoke("agent_login", { key });
+/** For each of these conversations with a Claude session, the project its first message names. */
+export const chatProjects = (keys: string[]) => invoke<Record<string, string>>("chat_projects", { keys });
 export const chatProviders = () => invoke<Record<string, string>>("chat_providers");
 type SendArgs = {
   project: string;

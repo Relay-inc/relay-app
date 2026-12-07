@@ -22,6 +22,14 @@ pub fn strip(text: &str) -> &str {
     rest.split_once(CLOSE).map_or(text, |(_, typed)| typed.trim_start())
 }
 
+/// The project name `wrap` put in a user text's first line, if it starts with one.
+pub fn project(text: &str) -> Option<&str> {
+    let line = text.strip_prefix(OPEN)?.split_once(CLOSE)?.0;
+    let rest = line.split_once("project \"")?.1;
+    // the name may hold a quote itself: it ends at the quote before the context or the sentence's end
+    Some(&rest[..rest.find("\" (context ").or_else(|| rest.find("\"."))?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -34,5 +42,12 @@ mod tests {
         assert_eq!(strip("<command-name>/clear</command-name>"), "<command-name>/clear</command-name>"); // not ours: the provider decides
         assert_eq!(strip("<relay-project>no end"), "<relay-project>no end");
         assert_eq!(strip("gewoon"), "gewoon");
+    }
+    #[test]
+    fn project_of_a_wrapped_text() {
+        assert_eq!(project(&wrap("Aernoudt (Shopware + MPlus-kassa)", "Antenna", "hoi")), Some("Aernoudt (Shopware + MPlus-kassa)"));
+        assert_eq!(project(&wrap("Relay", "", "hoi")), Some("Relay"));
+        assert_eq!(project("hoi"), None);
+        assert_eq!(project("<relay-project>no end"), None);
     }
 }

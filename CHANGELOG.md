@@ -16,7 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Phone: a message typed while a turn runs is sent and waits its turn, as Enter does on the desktop; the Stop button shows only when the field is empty
+- **Files Claude sends show in the conversation again**: when Claude Code could not also upload a file to claude.ai ("not on a project thread"), the file stayed hidden in the folded tool steps. Relay now shows it from disk as a thumbnail or file chip.
+- **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder.  (#669)
+- **Queue a message from the phone during a running turn**: Send stays while you type and the message waits its turn, as Enter does on the desktop; Stop shows only when the field is empty. (#670)
 
 ## [0.0.83] - 2026-12-06
 

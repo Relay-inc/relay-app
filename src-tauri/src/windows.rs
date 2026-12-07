@@ -18,8 +18,9 @@ pub fn active() -> String {
 #[tauri::command]
 pub fn active_window() -> String { active() }
 
-fn set_active(app: &AppHandle, label: &str) {
-    *ACTIVE.lock().unwrap() = label.to_string();
+fn set_active(app: &AppHandle, label: &str, why: &str) {
+    let old = std::mem::replace(&mut *ACTIVE.lock().unwrap(), label.to_string());
+    if old != label { crate::uilog::log(app, label, &format!("active window {} -> {label} ({why})", if old.is_empty() { "main" } else { &old })); }
     app.emit("active-window", label).ok();
 }
 
@@ -27,8 +28,8 @@ fn set_active(app: &AppHandle, label: &str) {
 pub fn track(w: &Window, e: &WindowEvent) {
     if !is_relay(w.label()) { return; }
     match e {
-        WindowEvent::Focused(true) => set_active(w.app_handle(), w.label()),
-        WindowEvent::Destroyed if active() == w.label() => set_active(w.app_handle(), "main"),
+        WindowEvent::Focused(true) => set_active(w.app_handle(), w.label(), "focus"),
+        WindowEvent::Destroyed if active() == w.label() => set_active(w.app_handle(), "main", "destroyed"),
         _ => {}
     }
 }

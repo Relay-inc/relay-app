@@ -6,6 +6,7 @@ import { WAIT, PRS, MAIL, isView, pluginIdOf } from "../domain/navigation/views"
 import { shownPlugins } from "../domain/plugins/rules";
 import type { Settings } from "../domain/settings/types";
 import * as backend from "../infrastructure/backend";
+import { adoptedProject } from "../domain/conversations/adopt";
 import { storage } from "../infrastructure/storage";
 import { t } from "../shared/i18n";
 import { applyTheme } from "../infrastructure/window";
@@ -17,6 +18,7 @@ import { loadSnapshot, pollSnapshot, project, refreshIcons, reloadIcons, checkFa
 import { followPhone, followTray, recordNow } from "./calendar/recording";
 import { onboard, runSetup, takeSetup } from "./workspace/vault-setup";
 import { useConversationsStore } from "./conversations/store";
+import { useWorkspaceStore } from "./workspace/store";
 import { saveChats, newChatHere } from "./conversations/chats";
 import { chatFromDictation } from "./conversations/dictation";
 import { listenToPill } from "./conversations/pill";
@@ -205,6 +207,12 @@ async function loadSettingsAndVault() {
 async function adoptLegacyKeys() {
   const oldGenerals = storage.get<Record<string, { title: string; at: number }>>("gens", {});
   const keys = await backend.chats();
+  const rebuilt = keys.filter(key => !cs().chats[key] && !isLegacyGeneral(key));
+  // a conversation without a record is a sign the saved list was lost: log it (ui-state.log), and put those that name
+  // their project in their first message back under it
+  const named = rebuilt.length ? await backend.chatProjects(rebuilt).catch(() => ({}) as Record<string, string>) : {};
+  if (rebuilt.length)
+    storage.log(`boot: ${rebuilt.length} conversations without a saved record, rebuilt: ${rebuilt.join(", ")}`);
   useConversationsStore.setState(draft => {
     for (const key of keys) {
       if (draft.chats[key]) continue;
@@ -216,7 +224,13 @@ async function adoptLegacyKeys() {
           at: oldGenerals[key]?.at || chatTime(key),
         };
       } else if (project(key)) draft.chats[key] = { key, project: key, title: "Gesprek", at: 0 };
-      else draft.chats[key] = { key, project: null, title: "Gesprek", at: chatTime(key) };
+      else
+        draft.chats[key] = {
+          key,
+          project: adoptedProject(named[key], useWorkspaceStore.getState().snap.projects),
+          title: "Gesprek",
+          at: chatTime(key),
+        };
     }
   });
 }
