@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - **Messages from other agents no longer show as your own words**: when Claude Code folds another agent's message (`<agent-message from=…>`), a task notification or a reminder into a message you sent during a turn, Relay now shows only what you typed. The agent's message gets its own folded line, "From agent …", which opens on a click, in the conversation and after a reload.
+- **No more "Claude finished" pushes while Claude is still working**: a turn that ends with background tasks still running (a background command, a subagent, a monitor) no longer sends "Claude finished on <machine>" to the phone; the push comes when the last turn after those tasks ends. Needs the updated relay-server.
 
 ## [0.0.84] - 2026-12-07
 
