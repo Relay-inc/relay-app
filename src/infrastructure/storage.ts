@@ -15,19 +15,28 @@ import { isActive, whenLeft, windowLabel } from "./window";
 let state: Record<string, string> = {};
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // quiet like localStorage was: without the backend (a test) nothing is kept beyond memory
+// a line in ui-state.log (src-tauri/src/uilog.rs), the evidence when a write goes missing; never throws
+const log = (text: string) => void invoke("ui_state_log", { text }).catch(() => {});
 const write = async (key: string) => {
   try {
     await invoke("ui_state_set", { key, value: state[key] });
-  } catch {
-    /* backend unavailable */
+  } catch (error) {
+    log(`write ${key} failed: ${error}`); // without the backend (a test) this goes nowhere either
   }
 };
+// the keys a not-active window skipped, logged once until it writes again (not per keystroke)
+const skipped = new Set<string>();
 // a burst of writes to one key (a draft being typed) goes out once, a quarter second after the last
 function put(key: string, value: string, now = false) {
   state[key] = value;
   clearTimeout(timers.get(key));
   timers.delete(key);
-  if (!isActive()) return Promise.resolve();
+  if (!isActive()) {
+    if (!skipped.has(key)) log(`skipped write ${key}: not the active window`);
+    skipped.add(key);
+    return Promise.resolve();
+  }
+  skipped.delete(key);
   if (now) return write(key);
   timers.set(
     key,
@@ -89,6 +98,7 @@ void listen<{ key: string; value: string; from: string }>("ui-state", ({ payload
 }).catch(() => {});
 
 export const storage = {
+  log,
   get: <T>(key: string, fallback: T): T => {
     try {
       return JSON.parse(state[key] || "") ?? fallback;
