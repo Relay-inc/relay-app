@@ -4,6 +4,7 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
 import type { Work } from "../domain/mobile/work";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
+import type { WidgetMeeting } from "../domain/mobile/widget";
 import type { PhoneToday, TodayCommand, TodayResult } from "../domain/mobile/today";
 
 // The phone's own commands (mobile/src-tauri). The conversation commands have the desktop's names and shapes and
@@ -64,6 +65,9 @@ export const captureUpload = (name: string, data: string) => invoke<string>("cap
 /** Hand the home-screen widgets the numbers the list shows (needs you, working, the one conversation to open or null). */
 export const widgetSet = (needs: number, working: number, key: string | null) =>
   invoke("widget_set", { needs, working, key });
+/** Hand the "Next meeting" widget the meeting to show (null: none within a day) and when the Mac last published it. */
+export const widgetMeetingSet = (meeting: WidgetMeeting | null, updated: number) =>
+  invoke("widget_meeting", { meeting, updated });
 /** The direct share targets Android's share sheet shows (ids and labels, in order). */
 export const shareTargets = (ids: string[], labels: string[]) => invoke("share_targets", { ids, labels });
 /** The Mac's pipelines as it last published them: `work` is left out when `rev` is the one the phone has, null before the

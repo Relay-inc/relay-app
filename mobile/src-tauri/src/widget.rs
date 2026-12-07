@@ -30,6 +30,18 @@ pub fn counts(cards: &[Request], busy: &[String]) -> Value {
     json!({"needs": cards.len(), "working": busy.iter().filter(|k| !waits(k)).count(), "key": key})
 }
 
+/// The meeting the "Next meeting" widget shows (epoch milliseconds, `None`: none within a day) and when the Mac last
+/// published it.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct WidgetMeeting { id: String, title: String, start: i64, end: i64 }
+
+#[tauri::command(async)]
+pub fn widget_meeting(_app: AppHandle, _meeting: Option<WidgetMeeting>, _updated: i64) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    _app.state::<Handle<tauri::Wry>>().0.run_mobile_plugin::<()>("meeting", json!({"meeting": _meeting, "updated": _updated})).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// The app's own numbers (what its Now screen shows) to the widgets.
 #[tauri::command(async)]
 pub fn widget_set(_app: AppHandle, _needs: u32, _working: u32, _key: Option<String>) -> Result<(), String> {

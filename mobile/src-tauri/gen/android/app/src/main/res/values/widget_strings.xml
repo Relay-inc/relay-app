@@ -5,6 +5,14 @@
     <string name="widget_open">Open Relay</string>
     <string name="widget_clear">Nothing waits on you</string>
     <string name="widget_updated">Updated %s</string>
+    <string name="widget_meeting_description">The next meeting, with Record and Capture</string>
+    <string name="widget_meeting_none">No more meetings today</string>
+    <string name="widget_meeting_now">now</string>
+    <string name="widget_meeting_in_min">in %d min</string>
+    <string name="widget_meeting_in_h">in %d h</string>
+    <string name="widget_record">Record</string>
+    <string name="widget_record_description">Record this meeting</string>
+    <string name="widget_mic_description">Capture</string>
     <plurals name="widget_needs">
         <item quantity="one">needs you</item>
         <item quantity="other">need you</item>

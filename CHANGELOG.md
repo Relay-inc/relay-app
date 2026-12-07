@@ -18,6 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Next meeting widget on Android**: a 2×2 home-screen widget shows the next meeting within a day: its time, "in N min" (or "now" while it runs) and the title, with Record, which opens Relay and starts the phone recording for that meeting, and a mic that opens Capture. It says "No more meetings today" when there is none, and keeps the last meeting with "Updated HH:MM" when your Mac has been offline for a while. The app updates it while it shows the Mac's day; "in N min" is worked out when the widget draws, redrawn at the meeting's start and every 5 minutes in the hour before it. When Relay is closed it learns of a new meeting only when you open it. (#668)
 - **Reply to a finished turn from the notification**: Reply under "Claude finished" sends your answer as a new message to the conversation without opening the app; in the car Gemini dictates it. A conversation that no longer runs says to open Relay.
 - **Relay in Android Auto**: a conversation's notification is a chat with Claude as the sender, so Android Auto lists it and Gemini reads out what Claude asked or answered; a question takes a spoken reply, and Mark as read clears it.
 - **Phone notifications say what Claude asked or answered**: the push is sealed for your phone alone (Web Push encryption, RFC 8291), so ntfy only carries ciphertext, and the notification shows the conversation's name and the question or Claude's answer. The lock screen keeps the short line.

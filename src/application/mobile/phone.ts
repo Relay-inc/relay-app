@@ -18,6 +18,7 @@ import {
   phonePushSend,
   scanCode,
   takeBack,
+  widgetMeetingSet,
   widgetSet,
 } from "../../infrastructure/mobile";
 import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
@@ -27,7 +28,7 @@ import { pollPending } from "../conversations/polls";
 import { show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
-import { closeWrap, refreshToday, useTodayStore } from "./today";
+import { ageNow, closeWrap, meetingOf, refreshToday, useTodayStore } from "./today";
 import { useConversationsStore } from "../conversations/store";
 import { closeReview, refreshWork, useWorkStore } from "./work";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
@@ -40,11 +41,11 @@ import {
   type Left,
   type Row,
 } from "../../domain/mobile/rules";
-import { linkOf, widgetCounts } from "../../domain/mobile/widget";
+import { linkOf, widgetCounts, widgetMeeting } from "../../domain/mobile/widget";
 import { anyRunning } from "../../domain/conversations/tasks";
 import { openCapture } from "./capture";
 import { t } from "../../shared/i18n";
-import { bootRecording } from "./record";
+import { bootRecording, startRecording } from "./record";
 
 // an error as text: what invoke and the plugins reject with is a string, an Error or a plain object
 const text = (error: unknown) =>
@@ -148,16 +149,23 @@ export async function bootPhone() {
     const link = linkOf(url);
     if (link?.to === "conversation") openConversation(link.key, true);
     else if (link)
-      void booted.then(() => {
+      void booted.then(async () => {
         if (!usePhoneStore.getState().paired) return;
         if (useNavigationStore.getState().selected) closeConversation();
         setTab("now");
         if (link.to === "capture") openCapture();
+        if (link.to === "record") {
+          // the meeting from the snapshot (the widget only knows its id); gone from it, the Mac makes the meeting
+          if (!meetingOf(useTodayStore.getState().data, link.meeting)) await refreshToday();
+          const m = meetingOf(useTodayStore.getState().data, link.meeting);
+          void startRecording(m ? { id: m.id, title: m.title, start: m.start, end: m.end } : null);
+        }
       });
   }).catch(() => {});
   // what the home-screen widgets show follows the list and the cards
   usePhoneStore.subscribe(syncWidgets);
   useConversationsStore.subscribe(syncWidgets);
+  useTodayStore.subscribe(syncMeetingWidget);
   setInterval(() => pollPending().catch(() => {}), 1000);
   void bootRecording();
   // the list keeps itself current while it shows
@@ -190,6 +198,20 @@ function syncWidgets() {
   if (shown === widgetShown) return;
   widgetShown = shown;
   widgetSet(needs, working, key).catch(() => {});
+}
+
+// the "Next meeting" widget: told when the meeting changes, and every 5 minutes with when the Mac last published
+let meetingShown = "";
+function syncMeetingWidget() {
+  const { data } = useTodayStore.getState();
+  const age = ageNow(data);
+  if (!data?.snapshot || age === null) return; // nothing known yet: the widget keeps what it has
+  const meeting = widgetMeeting(data.snapshot, Date.now());
+  const updated = Date.now() - age * 1000;
+  const shown = `${JSON.stringify(meeting)}/${Math.floor(updated / 300_000)}`;
+  if (shown === meetingShown) return;
+  meetingShown = shown;
+  widgetMeetingSet(meeting, updated).catch(() => {});
 }
 
 /** Whether it is paired, the machine, and the conversations there. A machine that does not answer is not "not paired":
