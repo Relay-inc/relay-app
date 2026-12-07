@@ -11,7 +11,7 @@ mod tauri_sink;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use account::{account_of, limit_key};
+pub(crate) use account::{account_of, here, limit_key, machine_of, read_there};
 pub(crate) use pipe::pipe_reply;
 
 use crate::{actions, agents, broker, env_of, machine_git, machines, mirror, need_vault, orch, provider_of, tr, trc, trc_v, ui_lang_of, App, EnvBuf};
@@ -117,9 +117,17 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     // where the composer or Settings › Machines says (machines.rs); a fork copies a session of this Mac, so stays
     // a shared vault's conversation stays on this Mac: a machine has the main vault's mirror only
     let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, project, resume.is_some(), machine) } else { None };
-    // a work machine has its own login: no account of this Mac goes along
-    let account = if remote.is_some() { "" } else { account };
-    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: account.into(), turns: start_turns(turn) };
+    // a work machine has logins of its own: the account is one of them (account.rs account_there), never this Mac's
+    let account = match &remote {
+        Some((_, b)) if account::machine_of(account).is_some_and(|(id, _)| id == b.machine) => account.to_string(),
+        Some((_, b)) => account::account_there(state, p, project, &opts.0, &b.machine),
+        None if account::machine_of(account).is_some() => account::account_here(state, p, project, &opts.0),
+        None => account.to_string(),
+    };
+    let account = account.as_str();
+    // the server gets its own folder for the login ("" its own login), this Mac keeps it with the machine's id
+    let there = account::machine_of(account).map_or(account, |(_, d)| d);
+    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn) };
     let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
         let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
@@ -131,7 +139,10 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         // and a line saying where it is. The conversation itself stays in the vault, so the vault's rules load
         let repo = if resume.is_none() { machine_git::ready(project, &bind.machine) } else { None };
         if let Some(r) = &repo { eb.grants.system = Some(machine_git::repo_line(eb.grants.system.as_deref(), r)); }
-        let eb = EnvBuf { home: info.home.clone(), vault: bind.cwd.clone(), path: info.path.clone(), bin: info.claude.clone(), pending: PathBuf::from(&info.pending), grants: eb.grants, opts: eb.opts };
+        // the login there goes with the launch (meta.account), not as a folder of this Mac
+        let mut opts = eb.opts;
+        if p.caps().accounts && opts.is_object() { opts["account"] = json!(""); opts["accounts"] = json!([]); }
+        let eb = EnvBuf { home: info.home.clone(), vault: bind.cwd.clone(), path: info.path.clone(), bin: info.claude.clone(), pending: PathBuf::from(&info.pending), grants: eb.grants, opts };
         let mut cmd = p.command(&eb.env(), &l)?;
         cmd.current_dir(&bind.cwd).env("PATH", &info.path);
         // the mirror gives the session there what Claude Code here has: context, plugins, permissions, the vault's memory
@@ -389,8 +400,8 @@ fn reconnect(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32
         match st.machines.client(&m).attach(key) {
             Ok(Some(c)) if c.agent.id() == pid => {
                 let broker::Conn { agent, stdin, frames, backlog } = c;
-                if let Some(x) = st.procs.lock().unwrap().get_mut(key) { x.stdin = stdin; x.child = agent; }
-                tauri_sink::read_agent(app, key, p, pid, Feed { frames, backlog, inherit: (false, false) }, "", "");
+                let account = st.procs.lock().unwrap().get_mut(key).map(|x| { x.stdin = stdin; x.child = agent; x.account.clone() }).unwrap_or_default();
+                tauri_sink::read_agent(app, key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
                 return true;
             }
             Ok(_) => return false,
@@ -432,9 +443,11 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
             let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), c.attach(&meta.key)) else { continue };
             let broker::Conn { agent, stdin, frames, backlog } = conn;
             let pid = agent.id();
-            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: String::new(), remote: true };
+            // the login it runs on there ("" its own, also for one the phone started), as this Mac names it
+            let account = if p.caps().accounts { account::on_machine(&id, &meta.account) } else { String::new() };
+            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true };
             st.procs.lock().unwrap().insert(meta.key.clone(), x);
-            tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, "", "");
+            tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
         }
     }
 }

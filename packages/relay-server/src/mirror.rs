@@ -10,7 +10,9 @@
 //!
 //! The transcripts of a device's conversations are sealed the same way, as one more root (`sessions`) that only this
 //! server writes: Claude Code keeps them in `<config>/projects/<slug of the cwd>/`, and for a conversation in the
-//! device's vault that folder is a link into the working copy (`link_sessions`).
+//! device's vault that folder is a link into the working copy (`link_sessions`). Each claude.ai login here has its
+//! own config folder (accounts.rs), and each gets that link: a conversation that moves to another account finds its
+//! transcript there, and every transcript is sealed.
 
 use relay_remote::sync::{self, Filter, Manifest, Walker};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
@@ -76,7 +78,7 @@ struct Open {
 // `unlocking`: one unlock at a time. A first unlock of a big store (converting it, unpacking thousands of files) takes
 // longer than the app waits, and its next round asks again: two at once would convert the same blobs.
 // ponytail: one lock for every device, per-device locks if several laptops unlock big stores at the same moment
-pub struct Mirror { data: PathBuf, work: PathBuf, projects: PathBuf, pub in_ram: bool, open: Mutex<HashMap<String, Open>>, unlocking: Mutex<()> }
+pub struct Mirror { data: PathBuf, work: PathBuf, projects: Mutex<Vec<PathBuf>>, pub in_ram: bool, open: Mutex<HashMap<String, Open>>, unlocking: Mutex<()> }
 
 /// Whether `dir` is on a RAM disk: a tmpfs or ramfs on Linux (from /proc/mounts), `serve --ram-disk`'s on a Mac.
 #[cfg(target_os = "macos")]
@@ -100,7 +102,7 @@ impl Mirror {
         let in_ram = on_ram(&work);
         if !in_ram && cfg!(windows) { eprintln!("relay-server: the mirror's working copy {} is on disk, readable by this user only (Windows has no RAM disk without a driver: keep the disk encrypted, BitLocker)", work.display()); }
         else if !in_ram { eprintln!("relay-server: the mirror's working copy {} is not on a RAM disk, plaintext lands on disk (set RELAY_SERVER_WORKDIR to a tmpfs, or serve --ram-disk on a Mac)", work.display()); }
-        let m = Arc::new(Mirror { data: data.into(), work, projects: claude_projects(), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) });
+        let m = Arc::new(Mirror { data: data.into(), work, projects: Mutex::new(vec![claude_projects()]), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) });
         let m2 = m.clone();
         thread::spawn(move || loop { thread::sleep(FLUSH); m2.flush_all(); });
         m
@@ -217,7 +219,7 @@ impl Mirror {
     /// Forget everything of a device here: store, working copy, key.
     pub fn wipe(&self, ns: &str) {
         self.open.lock().unwrap().remove(ns);
-        fs::remove_file(self.sessions_link(ns)).or_else(|_| fs::remove_dir(self.sessions_link(ns))).ok(); // a junction on Windows
+        for l in self.sessions_links(ns) { fs::remove_file(&l).or_else(|_| fs::remove_dir(&l)).ok(); } // a junction on Windows
         fs::remove_dir_all(self.store(ns)).ok();
         fs::remove_dir_all(self.work_of(ns)).ok();
     }
@@ -227,30 +229,45 @@ impl Mirror {
         let gone: Vec<String> = self.open.lock().unwrap().keys().filter(|ns| !known.contains(ns)).cloned().collect();
         for ns in gone { self.wipe(&ns); }
     }
-    /// Where Claude Code keeps the transcripts of a device's conversations: they run in its vault's working copy.
-    fn sessions_link(&self, ns: &str) -> PathBuf {
-        self.projects.join(agent_claude::slug(&self.work_of(ns).join("vault").to_string_lossy()))
+    /// The transcript folders of the logins here (accounts.rs), the own one first: a link to every device's sessions
+    /// goes in each. Devices already open get theirs now.
+    pub fn set_projects(&self, roots: Vec<PathBuf>) {
+        if *self.projects.lock().unwrap() == roots { return; }
+        *self.projects.lock().unwrap() = roots;
+        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
+        for ns in open { if let Err(e) = self.link_sessions(&ns) { eprintln!("relay-server: linking the transcripts of another account: {e}"); } }
     }
-    /// Make that folder a link to the working copy's `sessions`, so the transcripts live in RAM and are sealed with
-    /// the rest. Transcripts written there before (a real folder, plaintext on disk) move in and are sealed by the
-    /// flush after the unlock; their folder goes.
+    /// Those transcript folders.
+    pub fn projects(&self) -> Vec<PathBuf> { self.projects.lock().unwrap().clone() }
+    /// Where Claude Code keeps the transcripts of a device's conversations, one folder per login: they run in its
+    /// vault's working copy.
+    fn sessions_links(&self, ns: &str) -> Vec<PathBuf> {
+        let slug = agent_claude::slug(&self.work_of(ns).join("vault").to_string_lossy());
+        self.projects.lock().unwrap().iter().map(|p| p.join(&slug)).collect()
+    }
+    /// Make each of those folders a link to the working copy's `sessions`, so the transcripts live in RAM and are
+    /// sealed with the rest. Transcripts written there before (a real folder, plaintext on disk) move in and are
+    /// sealed by the flush after the unlock; their folder goes.
     fn link_sessions(&self, ns: &str) -> Result<(), String> {
-        let (link, dir) = (self.sessions_link(ns), self.work_of(ns).join("sessions"));
-        match fs::symlink_metadata(&link) {
-            Ok(m) if m.is_dir() => {
-                move_into(&link, &dir).map_err(|e| format!("moving the transcripts in: {e}"))?;
-                fs::remove_dir_all(&link).map_err(|e| e.to_string())?;
+        let dir = self.work_of(ns).join("sessions");
+        for link in self.sessions_links(ns) {
+            match fs::symlink_metadata(&link) {
+                Ok(m) if m.is_dir() => {
+                    move_into(&link, &dir).map_err(|e| format!("moving the transcripts in: {e}"))?;
+                    fs::remove_dir_all(&link).map_err(|e| e.to_string())?;
+                }
+                // the link of an earlier run (a junction is a folder to Windows: remove_dir takes it, not what it leads to)
+                Ok(_) => { fs::remove_file(&link).or_else(|_| fs::remove_dir(&link)).ok(); }
+                Err(_) => {}
             }
-            // the link of an earlier run (a junction is a folder to Windows: remove_dir takes it, not what it leads to)
-            Ok(_) => { fs::remove_file(&link).or_else(|_| fs::remove_dir(&link)).ok(); }
-            Err(_) => {}
+            if let Some(p) = link.parent() { fs::create_dir_all(p).map_err(|e| e.to_string())?; }
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&dir, &link).map_err(|e| e.to_string())?;
+            // a directory junction: no Developer Mode or admin rights needed, as for a vault's `.claude` in the app
+            #[cfg(windows)]
+            fs::create_dir_all(&dir).and_then(|_| junction::create(&dir, &link)).map_err(|e| e.to_string())?;
         }
-        fs::create_dir_all(&self.projects).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        { std::os::unix::fs::symlink(&dir, &link).map_err(|e| e.to_string()) }
-        // a directory junction: no Developer Mode or admin rights needed, as for a vault's `.claude` in the app
-        #[cfg(windows)]
-        { fs::create_dir_all(&dir).and_then(|_| junction::create(&dir, &link)).map_err(|e| e.to_string()) }
+        Ok(())
     }
     fn check(&self, ns: &str, root: &str, rel: &str) -> Result<(), String> {
         if !ROOTS.contains(&root) { return Err("unknown root".into()); }
@@ -348,7 +365,7 @@ mod tests {
     fn mirror(name: &str) -> Mirror {
         let base = std::env::temp_dir().join(format!("relay-mirror-{name}-{}", std::process::id()));
         fs::remove_dir_all(&base).ok();
-        Mirror { data: base.join("data"), work: base.join("work"), projects: base.join("projects"), in_ram: false, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) }
+        Mirror { data: base.join("data"), work: base.join("work"), projects: Mutex::new(vec![base.join("projects")]), in_ram: false, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) }
     }
     fn names_in(dir: &Path) -> Vec<String> {
         let mut v: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into()).collect();
@@ -451,10 +468,32 @@ mod tests {
     }
 
     #[test]
+    fn every_login_writes_to_the_same_sealed_transcripts() {
+        let m = mirror("accounts");
+        let base = m.data.parent().unwrap().to_path_buf();
+        // another login's folder had a transcript of its own before: it moves in too
+        let other = base.join("work-login/projects");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let slug = m.sessions_links("dev").remove(0).file_name().unwrap().to_owned();
+        fs::create_dir_all(other.join(&slug)).unwrap();
+        fs::write(other.join(&slug).join("s0.jsonl"), b"earlier").unwrap();
+        m.set_projects(vec![base.join("projects"), other.clone()]);
+        assert!(fs::symlink_metadata(other.join(&slug)).unwrap().file_type().is_symlink());
+        fs::write(other.join(&slug).join("s1.jsonl"), b"on the other account").unwrap();
+        assert_eq!(fs::read(base.join("projects").join(&slug).join("s1.jsonl")).unwrap(), b"on the other account");
+        assert_eq!(fs::read(base.join("projects").join(&slug).join("s0.jsonl")).unwrap(), b"earlier");
+        m.flush("dev");
+        assert_eq!(names_in(&m.store("dev").join("sessions")).len(), 2, "sealed like the rest");
+        m.wipe("dev");
+        assert!(fs::symlink_metadata(other.join(&slug)).is_err(), "a wipe takes every link");
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
     fn transcripts_are_sealed_and_come_back_after_a_restart() {
         let m = mirror("sessions");
         // a transcript written before the link: plaintext in Claude Code's projects folder
-        let old = m.sessions_link("dev");
+        let old = m.sessions_links("dev").remove(0);
         fs::create_dir_all(old.join("s1/subagents")).unwrap();
         fs::write(old.join("s1.jsonl"), b"turn one").unwrap();
         fs::write(old.join("s1/subagents/a.jsonl"), b"sub").unwrap();

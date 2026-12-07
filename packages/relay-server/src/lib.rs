@@ -15,6 +15,7 @@
 //! port the running server listens on), pending/, per device its sealed mirror and GitHub token (mirror/<device>/), and
 //! per shared vault its members, invites and records (vaults/<id>/).
 
+pub mod accounts;
 pub mod channel;
 pub mod docs;
 pub mod cli;
@@ -297,6 +298,8 @@ impl Server {
         let id = identity(data)?;
         let (info, mirror) = (info(data, &login_path()), mirror::Mirror::new(data));
         let github = github::Hub::new(mirror.clone(), &info.host);
+        // every login's transcript folder links to the devices' sealed sessions from the first unlock on
+        mirror.set_projects(accounts::list().iter().map(|a| a.path.join("projects")).collect());
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
@@ -452,6 +455,7 @@ impl Server {
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
             "history" => reply(&mut w, Ok(self.history(&req))),
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
+            "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
             "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
@@ -688,7 +692,10 @@ impl Server {
         let pending = self.data.join("pending");
         // Claude files a session under the folder as it resolves it (/tmp is /private/tmp on a Mac)
         let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
-        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &Value::Null };
+        // the session on whichever login it ran on last (accounts.rs)
+        let dirs: Vec<Value> = self.mirror.projects().iter().filter_map(|p| p.parent()).map(|d| json!({"dir": d.to_string_lossy()})).collect();
+        let opts = json!({"accounts": dirs});
+        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
         let (items, next) = agent_claude::PROVIDER.history(&env, sid, from);
         json!({"items": items, "next": next})
     }
@@ -702,13 +709,37 @@ impl Server {
         json!({"records": recs})
     }
 
-    /// Claude Code's transcripts here, one folder per working directory.
+    /// Claude Code's transcripts here, one folder per working directory: of the server's own login.
     fn projects(&self) -> PathBuf { mirror::claude_projects() }
-    /// A session's transcript here, the newest when Claude Code left copies in several folders. None for a bad id.
+    /// A session's transcript here, the newest when Claude Code left copies in several folders (of one login or of
+    /// several, accounts.rs). None for a bad id.
     fn session_find(&self, sid: &str) -> Option<PathBuf> {
         if !sid_ok(sid) { return None; }
-        fs::read_dir(self.projects()).ok()?.flatten().map(|d| d.path().join(format!("{sid}.jsonl")))
+        self.mirror.projects().iter().flat_map(|r| fs::read_dir(r).into_iter().flatten().flatten()).map(|d| d.path().join(format!("{sid}.jsonl")))
             .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p))).max().map(|(_, p)| p)
+    }
+    /// The logins here (accounts.rs), read again: the mirror links the transcripts of one that came since.
+    fn logins(&self) -> Vec<accounts::Account> {
+        let all = accounts::list();
+        self.mirror.set_projects(all.iter().map(|a| a.path.join("projects")).collect());
+        all
+    }
+    /// The logins here for Relay's account pick: each folder ("" the own), the address it is logged in with (how
+    /// Relay matches it to an account of the laptop) and its limits, read at the same time.
+    fn claude_accounts(&self) -> Value {
+        let home = self.info.home.clone();
+        let reads: Vec<_> = self.logins().into_iter().map(|a| {
+            let home = home.clone();
+            thread::spawn(move || {
+                let path = a.path.to_string_lossy().into_owned();
+                // a login is kept per folder as CLAUDE_CONFIG_DIR names it (the keychain item's name on a Mac): the own
+                // folder by its path when the server runs with that set (Docker), else as the CLI's own
+                let named = !a.dir.is_empty() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
+                let limits = agent_claude::usage_log::fetch_limits(&home, if named { &path } else { "" }).json();
+                json!({"dir": a.dir, "email": agent_claude::usage_log::login_email(&home, &path), "limits": limits})
+            })
+        }).collect();
+        json!({"accounts": reads.into_iter().filter_map(|t| t.join().ok()).collect::<Vec<_>>()})
     }
     /// A file shared from the phone: into the mirrored vault under `Attachments/Shared/`, where every conversation here
     /// starts, so the agent reads it by the path in the reply. The name is cut down to what any disk takes.
@@ -881,6 +912,21 @@ impl Server {
         // the server's own Claude config folder wins: the laptop's (a path there, or removed for ~/.claude) would send
         // Claude here to ~/.claude.json, outside the volume, gone with every new container
         spec.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
+        // the login the laptop picked here (accounts.rs; "" the own one), and the transcript of a resumed conversation
+        // that ran on another login carried to it, as on the laptop
+        let logins = self.logins();
+        let Some(login) = logins.iter().find(|a| a.dir == meta.account) else {
+            return bang(&mut w, &format!("no claude.ai login in {} on {}", meta.account, self.info.host));
+        };
+        if !login.dir.is_empty() { spec.env.push(("CLAUDE_CONFIG_DIR".into(), Some(login.dir.clone()))); }
+        if let (Some(sid), Some(cwd)) = (spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)), spec.cwd.as_deref()) {
+            let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
+            let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
+            let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
+            let pending = self.data.join("pending");
+            let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
+            if let Err(e) = agent_claude::carry(&env, sid) { return bang(&mut w, &e); }
+        }
         // git with this device's GitHub token: the credential helper and the commit identity, never the token itself
         for (k, v) in self.github.agent_env(ns) { spec.env.retain(|(x, _)| *x != k); spec.env.push((k, Some(v))); }
         if spec.cwd.as_deref().is_some_and(|d| Path::new(d).starts_with(self.mirror.work_of(ns))) && !self.mirror.is_open(ns) {

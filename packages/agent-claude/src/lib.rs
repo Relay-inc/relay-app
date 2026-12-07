@@ -138,7 +138,7 @@ pub fn first_project(env: &Env, sid: &str) -> Option<String> {
 /// A session continued on another account: its latest transcript goes along (over an older copy from an earlier
 /// move), so `--resume` finds it there. The copy in the old account stays as it was. Accounts that share one
 /// transcript folder (a symlinked `projects`) have nothing to carry: copying a file onto itself would empty it.
-fn carry(env: &Env, sid: &str) -> Result<(), String> {
+pub fn carry(env: &Env, sid: &str) -> Result<(), String> {
     let to = transcripts(env);
     let from = transcripts_of(env, sid);
     if to.is_empty() || from == to || !Path::new(&format!("{from}/{sid}.jsonl")).is_file() { return Ok(()); }

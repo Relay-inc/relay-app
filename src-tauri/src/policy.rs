@@ -122,7 +122,7 @@ pub fn nested(a: &str, b: &str) -> bool {
 /// still runs on (as env_of has it), its transcripts are still there.
 fn config_dirs(st: &App, eb: &EnvBuf) -> Vec<String> {
     let mut c = agent_claude::config_dirs(&eb.env());
-    c.extend(st.sids.lock().unwrap().values().filter(|x| x.provider == "claude" && !x.account.is_empty()).map(|x| x.account.clone()));
+    c.extend(st.sids.lock().unwrap().values().filter(|x| x.provider == "claude" && !crate::session::here(&x.account).is_empty()).map(|x| x.account.clone()));
     c.sort();
     c.dedup();
     c
