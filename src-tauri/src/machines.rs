@@ -34,11 +34,15 @@ pub struct Machines {
     file: PathBuf,
     pub binds: Mutex<HashMap<String, Bind>>,
     pub seen: Mutex<HashMap<String, Seen>>,
-    /// Per machine its claude.ai logins as last read (session/account.rs read_there) and when: [{dir, email, limits}].
-    logins: Mutex<HashMap<String, (Instant, Vec<Value>)>>,
+    /// Per machine its claude.ai logins as last read (session/account.rs read_there), when, and whether that read
+    /// answered: [{dir, email, limits}].
+    logins: Mutex<HashMap<String, (Instant, Vec<Value>, bool)>>,
 }
 /// How old a machine's logins may get before the next read: as this Mac's own limits (the webview's poll).
 const LOGINS_EVERY: Duration = Duration::from_secs(300);
+/// After a read that failed (the server restarting into an update, or one from before accounts): soon again, so a
+/// limit hit just after an update still finds the machine's other logins.
+const LOGINS_RETRY: Duration = Duration::from_secs(30);
 
 /// A machine's addresses in the order they are tried: `hosts`, or for settings written before there were several only
 /// `host`. Empty when it has none.
@@ -168,13 +172,14 @@ impl Machines {
         Ok(i)
     }
     /// The machine's claude.ai logins as last read, its own first; none when never read or from before accounts.
-    pub fn accounts_of(&self, id: &str) -> Vec<Value> { self.logins.lock().unwrap().get(id).map(|(_, v)| v.clone()).unwrap_or_default() }
-    pub fn set_accounts(&self, id: &str, v: Vec<Value>) { self.logins.lock().unwrap().insert(id.into(), (Instant::now(), v)); }
+    pub fn accounts_of(&self, id: &str) -> Vec<Value> { self.logins.lock().unwrap().get(id).map(|(_, v, _)| v.clone()).unwrap_or_default() }
+    /// The logins a read gave; a failed read (`ok` false) keeps none and is due again after LOGINS_RETRY.
+    pub fn set_accounts(&self, id: &str, v: Vec<Value>, ok: bool) { self.logins.lock().unwrap().insert(id.into(), (Instant::now(), v, ok)); }
     /// The machines that run conversations, answer, and whose logins are due a read.
     pub fn logins_due(&self, settings: &Value) -> Vec<String> {
         let (seen, logins) = (self.seen.lock().unwrap(), self.logins.lock().unwrap());
         runners(settings).filter_map(|m| m["id"].as_str()).filter(|id| seen.get(*id).is_some_and(|s| s.info.is_some() && s.error.is_none()))
-            .filter(|id| logins.get(*id).is_none_or(|(t, _)| t.elapsed() > LOGINS_EVERY)).map(String::from).collect()
+            .filter(|id| logins.get(*id).is_none_or(|(t, _, ok)| t.elapsed() > if *ok { LOGINS_EVERY } else { LOGINS_RETRY })).map(String::from).collect()
     }
     /// Every machine's open cards, as the poller last saw them.
     pub fn pending(&self) -> Vec<Value> { self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect() }

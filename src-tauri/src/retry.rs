@@ -112,6 +112,8 @@ pub fn turn_end(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
     if super::account_of(&st, p, key, model) != account { return; }
     let (app, key, account, model) = (app.clone(), key.to_string(), account.to_string(), model.to_string());
     std::thread::spawn(move || {
+        // on a work machine: its logins read now, so a login there with room moves the turn at the next tick
+        if let Some((id, _)) = crate::session::machine_of(&account) { crate::session::read_there(&app.state::<App>(), p, id).ok(); }
         let reset = hint.or_else(|| if p.caps().limits { reset_of(&read(&app, p, &account), &model) } else { None });
         let r = Retry { key, provider: p.id().into(), account, model, at: reset.map_or(now() + RECHECK, |x| x.max(now()) + MARGIN), known: reset.is_some(), fresh };
         let mut q = QUEUE.lock().unwrap();
@@ -129,6 +131,16 @@ fn tick(app: &AppHandle) {
         let mut q = QUEUE.lock().unwrap();
         if !q.is_empty() { q.clear(); changed(app, &q); }
         return;
+    }
+    // a refused turn waiting for its reset goes on now on another account with room once auto-switch has one (its
+    // limits read again, a machine's logins read after its update), not only at the reset
+    let waiting: Vec<Retry> = QUEUE.lock().unwrap().clone();
+    for r in waiting {
+        let p = agents::get_or_first(Some(&r.provider));
+        if !switched(app, &r.key, p, &r.account, &r.model, r.fresh) { continue; }
+        let mut q = QUEUE.lock().unwrap();
+        q.retain(|x| x.key != r.key);
+        changed(app, &q);
     }
     let due: Vec<Retry> = QUEUE.lock().unwrap().iter().filter(|r| r.at <= now()).cloned().collect();
     for r in due {

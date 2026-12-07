@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A conversation on a machine moves to another login sooner**: a turn refused for its limit and waiting for the reset now goes on as soon as another account has room, also once a machine's logins are known after its update; a machine's logins are read again 30 seconds after a failed read instead of 5 minutes, and right after a limit hit there.
+
 ## [0.0.84] - 2026-12-07
 
 ### Added

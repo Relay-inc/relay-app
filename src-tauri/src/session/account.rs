@@ -87,7 +87,7 @@ fn same_login(logins: &[serde_json::Value], email: Option<&str>) -> Option<Strin
 pub(crate) fn read_there(st: &App, p: &dyn AgentProvider, id: &str) -> Result<Vec<serde_json::Value>, String> {
     let m = crate::machines::Machines::find(&st.settings.lock().unwrap(), id).ok_or("no such machine")?;
     let logins = st.machines.client(&m).claude_accounts();
-    st.machines.set_accounts(id, logins.as_ref().map(Vec::clone).unwrap_or_default());
+    st.machines.set_accounts(id, logins.as_ref().map(Vec::clone).unwrap_or_default(), logins.is_ok());
     let logins = logins?;
     let now = agent_core::usage::now_ms();
     for a in &logins {
