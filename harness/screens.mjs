@@ -804,7 +804,7 @@ const VIEWS = {
     // a subagent Claude still runs as a background task: its stop icon on hover
     await page.getByRole("button", { name: /Check the other sync jobs/ }).hover();
   },
-  // a turn with no output for 3 minutes: the working line turns amber and says how long it has been quiet (#PR)
+  // a turn with no output for 3 minutes: the working line turns amber and says how long it has been quiet (#672)
   "conversation-quiet": async () => {
     await open(page, server.url, { sel: keys.long });
     await waitText(markers.longEnd);
@@ -814,7 +814,7 @@ const VIEWS = {
     await page.waitForTimeout(1500);
     await scrollMain("bottom");
   },
-  // the machine the turn runs on stopped answering: the working line says so instead of "is working" (#PR)
+  // the machine the turn runs on stopped answering: the working line says so instead of "is working" (#672)
   "conversation-machine-offline": async () => {
     await open(page, server.url, { sel: keys.long });
     await waitText(markers.longEnd);
@@ -839,7 +839,7 @@ const VIEWS = {
     await waitText("The pipeline dashboard is up");
     await settle(page);
   },
-  // the files Claude sent with SendUserFile: a picture as a thumbnail, other files as chips, the caption (#PR)
+  // the files Claude sent with SendUserFile: a picture as a thumbnail, other files as chips, the caption (#672)
   "conversation-sent-files": async () => {
     await open(page, server.url, { sel: keys.sentFiles });
     await waitText("Sent: the chart and the spreadsheet");
@@ -1279,7 +1279,7 @@ const VIEWS = {
     await settle(page, 300);
   },
   // a message sent while Claude works waits under the conversation until Claude reads it (PR: waiting messages)
-  // Remote Control: the sidebar menu's Continue on phone turns it on, the phone icon in the title bar shows it (#PR)
+  // Remote Control: the sidebar menu's Continue on phone turns it on, the phone icon in the title bar shows it (#672)
   "conversation-remote": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
@@ -4251,7 +4251,7 @@ const VIEWS = {
       .waitFor();
     await settle(page);
   },
-  // Settings › General › Reminders' agent access: add, done and push default to Runs (#PR)
+  // Settings › General › Reminders' agent access: add, done and push default to Runs (#672)
   "settings-reminders-access": async () => {
     await accessTable(1000);
     await click("Reminders");

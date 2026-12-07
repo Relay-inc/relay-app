@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- **A running turn says when it has gone quiet**: after 90 seconds without output (and no tool still running) the working line turns amber and says how long, so a stalled conversation no longer looks the same as a busy one. A conversation on a machine that stops answering says so on the same line instead of "is working"
+- **A running turn says when it has gone quiet**: after 90 seconds without output (and no tool still running) the working line turns amber and says how long, so a stalled conversation no longer looks the same as a busy one. A conversation on a machine that stops answering says so on the same line instead of "is working" (#672)
 
 ### Fixed
 
