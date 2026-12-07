@@ -141,6 +141,26 @@ use is not touched. The app pairs through Settings › Machines and starts a con
 the pages themselves, then answers a permission card, reads the history, survives a dropped connection, quits mid-turn
 and takes the conversation back after a restart. The report is in `/tmp/relay-selftest/report.txt`.
 
+## Several Claude logins
+
+A machine can hold more than one claude.ai login, as Relay on the Mac can. A conversation there then runs on the one
+Settings › Agents › Claude makes active (matched by the login's email address; the machine's own login when it has
+no login with that address), and with **Switch accounts automatically** on it moves to the next login with room
+when its limits run out, as on the Mac. "Most room" picks among the machine's logins too.
+
+The server finds the logins itself (`src/accounts.rs`): its own folder (`CLAUDE_CONFIG_DIR` or `~/.claude`), the
+folders listed in `RELAY_CLAUDE_ACCOUNTS` (separated as `PATH` is), folders in the home folder whose name starts
+with `.claude` or `claude`, and every folder in `<own folder>/accounts/`. A folder without a login is skipped. To add
+one:
+
+- Docker: `docker exec -it -e CLAUDE_CONFIG_DIR=/home/relay/.claude/accounts/work relay-server claude`, then
+  `/login`. It lives on the `claude` volume, so it survives a new container.
+- Elsewhere: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`.
+
+Relay reads each login's limits there every 5 minutes. Every login's transcript folder for the mirrored vault links
+to the same sealed `sessions` (see The mirror below), so a conversation that moves to another login keeps its
+history. A conversation outside the vault has its transcript copied to the new login when it resumes.
+
 ## The mirror
 
 Every paired machine gets the mirror: Relay keeps four folders in sync on it, so a conversation there knows what

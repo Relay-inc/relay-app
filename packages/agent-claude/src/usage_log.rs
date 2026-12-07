@@ -162,6 +162,18 @@ pub fn credentials(home: &str, account: &str) -> Option<Value> {
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
 }
 
+/// The address of the claude.ai login in config folder `dir`, from the CLI's `.claude.json`: inside the folder when
+/// CLAUDE_CONFIG_DIR named it, next to it (`~/.claude.json`) for the CLI's own `~/.claude`. How two machines tell
+/// they hold the same account, whatever folder each keeps it in.
+pub fn login_email(home: &str, dir: &str) -> Option<String> {
+    let own = std::path::Path::new(dir) == std::path::Path::new(home).join(".claude");
+    let files = [Some(format!("{dir}/.claude.json")), own.then(|| format!("{home}/.claude.json"))];
+    files.into_iter().flatten().find_map(|f| {
+        let v: Value = serde_json::from_str(&fs::read_to_string(f).ok()?).ok()?;
+        v["oauthAccount"]["emailAddress"].as_str().filter(|e| !e.is_empty()).map(|e| e.to_lowercase())
+    })
+}
+
 /// The 5-hour and weekly limits of the claude.ai plan, or why they are unavailable.
 pub fn fetch_limits(home: &str, account: &str) -> Limits {
     let fail = |r: &str| Limits::Off(r.into());

@@ -985,7 +985,7 @@ fn migrate_chats(app: &AppHandle, from_vault: &str, to: &str, team: bool, chats:
         out.push(json!({"key": key, "title": title, "moves": why.is_empty(), "why": why}));
         if !why.is_empty() { continue; }
         let mut eb = in_vault(env_of(app, &state, p), ran_in);
-        eb.opts["account"] = json!(sess.account);
+        eb.opts["account"] = json!(session::here(&sess.account));
         let from = PathBuf::from(agent_claude::transcripts_of(&eb.env(), &sess.sid));
         let to_dir = from.with_file_name(agent_claude::slug(to));
         carries.push((key.to_string(), migrate::Carry { from, to: to_dir, sid: sess.sid }));
@@ -1863,7 +1863,8 @@ impl EnvBuf {
 }
 fn env_of(app: &AppHandle, st: &App, p: &dyn AgentProvider) -> EnvBuf {
     // the accounts conversations were recorded on, also one removed from the list since: its transcripts are still there
-    let recorded: Vec<String> = st.sids.lock().unwrap().values().filter(|x| x.provider == p.id() && !x.account.is_empty()).map(|x| x.account.clone()).collect();
+    // (not one of a work machine: its folder is there, session/account.rs)
+    let recorded: Vec<String> = st.sids.lock().unwrap().values().filter(|x| x.provider == p.id() && !session::here(&x.account).is_empty()).map(|x| x.account.clone()).collect();
     // "most room" is not a folder: the account a new conversation gets now (read before the settings lock)
     let roomy = account_of(st, p, "", "");
     let s = st.settings.lock().unwrap();
@@ -2229,7 +2230,7 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
     let find = |id: &str| machines::Machines::find(&settings, id).ok_or_else(|| trc("err.no_machine"));
     let up = |m: &Value| state.machines.info(m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))));
     // this Mac's transcript folder for the session, on the account it was recorded on
-    let here = || { let mut eb = in_vault(env_of(app, &state, p), sess.vault.clone()); eb.opts["account"] = json!(sess.account); eb };
+    let here = || { let mut eb = in_vault(env_of(app, &state, p), sess.vault.clone()); eb.opts["account"] = json!(session::here(&sess.account)); eb };
     let mac = [vault.clone(), p.memory_dir(&env_of(app, &state, p).env()).ok_or_else(|| trc("err.move_only_claude"))?];
     // work in a repo there stays there: asked about (or pushed) while the agent still runs, so nothing changed yet
     if let (Some(b), true, Some(a)) = (&from, to.is_empty(), about) {
@@ -2269,7 +2270,7 @@ fn chat_providers(state: State<App>) -> HashMap<String, String> { state.sids.loc
 /// opens the browser and ends once signed in. A conversation on a work machine runs on that machine's login.
 #[tauri::command]
 async fn agent_login(app: AppHandle, state: State<'_, App>, key: String) -> Result<(), String> {
-    if state.procs.lock().unwrap().get(&key).is_some_and(|x| x.remote) { return Err(trc("err.login_remote")); }
+    if state.procs.lock().unwrap().get(&key).is_some_and(|x| x.remote) || state.machines.bind_of(&key).is_some() { return Err(trc("err.login_remote")); }
     let p = provider_of(&state, &key, None);
     let mut eb = env_of(&app, &state, p);
     eb.opts["account"] = json!(account_of(&state, p, &key, ""));
@@ -3822,6 +3823,16 @@ pub fn run() {
                     }
                     std::thread::sleep(std::time::Duration::from_secs(1));
                 }
+            });
+            // the work machines' claude.ai logins, each every 5 minutes, on a thread of their own (a read waits for
+            // Anthropic there): the accounts a conversation there picks from (session/account.rs account_there)
+            let h = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                let st = h.state::<App>();
+                let s = st.settings.lock().unwrap().clone();
+                let Ok(p) = agents::get("claude") else { continue };
+                for id in st.machines.logins_due(&s) { session::read_there(&st, p, &id).ok(); }
             });
             // the mirrors: a round every 5 s, or every so many minutes when the machine is set so (mirror::every), for
             // each machine that has one (not one for shared vaults only: nothing of

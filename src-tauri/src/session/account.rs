@@ -24,11 +24,19 @@ fn room(st: &App, p: &dyn AgentProvider, account: &str, model: &str) -> Option<f
 /// with the most left of its limits for `model` against the time to their reset, so a conversation keeps the account
 /// it started on); with auto-switch on
 /// and that one used up for `model`, the next signed-in one that is not. Reads what the limits last said, never asks
-/// (no network in a send).
+/// (no network in a send). A conversation on a work machine picks from that machine's logins ([`account_there`]).
 /// ponytail: the limits are at most 5 minutes old (the webview's poll); a refused turn marks an account at once
 pub(crate) fn account_of(st: &App, p: &dyn AgentProvider, key: &str, model: &str) -> String {
     if !p.caps().accounts { return String::new(); }
-    let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone());
+    match st.machines.bind_of(key).filter(|_| !key.is_empty()) {
+        Some(b) => account_there(st, p, key, model, &b.machine),
+        None => account_here(st, p, key, model),
+    }
+}
+/// [`account_of`] for a conversation on this Mac.
+pub(crate) fn account_here(st: &App, p: &dyn AgentProvider, key: &str, model: &str) -> String {
+    if !p.caps().accounts { return String::new(); }
+    let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone()).filter(|a| machine_of(a).is_none());
     let (list, active, auto) = {
         let s = st.settings.lock().unwrap();
         let c = &s["agents"]["providers"][p.id()];
@@ -38,6 +46,59 @@ pub(crate) fn account_of(st: &App, p: &dyn AgentProvider, key: &str, model: &str
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
 }
 
+/// A conversation's account on work machine `id`: `@<id>:<folder there>` ("" its own login). Its own key in `limits`
+/// and `spent`, apart from this Mac's accounts and another machine's.
+pub(crate) fn on_machine(id: &str, dir: &str) -> String { format!("@{id}:{dir}") }
+/// The machine and its folder of an account [`on_machine`] made; None for one of this Mac.
+pub(crate) fn machine_of(account: &str) -> Option<(&str, &str)> { account.strip_prefix('@')?.split_once(':') }
+/// The account as this Mac's config folder: "" (the CLI's own) for one on a work machine.
+pub(crate) fn here(account: &str) -> &str { if machine_of(account).is_some() { "" } else { account } }
+
+/// [`account_of`] for a conversation on work machine `id`, from that machine's logins as last read ([`read_there`]):
+/// the same rules, Settings › Agents' active account matched to the machine's login of the same address (its own login
+/// when it has none), auto-switch and "most room" over the machine's logins. A machine not read yet, or from before
+/// accounts, has its own login only.
+pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &str, id: &str) -> String {
+    let mine = on_machine(id, "");
+    let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone()).filter(|a| a.starts_with(&mine));
+    let logins = st.machines.accounts_of(id);
+    let list: Vec<String> = std::iter::once(mine.clone())
+        .chain(logins.iter().filter_map(|a| a["dir"].as_str()).filter(|d| !d.is_empty()).map(|d| on_machine(id, d))).collect();
+    let (active, auto) = {
+        let s = st.settings.lock().unwrap();
+        let c = &s["agents"]["providers"][p.id()];
+        (c["active"].as_str().unwrap_or("").to_string(), c["auto"] == true)
+    };
+    let cur = own.unwrap_or_else(|| {
+        if active == agents::MOST_ROOM { return agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)); }
+        let dir = if active.is_empty() { format!("{}/.claude", crate::home()) } else { active };
+        let email = agent_claude::usage_log::login_email(&crate::home(), &dir);
+        same_login(&logins, email.as_deref()).map_or(mine, |d| on_machine(id, &d))
+    });
+    agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
+}
+/// The folder of the machine's login with address `email`.
+fn same_login(logins: &[serde_json::Value], email: Option<&str>) -> Option<String> {
+    let email = email?;
+    logins.iter().find(|a| a["email"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(email))).and_then(|a| a["dir"].as_str()).map(String::from)
+}
+/// Machine `id`'s logins read now (a network call, relay-server accounts.rs), kept for [`account_there`] and their
+/// limits put where auto-switch reads them. Err: it does not answer, or runs a relay-server from before accounts.
+pub(crate) fn read_there(st: &App, p: &dyn AgentProvider, id: &str) -> Result<Vec<serde_json::Value>, String> {
+    let m = crate::machines::Machines::find(&st.settings.lock().unwrap(), id).ok_or("no such machine")?;
+    let logins = st.machines.client(&m).claude_accounts();
+    st.machines.set_accounts(id, logins.as_ref().map(Vec::clone).unwrap_or_default());
+    let logins = logins?;
+    let now = agent_core::usage::now_ms();
+    for a in &logins {
+        let k = limit_key(p, &on_machine(id, a["dir"].as_str().unwrap_or("")));
+        st.limits.lock().unwrap().insert(k.clone(), (now, a["limits"].clone()));
+        // limits that read again: a refused turn no longer counts, unless a window is still full (as usage_limits)
+        if a["limits"]["ok"] == true { st.spent.lock().unwrap().remove(&k); }
+    }
+    Ok(logins)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -45,5 +106,22 @@ mod tests {
         let p = crate::agents::get("claude").unwrap();
         assert_eq!(super::limit_key(p, "/a"), "claude:/a");
         assert_ne!(super::limit_key(p, "/a"), super::limit_key(p, "/b"));
+    }
+    #[test]
+    fn an_account_on_a_machine_is_its_own() {
+        use super::{here, machine_of, on_machine, same_login};
+        let p = crate::agents::get("claude").unwrap();
+        assert_eq!(machine_of(&on_machine("abc", "/home/relay/.claude/accounts/work")), Some(("abc", "/home/relay/.claude/accounts/work")));
+        assert_eq!(machine_of(&on_machine("abc", "")), Some(("abc", "")));
+        assert_eq!(machine_of("/Users/me/.claude-work"), None);
+        assert_eq!(machine_of(""), None);
+        // the machine's own login is not this Mac's, nor another machine's
+        assert_ne!(super::limit_key(p, &on_machine("abc", "")), super::limit_key(p, ""));
+        assert_ne!(on_machine("abc", ""), on_machine("def", ""));
+        assert_eq!((here(&on_machine("abc", "/x")), here("/Users/me/.claude-work")), ("", "/Users/me/.claude-work"));
+        let logins = vec![serde_json::json!({"dir": "", "email": "me@a.be"}), serde_json::json!({"dir": "/w", "email": "work@b.be"})];
+        assert_eq!(same_login(&logins, Some("Work@B.be")).as_deref(), Some("/w"));
+        assert_eq!(same_login(&logins, Some("x@c.be")), None);
+        assert_eq!(same_login(&logins, None), None);
     }
 }

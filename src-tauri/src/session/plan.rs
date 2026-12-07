@@ -18,10 +18,10 @@ pub(crate) fn switch_plan(cur: &(String, String), want: &(String, String), live_
 
 /// The step for a message to a conversation whose process runs: account is a start flag, so is effort (a switch
 /// restarts the process on the same session). A provider with `caps.live_model` takes a new model over its pipe, so a
-/// model switch never kills a turn; an effort switch waits until the turn is over. A work machine's conversation runs on that
-/// machine's login, so this Mac's account never restarts it.
+/// model switch never kills a turn; an effort switch waits until the turn is over. A work machine's conversation runs on one
+/// of that machine's logins: another of them restarts it there, this Mac's account never does.
 pub(crate) fn step(cur: &Running, provider: &str, live_model: bool, account: &str, opts: &(String, String)) -> Step {
-    let moved = cur.provider != provider || (cur.account != account && !cur.remote);
+    let moved = cur.provider != provider || (cur.account != account && (!cur.remote || super::account::machine_of(account).is_some()));
     let plan = switch_plan(cur.opts, opts, live_model, cur.busy);
     if moved || plan.restart { Step::Restart } else if plan.model { Step::SetModel } else { Step::Keep }
 }
@@ -62,12 +62,15 @@ mod tests {
     }
 
     #[test]
-    fn another_provider_or_account_restarts_but_not_on_a_work_machine() {
+    fn another_provider_or_account_restarts_also_on_a_work_machine() {
         let cur = o("opus", "");
         assert_eq!(step(&run("claude", "", false, &cur, false), "codex", false, "", &cur), Step::Restart);
         assert_eq!(step(&run("claude", "/a", false, &cur, true), "claude", true, "/b", &cur), Step::Restart);
-        // a work machine runs on its own login: this Mac's account never restarts it
+        // a work machine runs on its own logins: this Mac's account never restarts it, another login there does
         assert_eq!(step(&run("claude", "", true, &cur, false), "claude", true, "/b", &cur), Step::Keep);
+        assert_eq!(step(&run("claude", "@m:", true, &cur, false), "claude", true, "/b", &cur), Step::Keep);
+        assert_eq!(step(&run("claude", "@m:", true, &cur, false), "claude", true, "@m:/w", &cur), Step::Restart);
+        assert_eq!(step(&run("claude", "@m:/w", true, &cur, false), "claude", true, "@m:/w", &cur), Step::Keep);
         // other providers restart for any change of model
         assert_eq!(step(&run("codex", "", false, &o("a", ""), true), "codex", false, "", &o("b", "")), Step::Restart);
     }

@@ -188,6 +188,12 @@ impl Client {
         let req = json!({"op": "update", "version": version, "sha256": crate::sync::sha256_hex(data), "signature": signature, "len": data.len()});
         self.call_bin(req, Some(data.to_vec()), None, Duration::from_secs(60)).map(|_| ())
     }
+    /// The claude.ai logins there (relay-server accounts.rs), its own first (dir ""): [{dir, email, limits}]. Each
+    /// login's limits are read there (one request to Anthropic each, side by side), so it waits up to 20 s longer. Err
+    /// from a server from before accounts.
+    pub fn claude_accounts(&self) -> Result<Vec<Value>, String> {
+        field(self.call_bin(json!({"op": "claude_accounts"}), None, None, Duration::from_secs(20))?.0, "accounts")
+    }
     // ---------- GitHub there (github.rs on the server): its token is sealed like the mirror, so it works once unlocked
     pub fn github(&self) -> Result<Github, String> { field(self.call(json!({"op": "github_status"}))?, "github") }
     /// Start a device flow there: the code for the user to type on GitHub. The server waits for GitHub itself.

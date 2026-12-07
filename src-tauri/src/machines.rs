@@ -34,7 +34,11 @@ pub struct Machines {
     file: PathBuf,
     pub binds: Mutex<HashMap<String, Bind>>,
     pub seen: Mutex<HashMap<String, Seen>>,
+    /// Per machine its claude.ai logins as last read (session/account.rs read_there) and when: [{dir, email, limits}].
+    logins: Mutex<HashMap<String, (Instant, Vec<Value>)>>,
 }
+/// How old a machine's logins may get before the next read: as this Mac's own limits (the webview's poll).
+const LOGINS_EVERY: Duration = Duration::from_secs(300);
 
 /// A machine's addresses in the order they are tried: `hosts`, or for settings written before there were several only
 /// `host`. Empty when it has none.
@@ -109,7 +113,7 @@ impl Machines {
         let id = Identity::load_or_create(data, "remote-identity")?;
         let file = data.join("remote.json");
         let binds = crate::util::read_json(&file);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default() })
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default() })
     }
     fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
 
@@ -163,6 +167,15 @@ impl Machines {
         self.seen.lock().unwrap().entry(id).or_default().info = Some(i.clone());
         Ok(i)
     }
+    /// The machine's claude.ai logins as last read, its own first; none when never read or from before accounts.
+    pub fn accounts_of(&self, id: &str) -> Vec<Value> { self.logins.lock().unwrap().get(id).map(|(_, v)| v.clone()).unwrap_or_default() }
+    pub fn set_accounts(&self, id: &str, v: Vec<Value>) { self.logins.lock().unwrap().insert(id.into(), (Instant::now(), v)); }
+    /// The machines that run conversations, answer, and whose logins are due a read.
+    pub fn logins_due(&self, settings: &Value) -> Vec<String> {
+        let (seen, logins) = (self.seen.lock().unwrap(), self.logins.lock().unwrap());
+        runners(settings).filter_map(|m| m["id"].as_str()).filter(|id| seen.get(*id).is_some_and(|s| s.info.is_some() && s.error.is_none()))
+            .filter(|id| logins.get(*id).is_none_or(|(t, _)| t.elapsed() > LOGINS_EVERY)).map(String::from).collect()
+    }
     /// Every machine's open cards, as the poller last saw them.
     pub fn pending(&self) -> Vec<Value> { self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect() }
     /// The machine that holds a card.
@@ -173,6 +186,7 @@ impl Machines {
     pub fn keys_on(&self, id: &str) -> Vec<String> { self.binds.lock().unwrap().iter().filter(|(_, b)| b.machine == id).map(|(k, _)| k.clone()).collect() }
     pub fn forget(&self, id: &str) {
         self.seen.lock().unwrap().remove(id);
+        self.logins.lock().unwrap().remove(id);
         let mut b = self.binds.lock().unwrap();
         b.retain(|_, x| x.machine != id);
         self.save(&b);

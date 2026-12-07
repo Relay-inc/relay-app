@@ -64,8 +64,7 @@ pub const RESUME: &str = agent_core::prompt::text(include_str!("../../prompts/co
 /// marks its account spent, and auto-switch only moves to one that is not.
 pub fn switched(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, account: &str, model: &str, fresh: bool) -> bool {
     let st = app.state::<App>();
-    // a work machine's limits are its own login's, not this Mac's
-    if st.procs.lock().unwrap().get(key).is_some_and(|x| x.remote) { return false; }
+    // also on a work machine: account_of picks from that machine's logins
     if super::account_of(&st, p, key, model) == account { return false; }
     if super::orch::is_orch(key) { super::orch::resume(app, key, model); }
     else { app.emit("retry", json!({"type": "fire", "key": key, "fresh": fresh, "switched": true})).ok(); }
@@ -76,9 +75,14 @@ pub fn switched(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
 fn reset_of(limits: &Value, model: &str) -> Option<i64> {
     agents::full(limits, model).filter_map(|w| chrono::DateTime::parse_from_rfc3339(w["resets"].as_str()?).ok()).map(|d| d.timestamp_millis()).max()
 }
-/// The account's limits read now (a network call), also into the cache the usage view and auto-switch read.
+/// The account's limits read now (a network call), also into the cache the usage view and auto-switch read. One on a
+/// work machine is read there, with that machine's other logins.
 fn read(app: &AppHandle, p: &'static dyn AgentProvider, account: &str) -> Value {
     let st = app.state::<App>();
+    if let Some((id, dir)) = crate::session::machine_of(account) {
+        let logins = crate::session::read_there(&st, p, id).unwrap_or_default();
+        return logins.into_iter().find(|a| a["dir"] == dir).map_or_else(|| json!({"ok": false, "reason": "unavailable"}), |a| a["limits"].clone());
+    }
     let mut eb = super::env_of(app, &st, p);
     if p.caps().accounts { eb.opts["account"] = json!(account); }
     let v = p.limits(&eb.env()).json();
@@ -104,8 +108,6 @@ pub fn turn_end(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
     }
     let st = app.state::<App>();
     if st.settings.lock().unwrap()["autoRetry"] != true || super::orch::is_orch(key) { return; }
-    // a work machine's limits are its own login's, not this Mac's
-    if st.procs.lock().unwrap().get(key).is_some_and(|x| x.remote) { return; }
     // with auto-switch on and another account free, `switched` moved it there: nothing to wait for
     if super::account_of(&st, p, key, model) != account { return; }
     let (app, key, account, model) = (app.clone(), key.to_string(), account.to_string(), model.to_string());
