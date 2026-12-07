@@ -9,7 +9,8 @@ export const TASK_LINGER = 8000;
 export function applyTasks(known: BgTask[] = [], listed: BackgroundTask[], now: number): BgTask[] {
   const old = new Map(known.map(task => [task.id, task]));
   const live = listed.map((t): BgTask => {
-    const k = old.get(t.id);
+    // a subagent resumed with SendMessage is listed again under its id with a new run: that one runs, from now
+    const k = t.run && old.get(t.id)?.run && old.get(t.id)?.run !== t.run ? undefined : old.get(t.id);
     // one that already ended keeps its result while the set still lists it
     if (k && k.status !== "running") return k;
     return {
@@ -18,6 +19,7 @@ export function applyTasks(known: BgTask[] = [], listed: BackgroundTask[], now: 
       kind: t.kind,
       agent: t.agent ?? undefined,
       description: t.description,
+      ...(t.run ? { run: t.run } : {}),
       since: k?.since ?? now,
       status: "running",
     };

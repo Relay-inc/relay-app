@@ -76,6 +76,7 @@ export type BgTask = {
   kind: string;
   agent?: string;
   description: string;
+  run?: string; // Claude Code's run of it: a subagent resumed with SendMessage runs again under the same id
   since: number;
   status: "running" | "completed" | "failed" | "killed";
   end?: number;
