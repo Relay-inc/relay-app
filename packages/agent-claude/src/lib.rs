@@ -121,6 +121,20 @@ fn session_dir(env: &Env, sid: &str) -> String {
         .max().map(|(_, d)| d).unwrap_or_else(|| config_dir(env.home, account(env)))
 }
 pub fn transcripts_of(env: &Env, sid: &str) -> String { transcripts_in(&session_dir(env, sid), env.vault) }
+/// The project the session's first user message names (the line [`agent_core::envelope::wrap`] put in front of it).
+pub fn first_project(env: &Env, sid: &str) -> Option<String> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(format!("{}/{sid}.jsonl", transcripts_of(env, sid))).ok()?;
+    // shortcut: only the first 200 lines are looked at, the project line is in the first user message; upgrade if one moves later
+    for line in std::io::BufReader::new(file).lines().take(200).map_while(Result::ok) {
+        let Ok(e) = serde_json::from_str::<Value>(&line) else { continue };
+        if e["type"] != "user" { continue; }
+        let c = &e["message"]["content"];
+        let text = c.as_str().or_else(|| c.as_array()?.iter().find_map(|b| b["text"].as_str()))?;
+        return agent_core::envelope::project(text).map(String::from);
+    }
+    None
+}
 /// A session continued on another account: its latest transcript goes along (over an older copy from an earlier
 /// move), so `--resume` finds it there. The copy in the old account stays as it was. Accounts that share one
 /// transcript folder (a symlinked `projects`) have nothing to carry: copying a file onto itself would empty it.
