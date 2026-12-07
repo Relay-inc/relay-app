@@ -14,13 +14,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.84] - 2026-12-07
+
 ### Added
 
 - **A running turn says when it has gone quiet**: after 90 seconds without output (and no tool still running) the working line turns amber and says how long, so a stalled conversation no longer looks the same as a busy one. A conversation on a machine that stops answering says so on the same line instead of "is working" (#672)
 
 ### Fixed
 
-- **Conversations on a machine switch Claude accounts too**: a machine with several claude.ai logins now runs a conversation on the active account (matched by email), with "Most room" and Switch accounts automatically working as on the Mac, also on a limit hit mid-conversation. Each login's transcripts stay sealed with the mirror. Add a login there with `CLAUDE_CONFIG_DIR=<folder> claude` (relay-server README, Several Claude logins).
+- **Conversations on a machine switch Claude accounts too**: a machine with several claude.ai logins now runs a conversation on the active account (matched by email), with "Most room" and Switch accounts automatically working as on the Mac, also on a limit hit mid-conversation. Each login's transcripts stay sealed with the mirror. Add a login there with `CLAUDE_CONFIG_DIR=<folder> claude` (relay-server README, Several Claude logins). (#673)
 - **Files Claude sends show in the conversation again**: when Claude Code could not also upload a file to claude.ai ("not on a project thread"), the file stayed hidden in the folded tool steps. Relay now shows it from disk as a thumbnail or file chip.
 - **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder.  (#669)
 - **Queue a message from the phone during a running turn**: Send stays while you type and the message waits its turn, as Enter does on the desktop; Stop shows only when the field is empty. (#670)
