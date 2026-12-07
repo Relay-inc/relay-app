@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Phone: a message typed while a turn runs is sent and waits its turn, as Enter does on the desktop; the Stop button shows only when the field is empty
+
 ## [0.0.83] - 2026-12-06
 
 ### Added

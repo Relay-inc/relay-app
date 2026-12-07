@@ -6,7 +6,7 @@ import { liveTasks } from "../../domain/conversations/tasks";
 import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
-import { attach, sendOrStop, setTyped, typeInto, unattach } from "../../application/conversations/actions";
+import { attach, sendMsg, sendOrStop, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { closeConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { ConversationView } from "../features/conversations/ConversationView";
@@ -279,7 +279,8 @@ export function Conversation({ id }: { id: string }) {
             >
               <Icon name="mic" className={`glyph size-5 stroke-2 ${voice === "listening" ? "animate-pulse" : ""}`} />
             </button>
-            {busy ? (
+            {/* during a turn a typed message is sent and waits its turn, as Enter does on the desktop; Stop only on an empty field */}
+            {busy && !typed.trim() && !attached.length ? (
               <button
                 className="grid size-11 flex-none place-items-center rounded-full bg-label"
                 aria-label={t("phone.stop")}
@@ -294,7 +295,7 @@ export function Conversation({ id }: { id: string }) {
                 disabled={macAsleep || (!typed.trim() && !attached.length)}
                 onClick={() => {
                   void cancelVoice();
-                  sendOrStop();
+                  void sendMsg();
                 }}
               >
                 <Icon name="send" className="glyph size-5 stroke-2" />
