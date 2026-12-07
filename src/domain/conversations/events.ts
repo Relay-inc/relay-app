@@ -108,6 +108,8 @@ export function applyAgentEvent(
       state.turnAt[key] = state.messages[key]?.length ?? 0;
     }
   }
+  // read only while a turn runs, so an event outside one changes nothing
+  if (state.status[key] === "busy") state.heardAt[key] = env.now;
   switch (event.type) {
     case "picked":
       // a turn Relay wrote itself (orchestrator) is in the conversation already

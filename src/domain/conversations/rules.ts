@@ -154,6 +154,14 @@ export const formatDuration = (seconds: number) => {
   const total = Math.max(0, Math.round(seconds));
   return total < 60 ? `${total} s` : `${Math.floor(total / 60)} min ${total % 60} s`;
 };
+/** Seconds without output after which a running turn reads as quiet. */
+export const QUIET_AFTER = 90;
+/** How long a running turn has been silent, once that is QUIET_AFTER or more; 0 when nothing was heard yet. */
+export const quietFor = (now: number, heardAt: number | undefined) => {
+  if (!heardAt) return 0;
+  const seconds = (now - heardAt) / 1000;
+  return seconds >= QUIET_AFTER ? seconds : 0;
+};
 /** The last answer of a conversation, for a banner. */
 export const lastAi = (items: Item[] | undefined, t: Translate) =>
   [...(items || [])].reverse().find(item => item.kind === "ai")?.text || t("work.done");

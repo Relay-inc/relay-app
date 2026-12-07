@@ -42,6 +42,14 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   const outside = useConversationsStore(s => selected in s.outside);
   // the phrase of what Claude does now, from Claude Code's classifier
   const line = useConversationsStore(s => s.taskLine[selected]);
+  // when the agent last sent anything: a turn followed outside the app by its transcript's last line
+  const heard = useConversationsStore(s => (selected in s.outside ? s.outsideAt[selected]?.to : s.heardAt[selected]));
+  // the machine the conversation runs on, by name, while it does not answer: its turn's events wait until it does
+  const offline = useConversationsStore(s => {
+    const id = s.machines[selected]?.id;
+    const machine = id ? s.machineList.find(m => m.id === id) : undefined;
+    return machine && !machine.online ? machine.name : null;
+  });
   const pendingList = useConversationsStore(s => s.pendingList);
   const unread = useConversationsStore(s => s.waiting[selected]);
   const routeHits = useConversationsStore(s => (s.routeChoice?.key === selected ? s.routeChoice.hits : null));
@@ -64,6 +72,8 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   // ponytail: a transcript has no turn ends, so a turn Claude starts itself after a reload counts from the last message
   const last = busy ? [...(items || [])].reverse().find(item => item.kind === "me" || item.kind === "done") : undefined;
   const since = last?.kind === "me" ? last.at : undefined;
+  // a tool still running may be quiet for long (a build, a test run, a subagent)
+  const toolRunning = busy && [...(items || [])].reverse().find(item => item.kind === "tool")?.state === "run";
   return (
     <div className="flex flex-col gap-5">
       {/* the rest is append-only, so an index is stable; a tool line keeps its call id */}
@@ -94,7 +104,15 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
       {cards ? waiting.map(request => <PendingRequest key={request.id} request={request} />) : null}
       {/* every provider shares the same indicator; permission cards take its place while waiting */}
       {busy && !waiting.length ? (
-        <Working label={working} text={outside ? t("work.outside") : (line ?? working)} since={since} />
+        <Working
+          label={working}
+          text={
+            offline ? t("work.machineOffline", { machine: offline }) : outside ? t("work.outside") : (line ?? working)
+          }
+          since={since}
+          heard={toolRunning ? undefined : heard}
+          alert={!!offline}
+        />
       ) : null}
       {where.writing ? <Working text={t("term.writing")} /> : null}
       {/* sent, not read by the agent yet: it moves up into the conversation where the agent takes it up */}

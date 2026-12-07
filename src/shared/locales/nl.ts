@@ -1514,6 +1514,8 @@ export default {
   "pop.cancel": "Annuleren",
   "pop.save": "Bewaren",
   "work.working": "{agent} werkt",
+  "work.quiet": "geen uitvoer sinds {d}",
+  "work.machineOffline": "{machine} antwoordt niet, de beurt loopt daar verder",
   "work.thinking": "Claude denkt na",
   "work.thought": "Redenering",
   "due.overdue": "{n} d vervallen",

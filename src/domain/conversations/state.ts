@@ -55,6 +55,8 @@ export type ConversationsState = {
   outside: Record<string, number>;
   // when that turn's prompt came in and the last line after it, from the transcript timestamps, for "Klaar · duur"
   outsideAt: Record<string, { from: number; to: number }>;
+  // when the agent's process last sent anything (live only), so a silent turn can say how long it has been quiet
+  heardAt: Record<string, number>;
   termOffset: Record<string, number>;
   subs: Record<string, Sub[]>; // per conversation key, polled every 2 s
   // Claude Code's background tasks per conversation (live only), what a task printed (by task id), and the phrase of
@@ -103,6 +105,7 @@ export const initialConversations = (stored: {
   repoWork: {},
   outside: {},
   outsideAt: {},
+  heardAt: {},
   termOffset: {},
   subs: {},
   tasks: {},

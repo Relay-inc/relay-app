@@ -544,7 +544,12 @@ const VIEWS = {
         subject: "Re: Invoice export columns",
         text: "Hi, could the export also include the due date and the VAT number? Our accountant needs both before the 15th.",
         files: [
-          { name: "export-sample.pdf", mime: "application/pdf", size: 348160, path: "/cache/relay-share/1/0-export-sample.pdf" },
+          {
+            name: "export-sample.pdf",
+            mime: "application/pdf",
+            size: 348160,
+            path: "/cache/relay-share/1/0-export-sample.pdf",
+          },
           { name: "IMG_2041.jpg", mime: "image/jpeg", size: 1572864, path: "/cache/relay-share/1/1-IMG_2041.jpg" },
           { name: "backup.zip", mime: "application/zip", size: 30000000, path: "", error: "tooBig" },
         ],
@@ -559,7 +564,11 @@ const VIEWS = {
     await open(page, server.url, { path: "/mobile.html" });
     await waitText("Needs you");
     await page.evaluate(() =>
-      window.__phone.share({ text: "https://example.com/blog/relay-on-the-phone", subject: "Relay on the phone", files: [] }),
+      window.__phone.share({
+        text: "https://example.com/blog/relay-on-the-phone",
+        subject: "Relay on the phone",
+        files: [],
+      }),
     );
     await waitText("Shared to Relay");
     await click("Estimate the change");
@@ -794,6 +803,25 @@ const VIEWS = {
     await scrollMain("bottom");
     // a subagent Claude still runs as a background task: its stop icon on hover
     await page.getByRole("button", { name: /Check the other sync jobs/ }).hover();
+  },
+  // a turn with no output for 3 minutes: the working line turns amber and says how long it has been quiet (#PR)
+  "conversation-quiet": async () => {
+    await open(page, server.url, { sel: keys.long });
+    await waitText(markers.longEnd);
+    await page.evaluate(() => window.__harness.working());
+    await settle(page);
+    await page.clock.setFixedTime(await page.evaluate(() => Date.now() + 180_000));
+    await page.waitForTimeout(1500);
+    await scrollMain("bottom");
+  },
+  // the machine the turn runs on stopped answering: the working line says so instead of "is working" (#PR)
+  "conversation-machine-offline": async () => {
+    await open(page, server.url, { sel: keys.long });
+    await waitText(markers.longEnd);
+    await page.evaluate(() => window.__harness.machineDown());
+    await page.evaluate(() => window.__harness.working());
+    await page.waitForTimeout(11_000); // the machine polls: 3 s for the list, 10 s for which conversation runs where
+    await scrollMain("bottom");
   },
   // the same list folded away by its header line
   "conversation-tasks-folded": async () => {
