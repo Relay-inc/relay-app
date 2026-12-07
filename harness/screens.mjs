@@ -1323,6 +1323,23 @@ const VIEWS = {
     await waitText("Stop sharing");
     await settle(page, 300);
   },
+  // another agent's message folded into the conversation: its own "From agent" line, opened, not the user's bubble
+  "conversation-agent-message": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.evaluate(key => {
+      const h = window.__harness;
+      h.autoReply = false;
+      h.emitAgent(key, {
+        type: "agent_message",
+        from: "a3ee1e12134d7f00f",
+        text: "Review done: two findings in `sync.rs`, both fixed on the branch.\nTests green.",
+      });
+    }, keys.switchTo);
+    await page.getByRole("button", { name: /From agent a3ee1e12134d7f00f/ }).click();
+    await settle(page, 300);
+    await scrollMain("bottom");
+  },
   "conversation-unread": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
