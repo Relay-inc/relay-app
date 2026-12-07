@@ -86,15 +86,15 @@ fn artifact(content: &Value, result: &Value, call: impl FnOnce(&str) -> Option<V
     Some(Event::Artifact { id: id.into(), artifact })
 }
 
-/// The files a `SendUserFile` call delivered, from the result next to its tool result (`display: "render"` and the
-/// `attachments`, each an absolute `path`; one that failed to upload has an `upload_error` and is left out). Only for a
-/// message with one tool result, as [`artifact`].
+/// The files a `SendUserFile` call handed over, from the result next to its tool result (`attachments`, each an absolute
+/// `path`). An `upload_error` is kept: Relay shows the file from disk, and Claude Code still reports "not on a project
+/// thread" for files it could not upload to claude.ai. Only for a message with one tool result, as [`artifact`].
 fn sent_files(content: &Value, result: &Value) -> Option<Event> {
     let results: Vec<&Value> = content.as_array().into_iter().flatten().filter(|c| c["type"] == "tool_result").collect();
     let [r] = results[..] else { return None };
-    if r["is_error"] == true || result["display"] != "render" { return None; }
+    if r["is_error"] == true { return None; }
     let files: Vec<String> = result["attachments"].as_array()?.iter()
-        .filter(|a| a["upload_error"].is_null()).filter_map(|a| a["path"].as_str()).map(String::from).collect();
+        .filter(|a| a["pathValidated"] != false).filter_map(|a| a["path"].as_str()).map(String::from).collect();
     if files.is_empty() { return None; }
     let caption = result["caption"].as_str().filter(|c| !c.is_empty()).map(String::from);
     Some(Event::SentFiles { id: r["tool_use_id"].as_str().unwrap_or("").into(), caption, files })
@@ -768,8 +768,9 @@ mod tests {
     fn sent_user_files_become_a_sent_files_event() {
         let result = |attachments: Value| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "s1", "content": "1 file delivered to user."}]},
             "tool_use_result": {"display": "render", "caption": "The chart", "attachments": attachments}});
-        let out = parse_all(&[result(json!([{"path": "/w/chart.png", "size": 9, "isImage": true}, {"path": "/w/big.zip", "upload_error": "too big"}]))]);
-        assert_eq!(out.last(), Some(&Event::SentFiles { id: "s1".into(), caption: Some("The chart".into()), files: vec!["/w/chart.png".into()] }));
+        let out = parse_all(&[result(json!([{"path": "/w/chart.png", "size": 9, "isImage": true}, {"path": "/w/big.zip", "upload_error": "not delivered: this session is not on a project thread"},
+            {"path": "/etc/x", "pathValidated": false}]))]);
+        assert_eq!(out.last(), Some(&Event::SentFiles { id: "s1".into(), caption: Some("The chart".into()), files: vec!["/w/chart.png".into(), "/w/big.zip".into()] }));
         assert!(!parse_all(&[result(json!([]))]).iter().any(|e| matches!(e, Event::SentFiles { .. })));
     }
 
