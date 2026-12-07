@@ -140,6 +140,12 @@ export async function bootPhone() {
   show("");
   backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
   useNavigationStore.subscribe(backFollows);
+  // back on the phone: the open conversation may have gone on on the Mac, and a stream that resumes skips what it missed
+  document.addEventListener("visibilitychange", () => {
+    const key = useNavigationStore.getState().selected;
+    if (document.visibilityState === "visible" && key && useConversationsStore.getState().status[key] !== "busy")
+      ensureHistory(key, true).catch(() => {});
+  });
   useWorkStore.subscribe(backFollows);
   useTodayStore.subscribe(backFollows);
   // the machine first: a link that arrives with the start (a widget, a notification) needs to know whether it is paired
@@ -357,7 +363,8 @@ export async function openConversation(key: string, running: boolean) {
   });
   show(key);
   try {
-    await ensureHistory(key);
+    // always read again: turns taken on the Mac since the phone last had it are only in the transcript
+    await ensureHistory(key, true);
     if (running) await phoneOpen(key);
     // a conversation shared from the Mac that opened: the Mac is there
     if (usePhoneStore.getState().list.find(c => c.key === key)?.shared)

@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **The phone shows the whole conversation after you continued it on the Mac**: opening a conversation on the phone, or coming back to the app with one open, now reads it again, so turns taken on the Mac in between show up instead of only after restarting the app.
+
 ## [0.0.84] - 2026-12-07
 
 ### Added
