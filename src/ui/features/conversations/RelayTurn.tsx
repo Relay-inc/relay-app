@@ -6,7 +6,8 @@ import { Markdown } from "../../components/Markdown";
 
 /** A turn Relay wrote itself (a worker's brief, a report into the coordinator), not the user's bubble: folded to
  *  "From Relay" and its first line, a click opens the whole text. */
-export function RelayTurn({ text }: { text: string }) {
+/** `label` instead of "From Relay": another agent's message, folded the same way. */
+export function RelayTurn({ text, label }: { text: string; label?: string }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const body = relayText(text);
@@ -23,7 +24,7 @@ export function RelayTurn({ text }: { text: string }) {
           name="right"
           className={`glyph size-3 flex-none stroke-2 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
         />
-        <span className="flex-none font-medium text-label">{t("orch.fromRelay")}</span>
+        <span className="flex-none font-medium text-label">{label ?? t("orch.fromRelay")}</span>
         {open ? null : <span className="flex-1 min-w-0 truncate">{body.split("\n")[0]}</span>}
       </button>
       {open ? (

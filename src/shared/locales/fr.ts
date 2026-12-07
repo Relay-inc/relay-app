@@ -308,6 +308,7 @@ export default {
   "orch.ticket": "Ticket #{number}",
   "orch.pr": "Pull request",
   "orch.fromRelay": "De Relay",
+  "conv.fromAgent": "De l'agent {from}",
   "nav.settings": "Réglages",
   "usage.combined": "Tous les agents",
   "usage.none": "Aucun agent n'est activé. Activez-en un dans Réglages › Agents.",

@@ -509,3 +509,8 @@ test("a SendUserFile result puts the files and caption on its call", () => {
   );
   assert.deepEqual(next.messages["c:1"][0].sent, { files: ["/work/chart.png"], caption: "The chart" });
 });
+
+test("another agent's message is its own line, not the user's words", () => {
+  const { next } = run(fresh(), { type: "agent_message", from: "a1", text: "klaar" });
+  assert.deepEqual(next.messages["c:1"]?.at(-1), { kind: "agent", text: "klaar", from: "a1" });
+});
