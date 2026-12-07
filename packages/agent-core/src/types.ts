@@ -29,7 +29,7 @@ export type PermissionRequest = { id: string; project: string; provider?: string
 export type Decision = { behavior: "allow"; updatedInput: any; updatedPermissions?: any[] } | { behavior: "deny"; message: string };
 
 /** A background task of Claude Code: `kind` is `local_bash`, `local_agent`, ..; `agent` the subagent's type. */
-export type BackgroundTask = { id: string; kind: string; agent?: string | null; description: string };
+export type BackgroundTask = { id: string; kind: string; agent?: string | null; description: string; run?: string };
 
 /** The normalised events, the Tauri event `agent` as `{project, provider, event}`, and history items. */
 export type AgentEvent =

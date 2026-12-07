@@ -91,3 +91,16 @@ test("the events fill the list, the output and the phrase, and the end of the pr
     [undefined, undefined, undefined],
   );
 });
+
+test("a subagent resumed with SendMessage runs again under its id, with a new run", () => {
+  const first = { ...agent, run: "r1" };
+  const failed = endTask(applyTasks([], [first], 0), "a1", "failed", 1000);
+  const kept = applyTasks(failed, [], 1500); // the set drops it, it lingers
+  const resumed = applyTasks(kept, [{ ...agent, run: "r2" }], 900_000);
+  assert.deepEqual(
+    resumed.map(t => [t.id, t.status, t.since, t.run]),
+    [["a1", "running", 900_000, "r2"]],
+  );
+  // the same run listed again after its end keeps the end
+  assert.equal(applyTasks(failed, [first], 1200)[0].status, "failed");
+});

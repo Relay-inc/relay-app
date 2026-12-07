@@ -266,9 +266,11 @@ pub enum Event {
     TaskSummary { detail: Option<String> },
 }
 
-/// A background task as Claude Code lists it: its id, kind (`local_bash`, `local_agent`, ..), the subagent's type, what it was asked.
+/// A background task as Claude Code lists it: its id, kind (`local_bash`, `local_agent`, ..), the subagent's type, what it was asked,
+/// and its run: a subagent resumed with SendMessage runs again under the same id, with a new run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct Task { pub id: String, pub kind: String, pub agent: Option<String>, pub description: String }
+pub struct Task { pub id: String, pub kind: String, pub agent: Option<String>, pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")] pub run: Option<String> }
 
 /// One hunk of a change: where it starts in the old and the new file, and its lines prefixed " ", "-" or "+".
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

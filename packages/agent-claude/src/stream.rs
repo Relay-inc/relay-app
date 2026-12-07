@@ -287,7 +287,8 @@ fn parse(ev: &Value) -> Vec<Event> {
         "system" if ev["subtype"] == "background_tasks_changed" => {
             let tasks = ev["tasks"].as_array().into_iter().flatten().filter(|t| t["ambient"] != true).map(|t| Task {
                 id: t["task_id"].as_str().unwrap_or("").into(), kind: t["task_type"].as_str().unwrap_or("").into(),
-                agent: t["subagent_type"].as_str().map(String::from), description: t["description"].as_str().unwrap_or("").into() }).collect();
+                agent: t["subagent_type"].as_str().map(String::from), description: t["description"].as_str().unwrap_or("").into(),
+                run: t["run_id"].as_str().map(String::from) }).collect();
             out.push(Event::Tasks { tasks });
         }
         "system" if ev["subtype"] == "task_progress" => {
@@ -504,7 +505,7 @@ mod tests {
             {"task_id": "b1", "task_type": "local_bash", "description": "Run the portal build"},
             {"task_id": "a1", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "Check the redirects"},
             {"task_id": "w1", "task_type": "monitor_ws", "description": "socket", "ambient": true}]});
-        let task = |id: &str, kind: &str, agent: Option<&str>, d: &str| Task { id: id.into(), kind: kind.into(), agent: agent.map(String::from), description: d.into() };
+        let task = |id: &str, kind: &str, agent: Option<&str>, d: &str| Task { id: id.into(), kind: kind.into(), agent: agent.map(String::from), description: d.into(), run: None };
         assert_eq!(parse_all(&[set]), [Event::Tasks { tasks: vec![task("b1", "local_bash", None, "Run the portal build"), task("a1", "local_agent", Some("general-purpose"), "Check the redirects")] }]);
         let progress = json!({"type": "system", "subtype": "task_progress", "task_id": "a1", "description": "x", "usage": {"total_tokens": 900, "tool_uses": 2, "duration_ms": 5}, "last_tool_name": "Grep"});
         assert_eq!(parse_all(&[progress]), [Event::TaskProgress { id: "a1".into(), tool_uses: Some(2), tokens: Some(900), last_tool: Some("Grep".into()), summary: None }]);
