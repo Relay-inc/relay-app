@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder.
+- **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder.  (#669)
 
 ## [0.0.83] - 2026-12-06
 
