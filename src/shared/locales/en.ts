@@ -304,6 +304,7 @@ const en = {
   "orch.ticket": "Ticket #{number}",
   "orch.pr": "Pull request",
   "orch.fromRelay": "From Relay",
+  "conv.fromAgent": "From agent {from}",
   "nav.settings": "Settings",
   "usage.combined": "All agents",
   "usage.none": "No agent is switched on. Switch one on under Settings › Agents.",

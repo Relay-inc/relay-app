@@ -181,6 +181,9 @@ pub enum Event {
     /// Live: the agent took up a user message sent to it, at this point of its work (Claude Code only, the echo of
     /// `--replay-user-messages`). A message sent while a turn runs can join that turn instead of starting its own.
     Picked { text: String },
+    /// A message another agent sent this conversation (Claude Code's `<agent-message from>`: a subagent's report, a
+    /// teammate's or another session's message), shown folded instead of as the user's words.
+    AgentMessage { from: String, text: String },
     /// Remote Control: turned on (`url` the session to open on claude.ai, none when only its `state` changed, "ready",
     /// "connected" or "failed") or off. Off with a `state` is the reason it did not turn on. Claude Code only.
     Remote { on: bool, url: Option<String>, state: Option<String> },

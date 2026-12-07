@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Messages from other agents no longer show as your own words**: when Claude Code folds another agent's message (`<agent-message from=…>`), a task notification or a reminder into a message you sent during a turn, Relay now shows only what you typed. The agent's message gets its own folded line, "From agent …", which opens on a click, in the conversation and after a reload.
+
 ## [0.0.84] - 2026-12-07
 
 ### Added

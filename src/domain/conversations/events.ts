@@ -156,6 +156,9 @@ export function applyAgentEvent(
       }
       return [];
     }
+    case "agent_message":
+      push(state, key, { kind: "agent", text: event.text, from: event.from });
+      return [];
     case "commands":
       state.commands[provider] = cleanCommands(event.commands);
       return [];
@@ -427,7 +430,8 @@ export function toItems(
         ...(imgs.length ? { imgs } : {}),
         ...(files.length ? { files } : {}),
       });
-    } else if (entry.type === "compacted") items.push({ kind: "compact", text: compactedText(entry, t), state: "ok" });
+    } else if (entry.type === "agent_message") items.push({ kind: "agent", text: entry.text, from: entry.from });
+    else if (entry.type === "compacted") items.push({ kind: "compact", text: compactedText(entry, t), state: "ok" });
     else if (entry.type === "text") pushText(items, entry.text, entry.delta);
     else if (entry.type === "tool_call") items.push(toolItem(entry.id, entry.name, entry.input, "ok", at));
     else if (entry.type === "patch") {

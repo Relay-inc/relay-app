@@ -306,6 +306,7 @@ export default {
   "orch.ticket": "Ticket #{number}",
   "orch.pr": "Pull request",
   "orch.fromRelay": "Van Relay",
+  "conv.fromAgent": "Van agent {from}",
   "nav.settings": "Instellingen",
   "usage.combined": "Alle agents",
   "usage.none": "Er staat geen agent aan. Zet er een aan bij Instellingen › Agents.",

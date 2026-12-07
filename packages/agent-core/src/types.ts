@@ -37,6 +37,7 @@ export type AgentEvent =
   | { type: "session"; id: string }
   | { type: "user"; text: string; images: (Image | null)[] }
   | { type: "picked"; text: string } // live, Claude Code only: the agent took up a message sent to it
+  | { type: "agent_message"; from: string; text: string } // another agent's message to this conversation (Claude Code)
   | { type: "text"; text: string; delta: boolean }
   | { type: "thinking"; text: string; delta: boolean }
   | { type: "tool_call"; id: string; name: string; input: any }

@@ -43,8 +43,9 @@ export type AgentSession = {
 };
 /** One line of a conversation. A tool line keeps the call, so it is drawn (and translated) when shown. */
 export type Item = {
-  kind: "me" | "ai" | "thinking" | "tool" | "err" | "note" | "done" | "compact" | "allowed" | "denied";
+  kind: "me" | "ai" | "thinking" | "tool" | "err" | "note" | "done" | "compact" | "allowed" | "denied" | "agent";
   text: string;
+  from?: string; // an agent's message: the agent that sent it
   id?: string;
   state?: "run" | "ok" | "err";
   path?: string;
