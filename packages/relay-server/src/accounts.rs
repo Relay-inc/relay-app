@@ -64,7 +64,7 @@ mod tests {
         fs::write(t.join(".claude.json"), "{}").unwrap(); // a file, not a folder
         let empty = own.join("accounts/empty");
         let got = find(&own, &t.to_string_lossy(), vec![t.join("named"), PathBuf::from("relative")], |d| d != empty);
-        let names: Vec<String> = got.iter().map(|a| a.path.strip_prefix(&t).unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = got.iter().map(|a| a.path.strip_prefix(&t).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, [".claude", "named", ".claude-cti", "claude-other", ".claude/accounts/work"]);
         assert_eq!(got[0].dir, "", "the own folder is named \"\": no CLAUDE_CONFIG_DIR on launch");
         // the home folder is the own folder's parent here: listed once
