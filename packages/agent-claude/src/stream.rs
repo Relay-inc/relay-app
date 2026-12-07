@@ -196,9 +196,9 @@ impl State {
             // a subagent's steps are not in the conversation: its column and page show them (subagents.rs)
             "user" | "assistant" if !ev["parent_tool_use_id"].is_null() => {}
             "user" if ev["isReplay"] == true => {
-                let text = user_text(&ev["message"]["content"]);
-                // a subagent's report comes back as an echo too: nobody typed it, and history leaves it out as well
-                if !text.starts_with(AGENT_MESSAGE) { out.push(Event::Picked { text }); }
+                // an agent's message comes back as an echo too, alone or folded into the user's: nobody typed it
+                let text = own_words(&user_text(&ev["message"]["content"]), &mut out);
+                if !text.is_empty() { out.push(Event::Picked { text }); }
             }
             "assistant" => {
                 let streamed = ev["message"]["id"].as_str().is_some_and(|id| self.streamed.contains(id));
@@ -354,11 +354,39 @@ fn compacted(m: &Value, pre: &str, post: &str) -> Event {
 const AGENT_MESSAGE: &str = "Another Claude session sent a message";
 fn harness(t: &str) -> bool { t.starts_with('<') || t.starts_with(AGENT_MESSAGE) }
 
+/// The blocks Claude Code folds into a user's message when they arrive while a turn runs.
+const FOLDED: [&str; 3] = ["agent-message", "task-notification", "system-reminder"];
+
+/// What the user wrote in `t`, without the harness blocks Claude Code folded into it (another agent's message, a task
+/// notification, a reminder); each agent's message goes to `out` as its own event. "" when nothing of the user's is left.
+fn own_words(t: &str, out: &mut Vec<Event>) -> String {
+    let (mut own, mut rest) = (String::new(), t);
+    // the first folded block left, as (start, tag)
+    let next = |r: &str| FOLDED.iter().filter_map(|tag| r.find(&format!("<{tag}")).map(|i| (i, *tag))).min();
+    while let Some((i, tag)) = next(rest) {
+        let close = format!("</{tag}>");
+        let (Some(gt), Some(end)) = (rest[i..].find('>'), rest[i..].find(&close)) else { break };
+        let (open, body) = (&rest[i..i + gt], &rest[i + gt + 1..i + end]);
+        let before = &rest[..i];
+        own.push_str(if tag == "agent-message" { before.trim_end().strip_suffix(':').and_then(|b| b.strip_suffix(AGENT_MESSAGE)).unwrap_or(before) } else { before });
+        if tag == "agent-message" {
+            let from = open.split_once("from=\"").and_then(|(_, f)| f.split('"').next()).unwrap_or("").to_string();
+            out.push(Event::AgentMessage { from, text: body.trim().to_string() });
+        }
+        rest = &rest[i + end + close.len()..];
+    }
+    own.push_str(rest);
+    let own = own.trim();
+    if harness(own) { String::new() } else { own.to_string() }
+}
+
 /// One transcript line as history: the user's messages (not the harness's ones), Claude's blocks and the diffs of its edits.
 pub fn history_line(e: &Value, out: &mut Vec<Event>) {
     if e["type"] == "system" && e["subtype"] == "compact_boundary" { return out.push(compacted(&e["compactMetadata"], "preTokens", "postTokens")); }
     if e["isCompactSummary"] == true { return; } // the summary Claude wrote for itself, not something the user said
-    if (e["type"] != "user" && e["type"] != "assistant") || e["isSidechain"] == true || e["isMeta"] == true { return; }
+    if (e["type"] != "user" && e["type"] != "assistant") || e["isSidechain"] == true { return; }
+    // the harness's own lines: only an agent's message in them is shown
+    if e["isMeta"] == true { if e["type"] == "user" { own_words(&user_text(&e["message"]["content"]), out); } return; }
     if let Some(at) = e["timestamp"].as_str() { out.push(Event::Time { at: at.into() }); }
     let c = &e["message"]["content"];
     if e["type"] == "assistant" { assistant(c, false, out); out.extend(context(&e["message"]["usage"])); return; }
@@ -372,9 +400,9 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
     let published = artifact(c, &e["toolUseResult"], call);
     out.extend(published);
     out.extend(sent_files(c, &e["toolUseResult"]));
-    if let Some(s) = c.as_str().map(strip) { if !harness(s) { out.push(Event::User { text: s.into(), images: vec![] }); } return; }
+    if let Some(s) = c.as_str().map(strip) { let s = own_words(s, out); if !s.is_empty() { out.push(Event::User { text: s, images: vec![] }); } return; }
     let Some(blocks) = c.as_array() else { return };
-    let texts: Vec<&str> = blocks.iter().filter(|x| x["type"] == "text").filter_map(|x| x["text"].as_str()).map(strip).filter(|t| !harness(t)).collect();
+    let texts: Vec<String> = blocks.iter().filter(|x| x["type"] == "text").filter_map(|x| x["text"].as_str()).map(|t| own_words(strip(t), out)).filter(|t| !t.is_empty()).collect();
     // an image not inline as base64 is None: a placeholder
     let images: Vec<Option<Image>> = blocks.iter().filter(|x| x["type"] == "image").map(image).collect();
     if !texts.is_empty() || !images.is_empty() { out.push(Event::User { text: texts.join("\n\n"), images }); }
@@ -573,7 +601,11 @@ mod tests {
         assert_eq!(st.parse(&echo(json!([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]), Value::Null)), vec![Event::Picked { text: "a\n\nb".into() }]);
         assert_eq!(st.parse(&echo(json!("sub"), json!("toolu_1"))), vec![]); // a subagent's prompt
         // a subagent's report, handed back by the harness
-        assert_eq!(st.parse(&echo(json!("Another Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>"), Value::Null)), vec![]);
+        let from = |t: &str| Event::AgentMessage { from: "a1".into(), text: t.into() };
+        assert_eq!(st.parse(&echo(json!("Another Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>"), Value::Null)), vec![from("klaar")]);
+        // folded into a message the user sent during the turn: the user's words stay, the agent's message is its own
+        assert_eq!(st.parse(&echo(json!("en nu?\n\nAnother Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>\n<task-notification>\n<task-id>x</task-id>\n</task-notification>"), Value::Null)),
+            vec![from("klaar"), Event::Picked { text: "en nu?".into() }]);
         // a tool result is no message of the user's
         let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}).to_string();
         assert_eq!(st.parse(&result), vec![Event::ToolResult { id: "t1".into(), error: false }]);
@@ -755,11 +787,13 @@ mod tests {
         assert_eq!(ev[2], Event::Text { text: "Drie dingen.".into(), delta: false });
         assert!(matches!(&ev[3], Event::ToolCall { name, .. } if name == "Bash"));
         assert_eq!(ev[4], Event::ToolOutput { id: "toolu_9".into(), text: "a".into() });
-        assert!(matches!(&ev[5], Event::ToolCall { name, .. } if name == "Edit"));
-        let Event::Patch { id, hunks } = &ev[6] else { panic!("{:?}", ev[6]) };
+        // an agent's message in a meta line is its own event, not the user's words
+        assert_eq!(ev[5], Event::AgentMessage { from: "a1".into(), text: "klaar".into() });
+        assert!(matches!(&ev[6], Event::ToolCall { name, .. } if name == "Edit"));
+        let Event::Patch { id, hunks } = &ev[7] else { panic!("{:?}", ev[7]) };
         assert_eq!((id.as_str(), hunks.len(), hunks[0].old_start, hunks[1].new_start), ("toolu_10", 2, 40, 90));
         assert_eq!(hunks[0].lines[3], "-Contract until Q3.");
-        assert_eq!(ev.len(), 7); // no <command>, meta or teammate lines, other tool results, sidechains or other types
+        assert_eq!(ev.len(), 8); // no <command>, meta or teammate lines, other tool results, sidechains or other types
         assert_eq!(history(&p, next).0.len(), 0);
         std::fs::remove_file(p).ok();
     }

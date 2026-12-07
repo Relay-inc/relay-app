@@ -22,13 +22,15 @@ import { ReportCard } from "../orchestrator/ReportCard";
 /** One line of the conversation. Memoised on the item: Immer keeps untouched items identical, so a stream delta
  *  redraws only the item it changed (the compiler does not skip a list child whose props did not change). */
 export const ConversationItem = memo(function ConversationItem({ item }: { item: Item }) {
-  const { th, tn, locale } = useT();
+  const { t, th, tn, locale } = useT();
   switch (item.kind) {
     case "me":
       // a worker's report into the coordinator shows as that worker
       if (isRelayTurn(item.text))
         return reportKey(item.text) ? <ReportCard item={item} /> : <RelayTurn text={item.text} />;
       return <UserMessage text={item.text} imgs={item.imgs} files={item.files} at={item.at} />;
+    case "agent":
+      return <RelayTurn text={item.text} label={t("conv.fromAgent", { from: item.from || "?" })} />;
     case "ai":
       return <Answer text={item.text} />;
     case "thinking":
