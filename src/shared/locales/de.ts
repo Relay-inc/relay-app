@@ -1523,6 +1523,8 @@ export default {
   "pop.cancel": "Abbrechen",
   "pop.save": "Sichern",
   "work.working": "{agent} arbeitet",
+  "work.quiet": "seit {d} keine Ausgabe",
+  "work.machineOffline": "{machine} antwortet nicht, der Zug läuft dort weiter",
   "work.thinking": "Claude denkt nach",
   "work.thought": "Überlegung",
   "due.overdue": "{n} T überfällig",

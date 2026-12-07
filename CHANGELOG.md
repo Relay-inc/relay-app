@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **A running turn says when it has gone quiet**: after 90 seconds without output (and no tool still running) the working line turns amber and says how long, so a stalled conversation no longer looks the same as a busy one. A conversation on a machine that stops answering says so on the same line instead of "is working" (#672)
+
 ### Fixed
 
 - **Files Claude sends show in the conversation again**: when Claude Code could not also upload a file to claude.ai ("not on a project thread"), the file stayed hidden in the folded tool steps. Relay now shows it from disk as a thumbnail or file chip.

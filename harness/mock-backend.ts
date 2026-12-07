@@ -848,11 +848,13 @@ function handle(cmd: string, a: Args): unknown {
       settings = { ...settings, machines_default: a.id };
       return null;
     case "machines_list":
+      if (machineDown) return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false }];
       if (fixture === "github") return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false }];
       // shared: its Team server, so a new main-vault conversation's Runs on shows next to the Vault pick
       return shared ? [{ id: "a1b2c3d4e5f6", name: "Team server", online: true, default: false }] : [];
     // fixture "github": the Harbor CRM conversation that asks a question runs on Server
     case "chat_machines":
+      if (machineDown) return { [conv.LONG_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } };
       return fixture === "github"
         ? { [conv.QUESTION_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } }
         : {};
@@ -2903,6 +2905,7 @@ let writes = 0;
 let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
+let machineDown = false; // harness lever: the long conversation's machine is offline
 let lastSaved = ""; // the page write_note saved last, which __harness.written gives
 let lastPage = ""; // the page read_note last read, which __harness.editOutside changes
 // Tauri gives a drop's position in physical pixels; the harness is given the page's own
@@ -3004,6 +3007,10 @@ const harness = {
     emitAgent(key, { type: "task_progress", id: BG_TASKS[2].id, tool_uses: 4, tokens: 21000, last_tool: "Grep" });
     emitAgent(key, { type: "task_summary", detail: "Checking the redirect rules of the checkout" });
   },
+  /** the long conversation runs on Server, which stopped answering */
+  machineDown: () => void (machineDown = true),
+  /** a turn starts in the long conversation and sends nothing more */
+  working: (key = conv.LONG_KEY) => emitAgent(key, { type: "working" }),
   liveTail: (key = conv.LONG_KEY) => conv.liveTail().forEach(event => emitAgent(key, event)),
   /** how a meeting's wrap-up draft goes: written, never finishing (the skeleton), or failing */
   wrapupMode: (mode: "ok" | "slow" | "fail") => void (wrapupMode = mode),

@@ -1526,6 +1526,8 @@ export default {
   "pop.cancel": "Annuler",
   "pop.save": "Enregistrer",
   "work.working": "{agent} travaille",
+  "work.quiet": "aucune sortie depuis {d}",
+  "work.machineOffline": "{machine} ne répond pas, le tour continue là-bas",
   "work.thinking": "Claude réfléchit",
   "work.thought": "Réflexion",
   "due.overdue": "{n} j de retard",

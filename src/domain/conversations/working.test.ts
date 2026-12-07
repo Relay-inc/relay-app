@@ -4,6 +4,7 @@ import { produce, enableMapSet } from "immer";
 import { adoptOwnedTurns, applyAgentEvent, type EventEnv } from "./events.ts";
 import { initialConversations, type ConversationsState } from "./state.ts";
 import type { AgentEvent } from "../agents/types";
+import { quietFor } from "./rules.ts";
 
 // The working indicator after a reload and during a live turn (Lit's working.test.ts): the app's own process table
 // decides, a late poll never revives a finished turn, and activity is not counted as another prompt.
@@ -94,4 +95,14 @@ test("a reload answer is a note in the conversation, the busy refusal says so", 
 test("/clear empties the conversation", () => {
   const next = events(fresh("claude"), { type: "text", text: "old", delta: false }, { type: "reset" });
   assert.deepEqual(next.messages.open, []);
+});
+
+test("every event stamps when the agent was last heard", () => {
+  const next = events(fresh("claude"), { type: "working" });
+  assert.equal(next.heardAt.open, env.now);
+});
+test("a turn reads as quiet only after QUIET_AFTER seconds without output", () => {
+  assert.equal(quietFor(89_000, 0), 0); // nothing heard yet
+  assert.equal(quietFor(1_000 + 89_000, 1_000), 0);
+  assert.equal(quietFor(1_000 + 180_000, 1_000), 180);
 });
