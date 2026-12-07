@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **No more "Claude finished" pushes while Claude is still working**: a turn that ends with background tasks still running (a background command, a subagent, a monitor) no longer sends "Claude finished on <machine>" to the phone; the push comes when the last turn after those tasks ends. Needs the updated relay-server.
+
 ## [0.0.84] - 2026-12-07
 
 ### Added

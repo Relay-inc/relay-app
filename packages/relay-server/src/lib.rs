@@ -269,6 +269,8 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
+    /// the conversations with background tasks still running (a shell, a subagent, a monitor): their turn ends are no finish
+    tasks: Mutex<HashSet<String>>,
     today: Mutex<HashMap<String, Today>> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
@@ -303,7 +305,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), today: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -799,7 +801,8 @@ impl Server {
                 if let Some(t) = title_of(&ev) { self.titles.lock().unwrap().insert(key.into(), t); }
             }
             let what = if ev["type"] == "control_request" && ev["request"]["subtype"] == "can_use_tool" { "Claude is waiting for your answer" }
-                else if ev["type"] == "result" { "Claude finished" } else { continue };
+                // a turn that ends with background tasks still running is not done: they wake it again when they end
+                else if ev["type"] == "result" && !self.tasks.lock().unwrap().contains(key) { "Claude finished" } else { continue };
             // a device that follows the conversation sees it already: no push to it, the others still get theirs (a laptop
             // that follows it does not silence a locked phone)
             let following = self.attached.lock().unwrap().get(key).cloned().unwrap_or_default();
@@ -817,6 +820,7 @@ impl Server {
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
+        self.tasks.lock().unwrap().remove(key);
     }
     /// The permission cards a conversation has open, from the lines it passes: a `can_use_tool` request opens one (its
     /// id the one the app derives, so a device that follows the conversation later sees the same card), a cancel, the
@@ -827,6 +831,12 @@ impl Server {
         match ev["type"].as_str() {
             Some("assistant" | "stream_event") => { self.busy.lock().unwrap().insert(key.into()); }
             Some("result") => { self.busy.lock().unwrap().remove(key); }
+            // the set after each change; an ambient one (a socket Claude keeps open) never ends
+            Some("system") if ev["subtype"] == "background_tasks_changed" => {
+                let running = ev["tasks"].as_array().is_some_and(|t| t.iter().any(|t| t["ambient"] != true));
+                let mut tasks = self.tasks.lock().unwrap();
+                if running { tasks.insert(key.into()); } else { tasks.remove(key); }
+            }
             _ => {}
         }
         let plain = key.split_once(':').map_or(key, |x| x.1);
@@ -1205,5 +1215,22 @@ mod title_tests {
         assert_eq!(transcript_title(&p).as_deref(), Some("Check the portal redirect"));
         assert_eq!(title_of(&json!({"type": "user", "message": {"content": "x".repeat(100)}})).unwrap().len(), 80);
         fs::remove_file(p).ok();
+    }
+}
+
+#[cfg(test)]
+mod task_tests {
+    use super::*;
+    #[test]
+    fn a_turn_end_with_background_tasks_running_is_no_finish() {
+        let d = std::env::temp_dir().join(format!("relay-tasks-{}", std::process::id()));
+        let s = Server::new(&d).unwrap();
+        let tasks = |t: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": t});
+        s.track_state("ns:c", &tasks(json!([{"task_id": "b1", "task_type": "local_bash"}])));
+        assert!(s.tasks.lock().unwrap().contains("ns:c"));
+        // only an ambient one left (a socket Claude keeps open): nothing that wakes the turn again
+        s.track_state("ns:c", &tasks(json!([{"task_id": "w1", "ambient": true}])));
+        assert!(!s.tasks.lock().unwrap().contains("ns:c"));
+        fs::remove_dir_all(d).ok();
     }
 }
