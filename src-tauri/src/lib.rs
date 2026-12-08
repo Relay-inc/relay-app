@@ -2374,10 +2374,19 @@ fn running(state: State<App>) -> HashMap<String, u32> {
 async fn pending(app: AppHandle) -> Result<Vec<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         // the work machines' cards as their poller last saw them (machines.rs), after this Mac's own
-        let mut list = pending::list(&pending_dir(&app));
-        list.extend(app.state::<App>().machines.pending());
-        list
+        merge_cards(pending::list(&pending_dir(&app)), app.state::<App>().machines.pending())
     }).await.map_err(|e| e.to_string())
+}
+/// This Mac's cards, then the machines' ones it does not have yet. A conversation on a machine that the Mac follows has
+/// each request twice, with different ids: the Mac's card from the stream and the server's from the lines it passes.
+/// The same conversation and request id is the same card; the Mac's own one stays, it answers over the stream.
+fn merge_cards(mut list: Vec<Value>, machines: Vec<Value>) -> Vec<Value> {
+    for card in machines {
+        let known = card["request_id"].is_string()
+            && list.iter().any(|c| c["project"] == card["project"] && c["request_id"] == card["request_id"]);
+        if !known { list.push(card); }
+    }
+    list
 }
 
 /// The user's decision. A provider that raised the request in its own protocol gets it over stdin.
@@ -3955,6 +3964,22 @@ mod lang_tests {
     }
 }
 
+
+#[cfg(test)]
+mod pending_tests {
+    use super::*;
+    #[test]
+    fn a_machine_card_the_mac_also_has_shows_once() {
+        let mac = vec![json!({"id": "aaa", "project": "c:1", "request_id": "r1"})];
+        let machine = vec![
+            json!({"id": "bbb", "project": "c:1", "request_id": "r1"}), // the same request, the server's id
+            json!({"id": "ccc", "project": "c:1", "request_id": "r2"}), // one the Mac does not follow
+            json!({"id": "ddd", "project": "c:2"}),                     // no request id: never merged away
+        ];
+        let ids: Vec<_> = merge_cards(mac, machine).iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ids, ["aaa", "ccc", "ddd"]);
+    }
+}
 
 #[cfg(test)]
 mod shortcut_tests {

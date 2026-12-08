@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A question from a conversation on a server shows once**: a question or permission card from a conversation that runs on a server no longer shows twice on the Mac (once from the conversation's stream, once from the server's list).
+
 ## [0.0.85] - 2026-12-07
 
 ### Fixed
