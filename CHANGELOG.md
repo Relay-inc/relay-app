@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **No more “other Claude session” bubbles**: the safety notice Claude Code adds after a subagent's report no longer shows in the conversation as a message you sent.
 - **A question from a conversation on a server shows once**: a question or permission card from a conversation that runs on a server no longer shows twice on the Mac (once from the conversation's stream, once from the server's list).
 
 ## [0.0.85] - 2026-12-07

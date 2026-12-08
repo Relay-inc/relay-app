@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// User-role messages the harness injects, not typed by the user.
-const INJECTED: [&str; 8] = ["<", "Another Claude session", "Base directory for this skill", "[Image", "Stop hook feedback",
+const INJECTED: [&str; 9] = ["<", "Another Claude session", "That \"other Claude session\"", "Base directory for this skill", "[Image", "Stop hook feedback",
     "[Request interrupted", "The user sent a new message", "This session is being continued"];
 
 fn rx(p: &str) -> Regex { Regex::new(p).unwrap() }
