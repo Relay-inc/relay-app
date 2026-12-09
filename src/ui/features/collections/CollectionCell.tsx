@@ -8,8 +8,7 @@ import {
   type CollectionId,
   type Row,
 } from "../../../domain/collections/rules";
-import { setCell } from "../../../application/collections/collections";
-import { openPage } from "../../../application/navigation/pages";
+import { openRow, setCell } from "../../../application/collections/collections";
 import { useT } from "../../hooks/useT";
 import { StageGlyph } from "../today/StageGlyph";
 import { LinkEditor } from "./LinkEditor";
@@ -36,7 +35,7 @@ export function CellValue({ row, column, today }: { row: Row; column: Column; to
       return (
         <button
           className="max-w-full truncate font-medium text-left cursor-pointer hover:underline"
-          onClick={() => openPage(row.p)}
+          onClick={() => openRow(row)}
         >
           {row.t}
         </button>

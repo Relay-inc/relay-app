@@ -82,6 +82,7 @@ export function MeetingView({ className = "" }: { className?: string }) {
       <MeetingHeader
         meeting={meeting}
         noteText={note?.text ?? null}
+        notePath={note?.path ?? null}
         step={step}
         reached={reached}
         wrapReady={reached === "wrapup" || ended || !!notesIn(note?.text ?? "")}

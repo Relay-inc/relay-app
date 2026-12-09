@@ -1,6 +1,7 @@
 import type { Meeting } from "../calendar/types";
 import type { MeetingStage } from "../calendar/rules";
-import { eventOf, joinable, meetingStage } from "../calendar/rules.ts";
+import type { Row } from "../collections/rules";
+import { eventOf, joinable, meetingNoteName, meetingStage } from "../calendar/rules.ts";
 import { notesIn } from "../calendar/meeting-view.ts";
 import { transcriptIn } from "../calendar/wrapup.ts";
 import { followedUp } from "../calendar/followup.ts";
@@ -106,6 +107,21 @@ export function owedFrom(path: string, text: string, day: string): Owed | null {
       .replace(/^\d{4}-\d\d-\d\d /, "");
   const [y, m, d] = day.split("-").map(Number);
   return { id: eventOf(text) ?? `note:${path}`, title, start: new Date(y, m - 1, d, 12).toISOString() };
+}
+
+/** A collection's row as a meeting the Meeting view can open: its event's id, else `note:<path>`, which the view only
+ *  finds again by the name `YYYY-MM-DD Title`. Null for any other note, an undated one, or one named otherwise. */
+export function owedOfRow(row: Row): Owed | null {
+  const name = row.p.replace(/^.*\//, "").replace(/\.md$/i, "");
+  const [y, m, d] = row.date.split("-").map(Number);
+  if (row.k.toLowerCase() !== "meeting" || !d) return null;
+  const event = row.props.event?.[0] ?? "";
+  const owed = {
+    id: event || `note:${row.p}`,
+    title: name.replace(/^\d{4}-\d\d-\d\d\s+/, ""),
+    start: new Date(y, m - 1, d, 12).toISOString(),
+  };
+  return event || meetingNoteName({ title: owed.title, start: owed.start } as Meeting) === name ? owed : null;
 }
 
 // ---------- the glyph of a meeting on the strip

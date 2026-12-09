@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- **A meeting in a collection opens its meeting view**: clicking a meeting in Meetings (table, board or calendar) opens prep, live and wrap-up, with Publish to Notion, instead of the bare note. The meeting view's "…" menu has Open note, and a note published to Notion shows Open in Notion under its title.
 - **A machine's RAM disk is 4 GiB, not 1**: the mirror's working copy on a Mac server (vault plus conversation transcripts) could fill the old 1 GiB disk and fail writes. `relay-server serve --ram-disk-size <GiB>` (1 to 64) sets another size. Syncthing's `.stversions` and `.stfolder` folders are no longer mirrored. (#685)
 
 ### Fixed

@@ -18,7 +18,9 @@ import {
 } from "../../domain/workspace/properties";
 import { COLLECTION_VIEW } from "../../domain/navigation/views";
 import { select, toast } from "../navigation/navigation";
-import { noteTarget } from "../navigation/pages";
+import { noteTarget, openPage } from "../navigation/pages";
+import { owedOfRow } from "../../domain/today/day";
+import { openOwed } from "../today/day";
 import { activeFolder } from "../navigation/workspaces";
 import { loadLinked } from "../navigation/linked";
 import { useCollectionsStore } from "./store";
@@ -151,3 +153,10 @@ export const moveCard = (path: string, key: string, value: string) => setCell(pa
 
 export const rowsOf = (folder: string): Row[] => st().rows[folder] ?? [];
 export { useCollectionsStore };
+
+/** A row clicked in a collection: a meeting note opens its Meeting view (prep, live, wrap-up with Publish to Notion),
+ *  the calendar's copy when it has one; any other note, or a meeting note the view would not find again, as a page. */
+export function openRow(row: Row) {
+  const owed = owedOfRow(row);
+  return owed ? openOwed(owed) : openPage(row.p);
+}

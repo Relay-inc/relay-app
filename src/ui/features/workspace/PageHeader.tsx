@@ -14,6 +14,8 @@ import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
 import { LinkEditor } from "../collections/LinkEditor";
 import { Field, Properties } from "./Properties";
+import { notionOf } from "../../../domain/calendar/rules";
+import { openInNotion } from "../../../application/calendar/notion";
 
 /** The name a [[link]] value points at ("" for none): `"[[Sofie Claes|Sofie]]"` is Sofie Claes. */
 const nameOf = (value: unknown) =>
@@ -43,12 +45,15 @@ export function PageHeader({
   onChange: (yaml: string) => void;
   children?: ReactNode;
 }) {
+  const { t } = useT();
   const folder = useDerived(() => activeFolder());
   const registry = useDerived(() => registryOf(folder));
   useEffect(() => void loadTypes(folder), [folder]);
   const read = readProperties(yaml);
   const header = read && headerOf(read, registry);
   const set = (key: string, value: PropertyValue) => onChange(setProperty(yaml, key, value));
+  // a page published to Notion (a wrapped-up meeting) carries its link in `notion:`
+  const notion = notionOf(`---\n${yaml}\n---`);
   return (
     <header className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
@@ -58,6 +63,16 @@ export function PageHeader({
         <div className="min-w-0 flex flex-col gap-1">
           <h1 className="text-3xl font-semibold tracking-tight text-pretty">{title}</h1>
           {header ? <TypeLine header={header} types={registry.types.map(t => t.name)} set={set} /> : null}
+          {notion ? (
+            <button
+              data-notion-link
+              className="self-start inline-flex items-center gap-1.5 text-xs text-accent cursor-pointer hover:underline"
+              onClick={() => openInNotion(notion)}
+            >
+              <Icon name="external" className="glyph size-3" />
+              {t("nt.open")}
+            </button>
+          ) : null}
         </div>
       </div>
       {header ? (
