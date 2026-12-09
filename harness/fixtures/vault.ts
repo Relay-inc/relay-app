@@ -557,7 +557,7 @@ export function settings(fixture: string) {
     agents: {
       default: "claude",
       providers: {
-        claude: { on: true, bin: "", ...(fixture === "accounts" ? CLAUDE_ACCOUNTS : {}) },
+        claude: { on: true, bin: "", ...(fixture.startsWith("accounts") ? CLAUDE_ACCOUNTS : {}) },
         codex: { on: true, bin: "", sandbox: "workspace-write" },
         opencode: { on: false, bin: "" },
         pi: { on: false, bin: "" },

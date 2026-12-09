@@ -78,3 +78,5 @@ export async function accountRoom(id: string) {
 /** A conversation's own account and limit rule (the composer's "…"), over Settings › Agents. */
 export const conversationPin = (key: string) => backend.conversationPin(key);
 export const setConversationPin = (key: string, pin: ConversationPin) => backend.setConversationPin(key, pin);
+/** The account the conversation's next message runs on. */
+export const conversationAccount = (key: string) => backend.conversationAccount(key);

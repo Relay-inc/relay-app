@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **See which account a conversation runs on**: the composer's "…" now starts with "Running on", the account its next message uses (with its address), also when auto-switch or a pin moved it.
+- **Pick an account for a conversation on a server**: a conversation that runs on a work machine can now pin one of that machine's own logins from the "…", each with how much of its plan is left; before, only the limit rule was offered there. Needs a server whose logins Relay has read.
+
 ## [0.0.87] - 2026-12-09
 
 ### Added

@@ -11,7 +11,7 @@ mod tauri_sink;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use account::{account_of, here, limit_key, machine_of, read_there};
+pub(crate) use account::{account_of, here, limit_key, list_there, machine_of, read_there};
 pub(crate) use pipe::pipe_reply;
 
 use crate::{actions, agents, broker, env_of, machine_git, machines, mirror, need_vault, orch, provider_of, tr, trc, trc_v, ui_lang_of, App, EnvBuf};

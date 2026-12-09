@@ -119,6 +119,12 @@ pub fn clean_pin(pin: &Value, list: &[String]) -> Option<Value> {
     Some(Value::Object(o))
 }
 
+/// The account `pin` holds when it is one of `list`: a work machine's list never has this Mac's folders, so a pin made
+/// on this Mac does not move a conversation there.
+pub fn pinned(pin: &Value, list: &[String]) -> Option<String> {
+    pin["account"].as_str().filter(|a| list.iter().any(|l| l == a)).map(String::from)
+}
+
 /// Limits (`Limits::json`) that leave no room for a conversation on `model`: a window at 100% that applies to it. A
 /// model's own window (weekly Opus) only counts for that model, never for the CLI's default ("", which falls back).
 pub fn used_up(limits: &Value, model: &str) -> bool { full(limits, model).next().is_some() }
@@ -301,6 +307,13 @@ mod tests {
         assert_eq!(clean_pin(&json!({}), &l), Some(json!({})));
         assert_eq!(clean_pin(&json!({"account": "/elsewhere"}), &l), None);
         assert_eq!(clean_pin(&json!({"auto": "yes"}), &l), None);
+        // a conversation on a work machine pins one of that machine's logins, never one of this Mac's folders
+        let there = vec!["@m:".to_string(), "@m:/home/relay/.claude/accounts/work".to_string()];
+        assert_eq!(clean_pin(&json!({"account": "@m:/home/relay/.claude/accounts/work"}), &there), Some(json!({"account": "@m:/home/relay/.claude/accounts/work"})));
+        assert_eq!(clean_pin(&json!({"account": "/a"}), &there), None);
+        assert_eq!(pinned(&json!({"account": "@m:"}), &there).as_deref(), Some("@m:"));
+        assert_eq!(pinned(&json!({"account": "/a"}), &there), None);
+        assert_eq!(pinned(&json!({"auto": true}), &there), None);
     }
 
     #[test]

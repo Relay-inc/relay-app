@@ -65,22 +65,28 @@ pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &
     let mine = on_machine(id, "");
     let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone()).filter(|a| a.starts_with(&mine));
     let logins = st.machines.accounts_of(id);
-    let list: Vec<String> = std::iter::once(mine.clone())
-        .chain(logins.iter().filter_map(|a| a["dir"].as_str()).filter(|d| !d.is_empty()).map(|d| on_machine(id, d))).collect();
+    let list = list_there(st, id);
     let (active, auto) = {
         let s = st.settings.lock().unwrap();
         let c = &s["agents"]["providers"][p.id()];
         (c["active"].as_str().unwrap_or("").to_string(), c["auto"] == true)
     };
-    // a pinned account is a folder of this Mac: on a machine only the pin's rule counts
-    let auto = st.pins.lock().unwrap().get(key).and_then(|p| p["auto"].as_bool()).unwrap_or(auto);
-    let cur = own.unwrap_or_else(|| {
+    // the conversation's pin: one of the machine's logins (a folder of this Mac never counts there), and its rule
+    let pin = st.pins.lock().unwrap().get(key).cloned().unwrap_or_default();
+    let auto = pin["auto"].as_bool().unwrap_or(auto);
+    let cur = agents::pinned(&pin, &list).or(own).unwrap_or_else(|| {
         if active == agents::MOST_ROOM { return agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)); }
         let dir = if active.is_empty() { format!("{}/.claude", crate::home()) } else { active };
         let email = agent_claude::usage_log::login_email(&crate::home(), &dir);
         same_login(&logins, email.as_deref()).map_or(mine, |d| on_machine(id, &d))
     });
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
+}
+/// Machine `id`'s accounts as [`on_machine`] makes them: its own login first, then the others as last read.
+pub(crate) fn list_there(st: &App, id: &str) -> Vec<String> {
+    std::iter::once(on_machine(id, ""))
+        .chain(st.machines.accounts_of(id).iter().filter_map(|a| a["dir"].as_str()).filter(|d| !d.is_empty()).map(|d| on_machine(id, d)))
+        .collect()
 }
 /// The folder of the machine's login with address `email`.
 fn same_login(logins: &[serde_json::Value], email: Option<&str>) -> Option<String> {

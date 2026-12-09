@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { accountsOf, type ConversationPin } from "../../../domain/settings/accounts";
-import { accountRoom, conversationPin, setConversationPin } from "../../../application/settings/agents-page";
+import { accountsOf, type ConversationPin, type RunsOn } from "../../../domain/settings/accounts";
+import {
+  accountRoom,
+  conversationAccount,
+  conversationPin,
+  setConversationPin,
+} from "../../../application/settings/agents-page";
 import { useSettingsStore } from "../../../application/settings/store";
 import { useDismiss } from "../../hooks/useDismiss";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
+import type { Limits } from "../../../domain/agents/types";
 
 type Row = { id: string; name: string; sub?: string };
 // the pick that leaves a choice to Settings › Agents; account folders are absolute paths or "", never this
@@ -12,7 +18,13 @@ const DEFAULT = "default";
 
 /** The composer's "…": the conversation's own account and what happens at its limit, over Settings › Agents (the
  *  backend's pins.json). A pin shows as a chip next to it, so a conversation that differs is never hidden. On a work
- *  machine the account is one of that machine's logins: only the limit rule is offered there. */
+ *  machine the accounts are that machine's logins, as the backend last read them. */
+/** What is left of a login's plan, as the account list in Settings shows it: the worst of its windows. */
+const leftOf = (limits: Limits | null | undefined, t: ReturnType<typeof useT>["t"]) =>
+  limits?.ok && limits.windows.length
+    ? t("ag.accountLeft", { pct: Math.max(0, Math.round(100 - Math.max(...limits.windows.map(w => w.pct)))) })
+    : undefined;
+
 export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMachine: boolean }) {
   const { t } = useT();
   const config = useSettingsStore(s => s.settings.agents?.providers?.claude);
@@ -25,6 +37,13 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
   });
   const { pin, error } = loaded.key === chatKey ? loaded : { pin: {} as ConversationPin, error: "" };
   const [room, setRoom] = useState<Record<string, number>>({});
+  // the account its next message runs on, read when the menu opens and after a pick; of the conversation it was read for
+  const [runs, setRuns] = useState<{ key: string; on: RunsOn } | null>(null);
+  const readRuns = () =>
+    conversationAccount(chatKey).then(
+      on => setRuns({ key: chatKey, on }),
+      () => {},
+    );
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
@@ -38,13 +57,19 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       current = false;
     };
   }, [chatKey]);
+  // no network: the backend answers from what it last read, so the chip can name a machine's login before the menu opens
   useEffect(() => {
     if (open) void accountRoom("claude").then(setRoom);
-  }, [open]);
+    void readRuns();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads for the conversation shown
+  }, [open, chatKey]);
 
   const save = (next: ConversationPin) =>
     setConversationPin(chatKey, next).then(
-      () => setLoaded({ key: chatKey, pin: next, error: "" }),
+      () => {
+        setLoaded({ key: chatKey, pin: next, error: "" });
+        void readRuns();
+      },
       e => setLoaded({ key: chatKey, pin, error: String(e) }),
     );
   const named = (dir: string) =>
@@ -57,15 +82,34 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       sub: dir in room ? t("ag.accountLeft", { pct: room[dir] }) : undefined,
     })),
   ];
+  const on = runs?.key === chatKey ? runs.on : null;
+  const logins = on?.logins;
+  // a machine's login has no name here: its address, else its folder there
+  const loginName = (account: string) => {
+    const dir = account.slice(account.indexOf(":") + 1);
+    return logins?.find(l => l.account === account)?.email ?? (dir ? dir.split("/").pop()! : t("cm.runsOwn"));
+  };
+  const loginRows: Row[] = [
+    { id: DEFAULT, name: t("cm.default"), sub: t("cm.defaultHelp") },
+    ...(logins ?? []).map(l => ({ id: l.account, name: loginName(l.account), sub: leftOf(l.limits, t) })),
+  ];
   const ruleRows: Row[] = [
     { id: DEFAULT, name: t("cm.ruleDefault"), sub: t(auto ? "cm.nowSwitch" : "cm.nowStay") },
     { id: "switch", name: t("cm.ruleSwitch"), sub: t("cm.ruleSwitchHelp") },
     { id: "stay", name: t("cm.ruleStay"), sub: t("cm.ruleStayHelp") },
   ];
+  const onName = !on ? "" : on.machine === undefined ? named(on.account) : loginName(on.account);
+  const onSub = !on ? "" : on.machine === undefined ? (on.email ?? "") : on.machine;
   const accountPick = pin.account ?? DEFAULT;
   const rulePick = pin.auto === undefined ? DEFAULT : pin.auto ? "switch" : "stay";
   const chip = [
-    !onMachine && pin.account !== undefined ? named(pin.account) : "",
+    pin.account === undefined
+      ? ""
+      : pin.account.startsWith("@")
+        ? loginName(pin.account)
+        : onMachine
+          ? ""
+          : named(pin.account),
     pin.auto === undefined ? "" : t(pin.auto ? "cm.chipSwitch" : "cm.chipStay"),
   ]
     .filter(Boolean)
@@ -124,12 +168,26 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
           className="absolute bottom-full right-0 mb-1.5 z-20 w-80 grid gap-0.5 p-1.5 bg-bg border border-separator rounded-xl shadow-lg"
           onKeyDown={e => e.key === "Escape" && setOpen(false)}
         >
-          {onMachine
+          {on ? (
+            <>
+              <div className="grid px-2.5 py-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                  {t("cm.runsOn")}
+                </span>
+                <span className="truncate text-sm font-medium text-label">{onName}</span>
+                {onSub ? <span className="truncate text-xs text-secondary">{onSub}</span> : null}
+              </div>
+              <div className="h-px mx-1.5 my-1 bg-separator" />
+            </>
+          ) : null}
+          {/* this Mac's accounts, or the machine's logins once the backend has read them; a new conversation on a
+              machine has neither until its first message */}
+          {onMachine && !logins
             ? null
-            : group(t("cm.account"), accountRows, accountPick, id =>
+            : group(t("cm.account"), logins ? loginRows : accountRows, accountPick, id =>
                 save({ ...pin, account: id === DEFAULT ? undefined : id }),
               )}
-          {onMachine ? null : <div className="h-px mx-1.5 my-1 bg-separator" />}
+          {onMachine && !logins ? null : <div className="h-px mx-1.5 my-1 bg-separator" />}
           {group(t("cm.limit"), ruleRows, rulePick, id =>
             save({ ...pin, auto: id === DEFAULT ? undefined : id === "switch" }),
           )}

@@ -418,6 +418,8 @@ export default {
   "cm.chipSwitch": "change auto",
   "cm.chipStay": "reste à la limite",
   "cm.chipHelp": "Pour cette conversation seulement. Cliquez pour changer.",
+  "cm.runsOn": "Tourne sur",
+  "cm.runsOwn": "La connexion propre à la machine",
   "cm.defaults": "Nouvelles conversations : Réglages › Agents",
   "ag.accountAuto": "Changer de compte automatiquement",
   "ag.accountAutoHelp":

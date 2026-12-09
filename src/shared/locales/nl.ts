@@ -415,6 +415,8 @@ export default {
   "cm.chipSwitch": "wisselt automatisch",
   "cm.chipStay": "blijft bij limiet",
   "cm.chipHelp": "Alleen voor dit gesprek. Klik om te wijzigen.",
+  "cm.runsOn": "Draait op",
+  "cm.runsOwn": "De eigen login van de machine",
   "cm.defaults": "Nieuwe gesprekken: Instellingen › Agents",
   "ag.accountAuto": "Automatisch van account wisselen",
   "ag.accountAutoHelp":
