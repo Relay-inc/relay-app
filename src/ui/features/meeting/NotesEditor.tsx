@@ -17,6 +17,7 @@ import { openNoteLink } from "../../../application/navigation/pages";
 import {
   LINE,
   MARKER_OF,
+  embedLines,
   QUOTE,
   hhmm,
   isEmptyStamp,
@@ -29,6 +30,8 @@ import {
 import { GLYPHS } from "./markers";
 import { livePreview, showMarkdown } from "../workspace/livePreview";
 import { formatting } from "../workspace/formatting";
+import { embeds, isFinderPaste } from "../workspace/embeds";
+import { forgetEmbeds, pasteAttachments } from "../../../application/navigation/embeds";
 import { useT } from "../../hooks/useT";
 import { useEditorStore } from "../../../application/navigation/editor";
 import "../../styles/page-editor.css";
@@ -192,15 +195,55 @@ function quote(view: EditorView, who: string, text: string) {
   view.focus();
 }
 
+// a screenshot (or a file copied in Finder) pasted into the notes: saved into the attachments folder like in a page, then
+// each one on a notes line of its own with the time, after the line the cursor is on (or on it when it is empty)
+function pasteFiles(note: () => Promise<string>) {
+  return EditorView.domEventHandlers({
+    paste(e, view) {
+      const board = e.clipboardData;
+      if (!board?.types.includes("Files")) return false;
+      const text = board.getData("text/plain").trim();
+      const finder = isFinderPaste(text);
+      if (text && !finder) return false; // text with a file (cells copied from a sheet) pastes as text
+      e.preventDefault();
+      const files = [...board.files];
+      const time = hhmm(new Date());
+      void note()
+        .then(page => pasteAttachments(page, files, finder))
+        .then(links => {
+          if (!links.length) return;
+          const line = lineAt(view);
+          const insert = embedLines(time, links);
+          const empty = !line.text.trim() || isEmptyStamp(line.text);
+          const at = empty ? { from: line.from, to: line.to } : { from: line.to, to: line.to };
+          const put = empty ? insert : `\n${insert}`;
+          view.dispatch({
+            changes: { ...at, insert: put },
+            selection: { anchor: at.from + put.length },
+            userEvent: "input.paste",
+          });
+        })
+        .catch(() => {}); // pasteAttachments tells its own errors; a note that cannot be made is told by saving
+      return true;
+    },
+  });
+}
+
 /** The meeting's notes as an editor: markdown with the Pages live preview, a time at the start of every line, ⌘1, ⌘2 and
  *  ⌘3 for an action, a decision and a question. `onSave` gets the text a moment after typing stops, on blur and when
- *  the editor goes away. Made once from `initial`: a Reload gives it a new key. */
+ *  the editor goes away. Made once from `initial`: a Reload gives it a new key. A pasted screenshot goes into the
+ *  attachments folder and in the notes as `![[…]]`, drawn as the picture: `note` gives the note's path, making the note
+ *  when there is none yet; `page` is its path once known, for drawing. */
 export function NotesEditor({
   initial,
   onSave,
   apiRef,
+  page,
+  note,
 }: {
   initial: string;
+  page: string | null;
+  note: () => Promise<string>;
   onSave: (text: string) => void;
   apiRef: { current: NotesApi | null };
 }) {
@@ -225,6 +268,15 @@ export function NotesEditor({
   }));
   const raw = useEditorStore(s => s.showMarkdown);
   const mode = useRef(new Compartment()); // Show markdown, changed while the editor lives
+  const drawn = useRef(new Compartment()); // the embeds, once the note's path is known
+  const pageNow = useRef(page);
+  const noteNow = useRef(note);
+  const draw = useRef<(page: string | null) => void>(() => {});
+  useEffect(() => {
+    noteNow.current = note;
+    pageNow.current = page;
+    draw.current(page);
+  }, [page, note]);
   const rawNow = useRef(raw);
   const apply = useRef<(on: boolean) => void>(() => {});
   useEffect(() => {
@@ -254,6 +306,8 @@ export function NotesEditor({
           mode.current.of(showMarkdown.of(rawNow.current)),
           livePreview(link => void openNoteLink(link)),
           formatting(format), // the lines' time and marker are not for Turn into: no such button
+          drawn.current.of(pageNow.current ? embeds(pageNow.current) : []),
+          pasteFiles(() => noteNow.current()),
           Prec.high(lines),
           EditorView.atomicRanges.of(v => v.plugin(lines)?.glyphs ?? Decoration.none),
           stampFirst,
@@ -281,6 +335,13 @@ export function NotesEditor({
       }),
     });
     apply.current = on => view.dispatch({ effects: mode.current.reconfigure(showMarkdown.of(on)) });
+    let drawing = pageNow.current;
+    if (drawing) forgetEmbeds(drawing);
+    draw.current = path => {
+      if (path === drawing) return;
+      drawing = path;
+      view.dispatch({ effects: drawn.current.reconfigure(path ? embeds(path) : []) });
+    };
     apiRef.current = {
       quote: (who, text) => quote(view, who, text),
       discard: () => (saved = view.state.doc.toString()), // a Reload: what is typed is not written
@@ -289,6 +350,7 @@ export function NotesEditor({
     };
     return () => {
       apiRef.current = null;
+      draw.current = () => {};
       write(); // leaving the view saves what was typed
       view.destroy();
     };

@@ -63,6 +63,9 @@ export const quoteLine = (time: string, speaker: string, text: string) => {
     .trim();
   return `${stamp(time)}> ${who ? `${who}: ` : ""}"${text.trim().replace(/\s+/g, " ")}"`;
 };
+/** Files pasted into the notes (a screenshot) as notes lines: `- [10:02] ![[Pasted image 20261209100215.png]]`, one
+ *  per file. */
+export const embedLines = (time: string, links: string[]) => links.map(l => `${stamp(time)}![[${l}]]`).join("\n");
 /** The start of a quote in a line's text: `> `, the speaker (1) when there is one, then the opening quote. */
 export const QUOTE = /^> (?:([^:"]{1,40}): )?"/;
 /** The notes as they are written to the note: the lines that hold only a time are left out. */

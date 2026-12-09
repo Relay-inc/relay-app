@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- Paste a screenshot into a meeting's notes: it is saved in the attachments folder, gets a notes line of its own with the time and shows as the picture.
+
 ### Fixed
 
 - **A server's RAM disk no longer fills up with subagent transcripts**: relay-server now moves finished subagent transcripts (nothing in them for an hour) off the RAM disk into a sealed, encrypted archive on disk, every 10 minutes and when the disk runs low. Archived subagent steps are not shown until restored. (#684)
