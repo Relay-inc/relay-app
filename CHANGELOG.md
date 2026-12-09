@@ -21,7 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- **The phone shows background tasks that started before you opened the conversation**: opening a conversation that runs on a server now lists the subagents and commands already running there, not only ones that start afterwards. Needs the server updated too.
+- **The phone shows background tasks that started before you opened the conversation**: opening a conversation that runs on a server now lists the subagents and commands already running there, not only ones that start afterwards. Needs the server updated too. (#692)
 
 ## [0.0.87] - 2026-12-09
 
