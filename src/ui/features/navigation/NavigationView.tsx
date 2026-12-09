@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   GENERAL,
+  PINNED,
   type ConvRow,
   type FolderBlock,
   type ProjectBlock,
@@ -34,6 +35,8 @@ import {
   editFolder,
   renameFolder,
   deleteFolder,
+  isPinned,
+  togglePin,
 } from "../../../application/navigation/sidebar";
 import { markSeen, markUnseen, newChatHere } from "../../../application/conversations/chats";
 import { useConversationsStore } from "../../../application/conversations/store";
@@ -175,6 +178,7 @@ export function NavigationView({ className }: { className: string }) {
       const here = workspaceOf(target.chatKey);
       const others = here ? workspaces().filter(w => w.folder !== here) : [];
       return [
+        { id: "pin", label: t(isPinned(target.chatKey) ? "nav.unpin" : "nav.pin") },
         { id: "assign", label: t("ctx.assign") },
         unseenNow(target.chatKey)
           ? { id: "markread", label: t("mail.markRead") }
@@ -228,6 +232,7 @@ export function NavigationView({ className }: { className: string }) {
     else if (itemId === "newcontext") setProjectAsk({ kind: "context" });
     else if (target.kind === "more") select(itemId);
     else if (target.kind === "folder") pickFolder(target, itemId);
+    else if (itemId === "pin") togglePin(target.chatKey);
     else if (itemId === "assign") {
       await select(target.chatKey);
       openProjectPanel();
@@ -384,7 +389,7 @@ export function NavigationView({ className }: { className: string }) {
         subs={row.subs}
         subsTitle={row.subsTitle}
         mark={row.orch ? t("nav.orchWorker") : ""}
-        hint={row.vault}
+        hint={row.vault || row.pinnedIn}
         hintTitle={row.vault ? t("nav.inRemoved", { name: row.vault }) : undefined}
         {...dropzone("conv", row.key)}
         onPointerDown={press("conv", row.key, row.parent)}
@@ -476,13 +481,17 @@ export function NavigationView({ className }: { className: string }) {
           count={section.count}
           collapsed={section.collapsed}
           dropBefore={drop === "before"}
-          onPointerDown={press("sec", section.id)}
+          onPointerDown={section.id === PINNED ? undefined : press("sec", section.id)}
           onClick={unlessDragged(() => toggleSection(section.id))}
-          onContextMenu={openMenu(
-            section.id === GENERAL
-              ? { chatKey: "", project: null, kind: "proj" }
-              : { chatKey: section.id, project: null, kind: "ctx" },
-          )}
+          onContextMenu={
+            section.id === PINNED
+              ? undefined
+              : openMenu(
+                  section.id === GENERAL
+                    ? { chatKey: "", project: null, kind: "proj" }
+                    : { chatKey: section.id, project: null, kind: "ctx" },
+                )
+          }
           onAdd={section.add === undefined ? undefined : unlessDragged(() => select(newChatHere(section.add || null)))}
         />
         {section.open ? (

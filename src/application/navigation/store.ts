@@ -43,6 +43,7 @@ type NavigationState = {
     secOrder: string[]; // sections
     projOrder: Record<string, string[]>; // projects within a section
     convOrder: Record<string, string[]>; // conversations per project or folder (or "" for Algemeen)
+    pinned: string[]; // conversations and terminal sessions pinned above the sections, by key
     folders: Record<string, Folder[]>; // the folders per project (or "" for Algemeen)
     editing: string; // the folder whose name is being typed, "" for none
     // the vault folder the sidebar shows, "" for the main vault: kept here, not in the settings, which the settings
@@ -89,6 +90,7 @@ export const useNavigationStore = makeStore<NavigationState>(() => ({
     secOrder: storage.get<string[]>("secOrder", ["Algemeen"]),
     projOrder: storage.get<Record<string, string[]>>("projOrder", {}),
     convOrder: storage.get<Record<string, string[]>>("convOrder", {}),
+    pinned: storage.get<string[]>("pinned", []),
     folders: storage.get<Record<string, Folder[]>>("folders", {}),
     editing: "",
     workspace: storage.get<string>("workspace", ""),
@@ -100,7 +102,7 @@ export const useNavigationStore = makeStore<NavigationState>(() => ({
   },
 }));
 // the sidebar as another Relay window arranged it
-for (const key of ["collapsed", "secOrder", "projOrder", "convOrder", "folders", "workspace"] as const)
+for (const key of ["collapsed", "secOrder", "projOrder", "convOrder", "pinned", "folders", "workspace"] as const)
   storage.watch(key, () =>
     useNavigationStore.setState(draft => {
       Object.assign(draft.sidebar, { [key]: storage.get<unknown>(key, draft.sidebar[key]) });
