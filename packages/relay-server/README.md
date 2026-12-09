@@ -180,6 +180,14 @@ comes from the laptop: Claude Code keeps them in `<config>/projects/<slug of the
 makes that folder a link into the working copy at every unlock. Transcripts that were there before move in and are
 sealed. A conversation that runs outside the vault's working copy (a repo) keeps its transcript in plain text.
 
+A long conversation spawns dozens of subagents, and their transcripts (`<session>/subagents/agent-*.jsonl` with a
+`.meta.json`) would fill the RAM disk. Every 10 minutes, and at once when less than 20% of the working copy's volume is
+free, the server moves the finished ones into a sealed `archive` folder (same key, never unpacked into the working
+copy, so not at the next unlock either). Finished: the last line's `timestamp` is over an hour old and the file was not
+written in the last minute. A conversation's own transcript and recent subagents stay. Claude Code reads subagent
+transcripts straight off the disk, so an archived one is not visible to it, or to the app's subagent steps, until it is
+restored (`Mirror::restore`, per conversation). Nothing restores on demand yet.
+
 A file changed on both sides keeps both versions: the machine's becomes `Name (conflict <machine> <date>).md`. Hooks,
 transcripts, MCP servers and repos never go along: what a repo needs for Claude belongs in the repo.
 

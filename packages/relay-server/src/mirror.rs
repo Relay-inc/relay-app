@@ -13,6 +13,10 @@
 //! device's vault that folder is a link into the working copy (`link_sessions`). Each claude.ai login here has its
 //! own config folder (accounts.rs), and each gets that link: a conversation that moves to another account finds its
 //! transcript there, and every transcript is sealed.
+//!
+//! The working copy is RAM, and a long conversation spawns dozens of subagents whose transcripts are never removed.
+//! So the ones that finished (nothing in them for an hour) move out of RAM into `archive`, one more sealed folder
+//! that is never unpacked into the working copy: not at the next unlock either (`archive_finished`, `restore`).
 
 use relay_remote::sync::{self, Filter, Manifest, Walker};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
@@ -32,6 +36,11 @@ const SEALED: [&str; 5] = ["context", "plugins", "vault", "memory", "sessions"];
 const FLUSH: Duration = Duration::from_secs(1);
 /// One file at most; the app skips bigger ones already (20 MB in the vault).
 pub const MAX_FILE: u64 = 64 << 20;
+/// A subagent transcript whose last line is older than this is finished.
+const FINISHED: u64 = 3600;
+/// Archive at least this often, and at once when the working copy's volume has less than `LOW_FREE` left.
+const ARCHIVE_EVERY: Duration = Duration::from_secs(600);
+const LOW_FREE: f64 = 0.20;
 const CHECK: &[u8] = b"relay mirror key check v2";
 const CHECK_V1: &[u8] = b"relay mirror key check v1";
 const SALT: &[u8] = b"relay mirror v2";
@@ -105,6 +114,14 @@ impl Mirror {
         let m = Arc::new(Mirror { data: data.into(), work, projects: Mutex::new(vec![claude_projects()]), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) });
         let m2 = m.clone();
         thread::spawn(move || loop { thread::sleep(FLUSH); m2.flush_all(); });
+        let m3 = m.clone();
+        thread::spawn(move || {
+            let mut last = std::time::Instant::now();
+            loop {
+                thread::sleep(Duration::from_secs(30));
+                if last.elapsed() >= ARCHIVE_EVERY || free_ratio(&m3.work).is_some_and(|f| f < LOW_FREE) { m3.archive_all(); last = std::time::Instant::now(); }
+            }
+        });
         m
     }
     fn store(&self, ns: &str) -> PathBuf { self.data.join("mirror").join(ns) }
@@ -303,11 +320,110 @@ impl Mirror {
             }
         }
     }
+    fn archive_dir(&self, ns: &str) -> PathBuf { self.store(ns).join("archive") }
+
+    /// Move the finished subagent transcripts (`<id>/subagents/agent-*.jsonl` and their `.meta.json`) of a device out
+    /// of the working copy into the sealed archive; returns how many files moved. Finished: the last line's
+    /// `timestamp` is older than an hour (a file's mtime says nothing, a restore resets it) and the file was not
+    /// written in the last minute. The conversation's own transcript is never touched. Each file is sealed in the
+    /// archive before it leaves RAM and its blob in `sessions`, so a crash in between loses nothing.
+    pub fn archive_finished(&self, ns: &str, now: u64) -> usize {
+        let mut open = self.open.lock().unwrap();
+        let Some(o) = open.get_mut(ns) else { return 0 };
+        let dir = self.work_of(ns).join("sessions");
+        let mut n = 0;
+        for conv in fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+            let subs = conv.path().join("subagents");
+            for f in fs::read_dir(&subs).into_iter().flatten().flatten() {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let Some(stem) = name.strip_prefix("agent-").and_then(|r| r.strip_suffix(".jsonl")) else { continue };
+                let quiet = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > 60);
+                if !quiet || !last_timestamp(&f.path()).is_some_and(|t| t + FINISHED < now) { continue; }
+                for file in [name.clone(), format!("agent-{stem}.meta.json")] {
+                    let rel = format!("{}/subagents/{file}", conv.file_name().to_string_lossy());
+                    let Ok(data) = fs::read(dir.join(&rel)) else { continue };
+                    let Ok(blob) = seal(&o.key, b"archive", &pack(&rel, &data)) else { continue };
+                    if sync::write_atomic(&self.archive_dir(ns).join(blob_name(&o.names, "archive", &rel)), &blob, None).is_err() { continue; }
+                    if fs::remove_file(dir.join(&rel)).is_err() { continue; }
+                    fs::remove_file(self.blob(o, ns, "sessions", &rel)).ok();
+                    if let Some(s) = o.sealed.get_mut("sessions") { s.remove(&rel); }
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+    fn archive_all(&self) {
+        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
+        for ns in open { let n = self.archive_finished(&ns, crate::now()); if n > 0 { eprintln!("relay-server: archived {n} finished subagent transcript files off the RAM disk"); } }
+    }
+    /// Put the archived files of one conversation (its session id) back into the working copy, where the next flush
+    /// seals them as `sessions` again; returns how many. Nothing calls this on its own: Claude Code reads subagent
+    /// transcripts straight off the disk, so a conversation that needs them again is restored first.
+    pub fn restore(&self, ns: &str, session: &str) -> Result<usize, String> {
+        let mut open = self.open.lock().unwrap();
+        let o = open.get_mut(ns).ok_or("mirror locked")?;
+        let dir = self.work_of(ns).join("sessions");
+        let (mut n, prefix) = (0, format!("{session}/"));
+        for blob in fs::read_dir(self.archive_dir(ns)).into_iter().flatten().flatten() {
+            let Ok(bytes) = fs::read(blob.path()) else { continue };
+            let Some(plain) = open_blob(&o.key, b"archive", &bytes) else { continue };
+            let Some((rel, content)) = unpack(&plain) else { continue };
+            if !rel.starts_with(&prefix) || !sync::safe_rel(&rel) { continue; }
+            sync::write_atomic(&dir.join(&rel), content, None).map_err(|e| e.to_string())?;
+            fs::remove_file(blob.path()).ok();
+            n += 1;
+        }
+        Ok(n)
+    }
     fn flush_all(&self) {
         let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
         for ns in open { self.flush(&ns); }
     }
 }
+
+/// Seconds since the epoch of the last line's `timestamp` ("2026-12-09T06:20:08.999Z"), None when it has none.
+fn last_timestamp(path: &Path) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut win = 64u64 << 10;
+    loop {
+        let start = len.saturating_sub(win);
+        f.seek(SeekFrom::Start(start)).ok()?;
+        let mut buf = Vec::new();
+        f.by_ref().take(win).read_to_end(&mut buf).ok()?;
+        let text = String::from_utf8_lossy(&buf);
+        let text = text.trim_end();
+        match text.rfind('\n') {
+            Some(i) => return parse_ts(serde_json::from_str::<serde_json::Value>(&text[i + 1..]).ok()?["timestamp"].as_str()?),
+            None if start == 0 => return parse_ts(serde_json::from_str::<serde_json::Value>(text).ok()?["timestamp"].as_str()?),
+            None => win *= 4, // the last line is longer than the window
+        }
+    }
+}
+fn parse_ts(s: &str) -> Option<u64> {
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, m, d, h, mi, sec) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    // days since 1970-01-01 of a civil date (Howard Hinnant's algorithm)
+    let (y, era_m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
+    let doy = (153 * era_m + 2) / 5 + d - 1;
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    u64::try_from(days * 86400 + h * 3600 + mi * 60 + sec).ok()
+}
+
+/// The share of the volume under `dir` that is free; None where unknown.
+#[cfg(unix)]
+fn free_ratio(dir: &Path) -> Option<f64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 || st.f_blocks == 0 { return None; }
+    Some(st.f_bavail as f64 / st.f_blocks as f64)
+}
+#[cfg(not(unix))]
+fn free_ratio(_: &Path) -> Option<f64> { None }
 
 /// Claude Code's transcripts on this server: `<CLAUDE_CONFIG_DIR or ~/.claude>/projects`.
 pub fn claude_projects() -> PathBuf {
@@ -347,6 +463,7 @@ fn seal(key: &LessSafeKey, aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> 
     out.extend(buf);
     Ok(out)
 }
+fn open_blob(key: &LessSafeKey, aad: &[u8], blob: &[u8]) -> Option<Vec<u8>> { open(key, aad, blob) }
 fn open(key: &LessSafeKey, aad: &[u8], blob: &[u8]) -> Option<Vec<u8>> {
     let (n, c) = (blob.get(..12)?, blob.get(12..)?);
     let mut buf = c.to_vec();
@@ -564,5 +681,64 @@ mod tests {
         let (key, _) = derive(&RAW);
         assert_eq!(open(&key, b"check", &fs::read(m.store("dev").join("check")).unwrap()).as_deref(), Some(CHECK));
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn finished_subagents_leave_ram_sealed_and_come_back_equal() {
+        let m = mirror("archive");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let sess = m.work_of("dev").join("sessions");
+        let line = |ts: &str| format!("{{\"type\":\"user\",\"timestamp\":\"{ts}\"}}\n");
+        let old = format!("{}{}", line("2026-12-09T08:00:00.000Z"), line("2026-12-09T09:00:00.000Z"));
+        let now = parse_ts("2026-12-09T10:30:00Z").unwrap();
+        fs::create_dir_all(sess.join("c1/subagents")).unwrap();
+        fs::write(sess.join("c1.jsonl"), line("2026-12-09T01:00:00.000Z")).unwrap(); // the conversation itself: old but never archived
+        fs::write(sess.join("c1/subagents/agent-old.jsonl"), &old).unwrap();
+        fs::write(sess.join("c1/subagents/agent-old.meta.json"), b"{\"t\":1}").unwrap();
+        fs::write(sess.join("c1/subagents/agent-new.jsonl"), line("2026-12-09T10:00:00.000Z")).unwrap(); // 30 min ago
+        // a last line longer than the read window
+        let big = format!("{}{{\"timestamp\":\"2026-12-09T08:00:00.000Z\",\"x\":\"{}\"}}\n", line("2026-12-09T07:00:00.000Z"), "y".repeat(300_000));
+        fs::write(sess.join("c1/subagents/agent-big.jsonl"), &big).unwrap();
+        m.flush("dev");
+        assert_eq!(m.archive_finished("dev", now), 0, "written a moment ago: not yet");
+        for f in ["agent-old.jsonl", "agent-old.meta.json", "agent-big.jsonl"] { backdate(&sess.join("c1/subagents").join(f)); }
+        backdate(&sess.join("c1/subagents/agent-new.jsonl"));
+        assert_eq!(m.archive_finished("dev", now), 3, "old and big with their meta; not the recent one");
+        assert!(!sess.join("c1/subagents/agent-old.jsonl").exists() && !sess.join("c1/subagents/agent-big.jsonl").exists());
+        assert!(sess.join("c1.jsonl").exists() && sess.join("c1/subagents/agent-new.jsonl").exists());
+        m.flush("dev");
+        assert_eq!(names_in(&m.store("dev").join("sessions")).len(), 2, "only the main transcript and the recent subagent stay sealed there");
+        assert_eq!(names_in(&m.store("dev").join("archive")).len(), 3);
+        let on_disk = fs::read(names_in(&m.store("dev").join("archive")).iter().map(|n| m.store("dev").join("archive").join(n)).next().unwrap()).unwrap();
+        assert!(!String::from_utf8_lossy(&on_disk).contains("timestamp"), "ciphertext only");
+
+        // a restart does not bring them back into RAM
+        m.open.lock().unwrap().clear();
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(!sess.join("c1/subagents/agent-old.jsonl").exists());
+        assert!(sess.join("c1/subagents/agent-new.jsonl").exists());
+
+        assert_eq!(m.restore("dev", "c1").unwrap(), 3);
+        assert_eq!(fs::read(sess.join("c1/subagents/agent-old.jsonl")).unwrap(), old.as_bytes());
+        assert_eq!(fs::read(sess.join("c1/subagents/agent-big.jsonl")).unwrap(), big.as_bytes());
+        assert_eq!(fs::read(sess.join("c1/subagents/agent-old.meta.json")).unwrap(), b"{\"t\":1}");
+        m.flush("dev");
+        assert_eq!(names_in(&m.store("dev").join("sessions")).len(), 5, "sealed as sessions again");
+        assert_eq!(names_in(&m.store("dev").join("archive")).len(), 0);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    fn backdate(p: &Path) {
+        let t = std::time::SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    }
+
+    #[test]
+    fn timestamps_parse() {
+        assert_eq!(parse_ts("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_ts("2026-12-09T06:20:08.999Z"), Some(1796797208));
+        assert_eq!(parse_ts("2024-02-29T00:00:00Z"), Some(1709164800));
+        assert_eq!(parse_ts("garbage"), None);
     }
 }
