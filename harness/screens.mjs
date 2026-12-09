@@ -3607,6 +3607,27 @@ const VIEWS = {
     await settle(page);
   },
   "collection-calendar-week-dark": async () => VIEWS["collection-calendar-week"]("linked-collections-dark"),
+  // a meeting clicked in the collection opens its meeting view, and its "…" menu has Open note (PR: collection meeting view)
+  "collection-meeting-view": async (fixture = "linked-collections") => {
+    await VIEWS["collection-open"](fixture, "meetings");
+    await page.getByRole("button", { name: "2026-09-03 Northwind Portal kickoff" }).click();
+    await page.getByRole("button", { name: "More" }).click();
+    await waitText("Open note");
+    await settle(page);
+  },
+  // Open note on a meeting published to Notion: its page shows Open in Notion under the title
+  "collection-meeting-notion": async (fixture = "linked-collections") => {
+    await VIEWS["collection-meeting-view"](fixture);
+    await page.evaluate(() =>
+      window.__harness.setNote(
+        "Calendar/Meetings/2026/2026-09-03 Northwind Portal kickoff.md",
+        '---\ntype: Meeting\ndate: 2026-09-03\nnotion: "https://www.notion.so/example/Northwind-Portal-kickoff-0123456789abcdef"\n---\n# Northwind Portal kickoff\n\n## Summary\nAgreed the next steps.\n',
+      ),
+    );
+    await page.getByRole("button", { name: "Open note" }).click();
+    await waitText("Open in Notion");
+    await settle(page);
+  },
   "collection-open": async (fixture, collection) => {
     await open(page, server.url, { fixture });
     await page.getByRole("tab", { name: /^Pages/ }).click();

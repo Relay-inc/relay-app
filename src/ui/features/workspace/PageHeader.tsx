@@ -69,7 +69,7 @@ export function PageHeader({
               className="self-start inline-flex items-center gap-1.5 text-xs text-accent cursor-pointer hover:underline"
               onClick={() => openInNotion(notion)}
             >
-              <Icon name="external" className="glyph size-3" />
+              <Icon name="out" className="glyph size-3" />
               {t("nt.open")}
             </button>
           ) : null}
