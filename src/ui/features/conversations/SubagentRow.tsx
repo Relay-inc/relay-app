@@ -50,8 +50,8 @@ export function SubagentRow({ agent, duration }: { agent: Sub; duration: string 
       {stoppable ? (
         <button
           className="btn-icon flex-none opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-          title={t("subs.stop")}
-          aria-label={t("subs.stop")}
+          title={t("subs.stop", { description: agent.description })}
+          aria-label={t("subs.stop", { description: agent.description })}
           onClick={() => stopTask(agent.id)}
         >
           <Icon name="close" className="glyph size-3" />

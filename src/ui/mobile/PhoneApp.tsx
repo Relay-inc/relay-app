@@ -57,10 +57,14 @@ export function PhoneApp() {
         <Share />
       ) : reviewing ? (
         <Review key={reviewing} id={reviewing} />
-      ) : selected && agentPage ? (
-        <PhoneAgent key={agentPage} id={agentPage} />
       ) : selected ? (
-        <Conversation key={selected} id={selected} />
+        // a subagent's page lies over its conversation, which stays as it was: its scroll, the mic, what is typed
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="contents" inert={!!agentPage}>
+            <Conversation key={selected} id={selected} />
+          </div>
+          {agentPage ? <PhoneAgent key={agentPage} id={agentPage} /> : null}
+        </div>
       ) : wrapping ? (
         <Wrapup />
       ) : (

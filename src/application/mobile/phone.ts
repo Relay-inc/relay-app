@@ -25,7 +25,7 @@ import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
-import { closeAgent, show } from "../navigation/navigation";
+import { show, showAgent } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { ageNow, closeWrap, meetingOf, refreshToday, useTodayStore } from "./today";
@@ -115,7 +115,7 @@ function back() {
   if (scanning) cancelScan().catch(() => {});
   else if (useWorkStore.getState().review) closeReview();
   else if (useTodayStore.getState().wrap) closeWrap();
-  else if (useNavigationStore.getState().agentPage) closeAgent();
+  else if (useNavigationStore.getState().agentPage) showAgent("");
   else if (useNavigationStore.getState().selected) closeConversation();
 }
 function backIsOurs(ours: boolean) {
@@ -380,6 +380,18 @@ export async function openConversation(key: string, running: boolean) {
       if (mac) draft.mac = "offline";
     });
   }
+}
+
+/** Stop one of the open conversation's background tasks; why it could not shows under the conversation and its agent's
+ *  page, as a failure to follow it does. */
+export function stopPhoneTask(id: string) {
+  const key = useNavigationStore.getState().selected;
+  backend.taskStop(key, id).catch((error: unknown) => {
+    const why = text(error);
+    set(draft => {
+      draft.failure = { key, mac: macDoesNotAnswer(why), text: why };
+    });
+  });
 }
 
 /** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). `title` is what

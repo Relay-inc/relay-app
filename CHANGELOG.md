@@ -22,6 +22,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A phone reads only its own laptop's conversations on the server**: a transcript asked for by a phone now comes only from a conversation of the laptop it is linked to, in that laptop's working copy, never another laptop's or the server owner's own sessions. Needs the server updated. (#693)
 - **The phone shows background tasks that started before you opened the conversation**: opening a conversation that runs on a server now lists the subagents and commands already running there, not only ones that start afterwards. Needs the server updated too. (#692)
 - **Phone screenshots in the test harness work again**: the harness's phone views open conversations from the Chats tab and the New button the phone has now, instead of timing out. (#695)
 

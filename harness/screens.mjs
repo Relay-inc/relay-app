@@ -511,6 +511,7 @@ const VIEWS = {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
     await page.getByText("Invoice export columns").first().click();
     await page.locator("textarea").waitFor();
     await page.evaluate(() => {
@@ -520,7 +521,7 @@ const VIEWS = {
         tasks: [{ id: "a1b2c3d4e5", kind: "local_agent", agent: "Explore", description: "Check the other sync jobs" }],
       });
     });
-    await page.getByRole("button", { name: /Check the other sync jobs/ }).click();
+    await page.getByRole("button", { name: /^Check the other sync jobs/ }).click();
     await waitText("Two jobs use");
     await settle(page);
   },

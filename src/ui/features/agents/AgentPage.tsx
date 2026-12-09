@@ -25,19 +25,26 @@ export function AgentPage({ id, agent: given }: { id: string; agent?: Sub }) {
   const agent = given ?? listed;
   const running = !!agent?.running;
   const [items, setItems] = useState<Item[] | null>(null);
+  // the first read was refused (an older server than the phone): one line instead of an empty page, and no polling
+  const [failed, setFailed] = useState(false);
 
   // where the next read starts, and a read still on its way (an interval tick does not start a second one)
   const next = useRef(0);
   const reading = useRef(false);
 
   useEffect(() => {
+    if (failed) return;
     let stopped = false;
     const read = async () => {
       if (reading.current) return;
       reading.current = true;
       const part = await readAgent(selected, id, next.current).catch(() => null);
       reading.current = false;
-      if (stopped || !part) return;
+      if (stopped) return;
+      if (!part) {
+        if (next.current === 0) setFailed(true);
+        return;
+      }
       next.current = part.next;
       setItems(have => (have ? (part.items.length ? [...have, ...part.items] : have) : part.items));
     };
@@ -48,13 +55,17 @@ export function AgentPage({ id, agent: given }: { id: string; agent?: Sub }) {
       stopped = true;
       clearInterval(timer);
     };
-  }, [selected, id, running]);
+  }, [selected, id, running, failed]);
 
   if (!agent) return <NoteLine text={t("agents.gone")} />;
   return (
     <div className="flex flex-col gap-5">
       <AgentHeader agent={agent} />
-      {items === null ? null : items.length ? (
+      {items === null ? (
+        failed ? (
+          <NoteLine text={t("agents.unavailable")} />
+        ) : null
+      ) : items.length ? (
         groupSteps(items).map(entry =>
           entry.steps ? (
             <ToolGroup key={entry.at} steps={entry.steps} />

@@ -278,9 +278,8 @@ fn history_sid(app: AppHandle, sid: String, from: Option<u64>) -> Result<Value, 
 fn agent_history(app: AppHandle, key: String, id: String, from: Option<u64>) -> Result<Value, String> {
     let none = json!({"items": [], "next": 0});
     if app.state::<App>().shared.lock().unwrap().contains(&key) { return Ok(none); }
-    let c = server(&app)?;
-    let Some(sid) = c.list_sessions()?.1.remove(&key) else { return Ok(none) };
-    let (items, next) = c.agent_history(&sid, &id, from.unwrap_or(0), &vault_there(&c)?)?;
+    // the server finds the session from the key, in this laptop's working copy: one request per poll
+    let (items, next) = server(&app)?.agent_history(&key, &id, from.unwrap_or(0))?;
     Ok(json!({"items": items, "next": next}))
 }
 

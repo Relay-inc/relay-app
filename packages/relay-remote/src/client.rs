@@ -331,9 +331,10 @@ impl Client {
         let v = self.call(json!({"op": "history", "sid": sid, "from": from, "cwd": cwd}))?;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
-    /// One of a session's subagents' transcript from byte `from`: (items, next offset). An older server refuses the op.
-    pub fn agent_history(&self, sid: &str, id: &str, from: u64, cwd: &str) -> Result<(Value, u64), String> {
-        let v = self.call(json!({"op": "agent_history", "sid": sid, "agent": id, "from": from, "cwd": cwd}))?;
+    /// One of a conversation's subagents' transcript from byte `from`: (items, next offset). The server finds the
+    /// session from the conversation's key, in this device's working copy. An older server refuses the op.
+    pub fn agent_history(&self, key: &str, id: &str, from: u64) -> Result<(Value, u64), String> {
+        let v = self.call(json!({"op": "agent_history", "key": key, "agent": id, "from": from}))?;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
     /// A shared conversation's messages, from its laptop: (items, next offset).

@@ -80,8 +80,8 @@ export function BackgroundTasks({ className }: { className: string }) {
               {task.status === "running" ? (
                 <button
                   className="btn-icon flex-none opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  title={t("tasks.stop")}
-                  aria-label={t("tasks.stop")}
+                  title={t("tasks.stop", { description: task.description })}
+                  aria-label={t("tasks.stop", { description: task.description })}
                   onClick={() => stopTask(task.id)}
                 >
                   <Icon name="close" className="glyph size-3" />

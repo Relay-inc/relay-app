@@ -456,7 +456,7 @@ impl Server {
                 reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns), "tasks": self.running_tasks(ns)})))
             }
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
-            "history" | "agent_history" => reply(&mut w, Ok(self.history(&req))),
+            "history" | "agent_history" => reply(&mut w, self.history(&req, parent.is_some().then_some(ns))),
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
@@ -689,9 +689,14 @@ impl Server {
         Ok(json!({"name": n}))
     }
 
-    fn history(&self, req: &Value) -> Value {
+    /// A transcript: a session's, or one of its subagents' (`agent`). `linked`: a phone's namespace, see linked_session.
+    fn history(&self, req: &Value, linked: Option<&str>) -> Result<Value, String> {
         use agent_core::AgentProvider;
-        let (sid, from, cwd) = (req["sid"].as_str().unwrap_or(""), req["from"].as_u64().unwrap_or(0), req["cwd"].as_str().unwrap_or(""));
+        let (sid, cwd) = match linked {
+            Some(ns) => self.linked_session(ns, req)?,
+            None => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
+        };
+        let (sid, from, cwd) = (sid.as_str(), req["from"].as_u64().unwrap_or(0), cwd.as_str());
         let pending = self.data.join("pending");
         // Claude files a session under the folder as it resolves it (/tmp is /private/tmp on a Mac)
         let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
@@ -704,7 +709,20 @@ impl Server {
             Some(id) => agent_claude::PROVIDER.agent_history(&env, sid, id, from),
             None => agent_claude::PROVIDER.history(&env, sid, from),
         };
-        json!({"items": items, "next": next})
+        Ok(json!({"items": items, "next": next}))
+    }
+    /// The session a linked device may read and where: one of its own laptop's conversations, by `key` (or a `sid` one
+    /// of them has, an older phone), in that laptop's working copy. Never a session or a folder only the request names:
+    /// another laptop's conversations, or the server owner's own sessions elsewhere.
+    fn linked_session(&self, ns: &str, req: &Value) -> Result<(String, String), String> {
+        let sids = self.sids.lock().unwrap();
+        let pre = format!("{ns}:");
+        let sid = match req["key"].as_str() {
+            Some(k) => sids.get(&format!("{pre}{k}")),
+            None => sids.iter().find(|(k, s)| k.starts_with(&pre) && req["sid"].as_str() == Some(s.as_str())).map(|(_, s)| s),
+        };
+        let sid = sid.ok_or("no such conversation")?.clone();
+        Ok((sid, self.mirror.work_of(ns).join("vault").to_string_lossy().into_owned()))
     }
 
     /// Claude Code's token usage here since `since`, of this device's conversations only: those in its working copy.
@@ -1244,6 +1262,23 @@ mod task_tests {
         // only an ambient one left (a socket Claude keeps open): nothing that wakes the turn again
         s.track_state("ns:c", &tasks(json!([{"task_id": "w1", "ambient": true}])));
         assert!(!s.tasks.lock().unwrap().contains_key("ns:c"));
+        fs::remove_dir_all(d).ok();
+    }
+    #[test]
+    fn a_linked_device_reads_only_its_own_laptops_sessions_in_its_working_copy() {
+        let d = std::env::temp_dir().join(format!("relay-linked-history-{}", std::process::id()));
+        let s = Server::new(&d).unwrap();
+        s.set_sid("aaaaaaaaaaaaaaaa:Orchard", Some("sid-a"));
+        s.set_sid("bbbbbbbbbbbbbbbb:Orchard", Some("sid-b"));
+        let work = s.mirror.work_of("aaaaaaaaaaaaaaaa").join("vault").to_string_lossy().into_owned();
+        // by key or by its own sid, and always in its working copy, whatever folder it names
+        assert_eq!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"key": "Orchard", "cwd": "/Users/owner"})).unwrap(), ("sid-a".into(), work.clone()));
+        assert_eq!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"sid": "sid-a", "cwd": "/Users/owner"})).unwrap(), ("sid-a".into(), work));
+        // another laptop's session, or one only the request knows: refused, for a subagent's transcript too
+        assert!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"sid": "sid-b"})).is_err());
+        assert!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"key": "Nope"})).is_err());
+        assert!(s.history(&json!({"sid": "sid-b", "agent": "a1", "cwd": "/"}), Some("aaaaaaaaaaaaaaaa")).is_err());
+        assert!(s.history(&json!({"sid": "owners-own"}), Some("aaaaaaaaaaaaaaaa")).is_err());
         fs::remove_dir_all(d).ok();
     }
 }
