@@ -214,6 +214,7 @@ if (!query.get("typed") && !onboarding)
 let vaultOk = !onboarding;
 let pending = [...conv.pending];
 const gitRepos = structuredClone(fixture === "git-long" ? git.longRepos : git.repos);
+let pins: Record<string, { account?: string; auto?: boolean }> = {};
 let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
@@ -1311,6 +1312,12 @@ function handle(cmd: string, a: Args): unknown {
       return fixture === "models" ? integ.agentsStatusManyModels : integ.agentsStatus;
     case "agent_commands":
       return integ.agentCommands(a.provider);
+    // a conversation's own account and limit rule (the composer's "…"), in memory
+    case "conversation_pin":
+      return structuredClone(pins[a.key] ?? {});
+    case "set_conversation_pin":
+      pins[a.key] = structuredClone(a.pin);
+      return null;
     case "agent_mcp": {
       // a sign-in or a new try connects, a switch flips; a server still starting is up the next time
       if (a.op.op !== "status") mcp = mcp.map(m => (m.status === "pending" ? { ...m, status: "connected" } : m));

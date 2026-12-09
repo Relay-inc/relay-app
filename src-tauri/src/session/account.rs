@@ -42,7 +42,10 @@ pub(crate) fn account_here(st: &App, p: &dyn AgentProvider, key: &str, model: &s
         let c = &s["agents"]["providers"][p.id()];
         (agents::accounts(&s, p), c["active"].as_str().unwrap_or("").to_string(), c["auto"] == true)
     };
-    let cur = own.unwrap_or_else(|| if active == agents::MOST_ROOM { agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)) } else { active });
+    // the conversation's pin (composer "…"): its account over its own and the active one, its rule over Settings'
+    let pin = st.pins.lock().unwrap().get(key).cloned().unwrap_or_default();
+    let auto = pin["auto"].as_bool().unwrap_or(auto);
+    let cur = pin["account"].as_str().map(String::from).or(own).unwrap_or_else(|| if active == agents::MOST_ROOM { agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)) } else { active });
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
 }
 
@@ -69,6 +72,8 @@ pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &
         let c = &s["agents"]["providers"][p.id()];
         (c["active"].as_str().unwrap_or("").to_string(), c["auto"] == true)
     };
+    // a pinned account is a folder of this Mac: on a machine only the pin's rule counts
+    let auto = st.pins.lock().unwrap().get(key).and_then(|p| p["auto"].as_bool()).unwrap_or(auto);
     let cur = own.unwrap_or_else(|| {
         if active == agents::MOST_ROOM { return agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)); }
         let dir = if active.is_empty() { format!("{}/.claude", crate::home()) } else { active };

@@ -1,5 +1,6 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Detected } from "../domain/cloudbuild/rules";
+import type { ConversationPin } from "../domain/settings/accounts";
 import type { FilingItem, InboxNote } from "../domain/inbox/rules";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -358,6 +359,10 @@ export const reminderAdd = (text: string, date: string, project: string | null, 
 
 // ---------- agents and conversations
 export const agentsStatus = () => invoke<AgentsStatus>("agents_status");
+/** The next message moves the conversation to its pinned account. */
+export const conversationPin = (key: string) => invoke<ConversationPin>("conversation_pin", { key });
+export const setConversationPin = (key: string, pin: ConversationPin) =>
+  invoke<void>("set_conversation_pin", { key, pin });
 /** A provider's slash commands and skills for the current vault. */
 export const agentCommands = (provider: string) => invoke<SlashCommand[]>("agent_commands", { provider });
 /** One action on a provider's MCP servers in the vault (`caps.mcp`): the servers after it. A sign-in answers when done. */

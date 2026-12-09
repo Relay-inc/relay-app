@@ -60,6 +60,8 @@ import { agent as plugin } from "../../../shared/plugins";
 import { ImageThumbs } from "../../components/ImageThumbs";
 import { allowOnlyCard } from "../../components/PermissionCard";
 import { PickMenu } from "./PickMenu";
+import { ConversationMenu } from "./ConversationMenu";
+import { accountsOf } from "../../../domain/settings/accounts";
 import { FileChips } from "../../components/FileChips";
 import { onPasteFiles } from "../../components/image-files";
 import { uiRequests } from "../../../application/navigation/requests";
@@ -208,6 +210,7 @@ export function Composer({ className }: { className: string }) {
   const progress = useDictationStore(s => s.progress);
   const dictationError = useDictationStore(s => s.error);
   const voiceCfg = useSettingsStore(s => s.settings.voice);
+  const config = useSettingsStore(s => s.settings.agents?.providers?.claude);
   const { on: voiceOn, shortcut } = voiceOf(voiceCfg);
   // a conversation of a project bound to a machine runs there
   const machine = useConversationsStore(s => s.machines[selected]?.machine);
@@ -601,6 +604,13 @@ export function Composer({ className }: { className: string }) {
           <ContextUse />
           {/* a narrow column wraps the pickers; the mic and send stay together on the right */}
           <span className="ml-auto flex items-center">
+            {/* this conversation's own account and limit rule, for an agent with more than one login */}
+            {!inOrchestrator &&
+            !view.terminal &&
+            view.agent?.caps.accounts &&
+            accountsOf(config ?? {}).accounts.length ? (
+              <ConversationMenu chatKey={selected} onMachine={!!machine || !!where.value} />
+            ) : null}
             {/* dictates, or stops dictating; the ring grows with the voice */}
             {voiceOn ? (
               <button
