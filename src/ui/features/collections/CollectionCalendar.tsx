@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { byDay, localDate, monthWeeks, shift, weekOf } from "../../../domain/collections/calendar";
 import { stageOf, type Row } from "../../../domain/collections/rules";
-import { openPage } from "../../../application/navigation/pages";
+import { openRow } from "../../../application/collections/collections";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { StageGlyph } from "../today/StageGlyph";
@@ -150,7 +150,7 @@ function Entry({
       data-card={row.p}
       title={row.t}
       className={`w-full min-w-0 flex items-center gap-1.5 text-left text-xs cursor-pointer ${card ? "px-2.5 py-2 rounded-lg bg-raised border border-separator-strong shadow-card hover:border-accent" : "h-6 px-1.5 rounded-md hover:bg-fill"}`}
-      onClick={() => openPage(row.p)}
+      onClick={() => openRow(row)}
     >
       {stage ? (
         <StageGlyph

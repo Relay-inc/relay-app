@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { boardKey, isDerived, lanes, valuesOf, type Row, type View } from "../../../domain/collections/rules";
-import { moveCard } from "../../../application/collections/collections";
-import { openPage } from "../../../application/navigation/pages";
+import { moveCard, openRow } from "../../../application/collections/collections";
 import { usePointerDrag } from "../../hooks/usePointerDrag";
 import { useT } from "../../hooks/useT";
 import { dayMonth } from "../../../shared/format";
@@ -33,7 +32,7 @@ export function CollectionBoard({ rows, view, today }: { rows: Row[]; view: View
       if (!released) return;
       const row = rows.find(r => r.p === press.path);
       if (!row) return;
-      if (!press.moving) openPage(row.p);
+      if (!press.moving) openRow(row);
       else if (!derived && press.over !== undefined && press.over !== "" && !valuesOf(row, key).includes(press.over))
         void moveCard(row.p, key, press.over);
     },
@@ -110,7 +109,7 @@ export function CollectionBoard({ rows, view, today }: { rows: Row[]; view: View
                       { path: row.p, offsetX: e.clientX - box.left, offsetY: e.clientY - box.top, width: box.width },
                     );
                   }}
-                  onKeyDown={e => e.key === "Enter" && openPage(row.p)}
+                  onKeyDown={e => e.key === "Enter" && openRow(row)}
                 >
                   {card(row)}
                 </div>

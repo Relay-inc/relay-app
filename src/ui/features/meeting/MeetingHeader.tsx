@@ -9,6 +9,8 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { initials } from "../today/parts";
 import { Menu } from "./Menu";
+import { openPage } from "../../../application/navigation/pages";
+import { openInNotion, publishedIn } from "../../../application/calendar/notion";
 
 // the languages a meeting is transcribed in: the app's own, and whatever the note already says
 const LANGUAGES = ["nl", "en", "fr", "de"];
@@ -27,6 +29,7 @@ const CHIP = "inline-flex items-center gap-1.5 h-6 pl-0.75 pr-2.25 rounded-full 
 export function MeetingHeader({
   meeting,
   noteText,
+  notePath,
   step,
   reached,
   wrapReady,
@@ -35,6 +38,7 @@ export function MeetingHeader({
 }: {
   meeting: Meeting;
   noteText: string | null;
+  notePath: string | null; // the note in the vault, once it exists: the "…" menu opens it as a page
   step: Step;
   reached: Step;
   wrapReady: boolean; // Wrap-up can be opened: the meeting is over, or there are notes to summarise
@@ -53,6 +57,7 @@ export function MeetingHeader({
   );
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const language = meetingLanguage(noteText, "auto") ?? "";
+  const notion = noteText ? publishedIn(noteText) : null; // published to Notion: the "…" menu opens it
   const codes = language && !LANGUAGES.includes(language) ? [...LANGUAGES, language] : LANGUAGES;
   const at = STEPS.indexOf(step);
   const upto = STEPS.indexOf(reached);
@@ -184,15 +189,39 @@ export function MeetingHeader({
             trigger={<Icon name="more" className="glyph size-4" />}
           >
             {close => (
-              <button
-                className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] text-late cursor-pointer hover:bg-fill"
-                onClick={() => {
-                  close();
-                  void deleteMeeting(meeting);
-                }}
-              >
-                {t("meet.delete")}
-              </button>
+              <>
+                {notion ? (
+                  <button
+                    className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] cursor-pointer hover:bg-fill"
+                    onClick={() => {
+                      close();
+                      openInNotion(notion);
+                    }}
+                  >
+                    {t("nt.open")}
+                  </button>
+                ) : null}
+                {notePath ? (
+                  <button
+                    className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] cursor-pointer hover:bg-fill"
+                    onClick={() => {
+                      close();
+                      void openPage(notePath);
+                    }}
+                  >
+                    {t("pages.openNote")}
+                  </button>
+                ) : null}
+                <button
+                  className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] text-late cursor-pointer hover:bg-fill"
+                  onClick={() => {
+                    close();
+                    void deleteMeeting(meeting);
+                  }}
+                >
+                  {t("meet.delete")}
+                </button>
+              </>
             )}
           </Menu>
         )}

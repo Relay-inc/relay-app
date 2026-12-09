@@ -12,9 +12,11 @@ import {
   scale,
   timed,
   wrapUps,
+  owedOfRow,
   type Owed,
 } from "./day.ts";
 import type { Meeting } from "../calendar/types";
+import type { Row } from "../collections/rules";
 
 const NOW0 = new Date(2026, 10, 4).getTime(); // local midnight
 const at = (h: number, m = 0, day = 0) => NOW0 + day * 86_400_000 + (h * 60 + m) * 60_000;
@@ -174,4 +176,25 @@ test("an earlier day's meeting note is owed when it has notes and no summary", (
     )!.id,
     "note:Calendar/2026-11-02 Plain.md",
   );
+});
+
+const row = (over: Partial<Row> = {}): Row => ({
+  p: "Calendar/Meetings/2026/2026-12-01 Northwind sync.md",
+  t: "2026-12-01 Northwind sync",
+  k: "Meeting",
+  at: 0,
+  date: "2026-12-01",
+  stage: "wrapped",
+  props: {},
+  ...over,
+});
+test("owedOfRow: a meeting note opens in the Meeting view by its event, else by its name", () => {
+  assert.equal(owedOfRow(row({ props: { event: ["abc@1"] } }))?.id, "abc@1");
+  assert.equal(owedOfRow(row())?.id, `note:${row().p}`);
+  assert.equal(owedOfRow(row())?.title, "Northwind sync");
+});
+test("owedOfRow: null when the view would not find the note again", () => {
+  assert.equal(owedOfRow(row({ p: "Calendar/Meetings/2026/Northwind sync notes.md" })), null);
+  assert.equal(owedOfRow(row({ date: "" })), null);
+  assert.equal(owedOfRow(row({ k: "Document" })), null);
 });
