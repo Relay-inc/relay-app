@@ -110,6 +110,15 @@ pub fn pick_account(list: &[String], cur: &str, auto: bool, spent: impl Fn(&str)
         .find(|a| !spent(a) && ready(a)).map_or_else(|| cur.to_string(), |a| a.clone())
 }
 
+/// A conversation's pin as pins.json keeps it: `account`, one of `list`, it runs on instead of the active one; `auto`
+/// replaces Settings' auto-switch for it. None for anything else; {} is no pin.
+pub fn clean_pin(pin: &Value, list: &[String]) -> Option<Value> {
+    let mut o = Map::new();
+    match &pin["account"] { Value::Null => {}, Value::String(a) if list.contains(a) => { o.insert("account".into(), json!(a)); } _ => return None }
+    match &pin["auto"] { Value::Null => {}, Value::Bool(b) => { o.insert("auto".into(), json!(b)); } _ => return None }
+    Some(Value::Object(o))
+}
+
 /// Limits (`Limits::json`) that leave no room for a conversation on `model`: a window at 100% that applies to it. A
 /// model's own window (weekly Opus) only counts for that model, never for the CLI's default ("", which falls back).
 pub fn used_up(limits: &Value, model: &str) -> bool { full(limits, model).next().is_some() }
@@ -284,6 +293,16 @@ mod tests {
         near(room(&json!({"ok": true, "windows": []}), "", now), 1.0);
         assert_eq!(room(&json!({"ok": false, "reason": "expired"}), "", now), None);
     }
+    #[test]
+    fn a_pin_keeps_only_a_listed_account_and_a_boolean_rule() {
+        let l = ["".to_string(), "/a".to_string()];
+        assert_eq!(clean_pin(&json!({"account": "/a", "auto": false}), &l), Some(json!({"account": "/a", "auto": false})));
+        assert_eq!(clean_pin(&json!({"account": ""}), &l), Some(json!({"account": ""})));
+        assert_eq!(clean_pin(&json!({}), &l), Some(json!({})));
+        assert_eq!(clean_pin(&json!({"account": "/elsewhere"}), &l), None);
+        assert_eq!(clean_pin(&json!({"auto": "yes"}), &l), None);
+    }
+
     #[test]
     fn accounts_switch_only_when_used_up() {
         let l: Vec<String> = ["", "/a", "/b"].map(String::from).to_vec();

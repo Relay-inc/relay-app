@@ -7,6 +7,9 @@ export const MOST_ROOM = "most-room";
 /** An agent's logins as settings.agents.providers.<id> keeps them: the extra folders, the one new conversations start
  *  on ("" the CLI's own folder, MOST_ROOM the one with the most room), and whether a conversation moves on when its
  *  account's limits run out. */
+/** A conversation's own account (a config folder, "" the CLI's own) and limit rule (auto-switch), over Settings ›
+ *  Agents; a key left out follows Settings. */
+export type ConversationPin = { account?: string; auto?: boolean };
 export type Accounts = { accounts: Account[]; active: string; auto: boolean };
 
 export const accountsOf = (config: AgentCfg): Accounts => ({

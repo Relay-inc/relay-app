@@ -1,3 +1,4 @@
+import type { ConversationPin } from "../../domain/settings/accounts";
 import type { Settings } from "../../domain/settings/types";
 import { addAccount, type Accounts } from "../../domain/settings/accounts";
 import * as backend from "../../infrastructure/backend";
@@ -73,3 +74,7 @@ export async function accountRoom(id: string) {
       room[account.dir] = Math.max(0, Math.round(100 - Math.max(...account.limits.windows.map(w => w.pct))));
   return room;
 }
+
+/** A conversation's own account and limit rule (the composer's "…"), over Settings › Agents. */
+export const conversationPin = (key: string) => backend.conversationPin(key);
+export const setConversationPin = (key: string, pin: ConversationPin) => backend.setConversationPin(key, pin);

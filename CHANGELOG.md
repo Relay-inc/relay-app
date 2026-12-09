@@ -18,6 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Paste a screenshot into a meeting's notes: it is saved in the attachments folder, gets a notes line of its own with the time and shows as the picture. (#687)
 - **Pin conversations to the top**: right-click a conversation or terminal session and choose Pin to top. Pinned ones sit in a Pinned group above the contexts, with their project next to the title; drag to reorder, or drag a conversation onto the group to pin it. Unpin puts it back under its project. (#686)
+- **Account per conversation**: the composer's "…" picks the Claude account one conversation runs on and what it does at its limit (follow Settings, switch to the next account, or stay and wait), over Settings › Agents. The next message moves it there, and a chip shows when a conversation differs.
 
 ### Changed
 
