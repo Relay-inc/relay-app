@@ -414,6 +414,8 @@ export default {
   "cm.chipSwitch": "wechselt automatisch",
   "cm.chipStay": "bleibt am Limit",
   "cm.chipHelp": "Nur für dieses Gespräch. Zum Ändern klicken.",
+  "cm.runsOn": "Läuft auf",
+  "cm.runsOwn": "Das eigene Login der Maschine",
   "cm.defaults": "Neue Gespräche: Einstellungen › Agents",
   "ag.accountAuto": "Konten automatisch wechseln",
   "ag.accountAutoHelp":

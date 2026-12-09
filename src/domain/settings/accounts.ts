@@ -1,3 +1,4 @@
+import type { Limits } from "../agents/types";
 import type { AgentCfg } from "./types";
 
 /** An extra login of an agent: its config folder (CLAUDE_CONFIG_DIR for Claude Code). */
@@ -10,6 +11,15 @@ export const MOST_ROOM = "most-room";
 /** A conversation's own account (a config folder, "" the CLI's own) and limit rule (auto-switch), over Settings ›
  *  Agents; a key left out follows Settings. */
 export type ConversationPin = { account?: string; auto?: boolean };
+/** The account a conversation's next message runs on: its config folder ("" the CLI's own), the login's address when
+ *  known, and the work machine's name when it is one of that machine's logins. */
+export type RunsOn = {
+  account: string;
+  email?: string | null;
+  machine?: string;
+  // a work machine's logins to pick from, `account` as `@<machine>:<folder>`, its own login first
+  logins?: { account: string; email?: string | null; limits?: Limits | null }[];
+};
 export type Accounts = { accounts: Account[]; active: string; auto: boolean };
 
 export const accountsOf = (config: AgentCfg): Accounts => ({

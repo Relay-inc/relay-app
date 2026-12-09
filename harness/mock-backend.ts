@@ -850,12 +850,16 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     case "machines_list":
       if (machineDown) return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false }];
-      if (fixture === "github") return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false }];
+      if (fixture === "github" || fixture === "accounts-machine")
+        return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false }];
       // shared: its Team server, so a new main-vault conversation's Runs on shows next to the Vault pick
       return shared ? [{ id: "a1b2c3d4e5f6", name: "Team server", online: true, default: false }] : [];
     // fixture "github": the Harbor CRM conversation that asks a question runs on Server
     case "chat_machines":
       if (machineDown) return { [conv.LONG_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } };
+      // fixture accounts-machine: the conversation the account views open runs on Server, with two logins there
+      if (fixture === "accounts-machine")
+        return { [conv.SWITCH_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } };
       return fixture === "github"
         ? { [conv.QUESTION_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } }
         : {};
@@ -1313,6 +1317,24 @@ function handle(cmd: string, a: Args): unknown {
     case "agent_commands":
       return integ.agentCommands(a.provider);
     // a conversation's own account and limit rule (the composer's "…"), in memory
+    // the account the next message runs on: the pin, else Work (auto-switch moved there, fixture accounts); on Server
+    // (fixture accounts-machine) its own login unless another of its two is pinned
+    case "conversation_account": {
+      if (fixture === "accounts-machine" && a.key === conv.SWITCH_KEY) {
+        const logins = [
+          { account: "@a1b2c3d4e5f6:", email: "server@acme.dev", limits: integ.usageLimitsAccounts[0].accounts![0].limits },
+          {
+            account: "@a1b2c3d4e5f6:/home/relay/.claude/accounts/team",
+            email: "team@acme.dev",
+            limits: integ.usageLimitsAccounts[0].accounts![1].limits,
+          },
+        ];
+        const account = pins[a.key]?.account ?? logins[0].account;
+        return { account, email: logins.find(l => l.account === account)?.email, machine: "Server", logins };
+      }
+      const account = pins[a.key]?.account ?? "/Users/demo/.claude-work";
+      return { account, email: account ? "work@acme.dev" : "demo@acme.dev" };
+    }
     case "conversation_pin":
       return structuredClone(pins[a.key] ?? {});
     case "set_conversation_pin":

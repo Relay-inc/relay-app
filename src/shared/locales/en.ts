@@ -410,6 +410,8 @@ const en = {
   "cm.chipSwitch": "auto-switch",
   "cm.chipStay": "stays at limit",
   "cm.chipHelp": "Set for this conversation only. Click to change.",
+  "cm.runsOn": "Running on",
+  "cm.runsOwn": "The machine’s own login",
   "cm.defaults": "New conversations: Settings › Agents",
   "ag.accountAuto": "Switch accounts automatically",
   "ag.accountAutoHelp":

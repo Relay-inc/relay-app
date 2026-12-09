@@ -1409,6 +1409,23 @@ const VIEWS = {
     await page.getByRole("menu").waitFor({ state: "detached" });
     await settle(page);
   },
+  // the menu says which account the conversation runs on, above the pick (PR conversation-runs-on)
+  "conversation-account-runs-on": async () => {
+    await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await waitText("Running on");
+    await settle(page);
+  },
+  // a conversation on a work machine picks from that machine's logins; the chip names the pinned one
+  "conversation-account-machine": async () => {
+    await open(page, server.url, { fixture: "accounts-machine", sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("menuitemradio", { name: /^team@acme\.dev/ }).click();
+    await waitText("Server");
+    await settle(page);
+  },
   "conversation-question": async () => {
     await open(page, server.url, { sel: keys.question });
     await waitText("Which sync strategy should the contact import use?");
