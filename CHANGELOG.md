@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
-- **A machine's RAM disk is 4 GiB, not 1**: the mirror's working copy on a Mac server (vault plus conversation transcripts) could fill the old 1 GiB disk and fail writes. `relay-server serve --ram-disk-size <GiB>` (1 to 64) sets another size. Syncthing's `.stversions` and `.stfolder` folders are no longer mirrored.
+- **A machine's RAM disk is 4 GiB, not 1**: the mirror's working copy on a Mac server (vault plus conversation transcripts) could fill the old 1 GiB disk and fail writes. `relay-server serve --ram-disk-size <GiB>` (1 to 64) sets another size. Syncthing's `.stversions` and `.stfolder` folders are no longer mirrored. (#685)
 
 ### Fixed
 
