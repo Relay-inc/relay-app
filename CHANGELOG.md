@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A server's RAM disk no longer fills up with subagent transcripts**: relay-server now moves finished subagent transcripts (nothing in them for an hour) off the RAM disk into a sealed, encrypted archive on disk, every 10 minutes and when the disk runs low. Archived subagent steps are not shown until restored. (#684)
+
 ## [0.0.86] - 2026-12-08
 
 ### Fixed
