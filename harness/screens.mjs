@@ -468,12 +468,15 @@ async function phoneQuestionLong(scheme) {
   await waitText("Other answer");
   await settle(page);
 }
+// the phone opens on Now (what needs you); the conversation list is the Chats tab of its bottom bar
+const phoneChats = () => button("Chats").click();
 const VIEWS = {
   // the phone's composer while dictating (PR phone-voice): the mic lit up, the words coming into the field
   "phone-voice": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
     await page.getByText("Invoice export columns").first().click();
     await page.locator("textarea").waitFor();
     await page.locator('button[aria-label="Dictate"]').click();
@@ -486,6 +489,7 @@ const VIEWS = {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
     await page.getByText("Invoice export columns").first().click();
     await page.locator("textarea").waitFor();
     await page.evaluate(() => {
@@ -577,7 +581,7 @@ const VIEWS = {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
-    await click("New conversation");
+    await button("New").click();
     await page.locator("textarea").fill("Check why the export skips archived orders");
   },
   "phone-list-dark": async () => {
@@ -590,14 +594,14 @@ const VIEWS = {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page, server.url, { path: "/mobile.html" });
-    await page.locator("button:has(span.font-semibold)").nth(1).click(); // the row that needs you
+    await page.getByText(titles.permission).first().click(); // its card on Now
     await waitText("Always allow");
   },
   "phone-conversation": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
-    await page.locator("button:has(span.font-semibold)").nth(1).click(); // the row that needs you
+    await page.getByText(titles.permission).first().click(); // its card on Now
     await waitText("Always allow"); // the card, with the next pending poll
   },
   // a question with a long text and long option descriptions, docked under the conversation (the rows keep their height,
