@@ -327,6 +327,12 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     let st = app.state::<App>();
     let mut parse = PROVIDER.parser();
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
+    // Claude lists its background tasks only when the set changes: the server's last set brings the ones that started
+    // before this phone followed (a replayed list is older, so the replay below still skips it)
+    let tasks = server(app).and_then(|c| c.tasks()).map(|mut t| t[key].take()).unwrap_or_default();
+    if tasks.is_array() {
+        for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+    }
     let mut exited = false;
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
         let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
