@@ -16,11 +16,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Open and stop background tasks on the phone**: tapping a subagent under a conversation opens what it is doing, its own transcript, with a back button; a running subagent or command gets a stop button. A subagent's transcript needs an updated relay-server, and is not shown yet for a conversation shared from the Mac. (#693)
 - **See which account a conversation runs on**: the composer's "…" now starts with "Running on", the account its next message uses (with its address), also when auto-switch or a pin moved it.
 - **Pick an account for a conversation on a server**: a conversation that runs on a work machine can now pin one of that machine's own logins from the "…", each with how much of its plan is left; before, only the limit rule was offered there. Needs a server whose logins Relay has read.
 
 ### Fixed
 
+- **A phone reads only its own laptop's conversations on the server**: a transcript asked for by a phone now comes only from a conversation of the laptop it is linked to, in that laptop's working copy, never another laptop's or the server owner's own sessions. Needs the server updated. (#693)
 - **The phone shows background tasks that started before you opened the conversation**: opening a conversation that runs on a server now lists the subagents and commands already running there, not only ones that start afterwards. Needs the server updated too. (#692)
 - **Phone screenshots in the test harness work again**: the harness's phone views open conversations from the Chats tab and the New button the phone has now, instead of timing out. (#695)
 

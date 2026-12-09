@@ -4,7 +4,7 @@ import { produce, enableMapSet } from "immer";
 import { applyAgentEvent } from "./events.ts";
 import { initialConversations } from "./state.ts";
 import type { AgentEvent } from "../agents/types";
-import { anyRunning, applyTasks, endTask, liveTasks, shownTasks, TASK_LINGER } from "./tasks.ts";
+import { anyRunning, applyTasks, endTask, liveTasks, shownTasks, subOfTask, TASK_LINGER } from "./tasks.ts";
 
 enableMapSet();
 const bash = { id: "b1", kind: "local_bash", description: "Run the portal build" };
@@ -103,4 +103,27 @@ test("a subagent resumed with SendMessage runs again under its id, with a new ru
   );
   // the same run listed again after its end keeps the end
   assert.equal(applyTasks(failed, [first], 1200)[0].status, "failed");
+});
+
+test("a subagent task is the conversation's subagent of the same id, else one made from the task", () => {
+  const [task] = applyTasks([], [agent], 1000);
+  const listed = {
+    id: "a1",
+    description: "Check the redirects",
+    model: "opus",
+    running: true,
+    started_at: "",
+    last_at: "",
+  };
+  assert.equal(subOfTask(task, [{ ...listed, id: "a2" }, listed]), listed);
+  const made = subOfTask(endTask([task], "a1", "completed", 61000)[0]);
+  assert.deepEqual(made, {
+    id: "a1",
+    description: "Check the redirects",
+    agentType: "general-purpose",
+    running: false,
+    started_at: new Date(1000).toISOString(),
+    last_at: new Date(61000).toISOString(),
+  });
+  assert.equal(subOfTask(task).running, true);
 });

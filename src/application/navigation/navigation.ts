@@ -140,10 +140,17 @@ export function closeAgent() {
   });
   request("scroll-bottom");
 }
+/** The phone's agent page ("" closes it), over its conversation: no scrolling, the conversation keeps its place. */
+export function showAgent(id: string) {
+  set(draft => {
+    draft.agentPage = id;
+  });
+}
 /** Only open a conversation and scroll to its end, without what `select` loads for the desktop's views (the phone). */
 export function show(key: string) {
   set(draft => {
     draft.selected = key;
+    draft.agentPage = "";
   });
   if (key) request("scroll-bottom");
 }

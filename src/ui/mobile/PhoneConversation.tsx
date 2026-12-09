@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { BgTask, Item } from "../../domain/conversations/types";
 import { catchUp, changeSummary } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
@@ -7,7 +7,8 @@ import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, sendOrStop, setTyped, typeInto, unattach } from "../../application/conversations/actions";
-import { closeConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { showAgent } from "../../application/navigation/navigation";
+import { closeConversation, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { ConversationView } from "../features/conversations/ConversationView";
 import { ImageThumbs } from "../components/ImageThumbs";
@@ -40,10 +41,13 @@ function editsOf(items: Item[] | undefined) {
 }
 
 /** What runs on in the background of a conversation, subagents included (the phone has no agents list): per task what
- *  it is, how far it is and how long it runs. Read-only; a finished one stays a few seconds with its result. */
+ *  it is, how far it is and how long it runs. A subagent opens its page (not in a conversation shared from the Mac,
+ *  which passes no subagent transcripts on), a running task can be stopped; a finished one stays a few seconds with its
+ *  result. */
 function PhoneTasks({ id }: { id: string }) {
   const { t, tn } = useT();
   const tasks = useConversationsStore(s => s.tasks[id] ?? TASKS);
+  const shared = usePhoneStore(s => !!s.list.find(c => c.key === id)?.shared);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -60,30 +64,55 @@ function PhoneTasks({ id }: { id: string }) {
   return (
     <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
       {shown.map(task => (
-        <li key={task.id} className="flex min-h-7 items-center gap-2 text-sm">
-          <span
-            className={`size-2 flex-none rounded-full ${task.status === "running" ? "bg-accent" : task.status === "failed" ? "bg-late" : "bg-separator"}`}
-          />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className={`truncate ${task.status === "running" ? "" : "text-secondary"}`}>{task.description}</span>
-            <span className="truncate text-xs text-secondary">
-              {[
-                kind(task),
-                task.status === "running"
-                  ? task.summary ||
-                    [task.tools ? tn("tasks.steps", task.tools) : "", task.last].filter(Boolean).join(" · ")
-                  : t(RESULT[task.status]),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+        <li key={task.id} className="flex items-center gap-3">
+          <TaskRow id={task.id} agent={task.kind === "local_agent" && !shared}>
+            <span
+              className={`size-2 flex-none rounded-full ${task.status === "running" ? "bg-accent" : task.status === "failed" ? "bg-late" : "bg-separator"}`}
+            />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className={`truncate ${task.status === "running" ? "" : "text-secondary"}`}>
+                {task.description}
+              </span>
+              <span className="truncate text-xs text-secondary">
+                {[
+                  kind(task),
+                  task.status === "running"
+                    ? task.summary ||
+                      [task.tools ? tn("tasks.steps", task.tools) : "", task.last].filter(Boolean).join(" · ")
+                    : t(RESULT[task.status]),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </span>
-          </span>
-          <span className="flex-none text-xs text-secondary tabular-nums">
-            {formatDuration(((task.end ?? now) - task.since) / 1000)}
-          </span>
+            <span className="flex-none text-xs text-secondary tabular-nums">
+              {formatDuration(((task.end ?? now) - task.since) / 1000)}
+            </span>
+          </TaskRow>
+          {task.status === "running" ? (
+            <RoundButton
+              label={t(task.kind === "local_agent" ? "subs.stop" : "tasks.stop", { description: task.description })}
+              className="-mr-2 text-secondary"
+              onClick={() => stopPhoneTask(task.id)}
+            >
+              <Icon name="close" className="glyph size-4 stroke-2" />
+            </RoundButton>
+          ) : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+// a task's line: a button that opens a subagent's page, 44px high (its page gives the focus back to it); a command's only shows
+function TaskRow({ id, agent, children }: { id: string; agent: boolean; children: ReactNode }) {
+  const row = "flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm";
+  return agent ? (
+    <button className={row} data-task={id} onClick={() => showAgent(id)}>
+      {children}
+    </button>
+  ) : (
+    <div className={row}>{children}</div>
   );
 }
 

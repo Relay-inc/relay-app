@@ -1,5 +1,5 @@
 import type { BackgroundTask } from "../agents/types";
-import type { BgTask } from "./types";
+import type { BgTask, Sub } from "./types";
 
 /** How long a finished task stays in the list with its result (ms). */
 export const TASK_LINGER = 8000;
@@ -44,3 +44,19 @@ export const shownTasks = (tasks: BgTask[], now: number) => liveTasks(tasks, now
 
 /** Whether a subagent or background command still runs: the conversation works on after its turn ended. */
 export const anyRunning = (tasks: BgTask[] | undefined) => !!tasks?.some(t => t.status === "running");
+
+/** The subagent a background task is: Claude Code lists a subagent under its agent id, the id of its transcript and of
+ *  its entry in the conversation's `subs`. That entry when there is one, else one made from the task (the phone, whose
+ *  store lists no subagents). */
+export function subOfTask(task: BgTask, subs: Sub[] = []): Sub {
+  return (
+    subs.find(sub => sub.id === task.id) ?? {
+      id: task.id,
+      description: task.description,
+      agentType: task.agent,
+      running: task.status === "running",
+      started_at: new Date(task.since).toISOString(),
+      last_at: new Date(task.end ?? task.since).toISOString(),
+    }
+  );
+}

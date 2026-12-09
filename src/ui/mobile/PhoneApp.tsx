@@ -8,6 +8,7 @@ import { useWorkStore } from "../../application/mobile/work";
 import { waitingIn } from "../../domain/mobile/work";
 import { useT } from "../hooks/useT";
 import { Conversation } from "./PhoneConversation";
+import { PhoneAgent } from "./PhoneAgent";
 import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
@@ -27,6 +28,7 @@ import mark from "../assets/relay-mark.svg";
 export function PhoneApp() {
   const paired = usePhoneStore(s => s.paired);
   const selected = useNavigationStore(s => s.selected);
+  const agentPage = useNavigationStore(s => s.agentPage);
   const sharing = useShareStore(s => !!s.share);
   const capturing = useCaptureStore(s => s.open);
   const reviewing = useWorkStore(s => s.review);
@@ -56,7 +58,13 @@ export function PhoneApp() {
       ) : reviewing ? (
         <Review key={reviewing} id={reviewing} />
       ) : selected ? (
-        <Conversation key={selected} id={selected} />
+        // a subagent's page lies over its conversation, which stays as it was: its scroll, the mic, what is typed
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="contents" inert={!!agentPage}>
+            <Conversation key={selected} id={selected} />
+          </div>
+          {agentPage ? <PhoneAgent key={agentPage} id={agentPage} /> : null}
+        </div>
       ) : wrapping ? (
         <Wrapup />
       ) : (
