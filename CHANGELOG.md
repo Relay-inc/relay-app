@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Pin conversations to the top**: right-click a conversation or terminal session and choose Pin to top. Pinned ones sit in a Pinned group above the contexts, with their project next to the title; drag to reorder, or drag a conversation onto the group to pin it. Unpin puts it back under its project.
+
 ### Fixed
 
 - **A server's RAM disk no longer fills up with subagent transcripts**: relay-server now moves finished subagent transcripts (nothing in them for an hour) off the RAM disk into a sealed, encrypted archive on disk, every 10 minutes and when the disk runs low. Archived subagent steps are not shown until restored. (#684)

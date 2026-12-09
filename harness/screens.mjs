@@ -1278,6 +1278,23 @@ const VIEWS = {
     await waitText("Fixed the double booking and added a test.");
     await settle(page, 300);
   },
+  // a conversation's menu starts with Pin to top (PR: pinned conversations)
+  "sidebar-pin-menu": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByText("Pin to top").waitFor();
+    await settle(page, 300);
+  },
+  // pinned: the conversation sits in Pinned above the contexts, its project after the title (PR: pinned conversations)
+  "sidebar-pinned": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await click("Pin to top");
+    await page.getByText("PINNED").scrollIntoViewIfNeeded();
+    await settle(page, 300);
+  },
   // a message sent while Claude works waits under the conversation until Claude reads it (PR: waiting messages)
   // Remote Control: the sidebar menu's Continue on phone turns it on, the phone icon in the title bar shows it (#672)
   "conversation-remote": async () => {
