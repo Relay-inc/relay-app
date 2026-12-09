@@ -1391,6 +1391,24 @@ const VIEWS = {
       { timeout: 5000 },
     );
   },
+  // the composer's "…" on a Claude conversation with two extra logins: Side projects pinned and Stay picked, the
+  // menu open over the chip (PR conversation-account)
+  "conversation-account-menu": async () => {
+    await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("menuitemradio", { name: /^Side projects/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Stay on this account/ }).click();
+    await waitText("Side projects · stays at limit");
+    await settle(page);
+  },
+  // the same closed: only the chip says the conversation differs from Settings
+  "conversation-account-chip": async () => {
+    await VIEWS["conversation-account-menu"]();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    await settle(page);
+  },
   "conversation-question": async () => {
     await open(page, server.url, { sel: keys.question });
     await waitText("Which sync strategy should the contact import use?");
