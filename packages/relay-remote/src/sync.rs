@@ -32,7 +32,7 @@ const NS: i64 = 1_000_000_000;
 pub struct Filter { pub names: Vec<String>, pub prefixes: Vec<String>, pub max_size: u64, pub guarded: Vec<String>, pub only: Vec<String>, pub no_links: bool }
 impl Filter {
     pub fn vault_default() -> Filter {
-        Filter { names: [".obsidian", ".git", ".trash", ".relay", "node_modules", ".DS_Store"].map(String::from).to_vec(), max_size: 20 << 20, ..Default::default() }
+        Filter { names: [".obsidian", ".git", ".trash", ".relay", "node_modules", ".DS_Store", ".stversions", ".stfolder"].map(String::from).to_vec(), max_size: 20 << 20, ..Default::default() }
     }
     /// Every segment is checked, not only the last, so a server can judge a single incoming path the same way a walk does.
     /// Without regard to case: on a Mac's disk `.Git` or `System/Settings.json` from the other side is the very file
@@ -623,6 +623,13 @@ mod tests {
         let (m, skipped) = Walker::default().scan(&t.0, &f).unwrap();
         assert_eq!(keys(&m), vec!["Communication/n.md", "ok.md"]);
         assert_eq!(skipped, vec![s("big.bin")]);
+    }
+    #[test] fn vault_default_skips_syncthing_folders() {
+        let t = Tmp::new("syncthing");
+        for p in [".stversions/a~20260101-000000.md", "x/.stversions/b.md", ".stfolder/marker", "ok.md"] { t.put(p, "x"); }
+        let f = Filter::vault_default();
+        assert_eq!(keys(&Walker::default().scan(&t.0, &f).unwrap().0), vec!["ok.md"]);
+        assert!(f.skips(".stversions/a.md", false) && f.skips(".StFolder", true));
     }
     #[test] fn walker_follows_dir_links_but_not_cycles() {
         let t = Tmp::new("links");
