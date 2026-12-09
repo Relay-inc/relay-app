@@ -269,8 +269,9 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
-    /// the conversations with background tasks still running (a shell, a subagent, a monitor): their turn ends are no finish
-    tasks: Mutex<HashSet<String>>,
+    /// the conversations with background tasks still running (a shell, a subagent, a monitor), with Claude's last set of
+    /// them: their turn ends are no finish, and a phone that opens one later gets the set (`pending`)
+    tasks: Mutex<HashMap<String, Value>>,
     today: Mutex<HashMap<String, Today>> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
@@ -452,7 +453,7 @@ impl Server {
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
                 cards.extend(self.open_cards(ns));
-                reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns)})))
+                reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns), "tasks": self.running_tasks(ns)})))
             }
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
             "history" => reply(&mut w, Ok(self.history(&req))),
@@ -802,7 +803,7 @@ impl Server {
             }
             let what = if ev["type"] == "control_request" && ev["request"]["subtype"] == "can_use_tool" { "Claude is waiting for your answer" }
                 // a turn that ends with background tasks still running is not done: they wake it again when they end
-                else if ev["type"] == "result" && !self.tasks.lock().unwrap().contains(key) { "Claude finished" } else { continue };
+                else if ev["type"] == "result" && !self.tasks.lock().unwrap().contains_key(key) { "Claude finished" } else { continue };
             // a device that follows the conversation sees it already: no push to it, the others still get theirs (a laptop
             // that follows it does not silence a locked phone)
             let following = self.attached.lock().unwrap().get(key).cloned().unwrap_or_default();
@@ -835,7 +836,7 @@ impl Server {
             Some("system") if ev["subtype"] == "background_tasks_changed" => {
                 let running = ev["tasks"].as_array().is_some_and(|t| t.iter().any(|t| t["ambient"] != true));
                 let mut tasks = self.tasks.lock().unwrap();
-                if running { tasks.insert(key.into()); } else { tasks.remove(key); }
+                if running { tasks.insert(key.into(), ev["tasks"].clone()); } else { tasks.remove(key); }
             }
             _ => {}
         }
@@ -854,6 +855,11 @@ impl Server {
     fn busy_keys(&self, ns: &str) -> Vec<String> {
         let pre = format!("{ns}:");
         self.busy.lock().unwrap().iter().filter_map(|k| k.strip_prefix(&pre).map(String::from)).collect()
+    }
+    /// The background tasks of one device's conversations, as Claude last listed them, by the app's names.
+    fn running_tasks(&self, ns: &str) -> serde_json::Map<String, Value> {
+        let pre = format!("{ns}:");
+        self.tasks.lock().unwrap().iter().filter_map(|(k, t)| k.strip_prefix(&pre).map(|k| (k.to_string(), t.clone()))).collect()
     }
     /// The open cards of one device's conversations, keyed by the app's names (no namespace).
     fn open_cards(&self, ns: &str) -> Vec<Value> {
@@ -1227,10 +1233,13 @@ mod task_tests {
         let s = Server::new(&d).unwrap();
         let tasks = |t: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": t});
         s.track_state("ns:c", &tasks(json!([{"task_id": "b1", "task_type": "local_bash"}])));
-        assert!(s.tasks.lock().unwrap().contains("ns:c"));
+        assert!(s.tasks.lock().unwrap().contains_key("ns:c"));
+        // kept for a phone that opens the conversation later, under the app's name
+        assert_eq!(s.running_tasks("ns")["c"][0]["task_id"], "b1");
+        assert!(s.running_tasks("other").is_empty());
         // only an ambient one left (a socket Claude keeps open): nothing that wakes the turn again
         s.track_state("ns:c", &tasks(json!([{"task_id": "w1", "ambient": true}])));
-        assert!(!s.tasks.lock().unwrap().contains("ns:c"));
+        assert!(!s.tasks.lock().unwrap().contains_key("ns:c"));
         fs::remove_dir_all(d).ok();
     }
 }

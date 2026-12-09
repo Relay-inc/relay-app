@@ -302,6 +302,9 @@ impl Client {
         let v = self.call(json!({"op": "pending"}))?;
         Ok((v["pending"].as_array().cloned().unwrap_or_default(), serde_json::from_value(v["busy"].clone()).unwrap_or_default()))
     }
+    /// The background tasks of the conversations there, as Claude last listed them (`{key: [task, ...]}`): the
+    /// `background_tasks_changed` line only comes when the set changes, so one that opens a conversation later needs it.
+    pub fn tasks(&self) -> Result<Value, String> { Ok(self.call(json!({"op": "pending"}))?["tasks"].take()) }
     /// The laptop's Today for its phone: the Mac publishes `snapshot` with the `results` of commands it ran, and gets the
     /// commands the phone queued since.
     pub fn today_put(&self, snapshot: &Value, results: &[Value]) -> Result<Vec<Value>, String> {
