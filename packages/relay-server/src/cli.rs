@@ -42,11 +42,7 @@ pub fn run(a: &[String]) {
             #[cfg(windows)]
             let _lock = windows_serve(&data);
             // before Server::new starts any thread, see ramdisk::eject_on_stop
-            if a.iter().any(|x| x == "--ram-disk") {
-                let gib = flag(a, "--ram-disk-size").map_or(crate::ramdisk::DEFAULT_GIB, |g| g.parse().ok().filter(|g| crate::ramdisk::GIB_RANGE.contains(g))
-                    .unwrap_or_else(|| fail("bad --ram-disk-size: a whole number of GiB, 1 to 64")));
-                ram_disk(&data, gib);
-            }
+            if a.iter().any(|x| x == "--ram-disk") { ram_disk(&data, a); }
             set_broker_env();
             let port: u16 = flag(a, "--port").map(|p| p.parse().unwrap_or_else(|_| fail("bad --port"))).unwrap_or(relay_remote::proto::PORT);
             let bind = flag(a, "--bind").unwrap_or_else(|| "0.0.0.0".into());
@@ -116,7 +112,9 @@ pub fn run(a: &[String]) {
 /// `serve --ram-disk`: the working copy (`<data>/work`) on a RAM disk, ejected when the server stops. A Mac only, and
 /// not when RELAY_SERVER_WORKDIR points elsewhere. Without one the server runs on, and Mirror warns about the disk.
 #[cfg(target_os = "macos")]
-fn ram_disk(data: &std::path::Path, gib: u64) {
+fn ram_disk(data: &std::path::Path, a: &[String]) {
+    let gib = flag(a, "--ram-disk-size").map_or(crate::ramdisk::DEFAULT_GIB, |g| g.parse().ok().filter(|g| crate::ramdisk::GIB_RANGE.contains(g))
+        .unwrap_or_else(|| fail("bad --ram-disk-size: a whole number of GiB, 1 to 64")));
     if std::env::var_os("RELAY_SERVER_WORKDIR").is_some() { return; }
     match crate::ramdisk::mount(&data.join("work"), gib) {
         Ok(dev) => crate::ramdisk::eject_on_stop(dev),
@@ -124,7 +122,7 @@ fn ram_disk(data: &std::path::Path, gib: u64) {
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn ram_disk(_: &std::path::Path, _: u64) { eprintln!("relay-server: --ram-disk is for a Mac, mount a tmpfs here (RELAY_SERVER_WORKDIR)"); }
+fn ram_disk(_: &std::path::Path, _: &[String]) { eprintln!("relay-server: --ram-disk is for a Mac, mount a tmpfs here (RELAY_SERVER_WORKDIR)"); }
 
 /// Windows, before `serve` starts: the data folder's lock (one server at a time, also across an update, upgrade::lock)
 /// and the data folder and working copy for this user only. Without a RAM disk the working copy's plaintext is on
