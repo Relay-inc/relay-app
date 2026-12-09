@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- **Pin conversations to the top**: right-click a conversation or terminal session and choose Pin to top. Pinned ones sit in a Pinned group above the contexts, with their project next to the title; drag to reorder, or drag a conversation onto the group to pin it. Unpin puts it back under its project.
+- **Pin conversations to the top**: right-click a conversation or terminal session and choose Pin to top. Pinned ones sit in a Pinned group above the contexts, with their project next to the title; drag to reorder, or drag a conversation onto the group to pin it. Unpin puts it back under its project. (#686)
 
 ### Fixed
 
