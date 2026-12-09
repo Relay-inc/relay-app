@@ -3,6 +3,7 @@ import { agent } from "../../shared/plugins";
 import {
   CONTEXT_TINTS,
   GENERAL,
+  PINNED,
   SHOWN_CONVERSATIONS,
   ordered,
   place,
@@ -104,6 +105,29 @@ export function reorder(kind: ReorderKind, scope: string, visible: string[], id:
   if (kind === "sec") storage.set("secOrder", sb().secOrder);
   else if (kind === "conv") storage.set("convOrder", sb().convOrder);
   else storage.set("projOrder", sb().projOrder);
+}
+
+// ---------- pins: conversations and terminal sessions shown in Pinned, above the sections
+export const isPinned = (key: string) => sb().pinned.includes(key);
+// shortcut: a closed conversation keeps its pin, so it comes back pinned when reopened; the list only grows by hand
+export function togglePin(key: string) {
+  set(draft => {
+    const pins = draft.sidebar.pinned;
+    draft.sidebar.pinned = pins.includes(key) ? pins.filter(other => other !== key) : [...pins, key];
+  });
+  storage.set("pinned", sb().pinned);
+}
+// the rows that left their project for Pinned, collected while the sections are built
+type Pins = ConvRow[];
+const pinRow = (row: ConvRow): ConvRow => ({
+  ...row,
+  parent: PINNED,
+  pinnedIn: row.project ? projectName(row.project) : t("general"),
+});
+// what is pinned goes to `pins`, the rest stays
+function unpinned<T extends { key: string }>(items: T[], pins: Pins, toRow: (item: T) => ConvRow): T[] {
+  items.filter(item => isPinned(item.key)).forEach(item => pins.push(pinRow(toRow(item))));
+  return items.filter(item => !isPinned(item.key));
 }
 
 // ---------- folders: per project ("" for Algemeen), their open state in `collapsed` under their id
@@ -278,9 +302,15 @@ const folderBlocks = (scope: string, inside: Map<string, Chat[]>, query = ""): F
     ];
   });
 
-function projectBlock(project: Project, allSessions: TerminalSession[]): ProjectBlock {
-  const conversations = listed(project.name);
-  const sessions = allSessions.filter(session => session.project === project.name);
+function projectBlock(project: Project, allSessions: TerminalSession[], pins: Pins): ProjectBlock {
+  const conversations = unpinned(listed(project.name), pins, conversation =>
+    convRow(conversation, conversation.folder ?? ""),
+  );
+  const sessions = unpinned(
+    allSessions.filter(session => session.project === project.name),
+    pins,
+    termRow,
+  );
   const keys = [...conversations.map(conversation => conversation.key), ...sessions.map(session => session.key)];
   const unfolded = sb().unfolded.has(project.name);
   const icon = useWorkspaceStore.getState().icons[project.name];
@@ -400,18 +430,27 @@ const section = (id: string, query: string, rest: Omit<Section, "id" | "collapse
 });
 
 // the general conversations of the workspace shown: run in it, or picked for it before they start
-function generalSection(query: string, sessions: TerminalSession[], workspace: string): Section {
+function generalSection(query: string, sessions: TerminalSession[], workspace: string, pins: Pins): Section {
   const snap = useWorkspaceStore.getState().snap;
-  const conversations = listed(null).filter(
-    conversation =>
-      shownIn(chatVault(conversation, snap), workspace) && (!query || conversation.title.toLowerCase().includes(query)),
+  const conversations = unpinned(
+    listed(null).filter(
+      conversation =>
+        shownIn(chatVault(conversation, snap), workspace) &&
+        (!query || conversation.title.toLowerCase().includes(query)),
+    ),
+    pins,
+    conversation => convRow(conversation, conversation.folder ?? ""),
   );
   // ponytail: a terminal session knows no vault, so the general ones show with the main vault only
-  const generalSessions = sessions.filter(
-    session =>
-      !session.project &&
-      workspace === (snap.vault?.vault ?? "") &&
-      (!query || session.title.toLowerCase().includes(query)),
+  const generalSessions = unpinned(
+    sessions.filter(
+      session =>
+        !session.project &&
+        workspace === (snap.vault?.vault ?? "") &&
+        (!query || session.title.toLowerCase().includes(query)),
+    ),
+    pins,
+    termRow,
   );
   const { inside, loose } = byFolder(conversations, conversation => conversation.folder, sb().folders[""]);
   return section(GENERAL, query, {
@@ -455,6 +494,7 @@ function contextSection(
   sessions: TerminalSession[],
   selectedProject: string | null,
   workspace: string,
+  pins: Pins,
 ): Section | undefined {
   const { snap } = useWorkspaceStore.getState();
   const candidates = snap.projects.filter(
@@ -479,9 +519,25 @@ function contextSection(
     count: shown.length,
     folders: [],
     convs: [],
-    projects: shown.map(project => projectBlock(project, sessions)),
+    projects: shown.map(project => projectBlock(project, sessions, pins)),
   });
 }
+
+// Pinned, always on top: dragged order first, the rest in the order they were pinned
+const pinnedSection = (pins: Pins, query: string): Section =>
+  section(PINNED, query, {
+    label: t("nav.pinned").toUpperCase(),
+    tint: "",
+    count: pins.length,
+    folders: [],
+    convs: ordered(
+      pins,
+      row => row.key,
+      sb().convOrder[PINNED],
+      (a, b) => sb().pinned.indexOf(a.key) - sb().pinned.indexOf(b.key),
+    ),
+    projects: [],
+  });
 
 /** What the sidebar shows: the view rows, then the sections in the user's order. Read it with `useDerived`. */
 export function sidebarModel(): SidebarModel {
@@ -489,12 +545,14 @@ export function sidebarModel(): SidebarModel {
   const selectedProject = projectOf(nav().selected);
   const sessions = terminalSessions();
   const workspace = activeFolder();
-  const byId: Record<string, Section> = { [GENERAL]: generalSection(query, sessions, workspace) };
+  const pins: Pins = [];
+  const byId: Record<string, Section> = { [GENERAL]: generalSection(query, sessions, workspace, pins) };
   contexts().forEach((context, index) => {
-    const built = contextSection(context, index, query, sessions, selectedProject, workspace);
+    const built = contextSection(context, index, query, sessions, selectedProject, workspace, pins);
     if (built) byId[context] = built;
   });
   // sections the user never dragged follow in the index order
   const ids = [...sb().secOrder, ...Object.keys(byId).filter(id => !sb().secOrder.includes(id))];
-  return { views: viewRows(), sections: ids.filter(id => byId[id]).map(id => byId[id]) };
+  const sections = ids.filter(id => id !== PINNED && byId[id]).map(id => byId[id]);
+  return { views: viewRows(), sections: pins.length ? [pinnedSection(pins, query), ...sections] : sections };
 }

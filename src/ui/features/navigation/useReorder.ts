@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent, type RefObject } from "react";
-import { GENERAL, type ReorderKind } from "../../../domain/navigation/sidebar";
-import { reorder } from "../../../application/navigation/sidebar";
+import { GENERAL, PINNED, type ReorderKind } from "../../../domain/navigation/sidebar";
+import { isPinned, reorder, togglePin } from "../../../application/navigation/sidebar";
 import { moveChat } from "../../../application/conversations/actions";
 import { usePointerDrag } from "../../hooks/usePointerDrag";
 
@@ -67,6 +67,12 @@ export function useReorder(root: RefObject<HTMLElement | null>, sideways: boolea
     if (!target) return;
     if (kind !== "conv" || !into) return reorder(kind, group, visibleIds(kind, group), id, target, !!after);
     if (into.scope === group) return reorder(kind, group, visibleIds(kind, group), id, target, !!after);
+    // dropped among the pinned ones: pinned there, it stays in its project
+    if (into.scope === PINNED) {
+      const among = visibleIds(kind, PINNED);
+      if (!isPinned(id)) togglePin(id);
+      return reorder(kind, PINNED, among, id, target, !!after);
+    }
     // ids before the move: the dragged one is not among them yet, `place` puts it next to the target
     const among = into.scope === undefined ? [] : visibleIds(kind, into.scope);
     if (!(await moveChat(id, into.project || null, into.folder))) return;

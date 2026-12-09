@@ -30,6 +30,7 @@ export type ConvRow = {
   work?: boolean; // Today's work in progress (domain/today/work.ts): opens Today on it, not draggable, no menu
   icon?: string; // a work row's icon: a review, a mail, a meeting
   pipe?: { waits: number; title: string }; // its project's pipeline conversation, on top: what waits on the user
+  pinnedIn?: string; // shown in Pinned: its project's name (or "General"), a hint after the title
 };
 /** A folder with its conversations, under a project or Algemeen (`project` ""). Shut, it shows its count. */
 export type FolderBlock = {
@@ -76,4 +77,5 @@ export type ReorderKind = "sec" | "proj" | "conv" | "view";
 // contexts come from the vault index, in its order, each takes the next of three colours
 export const CONTEXT_TINTS = ["ctx-a", "ctx-m", "ctx-p"] as const;
 export const GENERAL = "Algemeen";
+export const PINNED = "pinned"; // the section of pinned conversations, always on top
 export const SHOWN_CONVERSATIONS = 5;
