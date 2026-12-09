@@ -494,6 +494,9 @@ function handle(cmd: string, a: Args): unknown {
     case "webview_theme":
     case "plugin:window|set_title":
     case "plugin:opener|open_url":
+    // Android's back button (onBackButtonPress, the phone): a browser has none to press
+    case "plugin:app|register_listener":
+    case "plugin:app|remove_listener":
       return null;
     // the deep-link plugin: the link the app was started with (later ones come as the deep-link://new-url event)
     case "plugin:deep-link|get_current":
