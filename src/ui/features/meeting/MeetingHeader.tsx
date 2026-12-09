@@ -10,6 +10,7 @@ import { useT } from "../../hooks/useT";
 import { initials } from "../today/parts";
 import { Menu } from "./Menu";
 import { openPage } from "../../../application/navigation/pages";
+import { openInNotion, publishedIn } from "../../../application/calendar/notion";
 
 // the languages a meeting is transcribed in: the app's own, and whatever the note already says
 const LANGUAGES = ["nl", "en", "fr", "de"];
@@ -56,6 +57,7 @@ export function MeetingHeader({
   );
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const language = meetingLanguage(noteText, "auto") ?? "";
+  const notion = noteText ? publishedIn(noteText) : null; // published to Notion: the "…" menu opens it
   const codes = language && !LANGUAGES.includes(language) ? [...LANGUAGES, language] : LANGUAGES;
   const at = STEPS.indexOf(step);
   const upto = STEPS.indexOf(reached);
@@ -188,6 +190,17 @@ export function MeetingHeader({
           >
             {close => (
               <>
+                {notion ? (
+                  <button
+                    className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] cursor-pointer hover:bg-fill"
+                    onClick={() => {
+                      close();
+                      openInNotion(notion);
+                    }}
+                  >
+                    {t("nt.open")}
+                  </button>
+                ) : null}
                 {notePath ? (
                   <button
                     className="flex items-center gap-2 w-full h-7 px-2.5 rounded-md text-left text-[13px] cursor-pointer hover:bg-fill"

@@ -3615,6 +3615,20 @@ const VIEWS = {
     await waitText("Open note");
     await settle(page);
   },
+  // a meeting published to Notion: its meeting view's "…" menu has Open in Notion above Open note
+  "collection-meeting-notion-menu": async (fixture = "linked-collections") => {
+    await VIEWS["collection-open"](fixture, "meetings");
+    await page.evaluate(() =>
+      window.__harness.setNote(
+        "Calendar/Meetings/2026/2026-09-03 Northwind Portal kickoff.md",
+        '---\ntype: Meeting\ndate: 2026-09-03\nnotion: "https://www.notion.so/example/Northwind-Portal-kickoff-0123456789abcdef"\n---\n# Northwind Portal kickoff\n\n## Summary\nAgreed the next steps.\n',
+      ),
+    );
+    await page.getByRole("button", { name: "2026-09-03 Northwind Portal kickoff" }).click();
+    await page.getByRole("button", { name: "More" }).click();
+    await waitText("Open in Notion");
+    await settle(page);
+  },
   // Open note on a meeting published to Notion: its page shows Open in Notion under the title
   "collection-meeting-notion": async (fixture = "linked-collections") => {
     await VIEWS["collection-meeting-view"](fixture);
