@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Meeting } from "../../../domain/calendar/types";
-import { loadMeetingNote, saveNotes } from "../../../application/calendar/meeting-view";
+import { loadMeetingNote, noteFor, remember, saveNotes } from "../../../application/calendar/meeting-view";
 import { useCalendarStore } from "../../../application/calendar/store";
 import { useT } from "../../hooks/useT";
 import { MarkerIcon } from "./MarkerIcon";
@@ -19,6 +19,7 @@ export function LiveStep({ meeting, notes, noteText }: { meeting: Meeting; notes
   const conflict = useCalendarStore(s => s.conflict);
   const saving = useCalendarStore(s => s.saving);
   const error = useCalendarStore(s => s.error);
+  const page = useCalendarStore(s => (s.note?.id === meeting.id ? s.note.path : null));
   const reload = async () => {
     api.current?.discard();
     await loadMeetingNote(meeting);
@@ -58,6 +59,8 @@ export function LiveStep({ meeting, notes, noteText }: { meeting: Meeting; notes
             initial={notes}
             apiRef={api}
             onSave={text => void saveNotes(meeting, text)}
+            page={page}
+            note={() => noteFor(meeting).then(n => (remember(meeting, n), n.path))}
           />
         </div>
         <div className="flex-none h-9.5 flex items-center gap-4 border-t border-separator text-xs text-secondary">

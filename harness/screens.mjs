@@ -172,7 +172,7 @@ const meetingLive = async fixture => {
     throw e;
   });
   // the pointer on a turn offers to quote it
-  await page.getByText("Kenteken, kilometerstand").hover();
+  await page.getByText("Klantnummer, volume").hover();
   await settle(page);
 };
 // the review meeting of the calendar fixture (in 4 minutes) with notes typed in, its project's note with a decisions
@@ -4467,6 +4467,26 @@ const VIEWS = {
     await waitText("transcribing 0%");
   },
   "meeting-live": async () => meetingLive("calendar"),
+  // a screenshot pasted into the notes: saved into Attachments/2026, on a line of its own with the time, drawn (PR #687)
+  "meeting-live-screenshot": async () => {
+    await meetingLive("calendar");
+    await page.locator(".notes-editor .cm-line").filter({ hasText: "Wie neemt" }).click();
+    await page.keyboard.press("End");
+    await page.evaluate(() => {
+      const png = Uint8Array.from(
+        atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+        c => c.charCodeAt(0),
+      );
+      const data = new DataTransfer();
+      data.items.add(new File([png], "image.png", { type: "image/png" }));
+      document
+        .querySelector(".notes-editor .cm-content")
+        .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await page.locator('.notes-editor .cm-embed[data-kind="image"]').waitFor({ timeout: 4000 });
+    await page.mouse.move(5, 5);
+    await settle(page);
+  },
   "meeting-briefing-dark": async () => meetingBriefing("calendar-dark", "Daily standup", true),
   "meeting-live-dark": async () => meetingLive("calendar-dark"),
   // the cursor on the first line of the notes: its time stays out of the text

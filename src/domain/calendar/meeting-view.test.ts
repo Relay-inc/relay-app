@@ -16,6 +16,7 @@ import {
   othersLabel,
   parseNotes,
   quoteLine,
+  embedLines,
   stamp,
   stepOf,
   withNotes,
@@ -216,4 +217,9 @@ test("a published summary's Notion page is kept in the frontmatter", () => {
   assert.equal(notionOf(once), "https://app.notion.com/p/0b1d2e3f4a5b6c7d8e9f001122334450");
   assert.equal(notionOf(text), null);
   assert.equal(withNotion(once, "https://app.notion.com/p/y"), withNotion(text, "https://app.notion.com/p/y"));
+});
+
+test("pasted files become notes lines of their own, each with the time", () => {
+  assert.equal(embedLines("10:02", ["Pasted image 1.png"]), "- [10:02] ![[Pasted image 1.png]]");
+  assert.equal(embedLines("10:02", ["a.png", "b.pdf"]), "- [10:02] ![[a.png]]\n- [10:02] ![[b.pdf]]");
 });
