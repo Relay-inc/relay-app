@@ -1,15 +1,15 @@
 {
-  "version": "0.0.85",
-  "notes": "### Fixed\n\n- **A subagent that was resumed shows as running again**: when Claude resumes a background subagent with SendMessage (after it stopped or hit an error), it now shows in the background tasks above the composer again, instead of staying hidden as ended while it works. (#679)\n- **The phone shows the whole conversation after you continued it on the Mac**: opening a conversation on the phone, or coming back to the app with one open, now reads it again, so turns taken on the Mac in between show up instead of only after restarting the app. (#676)\n- **Messages from other agents no longer show as your own words**: when Claude Code folds another agent's message (`<agent-message from=…>`), a task notification or a reminder into a message you sent during a turn, Relay now shows only what you typed. The agent's message gets its own folded line, \"From agent …\", which opens on a click, in the conversation and after a reload. (#677)\n- **No more \"Claude finished\" pushes while Claude is still working**: a turn that ends with background tasks still running (a background command, a subagent, a monitor) no longer sends \"Claude finished on <machine>\" to the phone; the push comes when the last turn after those tasks ends. Needs the updated relay-server. (#678)",
-  "pub_date": "2026-12-07T19:32:31.338Z",
+  "version": "0.0.86",
+  "notes": "### Fixed\n\n- **No more “other Claude session” bubbles**: the safety notice Claude Code adds after a subagent's report no longer shows in the conversation as a message you sent. (#682)\n- **A question from a conversation on a server shows once**: a question or permission card from a conversation that runs on a server no longer shows twice on the Mac (once from the conversation's stream, once from the server's list). (#681)",
+  "pub_date": "2026-12-09T06:16:09.500Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmoweU10SS8ydzVZSkh5UlhMWTVOOURUNnZCMWZreFVFZnlFT2Vac0d4RlhKN214QlBYcXlBUlpiUXhIdTZTYS83ZHZEem15UHVLa0lnNG02N0N2R2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjcxNjA1CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC44NQpOSHpsWVhtbXpsMmlDRndKMytpMGFuR09ncEg3TVFaL3hmVW0rL0R2aHkzckZia3BZL0czNG03WGdNVjlvNEhaMzhxRWs1V0swQ1pWMm91V2x1bTJBZz09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/847064455"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWm5pZ1FCdmpuWWRhOTIwZXEvMzI1aTBRZDlLS2JHK1dkSkNSN3o3UmVoTmdZcHBYQytBTER3Rkd2eDUzR0h5Z1I3OW93SWZJdVJkbW5QUURSc3FIY3djPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Nzk2NDg2CWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC44NgppT24zejJ6elVqUXhBMXZLRGdLUE50cmFnV2ZOcVpWdFpiNHRRNTlSTEhmYVU5N29Sc1B6Q29oWUQwdmdESDY0djFjeGVFMCs0dGxyOVpvZVlVUUVEZz09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/854022094"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWm1aUmJ2SWpqQ2RmUTRUWFJNMThvVG9mRTliQmd0K1VRVHBTOVR5Zk9UemZpbnI2akxlQ1FYUzc2UE50N0J5S2dlSGtucnF5V1VwN1c4VlF1SlVaSEFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjcxNzkyCWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC44NQpudGFGYTNib1dKUXl1Rk9xVHBoMlc5czB0aEZJQnlPNCtuTEQwTWQ3aXRZemFQV29GaUdMZDQ4SXdMZ0ljbExpMVY5cFpvVmUxWGpXd3IwZkxmVmVDQT09Cg==",
-      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/847064460"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRb3MxVVpVZnkxWmx6NjVvUDZlMFh6ekE3Q0ZteklBRVpXeGRwc3dMam96bFJqTmJTbHpPV2tRdlI0UEc1amt2cVlNSm12MWo1QnBvRjVITkZiOUxnSmgwNzdSK0t4NmdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Nzk2NjgzCWZpbGU6UmVsYXkuYXBwLnRhci5negl2ZXJzaW9uOjAuMC44NgpVSXYzQnZWaGZ3SXN2dFVXVFMrUHcwV0xydzVIemFvdGRBNE1EaTJHcDFLQVBML3poOGwrQkJDeTZ3M01JLzA1VzBnaWxmVWRtZmptem9SNkp4TXBDQT09Cg==",
+      "url": "https://api.github.com/repos/Relay-inc/relay-app/releases/assets/854022091"
     }
   }
 }
