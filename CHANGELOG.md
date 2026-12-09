@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.88] - 2026-12-09
+
 ### Added
 
 - **Open and stop background tasks on the phone**: tapping a subagent under a conversation opens what it is doing, its own transcript, with a back button; a running subagent or command gets a stop button. A subagent's transcript needs an updated relay-server, and is not shown yet for a conversation shared from the Mac. (#693)
