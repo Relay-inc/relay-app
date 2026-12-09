@@ -60,8 +60,10 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
   // no network: the backend answers from what it last read, so the chip can name a machine's login before the menu opens
   useEffect(() => {
     if (open) void accountRoom("claude").then(setRoom);
-    void readRuns();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads for the conversation shown
+    conversationAccount(chatKey).then(
+      on => setRuns({ key: chatKey, on }),
+      () => {},
+    );
   }, [open, chatKey]);
 
   const save = (next: ConversationPin) =>
