@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.87] - 2026-12-09
+
 ### Added
 
 - Paste a screenshot into a meeting's notes: it is saved in the attachments folder, gets a notes line of its own with the time and shows as the picture. (#687)
