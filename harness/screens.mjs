@@ -4450,7 +4450,7 @@ const VIEWS = {
     await waitText("transcribing 0%");
   },
   "meeting-live": async () => meetingLive("calendar"),
-  // a screenshot pasted into the notes: saved into Attachments/2026, on a line of its own with the time, drawn (PR #?)
+  // a screenshot pasted into the notes: saved into Attachments/2026, on a line of its own with the time, drawn (PR #687)
   "meeting-live-screenshot": async () => {
     await meetingLive("calendar");
     await page.locator(".notes-editor .cm-line").filter({ hasText: "Wie neemt" }).click();

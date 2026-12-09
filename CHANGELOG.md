@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- Paste a screenshot into a meeting's notes: it is saved in the attachments folder, gets a notes line of its own with the time and shows as the picture.
+- Paste a screenshot into a meeting's notes: it is saved in the attachments folder, gets a notes line of its own with the time and shows as the picture. (#687)
 
 ### Fixed
 
