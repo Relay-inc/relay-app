@@ -512,11 +512,12 @@ const VIEWS = {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
     await phoneChats();
-    await page.getByText("Invoice export columns").first().click();
+    // a conversation that runs on the server: one shared from the Mac opens no agent page
+    await page.getByText("Billing sync double balances").first().click();
     await page.locator("textarea").waitFor();
     await page.evaluate(() => {
       const h = window.__harness;
-      h.emitAgent(h.keys.switchTo, {
+      h.emitAgent(h.keys.long, {
         type: "tasks",
         tasks: [{ id: "a1b2c3d4e5", kind: "local_agent", agent: "Explore", description: "Check the other sync jobs" }],
       });
