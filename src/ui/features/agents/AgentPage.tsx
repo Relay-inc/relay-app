@@ -16,11 +16,13 @@ import { useElapsed } from "./useElapsed";
 const NONE: Sub[] = [];
 
 /** A subagent of the open conversation as a read-only page: what it was asked, the tools it ran and what it said, from
- *  its own transcript, followed every 2 seconds while it runs. Keyed by its id, so another agent starts over. Claude Code takes no messages for it, so no composer. */
-export function AgentPage({ id }: { id: string }) {
+ *  its own transcript, followed every 2 seconds while it runs. Keyed by its id, so another agent starts over. Claude Code takes no messages for it, so no composer.
+ *  `agent`: what the caller knows of it instead of the conversation's subagents (the phone, which lists none). */
+export function AgentPage({ id, agent: given }: { id: string; agent?: Sub }) {
   const { t } = useT();
   const selected = useNavigationStore(s => s.selected);
-  const agent = useConversationsStore(s => (s.subs[selected] ?? NONE).find(sub => sub.id === id));
+  const listed = useConversationsStore(s => (s.subs[selected] ?? NONE).find(sub => sub.id === id));
+  const agent = given ?? listed;
   const running = !!agent?.running;
   const [items, setItems] = useState<Item[] | null>(null);
 

@@ -144,6 +144,7 @@ export function closeAgent() {
 export function show(key: string) {
   set(draft => {
     draft.selected = key;
+    draft.agentPage = "";
   });
   if (key) request("scroll-bottom");
 }

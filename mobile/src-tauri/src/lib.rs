@@ -272,6 +272,28 @@ fn history_sid(app: AppHandle, sid: String, from: Option<u64>) -> Result<Value, 
     Ok(json!({"items": items, "next": next}))
 }
 
+/// A subagent's transcript from an offset (desktop: `agent_history`): {items, next}. None yet for a conversation shared
+/// from the laptop's Mac: the Mac does not pass subagent transcripts on.
+#[tauri::command(async)]
+fn agent_history(app: AppHandle, key: String, id: String, from: Option<u64>) -> Result<Value, String> {
+    let none = json!({"items": [], "next": 0});
+    if app.state::<App>().shared.lock().unwrap().contains(&key) { return Ok(none); }
+    let c = server(&app)?;
+    let Some(sid) = c.list_sessions()?.1.remove(&key) else { return Ok(none) };
+    let (items, next) = c.agent_history(&sid, &id, from.unwrap_or(0), &vault_there(&c)?)?;
+    Ok(json!({"items": items, "next": next}))
+}
+
+/// Stop one of a followed conversation's background tasks (a subagent, a command), as on the laptop: Claude's control
+/// line to its agent, which also passes through to a conversation shared from the Mac (signed like every line).
+#[tauri::command(async)]
+fn task_stop(state: State<App>, project: String, task: String) -> Result<(), String> {
+    let line = PROVIDER.stop_task(&task).ok_or("this agent cannot stop a task")?;
+    let mut live = state.live.lock().unwrap();
+    let x = live.get_mut(&project).ok_or("not running")?;
+    writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+}
+
 /// The Mac's Today as the server holds it: {snapshot, age, results, queued} (relay-server's today_get).
 #[tauri::command(async)]
 fn today(app: AppHandle) -> Result<Value, String> { server(&app)?.today_get() }
@@ -392,7 +414,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

@@ -506,6 +506,24 @@ const VIEWS = {
     await waitText("Find where pushes are skipped");
     await settle(page);
   },
+  // a running subagent tapped in the phone's tasks (PR phone-open-subagent): its transcript under a back bar, with stop
+  "phone-agent": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByText("Invoice export columns").first().click();
+    await page.locator("textarea").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.switchTo, {
+        type: "tasks",
+        tasks: [{ id: "a1b2c3d4e5", kind: "local_agent", agent: "Explore", description: "Check the other sync jobs" }],
+      });
+    });
+    await page.getByRole("button", { name: /Check the other sync jobs/ }).click();
+    await waitText("Two jobs use");
+    await settle(page);
+  },
   // the phone (mobile.html) at an iPhone's width: the conversation list, and one with a permission card
   "phone-list": async () => {
     await page.emulateMedia({ colorScheme: "light" });

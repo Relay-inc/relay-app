@@ -101,7 +101,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd", "today_get", "today_cmd"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd", "today_get", "today_cmd"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -456,7 +456,7 @@ impl Server {
                 reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns), "tasks": self.running_tasks(ns)})))
             }
             "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
-            "history" => reply(&mut w, Ok(self.history(&req))),
+            "history" | "agent_history" => reply(&mut w, Ok(self.history(&req))),
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
@@ -699,7 +699,11 @@ impl Server {
         let dirs: Vec<Value> = self.mirror.projects().iter().filter_map(|p| p.parent()).map(|d| json!({"dir": d.to_string_lossy()})).collect();
         let opts = json!({"accounts": dirs});
         let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
-        let (items, next) = agent_claude::PROVIDER.history(&env, sid, from);
+        // `agent`: one of its subagents' transcripts instead (the phone's agent page)
+        let (items, next) = match req["agent"].as_str() {
+            Some(id) => agent_claude::PROVIDER.agent_history(&env, sid, id, from),
+            None => agent_claude::PROVIDER.history(&env, sid, from),
+        };
         json!({"items": items, "next": next})
     }
 

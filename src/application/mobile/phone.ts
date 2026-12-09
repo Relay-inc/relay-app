@@ -25,7 +25,7 @@ import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
-import { show } from "../navigation/navigation";
+import { closeAgent, show } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { ageNow, closeWrap, meetingOf, refreshToday, useTodayStore } from "./today";
@@ -108,13 +108,14 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
 }));
 const set = usePhoneStore.setState;
 
-// Android's back button: it cancels a scan and leaves a PR review or a conversation; on the list it is the system's (closes the app)
+// Android's back button: it cancels a scan and leaves a PR review, a subagent's page or a conversation; on the list it is the system's (closes the app)
 let scanning = false;
 let giveBack: Promise<() => Promise<void>> | null = null;
 function back() {
   if (scanning) cancelScan().catch(() => {});
   else if (useWorkStore.getState().review) closeReview();
   else if (useTodayStore.getState().wrap) closeWrap();
+  else if (useNavigationStore.getState().agentPage) closeAgent();
   else if (useNavigationStore.getState().selected) closeConversation();
 }
 function backIsOurs(ours: boolean) {
