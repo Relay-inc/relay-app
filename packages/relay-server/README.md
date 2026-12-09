@@ -34,7 +34,9 @@ The simplest way on a Mac: Relay itself is the server. Install Relay on that Mac
 `Relay --relay-server serve --ram-disk` (this same code, inside Relay's binary), so it keeps running while Relay is
 closed and a new Relay restarts it on its own version. Make a pairing line on that page and paste it in the other Mac's
 Relay. `--ram-disk` keeps the mirror's working copy on a RAM disk that is hidden from Finder and ejected when the server
-stops, as a tmpfs does on Linux.
+stops, as a tmpfs does on Linux. It is 4 GiB (RAM is only used as it fills): the working copy is the vault plus every
+conversation transcript. Another size is `--ram-disk-size <GiB>`, 1 to 64, which only applies when the disk is made: one
+a previous run left mounted keeps its size until the server has stopped cleanly.
 
 ## On Windows, with the Relay app
 
@@ -359,7 +361,7 @@ app of Relay-inc. `RELAY_GITHUB_CLIENT_ID` points a server at another app.
 
 | Command | What it does |
 |---|---|
-| `relay-server serve [--port 47800] [--bind 0.0.0.0] [--ram-disk]` | Run, on a Mac with the working copy on a RAM disk |
+| `relay-server serve [--port 47800] [--bind 0.0.0.0] [--ram-disk [--ram-disk-size <GiB>]]` | Run, on a Mac with the working copy on a RAM disk (4 GiB, or 1 to 64 with `--ram-disk-size`) |
 | `relay-server pair [--host <ip>] [--port <port>]` | Print a one-time pairing line |
 | `relay-server clients` | The paired devices |
 | `relay-server revoke <name or fingerprint>` | Unpair a device, and take it out of its workspaces |
