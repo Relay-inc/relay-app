@@ -22,8 +22,8 @@ export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 # `tauri signer sign` reads the variable as the key itself, a path goes with -f
 sign() {
   case $TAURI_SIGNING_PRIVATE_KEY in
-    /*) env -u TAURI_SIGNING_PRIVATE_KEY pnpm -s tauri signer sign -f "$TAURI_SIGNING_PRIVATE_KEY" "$1" ;;
-    *) pnpm -s tauri signer sign "$1" ;;
+    /*) env -u TAURI_SIGNING_PRIVATE_KEY pnpm --silent tauri signer sign -f "$TAURI_SIGNING_PRIVATE_KEY" "$1" ;;
+    *) pnpm --silent tauri signer sign "$1" ;;
   esac </dev/null >/dev/null
   [ -f "$1.sig" ] || { echo "no $1.sig after signing" >&2; exit 1; }
 }
