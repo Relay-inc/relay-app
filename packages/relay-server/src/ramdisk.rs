@@ -7,8 +7,11 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// 1 GiB in 512-byte sectors, a cap: the working copy of a vault is a few dozen MB.
-const SECTORS: u64 = 2 * 1024 * 1024;
+/// The RAM disk's size when `--ram-disk-size` is not given, in GiB. It is a cap, RAM is only used as files fill it: the
+/// working copy is the vault plus every conversation transcript (a real one reached 1.3 GB, a 1 GiB disk filled up).
+pub const DEFAULT_GIB: u64 = 4;
+/// The range `--ram-disk-size` accepts, in GiB.
+pub const GIB_RANGE: std::ops::RangeInclusive<u64> = 1..=64;
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
@@ -36,12 +39,12 @@ pub fn device_at(dir: &Path) -> Option<String> {
 
 /// A RAM disk on `dir`: the one a previous run left there (it crashed, its agents may still work in it), else a new
 /// one. A plain folder there is a working copy from a run without a RAM disk: deleted first, its files are sealed in
-/// the store. Returns the device.
-pub fn mount(dir: &Path) -> Result<String, String> {
+/// the store. `gib` is the size of a new disk (one left by a previous run keeps its own). Returns the device.
+pub fn mount(dir: &Path, gib: u64) -> Result<String, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if let Some(dev) = device_at(dir) { return Ok(dev); }
     fs::remove_dir_all(dir).and_then(|_| fs::create_dir_all(dir)).map_err(|e| e.to_string())?;
-    let dev = run("hdiutil", &["attach", "-nomount", &format!("ram://{SECTORS}")]).map(|s| s.trim().to_string())
+    let dev = run("hdiutil", &["attach", "-nomount", &format!("ram://{}", gib * 2 * 1024 * 1024)]).map(|s| s.trim().to_string())
         .filter(|d| d.starts_with("/dev/")).ok_or("hdiutil could not make a RAM disk")?;
     let path = dir.to_string_lossy();
     let ok = run("newfs_hfs", &["-v", "Relay work", &dev]).is_some()

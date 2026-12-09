@@ -5,7 +5,7 @@ use std::process::exit;
 
 const USAGE: &str = "relay-server: runs Relay conversations on this machine
 
-  relay-server serve [--port 47800] [--bind 0.0.0.0] [--ram-disk]
+  relay-server serve [--port 47800] [--bind 0.0.0.0] [--ram-disk [--ram-disk-size <GiB>]]
                                                         run (a launchd or systemd service, a scheduled task on
                                                         Windows, see `service`)
   relay-server pair [--host <ip>] [--port <port>]      a one-time line to paste in Relay › Settings › Machines
@@ -25,7 +25,8 @@ const USAGE: &str = "relay-server: runs Relay conversations on this machine
                                                         git's credential helper for github.com, set by the server
 
 The data folder is RELAY_SERVER_DATA, else the platform's application data folder. --ram-disk (Mac) keeps the
-mirror's working copy on a RAM disk, as a tmpfs does on Linux. Windows has neither: the working copy is on disk there,
+mirror's working copy on a RAM disk, as a tmpfs does on Linux, 4 GiB unless --ram-disk-size says 1 to 64 (RAM is only
+used as it fills). Windows has neither: the working copy is on disk there,
 in a folder only this user may open.";
 
 fn flag(args: &[String], name: &str) -> Option<String> { args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned() }
@@ -41,7 +42,11 @@ pub fn run(a: &[String]) {
             #[cfg(windows)]
             let _lock = windows_serve(&data);
             // before Server::new starts any thread, see ramdisk::eject_on_stop
-            if a.iter().any(|x| x == "--ram-disk") { ram_disk(&data); }
+            if a.iter().any(|x| x == "--ram-disk") {
+                let gib = flag(a, "--ram-disk-size").map_or(crate::ramdisk::DEFAULT_GIB, |g| g.parse().ok().filter(|g| crate::ramdisk::GIB_RANGE.contains(g))
+                    .unwrap_or_else(|| fail("bad --ram-disk-size: a whole number of GiB, 1 to 64")));
+                ram_disk(&data, gib);
+            }
             set_broker_env();
             let port: u16 = flag(a, "--port").map(|p| p.parse().unwrap_or_else(|_| fail("bad --port"))).unwrap_or(relay_remote::proto::PORT);
             let bind = flag(a, "--bind").unwrap_or_else(|| "0.0.0.0".into());
@@ -111,15 +116,15 @@ pub fn run(a: &[String]) {
 /// `serve --ram-disk`: the working copy (`<data>/work`) on a RAM disk, ejected when the server stops. A Mac only, and
 /// not when RELAY_SERVER_WORKDIR points elsewhere. Without one the server runs on, and Mirror warns about the disk.
 #[cfg(target_os = "macos")]
-fn ram_disk(data: &std::path::Path) {
+fn ram_disk(data: &std::path::Path, gib: u64) {
     if std::env::var_os("RELAY_SERVER_WORKDIR").is_some() { return; }
-    match crate::ramdisk::mount(&data.join("work")) {
+    match crate::ramdisk::mount(&data.join("work"), gib) {
         Ok(dev) => crate::ramdisk::eject_on_stop(dev),
         Err(e) => eprintln!("relay-server: {e}"),
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn ram_disk(_: &std::path::Path) { eprintln!("relay-server: --ram-disk is for a Mac, mount a tmpfs here (RELAY_SERVER_WORKDIR)"); }
+fn ram_disk(_: &std::path::Path, _: u64) { eprintln!("relay-server: --ram-disk is for a Mac, mount a tmpfs here (RELAY_SERVER_WORKDIR)"); }
 
 /// Windows, before `serve` starts: the data folder's lock (one server at a time, also across an update, upgrade::lock)
 /// and the data folder and working copy for this user only. Without a RAM disk the working copy's plaintext is on
