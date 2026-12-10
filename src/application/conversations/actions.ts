@@ -765,6 +765,10 @@ export async function reopen(key: string) {
   hideToast();
   await select(key);
 }
+/** The keys of the conversations deleted from the archive (UI state): their sessions stay, so the next start would
+ *  take them for conversations that lost their record and put them back (boot.ts `adoptLegacyKeys`).
+ *  ponytail: the list only grows, a key is a dozen bytes; forget the session in the backend if it ever matters */
+export const DELETED = "deletedChats";
 /** The archive's Delete: a closed conversation leaves Relay for good, with Undo. Its session and transcript stay on
  *  disk, so the agent's own history (and `claude --resume`) still has it. */
 export function deleteChat(key: string) {
@@ -776,12 +780,17 @@ export function deleteChat(key: string) {
     delete draft.chats[key];
     delete draft.messages[key];
   });
+  storage.set(DELETED, [...storage.get<string[]>(DELETED, []), key]);
   saveChats();
   toast(t("toast.deleted", { title }), () => {
     set(draft => {
       draft.chats[key] = conversation;
       if (messages) draft.messages[key] = messages;
     });
+    storage.set(
+      DELETED,
+      storage.get<string[]>(DELETED, []).filter(deleted => deleted !== key),
+    );
     saveChats();
     hideToast();
   });
