@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Two Relays open at once on one computer (a development build next to the app, or the app started twice) no longer
   undo each other's changes: a conversation renamed, removed or moved in one shows in the other, and stays after a
-  restart.
+  restart. (#698)
 
 ## [0.0.88] - 2026-12-09
 
