@@ -97,6 +97,7 @@ mod tray;
 mod vault;
 mod windows;
 mod uilog;
+mod uistate;
 mod vaultsync;
 mod worktrees;
 
@@ -590,15 +591,13 @@ async fn ui_state_get(app: AppHandle) -> Value {
     tauri::async_runtime::spawn_blocking(move || fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()))
         .await.ok().flatten().unwrap_or_else(|| json!({}))
 }
-/// One change to ui-state.json at a time, so two windows never undo each other's keys.
-static UI_STATE: Mutex<()> = Mutex::new(());
 /// The first start with the file: `state` (what the window's localStorage held) becomes the file in one write, so a
 /// reload halfway can never leave half of it. When another window was first, its file stays. The file's content.
 #[tauri::command]
 async fn ui_state_init(app: AppHandle, state: serde_json::Map<String, Value>) -> Result<Value, String> {
     let path = data_dir(&app).join("ui-state.json");
     tauri::async_runtime::spawn_blocking(move || {
-        let _one = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = uistate::lock();
         if let Some(v) = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { return Ok(v); }
         relay_remote::sync::write_atomic(&path, serde_json::to_string(&state).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
         Ok(Value::Object(state))
@@ -610,12 +609,7 @@ async fn ui_state_set(app: AppHandle, window: tauri::WebviewWindow, key: String,
     let path = data_dir(&app).join("ui-state.json");
     let changed = json!({"key": key, "value": value, "from": window.label()});
     let failed_key = key.clone();
-    let wrote = tauri::async_runtime::spawn_blocking(move || {
-        let _one = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state: serde_json::Map<String, Value> = crate::util::read_json(&path);
-        state.insert(key, Value::String(value));
-        relay_remote::sync::write_atomic(&path, serde_json::to_string(&state).unwrap().as_bytes(), None).map_err(|e| e.to_string())
-    }).await.map_err(|e| e.to_string()).and_then(|r| r);
+    let wrote = tauri::async_runtime::spawn_blocking(move || uistate::set(&path, key, value)).await.map_err(|e| e.to_string()).and_then(|r| r);
     if let Err(e) = wrote {
         uilog::log(&app, window.label(), &format!("ui_state_set {failed_key} failed: {e}"));
         return Err(e);
@@ -3864,6 +3858,9 @@ pub fn run() {
             retry::start(app.handle());
             vaultsync::start(app.handle());
             watch::start(app.handle()); // the notes changed outside Relay: an open page merges them, the Pages tab redraws
+            // another Relay on this machine changed the UI state (a development build next to the app): the windows follow
+            let ui = app.handle().clone();
+            uistate::follow(data_dir(app.handle()).join("ui-state.json"), move |key, value| { ui.emit("ui-state", json!({"key": key, "value": value, "from": "outside"})).ok(); });
             updater::start(app.handle());
             refresh_index(app.handle());
             #[cfg(feature = "selftest")]
