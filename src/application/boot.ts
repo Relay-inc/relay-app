@@ -26,7 +26,7 @@ import { terminalOf } from "./conversations/selectors";
 import { onAgentEvent, sawModel } from "./conversations/events";
 import { ensureHistory, tailTerm, tailOutside } from "./conversations/history";
 import { pollPending, pollAgents, pollSubs, agentsStale, fetchAgents, setSessions } from "./conversations/polls";
-import { closeChat, closedFromPhone, reopenLast } from "./conversations/actions";
+import { closeChat, closedFromPhone, reopenLast, DELETED } from "./conversations/actions";
 import { loadAgents, sawDefaults } from "./agents/agents";
 import { useNavigationStore } from "./navigation/store";
 import { select, newHere, watchUpdate } from "./navigation/navigation";
@@ -206,7 +206,9 @@ async function loadSettingsAndVault() {
 // conversations from earlier versions: general:<id>, plain project names
 async function adoptLegacyKeys() {
   const oldGenerals = storage.get<Record<string, { title: string; at: number }>>("gens", {});
-  const keys = await backend.chats();
+  // a conversation deleted from the archive keeps its session on disk: it is not one that lost its record
+  const deleted = new Set(storage.get<string[]>(DELETED, []));
+  const keys = (await backend.chats()).filter(key => !deleted.has(key));
   const rebuilt = keys.filter(key => !cs().chats[key] && !isLegacyGeneral(key));
   // a conversation without a record is a sign the saved list was lost: log it (ui-state.log), and put those that name
   // their project in their first message back under it
