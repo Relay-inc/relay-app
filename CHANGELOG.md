@@ -18,13 +18,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Two Relays open at once on one computer (a development build next to the app, or the app started twice) no longer
   undo each other's changes: a conversation renamed, removed or moved in one shows in the other, and stays after a
-<<<<<<< HEAD
-  restart.
+  restart. (#698)
 - A conversation deleted from the archive stays deleted: the next start no longer puts it back in the sidebar under
   its first message. (#699)
-=======
-  restart. (#698)
->>>>>>> fix/ui-state-across-processes
 
 ## [0.0.88] - 2026-12-09
 
