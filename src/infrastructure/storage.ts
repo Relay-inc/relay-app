@@ -8,6 +8,8 @@
 // With more than one Relay window (Cmd-N) only the active one writes: the others apply the same agent events and
 // would write the same keys from an older copy. Each write reaches the other windows (`ui-state`), and a store that
 // reads a shared key at load follows it there with `storage.watch`.
+// Another Relay on this machine (a development build next to the app) is followed the same way: the backend watches
+// the file and sends its changes as `ui-state` from "outside" (src-tauri/src/uistate.rs).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isActive, whenLeft, windowLabel } from "./window";
