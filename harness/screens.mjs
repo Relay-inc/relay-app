@@ -4605,6 +4605,18 @@ const VIEWS = {
     await click("Transcribe");
     await waitText("Keep the laptop open");
   },
+  // a kept recording transcribed again with a final model set (PR meeting final model): the model and its windows
+  "recording-final-pass": async () => {
+    await open(page, server.url, { fixture: "kept-recording" });
+    await waitText("was never transcribed");
+    await click("Transcribe");
+    await waitText("Keep the laptop open");
+    await page.evaluate(() =>
+      window.__harness.saveProgress({ share: 0.4, done: 12, total: 30, model: "cohere-2" }),
+    );
+    await waitText("Final transcript with Cohere Transcribe 2");
+    await settle(page);
+  },
   // the bar's close button asks once before it throws the kept recording away; then the bar is gone for good
   "recording-kept-discard": async () => {
     await open(page, server.url, { fixture: "kept-recording" });
@@ -4674,6 +4686,13 @@ const VIEWS = {
   "settings-voice-live-off": async () => {
     await settingsPage("Voice", undefined, "voice-models");
     await intoView("Switch to Nemotron Unified ASR");
+  },
+  // the Meetings card with a final model (fixture voice-final): live on Parakeet V3, the final transcript on Cohere
+  // Transcribe 2 with its chips and the hint, and the models table marking it
+  "settings-voice-final": async () => {
+    await settingsPage("Voice", undefined, "voice-final");
+    await page.setViewportSize({ width: 1100, height: 1640 });
+    await settle(page);
   },
   // a narrow window: the two cards stacked, the table scrolls sideways when it must
   "settings-voice-page-narrow": async () => {

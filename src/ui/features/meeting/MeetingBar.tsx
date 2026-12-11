@@ -4,6 +4,7 @@ import { backToToday } from "../../../application/calendar/meeting-view";
 import { openNoteLink } from "../../../application/navigation/pages";
 import { othersLabel } from "../../../domain/calendar/meeting-view";
 import type { Meeting } from "../../../domain/calendar/types";
+import { MODEL_NAMES } from "../../../domain/settings/voice";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { isMac } from "../../../shared/platform";
@@ -28,10 +29,10 @@ function Level({ label, level, tone }: { label: string; level: number; tone: str
 
 /** The title bar of the Meeting view: back to Today, and on the right the link to the meeting note, or while it is
  *  recorded the controls: the red dot (its tooltip is the consent reminder), the time, both levels, Stop and a "…" with
- *  Cancel; while it is written out the progress. */
+ *  Cancel; while it is written out the progress, and with a final model its name and windows done of all. */
 export function MeetingBar({ meeting, note }: { meeting: Meeting; note: { path: string } | null }) {
   const { t } = useT();
-  const { phase, secs, me, others, system, heard, why, progress } = useRecordingStore();
+  const { phase, secs, me, others, system, heard, why, progress, final } = useRecordingStore();
   const mine = useRecordingStore(s => s.meeting?.id === meeting.id);
   const [confirm, setConfirm] = useState(false);
   const file = note?.path.split("/").pop();
@@ -112,6 +113,13 @@ export function MeetingBar({ meeting, note }: { meeting: Meeting; note: { path: 
             }
           </Menu>
         </div>
+      ) : mine && phase === "saving" && final ? (
+        <span className="text-[13px] text-secondary">
+          {t("rec.finalPass", { model: MODEL_NAMES[final.model] ?? final.model })}{" "}
+          <span className="tabular-nums">
+            {final.done}/{final.total}
+          </span>
+        </span>
       ) : mine && phase === "saving" ? (
         <span className="text-[13px] text-secondary">
           {t("rec.transcribingRest")} <span className="tabular-nums">{Math.round(progress * 100)}%</span>

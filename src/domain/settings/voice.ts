@@ -14,7 +14,8 @@ export type VoiceCfg = {
   language?: string;
   mode?: VoiceMode;
   liveText?: boolean; // the composer shows the words while they are said, with a model that streams; off unless true
-  meetingModel?: string; // "" or unset: the dictation model
+  meetingModel?: string; // the live model, while the meeting runs; "" or unset: the dictation model
+  finalModel?: string; // the final transcript's after Stop, over the whole recording; "" or unset: the live lines are it
   meetingLanguage?: string; // "" or unset: the dictation language; a meeting note's own language still wins
   keepAudio?: boolean; // a recorded meeting's audio goes into the vault, on unless false
   summarize?: boolean; // a recorded meeting starts the conversation that writes its note, on unless false
@@ -68,6 +69,7 @@ export const voiceOf = (cfg: VoiceCfg | undefined) => {
     mode: cfg?.mode || "both",
     liveText: cfg?.liveText === true,
     meetingModel: cfg?.meetingModel || "",
+    finalModel: cfg?.finalModel || "",
     meetingLanguage: cfg?.meetingLanguage || "",
     keepAudio: cfg?.keepAudio !== false,
     summarize: cfg?.summarize !== false,
@@ -79,6 +81,13 @@ export type Voice = ReturnType<typeof voiceOf>;
 /** The language a meeting is transcribed in when its note names none: its own, else dictation's ("auto": heard). */
 export const meetingSpoken = (voice: Pick<Voice, "language" | "meetingLanguage">) =>
   voice.meetingLanguage || voice.language;
+
+/** The model a meeting's live transcript uses: its own, else dictation's. */
+export const liveModelOf = (voice: Pick<Voice, "model" | "meetingModel">) => voice.meetingModel || voice.model;
+/** The model that makes a meeting's final transcript after Stop, null when the live lines are the transcript: "Same as
+ *  live", or the live model picked again (src-tauri/src/dictation.rs `final_of`). */
+export const finalModelOf = (voice: Pick<Voice, "model" | "meetingModel" | "finalModel">) =>
+  voice.finalModel && voice.finalModel !== liveModelOf(voice) ? voice.finalModel : null;
 
 /** A shortcut as the platform writes it: ⌃⌥⇧⌘ then the key on the Mac ("KeyD" as D), Ctrl+Alt+D on Windows. */
 export const shortcutLabel = (id: string) => bindingLabel(id);

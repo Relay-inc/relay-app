@@ -8,6 +8,7 @@ import {
   useRecordingStore,
 } from "../../../application/calendar/recording";
 import { sentAt } from "../../../shared/format";
+import { MODEL_NAMES } from "../../../domain/settings/voice";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
 
@@ -23,11 +24,11 @@ export const Meter = ({ label, level }: { label: string; level: number }) => (
   </span>
 );
 
-/** The recording being written out, on top of Today's queue: the transcription's progress, or why it failed, or a kept
- *  recording to try again. */
+/** The recording being written out, on top of Today's queue: the transcription's progress (with a final model, its name
+ *  and windows), or why it failed, or a kept recording to try again. */
 export function RecordingBar() {
   const { t, locale } = useT();
-  const { title, phase, progress, error, retry, kept } = useRecordingStore();
+  const { title, phase, progress, final, error, retry, kept } = useRecordingStore();
   // the close button asks once: what it throws away cannot come back
   const [sure, setSure] = useState("");
   useEffect(() => {
@@ -44,6 +45,14 @@ export function RecordingBar() {
             <span className="flex-1 truncate">{t("rec.saving", { title: title })}</span>
             <span className="tabular-nums">{Math.round(progress * 100)}%</span>
           </div>
+          {final ? (
+            <p className="text-xs text-secondary">
+              {t("rec.finalPass", { model: MODEL_NAMES[final.model] ?? final.model })}{" "}
+              <span className="tabular-nums">
+                {final.done}/{final.total}
+              </span>
+            </p>
+          ) : null}
           <p className="text-xs text-secondary">{t("rec.keepOpen")}</p>
         </>
       ) : !error ? (

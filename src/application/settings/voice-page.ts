@@ -76,9 +76,9 @@ export async function downloadModel(id: string) {
   });
   await loadModels();
 }
-/** Picking a model, for dictation or (`meetingModel`) meetings, that is not on this Mac yet downloads it. "" for
- *  meetings: the same as dictation. */
-export async function pickModel(id: string, use: "model" | "meetingModel" = "model") {
+/** Picking a model, for dictation, a meeting's live transcript (`meetingModel`) or its final one (`finalModel`), that is
+ *  not on this Mac yet downloads it. "": the same as dictation (live), the same as live (final). */
+export async function pickModel(id: string, use: "model" | "meetingModel" | "finalModel" = "model") {
   await saveVoice({ [use]: id });
   const model = useVoicePageStore.getState().models.find(m => m.id === id);
   if (model && !model.installed && !model.downloading) await downloadModel(id);

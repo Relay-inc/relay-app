@@ -46,6 +46,8 @@ type RecordingState = {
   heard: boolean; // the Mac's track was ever above silence: macOS gives silence, not an error, without the permission
   why: string; // why it is not
   progress: number;
+  // while the final transcript is made after Stop with a model of its own: that model, and its windows done of all
+  final: { model: string; done: number; total: number } | null;
   error: string;
   retry: string; // the kept recording (its folder) the error came after, so it can be tried again
   kept: string[]; // the recordings a failure kept, newest first: still there after a restart
@@ -65,6 +67,7 @@ export const useRecordingStore = makeStore<RecordingState>(() => ({
   heard: false,
   why: "",
   progress: 0,
+  final: null,
   error: "",
   retry: "",
   kept: [],
@@ -274,6 +277,7 @@ async function save(write: typeof meetingRecordStop, folder = "") {
     phase: "saving",
     title: meeting?.title || (folder ? keptStart(folder).toLocaleString() : t("wait.meetingUntitled")),
     progress: 0,
+    final: null,
     error: "",
     retry: "",
   });
@@ -291,15 +295,16 @@ async function save(write: typeof meetingRecordStop, folder = "") {
       t("rec.me"),
       others,
       t("rec.speaker"),
-      progress => set({ progress }),
+      ({ share, done, total, model }) => set({ progress: share, final: model ? { model, done, total } : null }),
     );
-    set({ phase: "idle", meeting: null });
+    set({ phase: "idle", meeting: null, final: null });
     loadKept();
   } catch (e) {
     // the backend kept the recording and says where after the reason
     await loadKept();
     set({
       phase: "idle",
+      final: null,
       // the one this save kept (an import is named by the meeting's start, so not always the newest), unless it was a
       // retry or nothing was kept (an import of a file that could not be read)
       retry: folder || rec().kept.find(k => !had.has(k)) || "",

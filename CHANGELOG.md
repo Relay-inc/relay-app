@@ -22,6 +22,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   written as Speaker 1, 2 and so on, and the summary may guess who is who (marked as a guess). In a 1:1 the transcript
   names the other person, as the live view does. Settings › Voice › Tell speakers apart, on by default; its 109 MB model
   comes with the meeting model. (#702)
+- **A more accurate final transcript for meetings**: Settings › Voice › Meetings now has a Live model, used during the
+  meeting, and a Final transcript model that transcribes the whole recording again after Stop, for example Parakeet V3
+  live and Cohere Transcribe 2 for the transcript and summary. While it runs, the meeting shows which model and how far
+  it is. "Same as live" (the default) keeps things as they were; if the final model is missing or fails, the live
+  transcript is kept. (#705)
 - **Live text while dictating in the composer** (Settings › Voice, off by default): with the new Nemotron Unified ASR
   model the words appear while you speak, and the text of the whole recording replaces them when you stop. (#702)
 

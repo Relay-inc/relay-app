@@ -16,6 +16,7 @@ import {
   diskUsed,
   englishOnly,
   filterLanguage,
+  finalModelOf,
   languageCount,
   libraryRows,
   MODEL_MAKERS,
@@ -93,6 +94,9 @@ export function VoicePage({ active }: { active: boolean }) {
   // a model the backend no longer lists is the first one listed, as in src-tauri/src/dictation.rs
   const picked = models.find(model => model.id === voice.model) ?? models[0];
   const meeting = models.find(model => model.id === voice.meetingModel) ?? picked;
+  // the final transcript's model, when one is set apart from the live one
+  const finalId = finalModelOf(voice);
+  const final = finalId ? models.find(model => model.id === finalId) : undefined;
   const lang = filterLanguage(voice.language, typeof navigator === "undefined" ? "" : navigator.language);
   const pct = (model: SpeechModelInfo) => Math.round((progress[model.id] ?? model.progress ?? 0) * 100);
   const downloading = (model: SpeechModelInfo) => progress[model.id] !== undefined || model.downloading;
@@ -209,7 +213,7 @@ export function VoicePage({ active }: { active: boolean }) {
   );
 
   // ---- section 3: the models table
-  const inUse = [picked?.id, meeting?.id].filter((id): id is string => !!id);
+  const inUse = [picked?.id, meeting?.id, final?.id].filter((id): id is string => !!id);
   const { rows, englishOnly: folded } = libraryRows(models, filter, lang, inUse);
   const used = diskUsed([...models, ...(diarizer ? [diarizer] : [])]);
   const filters: (readonly [ModelFilter, string])[] = [
@@ -229,6 +233,7 @@ export function VoicePage({ active }: { active: boolean }) {
     const badges = [
       ...(model.id === picked?.id ? [t("voice.sec.dictation")] : []),
       ...(model.id === meeting?.id ? [t("voice.sec.meetings")] : []),
+      ...(model.id === final?.id ? [t("voice.finalModel")] : []),
     ];
     return (
       <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -350,7 +355,7 @@ export function VoicePage({ active }: { active: boolean }) {
               {cardHead("users", t("voice.sec.meetings"))}
               {labelled(
                 "voicemeet",
-                t("voice.model"),
+                t("voice.liveModel"),
                 <Select
                   className={`${SELECT} w-full`}
                   id="voicemeet"
@@ -360,6 +365,19 @@ export function VoicePage({ active }: { active: boolean }) {
                 />,
               )}
               {cardChips(meeting)}
+              {labelled(
+                "voicefinal",
+                t("voice.finalModel"),
+                <Select
+                  className={`${SELECT} w-full`}
+                  id="voicefinal"
+                  options={[{ id: "", name: t("voice.sameLive") }, ...modelOptions]}
+                  value={final ? final.id : ""}
+                  onChange={id => pickModel(id, "finalModel")}
+                />,
+              )}
+              {final ? cardChips(final) : null}
+              <p className="text-xs text-s-muted">{t("voice.finalHelp")}</p>
               {labelled(
                 "voicemeetlang",
                 t("voice.language"),

@@ -272,21 +272,50 @@ pub(crate) fn clear_old(app: &AppHandle) {
     });
 }
 
-/// The voice settings the backend uses: the model (for a meeting its own, when one is set), and the language to pass
-/// ("" to let the model hear it).
+fn voice(app: &AppHandle) -> Value {
+    app.state::<super::App>().settings.lock().unwrap().get("voice").cloned().unwrap_or(Value::Null)
+}
+
+/// The voice settings the backend uses: the model (for a meeting its own, when one is set: the live model), and the
+/// language to pass ("" to let the model hear it).
 fn picked(app: &AppHandle, meeting: bool) -> Result<(&'static Model, String), String> {
-    let voice = app.state::<super::App>().settings.lock().unwrap().get("voice").cloned().unwrap_or(Value::Null);
+    let voice = voice(app);
     let own = voice["meetingModel"].as_str().filter(|id| meeting && !id.is_empty());
     let m = model(own.or(voice["model"].as_str()).unwrap_or(DEFAULT)).or_else(|_| model(DEFAULT))?;
-    let set = set_language(&voice, meeting);
-    // a model that cannot hear the language gets the Mac's, else English
-    let lang = match set {
+    Ok((m, language_for(&voice, m, meeting)))
+}
+
+/// The language to pass `m` ("" to let it hear it): the one Settings sets, else for a model that cannot hear it the
+/// Mac's, else English.
+fn language_for(voice: &Value, m: &Model, meeting: bool) -> String {
+    match set_language(voice, meeting) {
         Some(l) => l,
         None if m.auto => String::new(),
         None => sys_locale::get_locale().and_then(|l| l.split(['-', '_']).next().map(str::to_string))
             .filter(|l| m.langs.contains(&l.as_str())).unwrap_or_else(|| "en".into()),
-    };
-    Ok((m, lang))
+    }
+}
+
+/// The model a meeting's final transcript is made with after Stop (`voice.finalModel`), over the whole recording; None
+/// when it is unset ("Same as live"), unknown, or the live model itself: then the live lines are the transcript.
+fn final_of(voice: &Value, live: &Model) -> Option<&'static Model> {
+    voice["finalModel"].as_str().filter(|id| !id.is_empty()).and_then(|id| model(id).ok()).filter(|m| m.id != live.id)
+}
+
+/// For meeting.rs at Stop: the final model when one is set apart from the live one, and whether it is on this
+/// computer. None: the transcript is made as before.
+pub(crate) fn final_model(app: &AppHandle) -> Option<(&'static str, bool)> {
+    let live = picked(app, true).ok()?.0;
+    let m = final_of(&voice(app), live)?;
+    Some((m.id, models_dir(app).is_ok_and(|dir| installed(m, &dir.join(m.id)))))
+}
+
+/// Lets go of `id` when it is the model loaded: after a meeting's final pass, which dictation and the next meeting's
+/// live transcript do not use (Cohere Transcribe 2 is 2.4 GB).
+pub(crate) fn unload_model(app: &AppHandle, id: &str) {
+    let state = app.state::<Dictation>();
+    let mut held = state.loaded.lock().unwrap();
+    if held.as_ref().is_some_and(|(loaded, _)| *loaded == id) { *held = None; }
 }
 
 /// The language Settings › Voice sets, None to let the model hear it ("auto" or nothing). A meeting takes
@@ -311,8 +340,14 @@ fn with_model<T>(loaded: &Loaded, m: &'static Model, dir: &Path, f: impl FnOnce(
 /// a call that hangs (whisper on Metal after a sleep) then leaves the slot empty for the next one to load afresh,
 /// instead of holding the lock for good. Whatever dictation loaded meanwhile stays in the slot.
 /// `language` (the meeting's, see meeting.rs) wins over Settings; a model that does not know it hears the language itself.
-pub(crate) fn with_meeting_model<T>(app: &AppHandle, language: Option<String>, f: impl FnOnce(&mut Engine, &str) -> Result<T, String>) -> Result<T, String> {
-    let (m, set) = picked(app, true)?;
+/// `final_pass`: the final model (`final_model`) instead of the live one; the one loaded before goes out of memory first.
+pub(crate) fn with_meeting_model<T>(app: &AppHandle, final_pass: bool, language: Option<String>, f: impl FnOnce(&mut Engine, &str) -> Result<T, String>) -> Result<T, String> {
+    let (live, set) = picked(app, true)?;
+    let voice = voice(app);
+    let (m, set) = match final_of(&voice, live).filter(|_| final_pass) {
+        Some(m) => (m, language_for(&voice, m, true)),
+        None => (live, set),
+    };
     let language = language.unwrap_or(set);
     let dir = models_dir(app)?.join(m.id);
     if !installed(m, &dir) { return Err("model".into()); }
@@ -678,6 +713,19 @@ mod tests {
         assert_eq!(lang(json!({ "language": "nl", "meetingLanguage": "auto" }), true), None);
         assert_eq!(lang(json!({ "language": "auto", "meetingLanguage": "fr" }), false), None);
         assert_eq!(lang(json!({}), true), None);
+    }
+
+    #[test]
+    fn a_final_model_is_one_apart_from_the_live_one() {
+        use serde_json::json;
+        let live = model("parakeet-v3").unwrap();
+        let id = |v: serde_json::Value| super::final_of(&v, live).map(|m| m.id);
+        assert_eq!(id(json!({ "finalModel": "cohere-2" })), Some("cohere-2"));
+        // unset, "Same as live", the live model itself or one Relay does not know: the live lines are the transcript
+        assert_eq!(id(json!({})), None);
+        assert_eq!(id(json!({ "finalModel": "" })), None);
+        assert_eq!(id(json!({ "finalModel": "parakeet-v3" })), None);
+        assert_eq!(id(json!({ "finalModel": "no-such-model" })), None);
     }
 
     #[test]
