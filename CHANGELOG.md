@@ -34,7 +34,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Settings › Voice, laid out again**: the three ways to dictate with their keys, then what dictation and meetings
   each use side by side (model, spoken language, Live text, telling speakers apart and the speaker model's state), then
   the models on this Mac as a table: what each is good for, its languages and size, which one is in use, filtered on
-  the language you speak. Meetings can now have a spoken language of their own. (#NNN)
+  the language you speak. Meetings can now have a spoken language of their own. (#704)
 
 ### Fixed
 

@@ -2763,7 +2763,7 @@ const VIEWS = {
     await page.getByRole("button", { name: "Edit each" }).click();
     await settle(page);
   },
-  // Voice on a narrow window: the Dictation and Meetings cards stacked (PR #577, laid out again in PR #NNN)
+  // Voice on a narrow window: the Dictation and Meetings cards stacked (PR #577, laid out again in PR #704)
   "settings-voice-narrow": async () => {
     await settingsPage("Voice");
     await page.setViewportSize({ width: 900, height: 900 });
@@ -4657,7 +4657,7 @@ const VIEWS = {
     await settingsPage("Voice", undefined, "live-text");
     await intoView("Tell speakers apart");
   },
-  // Settings › Voice redesigned (PR #NNN), fixture voice-models (a Mac in Dutch): the ways to dictate, Dictation and
+  // Settings › Voice redesigned (PR #704), fixture voice-models (a Mac in Dutch): the ways to dictate, Dictation and
   // Meetings side by side, the models on this Mac filtered on Dutch with the English-only ones folded under the table;
   // a window tall enough for the whole page
   "settings-voice-page": async () => {
