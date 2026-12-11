@@ -1,5 +1,5 @@
 import { t, type Key } from "../../shared/i18n";
-import type { Settings } from "../../domain/settings/types";
+import { mentionsOn, type Settings } from "../../domain/settings/types";
 import { PLUGINS_PAGE } from "../../domain/agents/plugins";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
@@ -41,6 +41,11 @@ const GROUPS: SettingsTab[][] = [
 const row = (id: SettingsTab) => [id, PAGES[id][0], PAGES[id][1]] as const;
 export const TAB_GROUPS = GROUPS.map(group => group.map(row));
 export const TABS = TAB_GROUPS.flat();
+/** Pages of a feature still in beta: the nav tags them Beta, and each shows only while its Labs switch is on. */
+const BETA: Partial<Record<SettingsTab, (s: Settings) => boolean>> = { mentions: mentionsOn };
+export const isBeta = (id: SettingsTab) => id in BETA;
+/** Whether a page is in the nav: always, unless it is a beta page with its Labs switch off. */
+export const tabShown = (id: SettingsTab, s: Settings) => BETA[id]?.(s) ?? true;
 
 /** Pages that moved to Organisations and servers, and what opens there for them. */
 const MOVED: Record<string, string> = { workspaces: "join", machines: "mac", organisation: "" };

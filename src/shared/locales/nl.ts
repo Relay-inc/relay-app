@@ -3360,6 +3360,13 @@ export default {
   "labs.mail": "Mail: archiveren, verwijderen en Inbox/Overige",
   "labs.mailHelp": "Mail krijgt archiveren en verwijderen, en splitst de inbox in twee.",
   "labs.mail.keys": "Sneltoetsen: Mail",
+  "set.beta": "Bèta",
+  "labs.mentions": "Vermeldingen: Relay vragen vanuit Slack",
+  "labs.mentionsHelp":
+    "Tag Relay in een Slack-kanaal of stuur een DM, en het antwoordt in de thread. Uit: Relay maakt geen verbinding met Slack.",
+  "labs.mentions.page": "Instellingen › Vermeldingen",
+  "labs.mentions.slack": "Slack via Socket Mode",
+  "labs.mentions.open": "Vermeldingen openen →",
   "mail.labsOpen": "Aanzetten in Labs →",
   "set.gitDrawerInfo":
     "Een knop <b>Git</b> in de titelbalk van een gesprek in een project: de repo's van het project op deze Mac en de worktrees die het gesprek maakte, met hun gewijzigde bestanden om te stagen, weg te gooien, te committen en te pushen. Nooit de vault, daar commit zijn eigen backup.",

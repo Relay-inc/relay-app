@@ -3393,6 +3393,13 @@ export default {
   "labs.mail": "Mail : archiver, supprimer et Boîte de réception/Autres",
   "labs.mailHelp": "Mail gagne l'archivage et la suppression, et sépare la boîte de réception en deux.",
   "labs.mail.keys": "Raccourcis : Mail",
+  "set.beta": "Bêta",
+  "labs.mentions": "Mentions : interroger Relay depuis Slack",
+  "labs.mentionsHelp":
+    "Mentionnez Relay dans un canal Slack ou écrivez-lui en DM, il répond dans le fil. Désactivé, Relay ne se connecte pas à Slack.",
+  "labs.mentions.page": "Réglages › Mentions",
+  "labs.mentions.slack": "Slack via Socket Mode",
+  "labs.mentions.open": "Ouvrir Mentions →",
   "mail.labsOpen": "Activer dans Labs →",
   "set.gitDrawerInfo":
     "Un bouton <b>Git</b> dans la barre de titre d'une conversation de projet : les dépôts du projet sur ce Mac et les worktrees créés par la conversation, avec leurs fichiers modifiés à indexer, annuler, committer et pousser. Jamais le coffre, sa propre sauvegarde y committe.",
