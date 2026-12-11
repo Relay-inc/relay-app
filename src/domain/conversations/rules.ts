@@ -133,14 +133,26 @@ export function closedOf(
     .map(session => ({ key: session.key, title: session.title }));
   return [...closedChats, ...closedTerminals].slice(0, 8);
 }
-/** The archive: every closed app conversation, newest first, whose title or project holds the query (case ignored). */
-export function archived(s: Pick<ConversationsState, "chats">, query: string, t: Translate) {
+/** The archive: every archived app conversation, newest first, whose title or project holds the query (case ignored),
+ *  only those of `project` when one is given (null is Algemeen, undefined all). */
+export function archived(s: Pick<ConversationsState, "chats">, query: string, t: Translate, project?: string | null) {
   const q = query.trim().toLowerCase();
   return Object.values(s.chats)
-    .filter(conversation => conversation.closed)
+    .filter(conversation => conversation.closed && (project === undefined || conversation.project === project))
     .map(conversation => ({ ...conversation, title: displayTitle(conversation.title, t) }))
     .filter(conversation => !q || `${conversation.title} ${conversation.project ?? ""}`.toLowerCase().includes(q))
     .sort((newer, older) => older.closed! - newer.closed!);
+}
+export type ArchiveBucket = "today" | "week" | "earlier";
+/** The Archive view's heading for a conversation archived at `closed`: today, in the six days before (local time), or
+ *  earlier. */
+export function archiveBucket(closed: number, now: number): ArchiveBucket {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (closed >= midnight.getTime()) return "today";
+  const weekAgo = new Date(midnight);
+  weekAgo.setDate(weekAgo.getDate() - 6);
+  return closed >= weekAgo.getTime() ? "week" : "earlier";
 }
 /** A question with options (kind "question"; files from before the providers only have Claude's tool name). */
 export const isQuestion = (request: Pending) => request.kind === "question" || request.tool_name === "AskUserQuestion";

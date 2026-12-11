@@ -50,7 +50,7 @@ import { flush } from "./events";
 import { pollAgents } from "./polls";
 import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
-import { captureOnClose } from "../today/capture";
+import { captureOnClose, skipCapture } from "../today/capture";
 
 // What the user does with a conversation: typing, images, sending and stopping, the cards and questions, routing it
 // to a project, closing and reopening, and Cmd-K. Most act on the open conversation.
@@ -624,11 +624,11 @@ export function sharePhone(key: string, on: boolean) {
   const conversation = cs().chats[key];
   return setPhoneShare(key, on, displayTitle(conversation?.title || ""), !!conversation?.fromMail);
 }
-/** The phone closed a conversation shared with it: closed here too, as this Mac's own close (stopped, session kept, its
- *  undo bar). The backend no longer shares it, so the composer's mark goes. */
+/** The phone closed a conversation shared with it: archived here too, as this Mac's own Archive (stopped, session
+ *  kept, its undo bar). The backend no longer shares it, so the composer's mark goes. */
 export async function closedFromPhone(key: string) {
   await loadPhoneShared();
-  await closeChat(key);
+  await archiveChat(key);
 }
 /** The sidebar's and the bar's one tap for `/share-phone` and `/unshare-phone`; the answer is a toast. */
 export async function togglePhoneShare(key: string) {
@@ -666,9 +666,10 @@ export function openTerminal(external = false) {
   });
 }
 
-// ---------- closing hides a conversation from the sidebar. An app conversation stops but keeps its session, a
-// terminal session keeps running in the terminal. Both come back via the undo bar or right-click > Heropen.
-async function hide(key: string) {
+// ---------- archiving hides a conversation from the sidebar. An app conversation stops but keeps its session, a
+// terminal session keeps running in the terminal. Both come back via the undo bar, right-click > Recently archived or
+// the Archive view, and an app conversation resumes its session. Deleting goes further, see deleteChats.
+async function hide(key: string, capture = true) {
   if (isTerminal(key)) {
     set(draft => {
       draft.forked.push(termSid(key));
@@ -699,28 +700,32 @@ async function hide(key: string) {
     delete draft.taken[key];
   });
   saveChats();
-  // what it leaves for the vault, written straight in (application/today/capture)
-  captureOnClose(key);
+  // what it leaves for the vault, written straight in (application/today/capture); a deleted one leaves nothing
+  if (capture) captureOnClose(key);
+  else skipCapture(key);
   return worktrees;
 }
 const worktreeNote = (removed: number, kept: number) =>
   (removed ? ` · ${tn("toast.worktreesRemoved", removed)}` : "") +
   (kept ? ` · ${tn("toast.worktreesKept", kept)}` : "");
-export async function closeChat(key: string) {
-  if (cs().closing.has(key) || isCoordKey(key)) return; // the coordinators are permanent
-  const title = isTerminal(key) ? terminalOf(key)?.title : label(key);
-  if (cs().retries[key]) backend.retryCancel(key);
-  const worktrees = await hide(key);
-  toast(t("toast.closed", { title: title ?? "" }) + worktreeNote(worktrees?.removed ?? 0, worktrees?.kept ?? 0), () =>
-    reopen(key),
-  );
-  if (selected() !== key) return;
+/** When the selected conversation leaves the sidebar: the next one in its project, else the waiting view. */
+async function selectNeighbour(key: string) {
   const project = isTerminal(key) ? null : projectOf(key);
   const neighbour = project ? chatsOf(project)[0] : undefined;
   await select(neighbour ? neighbour.key : WAIT);
 }
-/** Right-click on Algemeen or a project > close all: every open conversation and terminal session under it, one undo. */
-export async function closeAll(project: string | null) {
+export async function archiveChat(key: string) {
+  if (cs().closing.has(key) || isCoordKey(key)) return; // the coordinators are permanent
+  const title = isTerminal(key) ? terminalOf(key)?.title : label(key);
+  if (cs().retries[key]) backend.retryCancel(key);
+  const worktrees = await hide(key);
+  toast(t("toast.archived", { title: title ?? "" }) + worktreeNote(worktrees?.removed ?? 0, worktrees?.kept ?? 0), () =>
+    reopen(key),
+  );
+  if (selected() === key) await selectNeighbour(key);
+}
+/** Right-click on Algemeen or a project > archive all: every open conversation and terminal session under it, one undo. */
+export async function archiveAll(project: string | null) {
   const keys = [
     ...chatsOf(project).map(conversation => conversation.key),
     ...terminalSessions()
@@ -738,7 +743,7 @@ export async function closeAll(project: string | null) {
     removed += worktrees?.removed ?? 0;
     kept += worktrees?.kept ?? 0;
   }
-  toast(tn("toast.closedAll", keys.length) + worktreeNote(removed, kept), () => {
+  toast(tn("toast.archivedAll", keys.length) + worktreeNote(removed, kept), () => {
     const sids = keys.filter(isTerminal).map(termSid);
     set(draft => {
       draft.forked = draft.forked.filter(sid => !sids.includes(sid));
@@ -765,37 +770,81 @@ export async function reopen(key: string) {
   hideToast();
   await select(key);
 }
-/** The keys of the conversations deleted from the archive (UI state): their sessions stay, so the next start would
- *  take them for conversations that lost their record and put them back (boot.ts `adoptLegacyKeys`).
+/** The Archive view's Reopen for several at once: they go back in the sidebar, the view stays. */
+export function reopenMany(keys: string[]) {
+  set(draft => {
+    for (const key of keys) if (draft.chats[key]) delete draft.chats[key].closed;
+  });
+  saveChats();
+  toast(tn("toast.reopenedAll", keys.length));
+}
+/** The keys of the deleted conversations (UI state): a session the backend still knows would otherwise be taken for
+ *  a conversation that lost its record and put back at the next start (boot.ts `adoptLegacyKeys`).
  *  ponytail: the list only grows, a key is a dozen bytes; forget the session in the backend if it ever matters */
 export const DELETED = "deletedChats";
-/** The archive's Delete: a closed conversation leaves Relay for good, with Undo. Its session and transcript stay on
- *  disk, so the agent's own history (and `claude --resume`) still has it. */
-export function deleteChat(key: string) {
-  const conversation = cs().chats[key];
-  if (!conversation?.closed) return; // only from the archive: an open one is closed first
-  const messages = cs().messages[key];
-  const title = label(key);
+/** How long Delete's Undo stays; after it a Claude Code transcript goes to the Trash. */
+const UNDO_MS = 8000;
+/** Delete: conversations leave Relay for good, open or archived, with one Undo. An open one stops first like an
+ *  archived one, but leaves nothing for the vault. Once the Undo is gone a Claude Code transcript on this Mac moves to
+ *  the Trash (backend `trashConversation`), where Finder can still put it back; other agents', a work machine's and a
+ *  terminal session's transcripts stay on disk. Terminal sessions and the coordinators are not deleted here.
+ *  ponytail: quitting within the Undo leaves the transcript on disk; the conversation stays deleted */
+export async function deleteChats(keys: string[]) {
+  const list = keys.filter(key => cs().chats[key] && !isTerminal(key) && !isCoordKey(key) && !cs().closing.has(key));
+  if (!list.length) return;
+  const wasSelected = list.includes(selected()) ? selected() : null;
+  const wasOpen = list.filter(key => !cs().chats[key].closed);
+  const titles = list.map(label);
+  // only Claude Code's transcripts go to the Trash (backend trashConversation)
+  const trashes = list.some(key => chatAgent(key) === "claude");
+  for (const key of wasOpen) {
+    if (cs().retries[key]) backend.retryCancel(key);
+    await hide(key, false);
+  }
+  const kept = list.map(key => ({ key, conversation: cs().chats[key], messages: cs().messages[key] }));
+  if (wasSelected) await selectNeighbour(wasSelected);
   set(draft => {
-    delete draft.chats[key];
-    delete draft.messages[key];
+    for (const key of list) {
+      delete draft.chats[key];
+      delete draft.messages[key];
+    }
   });
-  storage.set(DELETED, [...storage.get<string[]>(DELETED, []), key]);
+  storage.set(DELETED, [...storage.get<string[]>(DELETED, []), ...list]);
   saveChats();
-  toast(t("toast.deleted", { title }), () => {
-    set(draft => {
-      draft.chats[key] = conversation;
-      if (messages) draft.messages[key] = messages;
-    });
-    storage.set(
-      DELETED,
-      storage.get<string[]>(DELETED, []).filter(deleted => deleted !== key),
-    );
-    saveChats();
-    hideToast();
-  });
+  let undone = false;
+  const trash = window.setTimeout(() => {
+    if (undone) return;
+    for (const key of list) backend.trashConversation(key).catch(error => console.error("trash", error));
+  }, UNDO_MS + 500);
+  const text =
+    (list.length === 1 ? t("toast.deleted", { title: titles[0] }) : tn("toast.deletedAll", list.length)) +
+    (trashes ? ` · ${t("toast.toTrash")}` : "");
+  toast(
+    text,
+    () => {
+      undone = true;
+      clearTimeout(trash);
+      set(draft => {
+        for (const { key, conversation, messages } of kept) {
+          draft.chats[key] = conversation;
+          if (messages) draft.messages[key] = messages;
+          // one deleted while open comes back open
+          if (wasOpen.includes(key)) delete draft.chats[key].closed;
+        }
+      });
+      storage.set(
+        DELETED,
+        storage.get<string[]>(DELETED, []).filter(deleted => !list.includes(deleted)),
+      );
+      saveChats();
+      hideToast();
+      if (wasSelected) void select(wasSelected);
+    },
+    undefined,
+    UNDO_MS,
+  );
 }
-/** Cmd-Shift-T: the conversation closed last comes back, like a browser tab. */
+/** Cmd-Shift-T: the conversation archived last comes back, like a browser tab. */
 export async function reopenLast() {
   const closed = Object.values(cs().chats).filter(conversation => conversation.closed);
   const last = closed.sort((newer, older) => older.closed! - newer.closed!)[0];

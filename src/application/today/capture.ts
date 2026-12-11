@@ -42,6 +42,12 @@ export function captureOnClose(key: string) {
   capture(key);
 }
 
+/** A conversation that was deleted: nothing of it goes to the vault, its idle clock stops. */
+export function skipCapture(key: string) {
+  clearTimeout(timers.get(key));
+  timers.delete(key);
+}
+
 /** Any agent event of a conversation: a turn end starts the idle clock, anything else stops it. Read when the clock
  *  runs out while it is idle and open, by the active Relay window only. */
 export function captureWhenIdle(key: string, turnEnded: boolean) {

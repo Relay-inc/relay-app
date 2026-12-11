@@ -8,12 +8,16 @@ import {
   type Section,
   type ViewRow,
 } from "../../../domain/navigation/sidebar";
-import { ARCHIVE, USAGE } from "../../../domain/navigation/views";
+import { USAGE } from "../../../domain/navigation/views";
+import { isTerminal } from "../../../domain/navigation/keys";
+import { isCoordKey } from "../../../domain/orchestrator/rules";
+import { projectName } from "../../../application/workspace/vault";
 import { useNavigationStore } from "../../../application/navigation/store";
 import {
   select,
   openProjectBoard,
   openProjectPanel,
+  openArchive,
   openSettings,
   toast,
 } from "../../../application/navigation/navigation";
@@ -51,8 +55,9 @@ import {
 } from "../../../application/conversations/selectors";
 import { isPhoneShared } from "../../../application/conversations/phoneShare";
 import {
-  closeAll,
-  closeChat,
+  archiveAll,
+  archiveChat,
+  deleteChats,
   reopen,
   togglePhoneShare,
   toggleRemote,
@@ -190,7 +195,10 @@ export function NavigationView({ className }: { className: string }) {
         ...(canPhoneShare(target.chatKey)
           ? [{ id: "phone", label: t(isPhoneShared(target.chatKey) ? "ctx.phoneOff" : "ctx.phoneOn") }]
           : []),
-        { id: "close", label: t("nav.close") },
+        { id: "archivechat", label: t("ctx.archiveChat"), icon: "archive" },
+        ...(isTerminal(target.chatKey) || isCoordKey(target.chatKey)
+          ? []
+          : [{ id: "delete", label: t("ctx.delete"), icon: "trash", danger: true }]),
         ...(others.length
           ? [
               { id: "", label: t("mig.moveTo"), head: true },
@@ -217,10 +225,13 @@ export function NavigationView({ className }: { className: string }) {
     return [
       { id: "new", label: t("nav.newChat") },
       { id: "newfolder", label: t("nav.newFolder") },
-      ...(anyOpen ? [{ id: "closeall", label: t("ctx.closeAll") }] : []),
+      ...(anyOpen ? [{ id: "archiveall", label: t("ctx.archiveAll") }] : []),
       ...(others.length ? [...to("move"), ...to("copy")] : []),
       ...recent,
-      { id: "archive", label: t("ctx.archive") },
+      {
+        id: "archive",
+        label: t("ctx.archiveOf", { name: target.project ? projectName(target.project) : t("general") }),
+      },
     ];
   };
   const pick = async (target: MenuTarget, itemId: string) => {
@@ -241,14 +252,15 @@ export function NavigationView({ className }: { className: string }) {
     else if (itemId === "copyid") copyText(sessionIdOf(target.chatKey));
     else if (itemId === "remote") toggleRemote(target.chatKey);
     else if (itemId === "phone") togglePhoneShare(target.chatKey);
-    else if (itemId === "close") closeChat(target.chatKey);
+    else if (itemId === "archivechat") archiveChat(target.chatKey);
+    else if (itemId === "delete") deleteChats([target.chatKey]);
     else if (itemId.startsWith("chatto:")) {
       const error = await moveChatTo(target.chatKey, itemId.slice("chatto:".length));
       if (error) toast(error);
     } else if (itemId === "new") select(newChatHere(target.project));
     else if (itemId === "newfolder") addFolder(target.project ?? "");
-    else if (itemId === "closeall") closeAll(target.project);
-    else if (itemId === "archive") select(ARCHIVE);
+    else if (itemId === "archiveall") archiveAll(target.project);
+    else if (itemId === "archive") openArchive(target.project);
     else if (/^(move|copy):/.test(itemId) && target.project)
       setMigrating({
         project: target.project,
@@ -264,11 +276,11 @@ export function NavigationView({ className }: { className: string }) {
     else deleteFolder(target.chatKey);
   };
 
-  // middle-click on a conversation closes it, like a browser tab
+  // middle-click on a conversation archives it, like closing a browser tab
   const closeOnMiddleClick = (chatKey: string) => (e: MouseEvent) => {
     if (e.button !== 1) return;
     e.preventDefault();
-    closeChat(chatKey);
+    archiveChat(chatKey);
   };
 
   // ---------- rows
@@ -396,7 +408,8 @@ export function NavigationView({ className }: { className: string }) {
         onClick={unlessDragged(() => select(row.key))}
         onAuxClick={closeOnMiddleClick(row.key)}
         onContextMenu={openMenu({ chatKey: row.key, project: null, kind: "conv" })}
-        onClose={unlessDragged(() => closeChat(row.key))}
+        closeTitle={t("ctx.archiveChat")}
+        onClose={unlessDragged(() => archiveChat(row.key))}
       />
     );
   // a folder under a project (`indent`) or under Algemeen, its conversations one step further in; the folder's name typed
