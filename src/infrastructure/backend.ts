@@ -421,6 +421,9 @@ export const remoteControl = (project: string, on: boolean) => invoke<void>("rem
 /** Removes the git worktrees a conversation made; the ones with work git would lose stay. */
 export const dropWorktrees = (project: string) =>
   invoke<{ removed: number; kept: number }>("drop_worktrees", { project });
+/** Delete's last step, after its Undo: a Claude Code conversation's transcript goes to the Trash. The number of items
+ *  moved; 0 for a terminal session, another agent, a work machine or off the Mac, where the transcript stays. */
+export const trashConversation = (key: string) => invoke<number>("trash_conversation", { key });
 /** What a conversation changed, per repo, from git: the repos of the paths it wrote and the worktrees it made. */
 // the Git drawer (src-tauri/src/git.rs): a project's checkouts, open in conversation `key` (its worktrees count too)
 export const gitRepos = (key: string, project: string) => invoke<GitRepo[]>("git_repos", { key, project });

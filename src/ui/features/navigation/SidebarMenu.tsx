@@ -3,7 +3,8 @@ import { Icon } from "../../components/Icon";
 import { Glyph } from "../../components/Glyph";
 
 /** `icon` a named icon, or `mark`: a board's 24×24 glyph, drawn before the label. */
-export type MenuItem = { id: string; label: string; head?: boolean; icon?: string; mark?: string };
+/** `danger`: an item that throws something away, in red (Delete). */
+export type MenuItem = { id: string; label: string; head?: boolean; icon?: string; mark?: string; danger?: boolean };
 
 const MARGIN = 8;
 const ICON = "glyph size-3.75 flex-none text-secondary group-hover:text-on-accent";
@@ -45,13 +46,13 @@ export function SidebarMenu({
         ) : (
           <button
             key={i}
-            className="group max-w-2xs flex items-center gap-2 px-2.5 py-1 rounded-sm text-sm text-left text-label hover:bg-accent hover:text-on-accent"
+            className={`group max-w-2xs flex items-center gap-2 px-2.5 py-1 rounded-sm text-sm text-left ${item.danger ? "text-late hover:bg-late" : "text-label hover:bg-accent"} hover:text-on-accent`}
             onClick={() => onPick(item.id)}
           >
             {item.mark ? (
               <Glyph svg={item.mark} viewBox="0 0 24 24" className={ICON} />
             ) : item.icon ? (
-              <Icon name={item.icon} className={ICON} />
+              <Icon name={item.icon} className={item.danger ? ICON.replace("text-secondary", "text-late") : ICON} />
             ) : null}
             <span className="truncate">{item.label}</span>
           </button>

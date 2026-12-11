@@ -2387,22 +2387,45 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.evaluate(() => window.__harness.emit("menu", "close-chat"));
-    await waitText(`Closed: ${titles.switchTo}`, 10000).catch(() => waitText("Closed:", 1000));
+    await waitText(`Archived: ${titles.switchTo}`, 10000).catch(() => waitText("Archived:", 1000));
     await settle(page);
   },
-  // the archive (PR conversation-archive): a conversation closed, then right-click a project › All closed conversations…
+  // a conversation's menu ends with Archive and a red Delete (PR: archive and delete instead of close)
+  "conversation-menu-delete": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("button", { name: "Delete", exact: true }).hover();
+    await settle(page, 300);
+  },
+  // Delete from the sidebar: the conversation goes, the toast says its transcript goes to the Trash, with Undo
+  "deleted-toast": async () => {
+    await VIEWS["conversation-menu-delete"]();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await waitText("transcript to the Trash");
+    await settle(page);
+  },
+  // the archive: a conversation archived, then right-click a project › All archived in …, filtered on that project
   archive: async () => {
     await VIEWS["closed-toast"]();
     await page.locator('[data-project="Northwind Portal"]').first().click({ button: "right" });
-    await page.getByText("All closed conversations…").click();
+    await page.getByText("All archived in Northwind Portal…").click();
     await waitText("Reopen");
+    await settle(page);
+  },
+  // the archive with every project, a row ticked: the bar with Reopen and Delete for the ticked rows
+  "archive-selection": async () => {
+    await VIEWS.archive();
+    await page.getByRole("button", { name: "All", exact: true }).click().catch(() => {});
+    await page.getByRole("checkbox").first().check();
+    await waitText("1 selected");
     await settle(page);
   },
   // the archive's search: a word that matches nothing
   "archive-search": async () => {
     await VIEWS.archive();
-    await page.getByPlaceholder("Search closed conversations").fill("zzz");
-    await waitText("No closed conversation matches");
+    await page.getByPlaceholder("Search archived conversations").fill("zzz");
+    await waitText("No archived conversation matches");
     await settle(page);
   },
   // a project conversation: its tools in the title bar; the drawer with the terminal, with notes; the board and the PRs

@@ -1639,6 +1639,9 @@ function handle(cmd: string, a: Args): unknown {
       }
       return null;
     }
+    case "trash_conversation":
+      // a deleted conversation's transcript goes to the Trash: one file
+      return 1;
     case "drop_worktrees":
       // the switch-to conversation made one git worktree, removed when it closes
       return a.project === conv.SWITCH_KEY ? { removed: 1, kept: 0 } : { removed: 0, kept: 0 };

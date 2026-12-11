@@ -6,6 +6,7 @@ import {
   GRAPH,
   INBOX_VIEW,
   isView,
+  ARCHIVE,
   boardIdOf,
   backAfter,
   drawerOn,
@@ -183,6 +184,17 @@ export function toast(text: string, undo?: () => void, btn = t("toast.undo"), ms
       draft.toast = null;
     });
   }, ms);
+}
+/** The Archive view's project filter: one project (null for Algemeen), or every project when undefined. */
+export function filterArchive(project?: string | null) {
+  set(draft => {
+    draft.archiveOf = project === undefined ? null : { project };
+  });
+}
+/** The Archive view filtered on one project: right-click on a project > All archived in …. */
+export async function openArchive(project: string | null) {
+  filterArchive(project);
+  await select(ARCHIVE);
 }
 export const hideToast = () => {
   clearTimeout(toastTimer);

@@ -14,6 +14,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Changed
+
+- **Archive and Delete instead of Close**: a conversation's menu, the × on its row, middle-click and ⌘W now archive it
+  (the same as Close did: it stops, and Reopen or the Archive view brings it back on the same session), and a red
+  Delete takes it out of Relay for good, with Undo; once the Undo is gone, a Claude Code transcript goes to the Trash.
+  The Archive view groups by Today, This week and Earlier, filters on a project, and reopens or deletes several ticked
+  conversations at once.
+
 ## [0.0.89] - 2026-12-11
 
 ### Added

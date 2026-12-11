@@ -950,7 +950,7 @@ const SCENARIOS = {
     await settle(page, 300);
     changes = await s.chatChanges();
     s.check("closed in localStorage", changes[s.keys.switchTo]?.closed === true);
-    s.check("closed toast", await hasText(page, "Closed: Renamed by parity"));
+    s.check("archived toast", await hasText(page, "Archived: Renamed by parity"));
     const dropped = await s.calls("drop_worktrees");
     s.check(
       "its worktrees dropped once",
@@ -962,7 +962,7 @@ const SCENARIOS = {
     await click(visible(nav(page).getByText("GENERAL", { exact: true }))); // folded: the project's menu fits in the window
     await nav(page).getByText("Northwind Portal", { exact: true }).first().click({ button: "right" });
     await settle(page);
-    s.check("closed list lists it", await hasText(page, "Recently closed"));
+    s.check("archived list lists it", await hasText(page, "Recently archived"));
     await click(byText(page, "Renamed by parity").last(), 300);
     changes = await s.chatChanges();
     s.check("reopened", changes[s.keys.switchTo]?.closed === false);
@@ -3909,7 +3909,7 @@ const SCENARIOS = {
     await click(visible(nav(page).getByText("GENERAL", { exact: true })));
     await nav(page).getByText("Northwind Portal", { exact: true }).first().click({ button: "right" });
     await settle(page);
-    await click(byText(page, "Close all conversations"), 600);
+    await click(byText(page, "Archive all conversations"), 600);
     const changes = await s.chatChanges();
     const closed = Object.entries(changes).filter(([, c]) => c !== "removed" && c.closed);
     s.check(
@@ -3919,6 +3919,27 @@ const SCENARIOS = {
     s.check("each one's worktrees dropped", (await s.calls("drop_worktrees")).length === 4);
     s.fact("closed", closed.map(([k]) => k).sort());
     s.fact("stops", (await s.calls("stop")).length);
+  },
+
+  // Delete from the sidebar: the conversation leaves Relay without a vault capture, its transcript goes to the Trash
+  // once the Undo is gone (PR: archive and delete instead of close)
+  async deleteOpen(s) {
+    await s.load();
+    const { page } = s;
+    await nav(page).locator(`[data-key="${s.keys.switchTo}"]`).first().click({ button: "right" });
+    await settle(page);
+    await click(page.getByRole("button", { name: "Delete", exact: true }), 600);
+    const changes = await s.chatChanges();
+    s.check("removed from localStorage", changes[s.keys.switchTo] === "removed");
+    s.check("deleted toast", await hasText(page, "transcript to the Trash"));
+    const it = "chat:Northwind Portal/Invoice export columns"; // calls name the conversation by project and title
+    s.check("stopped", (await s.calls("stop")).some(call => call.args.project === it));
+    s.check("not trashed during the Undo", (await s.calls("trash_conversation")).length === 0);
+    await page.waitForTimeout(9000);
+    const trashed = await s.calls("trash_conversation");
+    s.check("trashed once after the Undo", trashed.length === 1 && trashed[0].args.key === it);
+    s.check("nothing captured for the vault", (await s.calls("capture_vault")).length === 0);
+    s.fact("sel after delete", (await s.local(["sel"])).sel);
   },
 
   async typedDraft(s) {
