@@ -30,7 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Slack DM with who asked where and the exact command, and Allow, Deny and Open in Relay; their thread says it waits
   for you. Slack can only allow starting a worker on a repo and that worker's edits and commands inside its own
   worktree: anything else shows only Open in Relay. Only your own clicks count, and whichever answers first (Relay,
-  your phone or Slack) wins, after which the DM says where it was answered.
+  your phone or Slack) wins, after which the DM says where it was answered (#725).
 
 ### Changed
 
