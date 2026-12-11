@@ -3928,7 +3928,7 @@ const SCENARIOS = {
     const { page } = s;
     await nav(page).locator(`[data-key="${s.keys.switchTo}"]`).first().click({ button: "right" });
     await settle(page);
-    await click(page.getByRole("button", { name: "Delete", exact: true }), 600);
+    await click(page.getByRole("menuitem", { name: "Delete", exact: true }), 600);
     const changes = await s.chatChanges();
     s.check("removed from localStorage", changes[s.keys.switchTo] === "removed");
     s.check("deleted toast", await hasText(page, "transcript to the Trash"));

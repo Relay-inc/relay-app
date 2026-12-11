@@ -1320,12 +1320,13 @@ const VIEWS = {
     await settle(page, 300);
   },
   // a message sent while Claude works waits under the conversation until Claude reads it (PR: waiting messages)
-  // Remote Control: the sidebar menu's Continue on phone turns it on, the phone icon in the title bar shows it (#672)
+  // Remote Control: the sidebar menu's Phone › Remote Control turns it on, the phone icon in the title bar shows it (#672)
   "conversation-remote": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
-    await click("Continue on phone");
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
+    await click("Remote Control (claude.ai)");
     await page.getByRole("button", { name: "More", exact: true }).waitFor();
     await settle(page, 500);
   },
@@ -1351,6 +1352,7 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
     await waitText("Share with phone");
     await settle(page, 300);
   },
@@ -1358,6 +1360,7 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
     await click("Share with phone");
     await waitText("Shared with your phone");
     await more();
@@ -2323,7 +2326,9 @@ const VIEWS = {
       .getByText("Billing sync double balances", { exact: true })
       .first()
       .click({ button: "right" });
-    await waitText("Move to workspace");
+    // Move to workspace is a submenu: this workspace ticked, the others to pick
+    await page.getByRole("menuitem", { name: "Move to workspace" }).hover();
+    await waitText("Side vault");
     await settle(page);
   },
   // a conversation's menu offers Mark as unread (PR #510)
@@ -2390,18 +2395,28 @@ const VIEWS = {
     await waitText(`Archived: ${titles.switchTo}`, 10000).catch(() => waitText("Archived:", 1000));
     await settle(page);
   },
+  // the conversation menu, grouped: header, pin and unread, project and workspace, phone and ID, Archive and Delete;
+  // its Phone submenu open (PR: grouped conversation menu)
+  "conversation-menu": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
+    await waitText("Share with phone");
+    await settle(page, 300);
+  },
   // a conversation's menu ends with Archive and a red Delete (PR: archive and delete instead of close)
   "conversation-menu-delete": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
-    await page.getByRole("button", { name: "Delete", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).hover();
     await settle(page, 300);
   },
   // Delete from the sidebar: the conversation goes, the toast says its transcript goes to the Trash, with Undo
   "deleted-toast": async () => {
     await VIEWS["conversation-menu-delete"]();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await waitText("transcript to the Trash");
     await settle(page);
   },
