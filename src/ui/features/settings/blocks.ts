@@ -14,6 +14,9 @@ export const STATUS_TEXT = "inline-flex min-w-0 items-center gap-1.5 text-xs tex
 export const EMPTY_LIST = "py-2.5 text-xs text-s-faint";
 export const PILL =
   "inline-block rounded-sm border border-s-border bg-s-mutedbg/40 px-1.5 py-0.5 text-xs leading-tight font-normal text-s-subtle";
+/** The "Beta" tag beside a page or feature still being tried (the nav, the page title, Labs) */
+export const BETA_PILL =
+  "inline-flex h-4.5 flex-none items-center rounded-[5px] bg-accent-soft px-1.5 text-[11px] font-medium text-accent-text";
 /** The "default" tag beside an agent's name */
 export const DEFAULT_PILL =
   "inline-flex h-4.5 items-center rounded-[5px] bg-accent-soft px-1.5 text-[11px] font-medium text-accent-text";

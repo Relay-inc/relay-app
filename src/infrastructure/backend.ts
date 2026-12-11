@@ -45,6 +45,7 @@ import type {
   PhonePairing,
   MailAcct,
   Settings,
+  SlackPerson,
   SharedInfo,
   SharedInvite,
   SharedRole,
@@ -1077,3 +1078,25 @@ export const onDeepLink = (handler: (url: string) => void) => onOpenUrl(urls => 
 
 // ---------- related notes: the vault's full-text index (src-tauri/src/related.rs)
 export const relatedNotes = (text: string) => invoke<Related[]>("related_notes", { text });
+
+// ---------- Slack over Socket Mode (src-tauri/src/slack.rs): Settings › Mentions
+/** The connection as Settings › Mentions shows it, and the last mention, DM or click it received. */
+export type SlackStatus = {
+  state: "off" | "connecting" | "connected" | "error";
+  reason?: string | null;
+  machine: string;
+  last?: { kind: string; channel: string; at: number } | null;
+};
+/** The manifest of this person's Slack app, as JSON for Slack's "From an app manifest". */
+export const slackManifest = () => invoke<string>("slack_manifest");
+export const slackStatus = () => invoke<SlackStatus>("slack_status");
+export const onSlackStatus = (handler: (status: SlackStatus) => void) =>
+  listen<SlackStatus>("slack-status", e => handler(e.payload));
+/** Check the tokens and member id with Slack, keep them, connect; answers the saved settings. */
+export const slackConnect = (appToken: string, botToken: string, me: string) =>
+  invoke<Settings>("slack_connect", { appToken, botToken, me });
+export const slackDisconnect = () => invoke<Settings>("slack_disconnect");
+/** The channels the bot is in. */
+export const slackChannels = () => invoke<{ id: string; name: string }[]>("slack_channels");
+/** A Slack user by member id, with their name. */
+export const slackPerson = (id: string) => invoke<SlackPerson>("slack_person", { id });

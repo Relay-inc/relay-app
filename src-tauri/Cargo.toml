@@ -80,6 +80,8 @@ hound = "3"
 
 # the broker and the link to a work machine (src/machines.rs, packages/relay-server)
 relay-remote = { path = "../packages/relay-remote" }
+# a Slack workspace over Socket Mode (src/slack.rs, Settings › Mentions)
+relay-slack = { path = "../packages/relay-slack" }
 
 # the agent providers, registered in src/agents.rs (PROVIDERS)
 agent-core.workspace = true

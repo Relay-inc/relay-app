@@ -14,6 +14,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Connect Slack (Settings › Mentions)**: Relay writes the manifest for your own Slack app, you create it in Slack and
+  paste its two tokens (kept in the keychain), and Relay connects over Socket Mode, so no public URL is needed. The
+  page shows whether it is connected and on which Mac, which vault project each Slack channel belongs to (the rest
+  goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
+  them comes next. Mentions is in beta: switch it on in Settings › Labs first; off, the Mentions page is hidden and
+  Relay does not connect to Slack (#722).
+
 ### Changed
 
 - **Archive and Delete instead of Close**: a conversation's menu, the × on its row, middle-click and ⌘W now archive it
