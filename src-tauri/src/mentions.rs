@@ -34,8 +34,10 @@ fn poll(app: &AppHandle) {
     let path = data_dir(app).join("mentions.json");
     let mut seen = load_seen(&path);
     let before = seen.clone();
+    // Mentions (beta) off in Labs counts as every source off: forgotten, so switching it on starts from then
+    let beta = crate::mentions_on(&s);
     for src in ["github", "linear"] {
-        if s[format!("{src}Mentions")]["on"] != true { forget(&mut seen, src); continue; }
+        if !beta || s[format!("{src}Mentions")]["on"] != true { forget(&mut seen, src); continue; }
         let since = since(&mut seen, src);
         let r = if src == "github" { github(app, &s, &mut seen, &path, since) } else { linear(app, &s, &mut seen, &path, since) };
         if let Err(e) = r { log(app, &format!("{src}: poll failed: {}", e.chars().take(200).collect::<String>())); }
@@ -80,11 +82,12 @@ fn comment_body(md: &str) -> String { format!("{}\n\n{VIA}", crate::slack::cut(m
 fn ours(body: &str) -> bool { body.trim_end().ends_with(VIA) }
 
 /// A thread's answer where its source is: the Slack thread, or a comment on the GitHub or Linear issue. Not when the
-/// conversation's "Post answer to thread" is off.
+/// conversation's "Post answer to thread" is off, nor while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
     let res = match orch::source(r) {
         "slack" => return crate::slack::post_answer(app, r, md),
         _ if r["post"] == false || md.trim().is_empty() => return,
+        _ if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) => return,
         "github" => gh_comment(app, r, md),
         _ => linear_comment(app, r, md),
     };

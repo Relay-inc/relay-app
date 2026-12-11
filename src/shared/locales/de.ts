@@ -3393,9 +3393,9 @@ export default {
   "labs.mailHelp": "Mail bekommt Archivieren und Löschen und teilt den Posteingang in zwei.",
   "labs.mail.keys": "Tastenkürzel: Mail",
   "set.beta": "Beta",
-  "labs.mentions": "Erwähnungen: Relay aus Slack fragen",
+  "labs.mentions": "Erwähnungen: Relay aus Slack, GitHub und Linear fragen",
   "labs.mentionsHelp":
-    "Erwähne Relay in einem Slack-Kanal oder schreib ihm eine DM, und es antwortet im Thread. Aus: Relay verbindet sich nicht mit Slack.",
+    "Erwähne Relay in Slack, GitHub oder Linear, und es antwortet im Thread. Aus: Relay verbindet sich nicht mit Slack und prüft GitHub und Linear nicht.",
   "labs.mentions.page": "Einstellungen › Erwähnungen",
   "labs.mentions.slack": "Slack über Socket Mode",
   "labs.mentions.open": "Erwähnungen öffnen →",

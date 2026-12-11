@@ -3394,9 +3394,9 @@ export default {
   "labs.mailHelp": "Mail gagne l'archivage et la suppression, et sépare la boîte de réception en deux.",
   "labs.mail.keys": "Raccourcis : Mail",
   "set.beta": "Bêta",
-  "labs.mentions": "Mentions : interroger Relay depuis Slack",
+  "labs.mentions": "Mentions : interroger Relay depuis Slack, GitHub et Linear",
   "labs.mentionsHelp":
-    "Mentionnez Relay dans un canal Slack ou écrivez-lui en DM, il répond dans le fil. Désactivé, Relay ne se connecte pas à Slack.",
+    "Mentionnez Relay dans Slack, GitHub ou Linear et il répond dans le fil. Désactivé, Relay ne se connecte pas à Slack et ne consulte ni GitHub ni Linear.",
   "labs.mentions.page": "Réglages › Mentions",
   "labs.mentions.slack": "Slack via Socket Mode",
   "labs.mentions.open": "Ouvrir Mentions →",

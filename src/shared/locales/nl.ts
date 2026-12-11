@@ -3361,9 +3361,9 @@ export default {
   "labs.mailHelp": "Mail krijgt archiveren en verwijderen, en splitst de inbox in twee.",
   "labs.mail.keys": "Sneltoetsen: Mail",
   "set.beta": "Bèta",
-  "labs.mentions": "Vermeldingen: Relay vragen vanuit Slack",
+  "labs.mentions": "Vermeldingen: Relay vragen vanuit Slack, GitHub en Linear",
   "labs.mentionsHelp":
-    "Tag Relay in een Slack-kanaal of stuur een DM, en het antwoordt in de thread. Uit: Relay maakt geen verbinding met Slack.",
+    "Tag Relay in Slack, GitHub of Linear en het antwoordt in de thread. Uit: Relay maakt geen verbinding met Slack en kijkt GitHub en Linear niet na.",
   "labs.mentions.page": "Instellingen › Vermeldingen",
   "labs.mentions.slack": "Slack via Socket Mode",
   "labs.mentions.open": "Vermeldingen openen →",

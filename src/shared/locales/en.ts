@@ -3339,9 +3339,9 @@ const en = {
   "labs.mailHelp": "Mail gets archive and delete, and splits the inbox in two.",
   "labs.mail.keys": "Shortcuts: Mail",
   "set.beta": "Beta",
-  "labs.mentions": "Mentions: ask Relay from Slack",
+  "labs.mentions": "Mentions: ask Relay from Slack, GitHub and Linear",
   "labs.mentionsHelp":
-    "Tag Relay in a Slack channel or DM it, and it answers in the thread. Off, Relay does not connect to Slack.",
+    "Tag Relay in Slack, GitHub or Linear and it answers in the thread. Off, Relay does not connect to Slack or check GitHub and Linear.",
   "labs.mentions.page": "Settings › Mentions",
   "labs.mentions.slack": "Slack over Socket Mode",
   "labs.mentions.open": "Open Mentions →",
