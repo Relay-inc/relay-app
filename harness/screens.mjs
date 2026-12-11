@@ -2763,7 +2763,7 @@ const VIEWS = {
     await page.getByRole("button", { name: "Edit each" }).click();
     await settle(page);
   },
-  // Voice on a narrow window: Language and Meetings stacked (PR #577)
+  // Voice on a narrow window: the Dictation and Meetings cards stacked (PR #577, laid out again in PR #NNN)
   "settings-voice-narrow": async () => {
     await settingsPage("Voice");
     await page.setViewportSize({ width: 900, height: 900 });
@@ -4656,6 +4656,30 @@ const VIEWS = {
   "settings-voice-diarize": async () => {
     await settingsPage("Voice", undefined, "live-text");
     await intoView("Tell speakers apart");
+  },
+  // Settings › Voice redesigned (PR #NNN), fixture voice-models (a Mac in Dutch): the ways to dictate, Dictation and
+  // Meetings side by side, the models on this Mac filtered on Dutch with the English-only ones folded under the table;
+  // a window tall enough for the whole page
+  "settings-voice-page": async () => {
+    await settingsPage("Voice", undefined, "voice-models");
+    await page.setViewportSize({ width: 1100, height: 1640 });
+    await settle(page);
+  },
+  "settings-voice-page-dark": async () => {
+    await settingsPage("Voice", undefined, "voice-models-dark");
+    await page.setViewportSize({ width: 1100, height: 1640 });
+    await settle(page);
+  },
+  // the Dictation card with a model that can't stream: Live text off and disabled, the link to Nemotron Unified ASR
+  "settings-voice-live-off": async () => {
+    await settingsPage("Voice", undefined, "voice-models");
+    await intoView("Switch to Nemotron Unified ASR");
+  },
+  // a narrow window: the two cards stacked, the table scrolls sideways when it must
+  "settings-voice-page-narrow": async () => {
+    await settingsPage("Voice", undefined, "voice-models");
+    await page.setViewportSize({ width: 820, height: 2100 });
+    await settle(page);
   },
   // the composer while it records with live text: the words so far in the field (fixture live-text)
   "composer-live-text": async () => {

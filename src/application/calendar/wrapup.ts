@@ -16,7 +16,7 @@ import {
   type Route,
 } from "../../domain/calendar/wrapup";
 import type { Meeting } from "../../domain/calendar/types";
-import { voiceOf } from "../../domain/settings/voice";
+import { meetingSpoken, voiceOf } from "../../domain/settings/voice";
 import * as backend from "../../infrastructure/backend";
 import { provider } from "../../shared/plugins";
 import { urlOk } from "../../shared/markdown";
@@ -104,7 +104,7 @@ export async function generateDraft(meeting: Meeting, recording?: Recording | nu
       ? bodyOf(String(((await backend.readNote(path).catch(() => null)) as { text?: string } | null)?.text ?? ""))
       : "";
     if (!notes.trim() && !transcript) throw new Error(t("meet.wrap.nothing"));
-    const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "";
+    const code = meetingLanguage(note?.text ?? null, meetingSpoken(voiceOf(settings().voice))) ?? "";
     const language = code ? (new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code) : "";
     const { system, text } = wrapupAsk(
       meeting,

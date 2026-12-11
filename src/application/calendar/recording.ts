@@ -1,6 +1,6 @@
 import { t } from "../../shared/i18n";
 import type { Meeting } from "../../domain/calendar/types";
-import { voiceOf } from "../../domain/settings/voice";
+import { meetingSpoken, voiceOf } from "../../domain/settings/voice";
 import {
   meetingImport,
   meetingKept,
@@ -96,9 +96,9 @@ export async function startRecording(id: string, fallback?: Meeting) {
   });
   openMeetingView(meeting);
   try {
-    // the note's language, else Settings'; neither: the recorder listens for it (src-tauri/src/meeting.rs)
+    // the note's language, else Settings' (the meetings' own, else dictation's); neither: the recorder listens for it (src-tauri/src/meeting.rs)
     const note = await meetingNote(meeting).catch(() => null);
-    const language = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language);
+    const language = meetingLanguage(note?.text ?? null, meetingSpoken(voiceOf(settings().voice)));
     const { id, title, start, end, people, join } = meeting;
     const { system, why } = await meetingRecordStart(
       ({ secs, me = 0, others = 0, lines, upto, live }) =>
@@ -137,7 +137,7 @@ export async function importRecording(meeting: Meeting) {
   set({ meeting });
   await save(async (title, note, _me, _others, _speaker, onProgress) => {
     const text = (await meetingNote(meeting).catch(() => null))?.text ?? null;
-    const language = meetingLanguage(text, voiceOf(settings().voice).language);
+    const language = meetingLanguage(text, meetingSpoken(voiceOf(settings().voice)));
     const { id, start, end, people, join } = meeting;
     return meetingImport(
       path,
@@ -182,7 +182,7 @@ export async function importPhoneRecording() {
         });
     }
     const body = (await meetingNote(meeting).catch(() => null))?.text ?? null;
-    const language = meetingLanguage(body, voiceOf(settings().voice).language);
+    const language = meetingLanguage(body, meetingSpoken(voiceOf(settings().voice)));
     const { id, start, end, people, join } = meeting;
     return meetingImport(
       path,

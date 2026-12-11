@@ -885,6 +885,8 @@ export const onCaptureOpen = (handler: () => void) => listen("capture-open", () 
 // ---------- dictation in the composer (src-tauri/src/dictation.rs)
 /** Every speech model Settings › Voice offers, with whether it is on this Mac. */
 export const dictationModels = () => invoke<SpeechModelInfo[]>("dictation_models");
+/** The speaker model meetings use to tell voices apart: its size, whether it is here, how far its download is. */
+export const dictationDiarizer = () => invoke<SpeechModelInfo>("dictation_diarizer");
 /** Whether the model picked in Settings › Voice is on this Mac. */
 export const dictationModel = () => invoke<boolean>("dictation_model");
 /** Downloads a speech model (`id`, or the picked one), `onProgress` from 0 to 1. Rejects with "busy" while it already
