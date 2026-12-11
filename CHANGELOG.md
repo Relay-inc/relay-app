@@ -20,7 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   paste its two tokens (kept in the keychain), and Relay connects over Socket Mode, so no public URL is needed. The
   page shows whether it is connected and on which Mac, which vault project each Slack channel belongs to (the rest
   goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
-  them comes next.
+  them comes next (#722).
 
 ### Changed
 
