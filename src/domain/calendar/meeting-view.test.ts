@@ -193,7 +193,7 @@ test("a new meeting note has the vault's shape and keeps its event id", () => {
   const text = newMeetingNote(meeting, "Northwind sync", "2026-11-04", "Europe/Brussels");
   assert.equal(
     text,
-    '---\ntype: Meeting\nevent: "abc@100"\nwith:\n  - "Tom Willems"\ncreated: 2026-11-04\n---\n\n# Northwind sync\n[[2026-11-04|Wednesday November 4th, 2026]]\n\n## Notes\n',
+    '---\ntype: Meeting\ncontext:\ndate: 2026-11-04\nevent: "abc@100"\nwith:\n  - "Tom Willems"\ncreated: 2026-11-04\n---\n\n# Northwind sync\n[[2026-11-04|Wednesday November 4th, 2026]]\n\n## Notes\n',
   );
   assert.equal(eventOf(text), "abc@100");
   assert.equal(notesIn(text), "");
@@ -205,6 +205,9 @@ test("a new meeting note has the vault's shape and keeps its event id", () => {
   // the project the meeting is about, as a link
   const about = newMeetingNote(meeting, "Northwind sync", "2026-11-04", "Europe/Brussels", "Northwind");
   assert.ok(about.includes('event: "abc@100"\nabout: "[[Northwind]]"\nwith:'));
+  // and its context, so the vault's views by context find the note
+  const ctx = newMeetingNote(meeting, "Northwind sync", "2026-11-04", "Europe/Brussels", "Northwind", "Acme");
+  assert.ok(ctx.startsWith('---\ntype: Meeting\ncontext: "[[Acme]]"\ndate: 2026-11-04\n'));
 });
 
 test("a published summary's Notion page is kept in the frontmatter", () => {

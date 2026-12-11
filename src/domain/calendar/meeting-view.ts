@@ -118,20 +118,24 @@ export function longDay(day: string) {
   const part = (opts: Intl.DateTimeFormatOptions) => date.toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
   return `${part({ weekday: "long" })} ${part({ month: "long" })} ${ordinal(d)}, ${y}`;
 }
-/** A new meeting note: frontmatter (`event:` its match key, `with:` the invited by name), the title, the day linked,
- *  and an empty `## Notes`. `today` is the creation date (YYYY-MM-DD). */
+/** A new meeting note: frontmatter (`event:` its match key, `context:` the matched project's context, `date:` the
+ *  meeting's day, `with:` the invited by name), the title, the day linked, and an empty `## Notes`. `today` is the
+ *  creation date (YYYY-MM-DD). Without a context the key stays, empty, so the gap shows in the note. */
 export function newMeetingNote(
   meeting: Meeting,
   title: string,
   today: string,
   timeZone?: string,
   project?: string | null,
+  context?: string | null,
 ) {
   const day = meetingDay(meeting.start, timeZone);
   const names = meeting.people.map(person => JSON.stringify(person.name || person.email));
   return [
     "---",
     "type: Meeting",
+    context ? `context: ${JSON.stringify(`[[${context}]]`)}` : "context:",
+    `date: ${day}`,
     `event: ${JSON.stringify(meeting.id)}`,
     ...(project ? [`about: ${JSON.stringify(`[[${project}]]`)}`] : []),
     names.length ? `with:\n${names.map(name => `  - ${name}`).join("\n")}` : "with:",

@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A meeting note Relay makes has `context:` (the context of the project the meeting is about) and `date:` (the meeting's day) in its frontmatter, so the vault's views by context and by date find it. Without a matching project `context:` stays empty, so the gap shows in the note
 - Two Relays open at once on one computer (a development build next to the app, or the app started twice) no longer
   undo each other's changes: a conversation renamed, removed or moved in one shows in the other, and stays after a
   restart. (#698)
