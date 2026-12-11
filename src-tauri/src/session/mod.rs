@@ -156,7 +156,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let mut eb = env_of(app, state, p);
         eb.vault = dir.clone();
         if p.caps().accounts { eb.opts["account"] = json!(account); }
-        if caps.control && orch::is_orch(project) { orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir)); } // the orchestrator's coordinator and workers (orch.rs)
+        if caps.control && orch::is_orch(project) { orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref()); } // the orchestrator's coordinator and workers (orch.rs)
         // fenced and started under the vault lock, which the caller holds (taken before `procs`, policy.rs): a vault
         // added meanwhile (policy::hold_for_vault) waits for this
         crate::fence_in(app, state, &mut eb);

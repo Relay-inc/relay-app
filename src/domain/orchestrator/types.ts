@@ -60,6 +60,23 @@ export type Worker = {
 export type OriginKind = "you" | "ticket" | "thread" | "schedule";
 /** Where a run came from; `ref` is what the code that answers back needs, opaque to everyone else. */
 export type Origin = { kind: OriginKind; ref: unknown };
+/** A thread origin's ref from Slack (src-tauri slack.rs): the channel (its name, or a DM), the thread, who asked and
+ *  whether that is the user (`me`), the link back, and whether a turn's end is posted there (`post`, default on).
+ *  `parent`: the thread conversation that dispatched this worker. */
+export type SlackRef = {
+  source?: ThreadSource; // where the thread is, Slack when missing; GitHub: channel owner/repo, Linear: the team
+  channel: string;
+  channelName?: string | null;
+  dm?: boolean;
+  thread: string;
+  user: string;
+  name: string;
+  me: boolean;
+  link: string;
+  post?: boolean;
+  parent?: string;
+};
+export type ThreadSource = "slack" | "github" | "linear";
 /** Where the end of a worker's turn goes: a turn in the coordinator, the board pipeline, a reply in its thread, or
  *  only its own record, listed under Waiting for you when it needs the user. */
 export type Destination = "coordinator" | "ticket" | "thread" | "waiting";

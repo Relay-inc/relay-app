@@ -1320,12 +1320,13 @@ const VIEWS = {
     await settle(page, 300);
   },
   // a message sent while Claude works waits under the conversation until Claude reads it (PR: waiting messages)
-  // Remote Control: the sidebar menu's Continue on phone turns it on, the phone icon in the title bar shows it (#672)
+  // Remote Control: the sidebar menu's Phone › Remote Control turns it on, the phone icon in the title bar shows it (#672)
   "conversation-remote": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
-    await click("Continue on phone");
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
+    await click("Remote Control (claude.ai)");
     await page.getByRole("button", { name: "More", exact: true }).waitFor();
     await settle(page, 500);
   },
@@ -1351,6 +1352,7 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
     await waitText("Share with phone");
     await settle(page, 300);
   },
@@ -1358,6 +1360,7 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
     await click("Share with phone");
     await waitText("Shared with your phone");
     await more();
@@ -2323,7 +2326,9 @@ const VIEWS = {
       .getByText("Billing sync double balances", { exact: true })
       .first()
       .click({ button: "right" });
-    await waitText("Move to workspace");
+    // Move to workspace is a submenu: this workspace ticked, the others to pick
+    await page.getByRole("menuitem", { name: "Move to workspace" }).hover();
+    await waitText("Side vault");
     await settle(page);
   },
   // a conversation's menu offers Mark as unread (PR #510)
@@ -2387,22 +2392,55 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
     await page.evaluate(() => window.__harness.emit("menu", "close-chat"));
-    await waitText(`Closed: ${titles.switchTo}`, 10000).catch(() => waitText("Closed:", 1000));
+    await waitText(`Archived: ${titles.switchTo}`, 10000).catch(() => waitText("Archived:", 1000));
     await settle(page);
   },
-  // the archive (PR conversation-archive): a conversation closed, then right-click a project › All closed conversations…
+  // the conversation menu, grouped: header, pin and unread, project and workspace, phone and ID, Archive and Delete;
+  // its Phone submenu open (PR: grouped conversation menu)
+  "conversation-menu": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Phone" }).hover();
+    await waitText("Share with phone");
+    await settle(page, 300);
+  },
+  // a conversation's menu ends with Archive and a red Delete (PR: archive and delete instead of close)
+  "conversation-menu-delete": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).hover();
+    await settle(page, 300);
+  },
+  // Delete from the sidebar: the conversation goes, the toast says its transcript goes to the Trash, with Undo
+  "deleted-toast": async () => {
+    await VIEWS["conversation-menu-delete"]();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await waitText("transcript to the Trash");
+    await settle(page);
+  },
+  // the archive: a conversation archived, then right-click a project › All archived in …, filtered on that project
   archive: async () => {
     await VIEWS["closed-toast"]();
     await page.locator('[data-project="Northwind Portal"]').first().click({ button: "right" });
-    await page.getByText("All closed conversations…").click();
+    await page.getByText("All archived in Northwind Portal…").click();
     await waitText("Reopen");
+    await settle(page);
+  },
+  // the archive with every project, a row ticked: the bar with Reopen and Delete for the ticked rows
+  "archive-selection": async () => {
+    await VIEWS.archive();
+    await page.getByRole("button", { name: "All", exact: true }).click().catch(() => {});
+    await page.getByRole("checkbox").first().check();
+    await waitText("1 selected");
     await settle(page);
   },
   // the archive's search: a word that matches nothing
   "archive-search": async () => {
     await VIEWS.archive();
-    await page.getByPlaceholder("Search closed conversations").fill("zzz");
-    await waitText("No closed conversation matches");
+    await page.getByPlaceholder("Search archived conversations").fill("zzz");
+    await waitText("No archived conversation matches");
     await settle(page);
   },
   // a project conversation: its tools in the title bar; the drawer with the terminal, with notes; the board and the PRs
@@ -2705,6 +2743,28 @@ const VIEWS = {
   // Settings › Privacy & access (PR settings-pages): what macOS lets Relay do, then what agents may do with tools
   "settings-access": () => settingsPage("Privacy & access"),
   "settings-automation-dark": () => settingsPage("Automation", undefined, "dark"),
+  // Settings › Mentions (#710): a Slack workspace connected over Socket Mode with its channels and who can ask (fixture
+  // slack), the same dark, the page before a workspace, and Add workspace with the manifest and the token fields
+  "settings-mentions": () => settingsPage("Mentions", undefined, "slack"),
+  "settings-mentions-dark": () => settingsPage("Mentions", undefined, "slack-dark"),
+  "settings-mentions-empty": () => settingsPage("Mentions"),
+  // a Slack thread's conversation (#711): Jan's messages shown as his, "Asked by" with the link back and the post toggle
+  "slack-thread": async () => {
+    await open(page, server.url, { fixture: "slack", sel: "c:orch-w-s1" });
+    await page.locator("[data-slack-bar]").waitFor();
+    await settle(page);
+  },
+  "slack-thread-dark": async () => {
+    await open(page, server.url, { fixture: "slack-dark", sel: "c:orch-w-s1" });
+    await page.locator("[data-slack-bar]").waitFor();
+    await settle(page);
+  },
+  "settings-mentions-add": () => settingsPage("Mentions", "Add workspace"),
+  // the GitHub and Linear card under the Slack sections (#713), scrolled to
+  "settings-mentions-polled": async () => {
+    await settingsPage("Mentions", undefined, "slack");
+    await page.getByText("GitHub and Linear", { exact: true }).scrollIntoViewIfNeeded();
+  },
   "settings-agent-claude-dark": async () => {
     await settingsPage("Agents", undefined, "dark");
     await pickAgent("Claude Code");

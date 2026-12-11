@@ -49,6 +49,7 @@ export type SettingsTab =
   | "agents"
   | "integrations"
   | "plugins"
+  | "mentions"
   | "automation"
   | "access"
   | "labs"

@@ -17,6 +17,7 @@ type NavigationState = {
   agentPage: string; // a subagent of the open conversation shown as its page (openAgent), "" otherwise
   orchDetail: boolean; // the open conversation is a worker shown as its page next to the orchestrator's workers (openWorker)
   toast: Toast | null;
+  archiveOf: { project: string | null } | null; // the project the Archive view is filtered on (null Algemeen), null for all
   zoom: string; // the image shown large
   quickAsk: boolean; // Cmd-K
   quickText: string; // what Cmd-K opens with typed (a relay://ask link), "" for an empty field
@@ -67,6 +68,7 @@ export const useNavigationStore = makeStore<NavigationState>(() => ({
   agentPage: "",
   orchDetail: false,
   toast: null,
+  archiveOf: null,
   zoom: "",
   quickAsk: false,
   quickText: "",
