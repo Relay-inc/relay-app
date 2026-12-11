@@ -21,9 +21,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Who said what in a recorded meeting**: the voices in the room, or of several people on a call, are told apart and
   written as Speaker 1, 2 and so on, and the summary may guess who is who (marked as a guess). In a 1:1 the transcript
   names the other person, as the live view does. Settings › Voice › Tell speakers apart, on by default; its 109 MB model
-  comes with the meeting model.
+  comes with the meeting model. (#702)
 - **Live text while dictating in the composer** (Settings › Voice, off by default): with the new Nemotron Unified ASR
-  model the words appear while you speak, and the text of the whole recording replaces them when you stop.
+  model the words appear while you speak, and the text of the whole recording replaces them when you stop. (#702)
 
 ### Changed
 

@@ -4649,7 +4649,7 @@ const VIEWS = {
   },
   // dictation started in a conversation, then on to Reminders: the sidebar's row links back to it (#103)
   // Settings › Voice with Nemotron Unified ASR picked and Live text on (fixture live-text), and the meetings' Tell
-  // speakers apart further down (PR diarization + live text)
+  // speakers apart further down (PR #702)
   "settings-voice-live": async () => {
     await settingsPage("Voice", undefined, "live-text");
   },
