@@ -190,7 +190,7 @@ export function AutomationSheet({
                 <span className="text-[13px] text-secondary ml-1">{t("auto.at")}</span>
                 <input
                   aria-label={t("auto.time")}
-                  className="field w-18"
+                  className="field w-24"
                   type="time"
                   value={a.trigger.time}
                   onChange={e => setWhen({ time: e.target.value })}

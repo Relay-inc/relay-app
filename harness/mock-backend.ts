@@ -18,6 +18,7 @@ import * as kb from "./fixtures/kb";
 import * as inbox from "./fixtures/inbox";
 import * as coll from "./fixtures/collections";
 import * as views from "./fixtures/views";
+import * as autos from "./fixtures/automations";
 import { phoneWork } from "./fixtures/phone-work";
 import * as Y from "yjs";
 import { SHIPPED } from "../src/domain/types/registry";
@@ -106,6 +107,21 @@ document.head.append(material);
 let settings = vault.settings(fixture);
 // orch-plain: the orchestrator with the workers' crabs switched off (Settings › General)
 if (fixture === "orch-plain") settings = { ...settings, workerCrabs: false };
+// automations(-dark): four automations in three projects, kept in the settings as the app keeps them
+const autoFixture = fixture.startsWith("automations");
+if (autoFixture) {
+  const map: Record<string, object[]> = {};
+  for (const { project, next: _n, runs: _r, ...a } of autos.automations) map[project] = [...(map[project] ?? []), a];
+  settings = {
+    ...settings,
+    ...(fixture.endsWith("-dark") ? { theme: "dark" } : {}),
+    automations: map,
+  } as typeof settings;
+}
+// the runs and next times per automation id; a new one starts with none
+const autoRuns: Record<string, { next: number | null; runs: object[] }> = Object.fromEntries(
+  (autoFixture ? autos.automations : []).map(a => [a.id, { next: a.next, runs: [...a.runs] }]),
+);
 // live-text: dictation on Nemotron Unified ASR, which streams, with live text on (Settings › Voice)
 if (fixture === "live-text")
   settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "nemotron-unified", liveText: true } };
@@ -115,7 +131,8 @@ if (fixture === "live-text")
 // Transcribe 2
 const voiceLib = fixture === "voice-models" || fixture === "voice-models-dark" || fixture === "voice-final";
 if (voiceLib) {
-  const meetings = fixture === "voice-final" ? { meetingModel: "", finalModel: "cohere-2" } : { meetingModel: "cohere-2" };
+  const meetings =
+    fixture === "voice-final" ? { meetingModel: "", finalModel: "cohere-2" } : { meetingModel: "cohere-2" };
   settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "parakeet-v3", ...meetings, pasteOn: true } };
   Object.defineProperty(navigator, "language", { get: () => "nl-BE" });
 }
@@ -453,16 +470,106 @@ const voiceModel = (id: string, mb: number, langs: string[], more: { auto?: bool
   langs,
   auto: more.auto ?? true,
   stream: more.stream ?? false,
-  installed: id === "parakeet-v3" || (fixture === "live-text" && id === "nemotron-unified") ||
+  installed:
+    id === "parakeet-v3" ||
+    (fixture === "live-text" && id === "nemotron-unified") ||
     (voiceLib && ["cohere-2", "whisper-turbo"].includes(id)),
   downloading: voiceLib && id === "qwen3-asr-0.6b",
   progress: voiceLib && id === "qwen3-asr-0.6b" ? 0.42 : null,
 });
 // the languages as MODELS in src-tauri/src/dictation.rs has them
-const EU = ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"];
+const EU = [
+  "bg",
+  "hr",
+  "cs",
+  "da",
+  "nl",
+  "en",
+  "et",
+  "fi",
+  "fr",
+  "de",
+  "el",
+  "hu",
+  "it",
+  "lv",
+  "lt",
+  "mt",
+  "pl",
+  "pt",
+  "ro",
+  "sk",
+  "sl",
+  "es",
+  "sv",
+  "ru",
+  "uk",
+];
 const COHERE = ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"];
-const QWEN = ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"];
-const WHISPER = ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk", "zh", "ja", "ko", "vi", "ar"];
+const QWEN = [
+  "zh",
+  "en",
+  "yue",
+  "ar",
+  "de",
+  "fr",
+  "es",
+  "pt",
+  "id",
+  "it",
+  "ko",
+  "ru",
+  "th",
+  "vi",
+  "ja",
+  "tr",
+  "hi",
+  "ms",
+  "nl",
+  "sv",
+  "da",
+  "fi",
+  "pl",
+  "cs",
+  "fil",
+  "fa",
+  "el",
+  "ro",
+  "hu",
+  "mk",
+];
+const WHISPER = [
+  "bg",
+  "hr",
+  "cs",
+  "da",
+  "nl",
+  "en",
+  "et",
+  "fi",
+  "fr",
+  "de",
+  "el",
+  "hu",
+  "it",
+  "lv",
+  "lt",
+  "mt",
+  "pl",
+  "pt",
+  "ro",
+  "sk",
+  "sl",
+  "es",
+  "sv",
+  "ru",
+  "uk",
+  "zh",
+  "ja",
+  "ko",
+  "vi",
+  "ar",
+];
 const voiceModels = [
   voiceModel("parakeet-v3", 740, EU),
   voiceModel("nemotron-unified", 740, EU, { stream: true }),
@@ -1704,6 +1811,32 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     }
     // a question answered (kept on the worker), a silent worker asked for its report, one started again
+    // automations (automations.rs): the settings' list with each one's next run and runs; Run now adds a running run
+    case "automations":
+      return Object.entries(
+        (settings as { automations?: Record<string, { id: string; on: boolean }[]> }).automations ?? {},
+      ).flatMap(([project, list]) =>
+        list.map(a => ({
+          ...a,
+          project,
+          next: a.on ? (autoRuns[a.id]?.next ?? NOW + 86_400_000) : null,
+          runs: autoRuns[a.id]?.runs ?? [],
+        })),
+      );
+    case "automation_run":
+      (autoRuns[a.id] ??= { next: null, runs: [] }).runs.unshift({
+        at: Date.now(),
+        result: "running",
+        summary: "",
+        worker: null,
+        ended: null,
+      });
+      setTimeout(() => emit("automations", { id: a.id }), 0);
+      return null;
+    case "automation_next":
+      if (a.trigger.kind === "cron" && !a.trigger.cron?.trim())
+        throw "a cron line has five fields: minute hour day month weekday";
+      return [1, 2, 3].map(n => NOW + n * 86_400_000);
     case "orch_answer": {
       const worker = workers.find(w => w.key === a.key);
       if (worker) worker.answer = a.answer;

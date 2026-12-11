@@ -65,10 +65,10 @@ export function AutomationsView() {
           {groups.map(([project, items]) => (
             <section key={project}>
               <h2 className="m-0 mb-2 text-[13px] font-semibold">{projectLabel(project)}</h2>
-              <table className="w-full border-collapse text-[13px]">
+              <table className="w-full table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-xs text-secondary text-left">
-                    <th scope="col" className="font-medium py-1.5 px-2.5 border-b border-separator-strong w-[44%]">
+                    <th scope="col" className="font-medium py-1.5 px-2.5 border-b border-separator-strong w-[42%]">
                       {t("auto.col.automation")}
                     </th>
                     <th scope="col" className="font-medium py-1.5 px-2.5 border-b border-separator-strong">
@@ -80,7 +80,7 @@ export function AutomationsView() {
                     <th scope="col" className="font-medium py-1.5 px-2.5 border-b border-separator-strong">
                       {t("auto.col.last")}
                     </th>
-                    <th scope="col" className="border-b border-separator-strong">
+                    <th scope="col" className="border-b border-separator-strong w-14">
                       <span className="sr-only">{t("auto.on")}</span>
                     </th>
                   </tr>
@@ -97,16 +97,23 @@ export function AutomationsView() {
                         <th scope="row" className="text-left font-medium py-2 px-2.5">
                           <button
                             className="text-left bg-transparent border-0 p-0 font-medium text-inherit"
-                            onClick={() => openAutomation(a.id)}
+                            onClick={e => {
+                              e.stopPropagation(); // the row opens it too: once, not open and closed again
+                              openAutomation(a.id);
+                            }}
                           >
                             {a.name}
                           </button>
                           <div className="font-normal text-xs text-secondary">{triggerWords(a.trigger, t, locale)}</div>
                         </th>
-                        <td className="py-2 px-2.5">{t("auto.thisMac")}</td>
-                        <td className="py-2 px-2.5">{a.next ? when(a.next) : t("auto.off")}</td>
-                        <td className="py-2 px-2.5">{last ? <ResultDot result={last} /> : null}</td>
-                        <td className="py-2 px-2.5" onClick={e => e.stopPropagation()}>
+                        <td className="py-2 px-2.5 whitespace-nowrap truncate">{t("auto.thisMac")}</td>
+                        <td className="py-2 px-2.5 whitespace-nowrap truncate">
+                          {a.next ? when(a.next) : t("auto.off")}
+                        </td>
+                        <td className="py-2 px-2.5 whitespace-nowrap truncate">
+                          {last ? <ResultDot result={last} /> : null}
+                        </td>
+                        <td className="py-2 px-2.5 whitespace-nowrap truncate" onClick={e => e.stopPropagation()}>
                           <Switch
                             id={`auto-on-${a.id}`}
                             on={a.on}
