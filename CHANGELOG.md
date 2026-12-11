@@ -30,7 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   2 minutes for mentions and review requests (GitHub) or mentions and issues assigned to you (Linear) on repos and
   teams mapped to a project. It answers with a comment as you, ending with "via Relay"; a later mention on the same
   issue continues the conversation, and each mention runs once. Only you and the usernames you list as trusted can ask;
-  anyone else is ignored without a reply.
+  anyone else is ignored without a reply (#726).
 
 ### Changed
 
