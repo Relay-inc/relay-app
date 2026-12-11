@@ -126,9 +126,9 @@ fn asked(app: &AppHandle, i: Incoming) {
 }
 
 /// A turn's end in its Slack thread, unless the conversation's "Post answer to thread" is off: Markdown made Slack's
-/// mrkdwn, a long one cut.
+/// mrkdwn, a long one cut. Nothing goes to Slack while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
-    if r["post"] == false { return; }
+    if r["post"] == false || !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
     let (Some((_, bot)), Some(channel), Some(thread)) = (tokens(), r["channel"].as_str(), r["thread"].as_str()) else { return };
     let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
     if let Err(e) = relay_slack::call(&bot, "chat.postMessage", &[("channel", channel), ("thread_ts", thread), ("text", &text)]) { log(app, &format!("post failed: {e}")); }
