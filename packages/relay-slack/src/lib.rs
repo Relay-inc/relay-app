@@ -49,10 +49,11 @@ pub fn manifest(name: &str) -> Value {
 /// as an argument. Slack's own error (`invalid_auth`, `missing_scope`, …) comes back as the Err.
 pub fn call(token: &str, method: &str, params: &[(&str, &str)]) -> Result<Value, String> {
     if method.is_empty() || !method.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') { return Err("invalid Slack method".into()); }
-    if token.chars().any(char::is_control) || params.iter().any(|(k, v)| !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || v.chars().any(char::is_control)) {
+    if token.chars().any(char::is_control) || params.iter().any(|(k, v)| !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || v.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))) {
         return Err("invalid Slack parameter".into());
     }
-    let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    // curl's config reads \n, \r and \t inside quotes, so a message keeps its lines
+    let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t"));
     let mut conf = format!("url = {}\nrequest = POST\nheader = {}\n", q(&format!("https://slack.com/api/{method}")), q(&format!("Authorization: Bearer {token}")));
     // without a parameter curl would send no body, and Slack wants the form type on a POST
     if params.is_empty() { conf += "data = \"\"\n"; }
