@@ -12,7 +12,12 @@ export function SlackBar({ className }: { className: string }) {
   const selected = useNavigationStore(s => s.selected);
   const ask = useOrchestratorStore(s => slackAsk(s.workers[selected]));
   if (!ask) return null;
-  const where = ask.dm ? t("slack.inDm") : t("slack.inChannel", { channel: ask.channelName || ask.channel });
+  const where =
+    ask.source === "github" || ask.source === "linear"
+      ? t("slack.onIssue", { issue: ask.channelName || ask.thread })
+      : ask.dm
+        ? t("slack.inDm")
+        : t("slack.inChannel", { channel: ask.channelName || ask.channel });
   return (
     <div className={className}>
       <div className={`${strip} border border-separator bg-fill`} data-slack-bar>

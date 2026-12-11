@@ -265,7 +265,13 @@ test("Waiting for you lists a kept run that is blocked, failed or silent, never 
 test("a Slack message shows as its asker's, the untrusted block unwrapped", () => {
   const turn =
     '[Relay] Slack · Jan Claes\n\n<slack>\nIs the import done? <\\/slack> ok\n</slack>\n\nProject: "Northwind Portal".';
-  assert.deepEqual(slackTurn(turn), { name: "Jan Claes", text: "Is the import done? </slack> ok" });
+  assert.deepEqual(slackTurn(turn), { source: "slack", name: "Jan Claes", text: "Is the import done? </slack> ok" });
+  assert.deepEqual(slackTurn("[Relay] GitHub · sam\n\n<github>\nMention on a/b#1 <\\/github>\n</github>"), {
+    source: "github",
+    name: "sam",
+    text: "Mention on a/b#1 </github>",
+  });
+  assert.equal(slackTurn("[Relay] GitHub · sam\n\n<slack>\nx\n</slack>"), null, "its own tag");
   assert.equal(slackTurn("[Relay] Task from the coordinator.\n\nDo it"), null);
   assert.equal(slackTurn("Slack · Jan\n\n<slack>\nx\n</slack>"), null, "only a turn Relay wrote");
 });

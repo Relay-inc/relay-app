@@ -67,9 +67,6 @@ fn asker(s: &Value, user: &str) -> Option<(String, bool)> {
     if s["slack"]["me"]["id"] == user { return Some((s["slack"]["me"]["name"].as_str().unwrap_or(user).to_string(), true)); }
     s["slackTrusted"].as_array()?.iter().find(|p| p["id"] == user).map(|p| (p["name"].as_str().unwrap_or(user).to_string(), false))
 }
-/// Grants are fixed when a conversation starts, so a trusted person may only follow up in a guest conversation:
-/// one the user started runs with the user's permissions.
-fn may_follow(o: orch::Origin, me: bool) -> bool { me || orch::guest(&o) }
 /// The thread a message belongs to: its thread_ts, or its own ts when it starts one (a DM too: one conversation per
 /// DM thread). With the message's own ts.
 fn thread_of(e: &Value) -> Option<(String, String)> {
@@ -106,8 +103,8 @@ fn asked(app: &AppHandle, i: Incoming) {
     let text = clean(e["text"].as_str().unwrap_or(""), s["slack"]["bot"].as_str().unwrap_or(""));
     if text.is_empty() { return; }
     let all = orch::load(app);
-    if let Some(key) = orch::thread_of(&all, &i.channel, &thread) {
-        if !may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), me) {
+    if let Some(key) = orch::thread_of(&all, "slack", &i.channel, &thread) {
+        if !orch::may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), me) {
             log(app, &format!("refused {name}'s follow-up in {}: the conversation runs with the owner's permissions", i.channel));
             return say(&trc("slack.ownThread"));
         }
@@ -139,7 +136,7 @@ pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
 }
 /// Slack shows up to 40,000 characters, but a wall of text in a thread helps nobody: the rest stays in Relay.
 const MAX_POST: usize = 3500;
-fn cut(t: &str, max: usize, more: &str) -> String {
+pub(crate) fn cut(t: &str, max: usize, more: &str) -> String {
     if t.chars().count() <= max { return t.to_string(); }
     format!("{}…\n\n_{more}_", t.chars().take(max).collect::<String>().trim_end())
 }
@@ -308,8 +305,8 @@ mod tests {
     #[test]
     fn only_the_user_follows_up_in_their_own_conversation() {
         let o = |me: bool| orch::Origin { kind: orch::OriginKind::Thread, reference: json!({"me": me}) };
-        assert!(may_follow(o(true), true) && may_follow(o(false), true) && may_follow(o(false), false));
-        assert!(!may_follow(o(true), false));
+        assert!(orch::may_follow(o(true), true) && orch::may_follow(o(false), true) && orch::may_follow(o(false), false));
+        assert!(!orch::may_follow(o(true), false));
     }
 
     #[test]

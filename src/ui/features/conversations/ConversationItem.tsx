@@ -19,6 +19,8 @@ import { LoginCard } from "./LoginCard";
 import { RelayTurn } from "./RelayTurn";
 import { ReportCard } from "../orchestrator/ReportCard";
 
+const FROM = { slack: "slack.from", github: "slack.fromGithub", linear: "slack.fromLinear" } as const;
+
 /** One line of the conversation. Memoised on the item: Immer keeps untouched items identical, so a stream delta
  *  redraws only the item it changed (the compiler does not skip a list child whose props did not change). */
 export const ConversationItem = memo(function ConversationItem({ item }: { item: Item }) {
@@ -28,7 +30,7 @@ export const ConversationItem = memo(function ConversationItem({ item }: { item:
       // a worker's report into the coordinator shows as that worker, a Slack message as its asker's
       if (isRelayTurn(item.text)) {
         const slack = slackTurn(item.text);
-        if (slack) return <RelayTurn text={slack.text} label={t("slack.from", { name: slack.name })} />;
+        if (slack) return <RelayTurn text={slack.text} label={t(FROM[slack.source], { name: slack.name })} />;
         return reportKey(item.text) ? <ReportCard item={item} /> : <RelayTurn text={item.text} />;
       }
       return <UserMessage text={item.text} imgs={item.imgs} files={item.files} at={item.at} />;

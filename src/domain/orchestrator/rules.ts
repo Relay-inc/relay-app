@@ -1,5 +1,5 @@
 import type { Chat, Item } from "../conversations/types";
-import type { Destination, SlackRef, Worker } from "./types";
+import type { Destination, SlackRef, ThreadSource, Worker } from "./types";
 
 // The orchestrator: one permanent coordinating conversation (`ORCH`) that starts worker conversations in vault projects
 // through its own tools (src-tauri). Each worker is a normal conversation under its project, its report comes back into
@@ -24,13 +24,15 @@ export const isOrchKey = (key: string) => isCoordKey(key) || key.startsWith(WORK
 /** A turn Relay wrote, not the user: shown as its own block, live and from the transcript. */
 export const isRelayTurn = (text: string) => text.startsWith(RELAY_PREFIX);
 export const relayText = (text: string) => (isRelayTurn(text) ? text.slice(RELAY_PREFIX.length) : text);
-// a Slack message Relay writes into its thread's conversation (orch.rs slack_turn): the asker on the first line, the
-// text in an untrusted <slack> block, whose closing tag inside the text is written <\/slack
-const SLACK_TURN = /^\[Relay\] Slack · (.+)\n\n<slack>\n([\s\S]*?)\n<\/slack>/;
-/** A Slack message in its thread's conversation: who wrote it and what, shown as theirs. Null for any other turn. */
+// a Slack (GitHub, Linear) message Relay writes into its thread's conversation (orch.rs slack_turn): the asker on the
+// first line, the text in an untrusted <slack> (<github>, <linear>) block, whose closing tag inside it is written <\/slack
+const SLACK_TURN = /^\[Relay\] (Slack|GitHub|Linear) · (.+)\n\n<(slack|github|linear)>\n([\s\S]*?)\n<\/\3>/;
+/** A thread's message in its conversation: where, who wrote it and what, shown as theirs. Null for any other turn. */
 export function slackTurn(text: string) {
   const match = SLACK_TURN.exec(text);
-  return match ? { name: match[1], text: match[2].replace(/<\\\/slack/gi, "</slack") } : null;
+  if (!match || match[1].toLowerCase() !== match[3]) return null;
+  const source = match[3] as ThreadSource;
+  return { source, name: match[2], text: match[4].replace(new RegExp(`<\\\\/${source}`, "gi"), `</${source}`) };
 }
 /** Who asked a worker's run in Slack and where, null when it did not come from a Slack thread. */
 export function slackAsk(worker: Worker | undefined): SlackRef | null {

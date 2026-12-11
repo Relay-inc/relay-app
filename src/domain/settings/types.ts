@@ -234,7 +234,12 @@ export type Settings = {
   slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
   slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
   slackTrusted?: SlackPerson[]; // who may ask Relay in Slack besides `slack.me` (domain/settings/mentions)
+  githubMentions?: PolledMentions; // GitHub mentions and review requests, polled (src-tauri/src/mentions.rs)
+  linearMentions?: PolledMentions; // Linear mentions and assigned issues, polled (src-tauri/src/mentions.rs)
 };
+/** A polled source of mentions: on or off, and the usernames besides you whose mentions run (GitHub logins, Linear
+ *  usernames). Anyone else's are ignored. */
+export type PolledMentions = { on: boolean; trusted: string[] };
 /** A Slack user by member id, with the name Slack gives them. */
 export type SlackPerson = { id: string; name: string };
 /** The Slack workspace Relay is connected to: its team, the bot's user id and the person Relay is (`me`). */

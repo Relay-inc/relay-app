@@ -64,6 +64,7 @@ export type Origin = { kind: OriginKind; ref: unknown };
  *  whether that is the user (`me`), the link back, and whether a turn's end is posted there (`post`, default on).
  *  `parent`: the thread conversation that dispatched this worker. */
 export type SlackRef = {
+  source?: ThreadSource; // where the thread is, Slack when missing; GitHub: channel owner/repo, Linear: the team
   channel: string;
   channelName?: string | null;
   dm?: boolean;
@@ -75,6 +76,7 @@ export type SlackRef = {
   post?: boolean;
   parent?: string;
 };
+export type ThreadSource = "slack" | "github" | "linear";
 /** Where the end of a worker's turn goes: a turn in the coordinator, the board pipeline, a reply in its thread, or
  *  only its own record, listed under Waiting for you when it needs the user. */
 export type Destination = "coordinator" | "ticket" | "thread" | "waiting";

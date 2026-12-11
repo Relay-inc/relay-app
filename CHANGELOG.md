@@ -32,6 +32,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   for you. Slack can only allow starting a worker on a repo and that worker's edits and commands inside its own
   worktree: anything else shows only Open in Relay. Only your own clicks count, and whichever answers first (Relay,
   your phone or Slack) wins, after which the DM says where it was answered (#725).
+- **Ask Relay on GitHub and in Linear (Settings › Mentions)**: switch on GitHub, Linear or both and Relay checks every
+  2 minutes for mentions and review requests (GitHub) or mentions and issues assigned to you (Linear) on repos and
+  teams mapped to a project. It answers with a comment as you, ending with "via Relay"; a later mention on the same
+  issue continues the conversation, and each mention runs once. Only you and the usernames you list as trusted can ask;
+  anyone else is ignored without a reply. Like Slack, it only runs with Mentions (beta) on in Settings › Labs (#726).
 
 ### Changed
 

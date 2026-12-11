@@ -1,4 +1,4 @@
-import type { Settings, SlackChannel, SlackPerson } from "./types";
+import type { PolledMentions, Settings, SlackChannel, SlackPerson } from "./types";
 
 // Settings › Mentions: which vault project a Slack channel belongs to, and who besides you may ask Relay in Slack.
 // Both are app settings (settings.json), next to `boards` and `pipelines`; the backend keeps the workspace itself.
@@ -34,3 +34,22 @@ export const withoutTrusted = (settings: Settings, id: string): Settings => ({
   ...settings,
   slackTrusted: (settings.slackTrusted ?? []).filter(p => p.id !== id),
 });
+
+/** The settings with a polled source (GitHub, Linear) changed: switched on or off, or its trusted usernames. */
+export function withPolled(
+  settings: Settings,
+  key: "githubMentions" | "linearMentions",
+  change: Partial<PolledMentions>,
+): Settings {
+  return { ...settings, [key]: { on: false, trusted: [], ...settings[key], ...change } };
+}
+
+/** Usernames typed in a list, by comma or space: the ones a GitHub login or Linear username can be, each once. */
+export const usernames = (text: string) => [
+  ...new Set(
+    text
+      .split(/[\s,]+/)
+      .map(name => name.replace(/^@/, ""))
+      .filter(name => /^[A-Za-z0-9._-]{1,60}$/.test(name)),
+  ),
+];

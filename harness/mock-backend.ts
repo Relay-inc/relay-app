@@ -236,6 +236,9 @@ if (slackOn)
     },
     slackChannels: { C01NWPORTAL: { name: "northwind-portal", project: vault.projectNames[0] } },
     slackTrusted: [{ id: "U0JAN", name: "Jan Claes" }],
+    // GitHub and Linear mentions, polled (#713): GitHub on with one trusted login, Linear off
+    githubMentions: { on: true, trusted: ["jan-claes"] },
+    linearMentions: { on: false, trusted: [] },
   };
 let slackStatus: Record<string, unknown> = slackOn
   ? { state: "connected", machine: "Studio Mac", last: { kind: "app_mention", channel: "C01NWPORTAL", at: NOW } }

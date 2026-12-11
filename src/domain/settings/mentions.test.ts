@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelRows, isMemberId, withChannel, withoutTrusted, withTrusted } from "./mentions.ts";
+import {
+  channelRows,
+  isMemberId,
+  usernames,
+  withChannel,
+  withoutTrusted,
+  withPolled,
+  withTrusted,
+} from "./mentions.ts";
 import { EMPTY_SETTINGS, type Settings } from "./types.ts";
 
 const connected: Settings = {
@@ -38,4 +46,15 @@ test("trusted people: added once, never you, and removed", () => {
 test("a member id is U or W and capitals or digits", () => {
   assert.ok(isMemberId("U012AB3CD") && isMemberId(" w0123 ") && isMemberId("u012ab3cd"));
   assert.ok(!isMemberId("C012AB3CD") && !isMemberId("U") && !isMemberId("U01 2") && !isMemberId("@sam"));
+});
+
+test("GitHub and Linear: switched on, and the trusted usernames as typed", () => {
+  const on = withPolled(EMPTY_SETTINGS, "githubMentions", { on: true });
+  assert.deepEqual(on.githubMentions, { on: true, trusted: [] });
+  assert.deepEqual(withPolled(on, "githubMentions", { trusted: ["sam"] }).githubMentions, {
+    on: true,
+    trusted: ["sam"],
+  });
+  assert.equal(on.linearMentions, undefined);
+  assert.deepEqual(usernames("@sam, ann-b  sam bad/name"), ["sam", "ann-b"]);
 });
