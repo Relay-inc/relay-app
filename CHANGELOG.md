@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.89] - 2026-12-11
+
 ### Added
 
 - **Newer speech models for dictation and meetings**: Cohere Transcribe 2, Qwen3-ASR 0.6B and 1.7B, and Granite Speech
