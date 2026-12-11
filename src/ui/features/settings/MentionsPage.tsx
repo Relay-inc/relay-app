@@ -7,12 +7,13 @@ import {
   mapChannel,
   openSlackApps,
   removePerson,
+  setPolled,
   showMentionsPage,
   startAdding,
   useMentionsPageStore,
 } from "../../../application/settings/mentions-page";
 import { useSettingsStore } from "../../../application/settings/store";
-import { channelRows } from "../../../domain/settings/mentions";
+import { channelRows, usernames } from "../../../domain/settings/mentions";
 import { Html } from "../../components/Html";
 import { Select } from "../../components/Select";
 import { useT } from "../../hooks/useT";
@@ -22,6 +23,7 @@ import { Field } from "./Field";
 import { Footer } from "./Footer";
 import { Section } from "./Section";
 import { StatusLine } from "./StatusLine";
+import { Switch } from "./Switch";
 
 const ROW = "flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-s-fg";
 
@@ -51,6 +53,7 @@ export function MentionsPage({ active }: { active: boolean }) {
       </Section>
       {workspace ? <Channels /> : null}
       {workspace ? <WhoCanAsk /> : null}
+      <Polled />
     </>
   );
 }
@@ -279,6 +282,56 @@ function WhoCanAsk() {
           )}
         </Footer>
       </div>
+    </Section>
+  );
+}
+
+/** GitHub and Linear, polled every 2 minutes: each on or off, and whose mentions run besides yours. A mapped repo or
+ *  team only; anyone not listed is ignored without a reply. */
+function Polled() {
+  const { t } = useT();
+  const github = useSettingsStore(s => s.settings.githubMentions);
+  const linear = useSettingsStore(s => s.settings.linearMentions);
+  const sources = [
+    { key: "githubMentions", id: "gh", name: "GitHub", hint: t("mn.ghHint"), trusted: t("mn.ghTrusted"), cfg: github },
+    {
+      key: "linearMentions",
+      id: "linear",
+      name: "Linear",
+      hint: t("mn.linearHint"),
+      trusted: t("mn.linearTrusted"),
+      cfg: linear,
+    },
+  ] as const;
+  return (
+    <Section title={t("mn.polled")} desc={t("mn.polledHint")} rows>
+      {sources.flatMap(source => [
+        <Field key={source.id} label={source.name} hint={source.hint} id={`mention-${source.id}`}>
+          <Switch
+            id={`mention-${source.id}`}
+            on={!!source.cfg?.on}
+            onToggle={on => void setPolled(source.key, { on })}
+          />
+        </Field>,
+        <Field
+          key={`${source.id}-trusted`}
+          label={source.trusted}
+          hint={t("mn.trustedHint")}
+          id={`mention-${source.id}-trusted`}
+          wrap
+        >
+          <input
+            className={FIELD}
+            id={`mention-${source.id}-trusted`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="octocat, sam"
+            defaultValue={(source.cfg?.trusted ?? []).join(", ")}
+            key={(source.cfg?.trusted ?? []).join(",")}
+            onBlur={e => void setPolled(source.key, { trusted: usernames(e.target.value) })}
+          />
+        </Field>,
+      ])}
     </Section>
   );
 }

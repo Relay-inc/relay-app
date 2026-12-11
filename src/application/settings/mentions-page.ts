@@ -1,5 +1,5 @@
-import { isMemberId, withChannel, withoutTrusted, withTrusted } from "../../domain/settings/mentions";
-import type { Message } from "../../domain/settings/types";
+import { isMemberId, withChannel, withoutTrusted, withPolled, withTrusted } from "../../domain/settings/mentions";
+import type { Message, PolledMentions } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { makeStore } from "../make-store";
@@ -130,3 +130,7 @@ export async function addPerson(id: string) {
   }
 }
 export const removePerson = (id: string) => save(withoutTrusted(current(), id));
+
+/** GitHub or Linear mentions: switched on or off, or who besides you may ask there. */
+export const setPolled = (key: "githubMentions" | "linearMentions", change: Partial<PolledMentions>) =>
+  save(withPolled(current(), key, change));
