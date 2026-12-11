@@ -97,7 +97,11 @@ export const MODEL_NAMES: Record<string, string> = {
   "parakeet-v3": "Parakeet V3",
   "parakeet-v2": "Parakeet V2",
   "canary-1b-v2": "Canary 1B v2",
+  "cohere-2": "Cohere Transcribe 2",
   cohere: "Cohere Transcribe",
+  "qwen3-asr-0.6b": "Qwen3-ASR 0.6B",
+  "qwen3-asr-1.7b": "Qwen3-ASR 1.7B",
   "whisper-turbo": "Whisper Large v3 Turbo",
+  "granite-speech-5": "Granite Speech 5",
   "moonshine-base": "Moonshine Base",
 };

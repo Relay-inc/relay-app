@@ -432,12 +432,16 @@ let meetingTicks: { channel: number; index: number } | null = null;
 let keptDiscarded = false; // the kept recording thrown away (meeting_kept_discard)
 let dictationLevels: { channel: number; index: number } | null = null;
 const voiceModels = [
-  { id: "parakeet-v3", mb: 456, langs: ["nl", "en", "de", "fr"], auto: true, installed: true, downloading: false },
-  { id: "parakeet-v2", mb: 451, langs: ["en"], auto: true, installed: false, downloading: false },
-  { id: "canary-1b-v2", mb: 691, langs: ["nl", "en", "de", "fr"], auto: false, installed: false, downloading: false },
-  { id: "cohere", mb: 1708, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "whisper-turbo", mb: 574, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "moonshine-base", mb: 55, langs: ["en"], auto: true, installed: false, downloading: false },
+  { id: "parakeet-v3", mb: 740, langs: ["nl", "en", "de", "fr"], auto: true, installed: true, downloading: false },
+  { id: "parakeet-v2", mb: 730, langs: ["en"], auto: true, installed: false, downloading: false },
+  { id: "canary-1b-v2", mb: 1144, langs: ["nl", "en", "de", "fr"], auto: false, installed: false, downloading: false },
+  { id: "cohere-2", mb: 2352, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
+  { id: "cohere", mb: 2411, langs: ["nl", "en", "de", "fr"], auto: false, installed: false, downloading: false },
+  { id: "qwen3-asr-0.6b", mb: 850, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
+  { id: "qwen3-asr-1.7b", mb: 2185, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
+  { id: "whisper-turbo", mb: 886, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
+  { id: "granite-speech-5", mb: 506, langs: ["en"], auto: true, installed: false, downloading: false },
+  { id: "moonshine-base", mb: 77, langs: ["en"], auto: true, installed: false, downloading: false },
 ];
 // fixture kb-changes-inbox: the Inbox's notes (fixtures/inbox.ts)
 const inboxOn = fixture.includes("inbox");
@@ -1325,7 +1329,11 @@ function handle(cmd: string, a: Args): unknown {
     case "conversation_account": {
       if (fixture === "accounts-machine" && a.key === conv.SWITCH_KEY) {
         const logins = [
-          { account: "@a1b2c3d4e5f6:", email: "server@acme.dev", limits: integ.usageLimitsAccounts[0].accounts![0].limits },
+          {
+            account: "@a1b2c3d4e5f6:",
+            email: "server@acme.dev",
+            limits: integ.usageLimitsAccounts[0].accounts![0].limits,
+          },
           {
             account: "@a1b2c3d4e5f6:/home/relay/.claude/accounts/team",
             email: "team@acme.dev",

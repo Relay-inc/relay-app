@@ -2505,11 +2505,15 @@ export default {
   "voice.desc.parakeet-v2": "Nur Englisch, darin das beste.",
   "voice.desc.canary-1b-v2":
     "Genauer und langsamer, 25 europäische Sprachen. Bekommt die Sprache vorgegeben, statt sie zu hören.",
-  "voice.desc.cohere": "Das genaueste und langsamste, 14 Sprachen inklusive Niederländisch.",
-  "voice.desc.whisper-turbo":
-    "Whisper von OpenAI, etwa 100 Sprachen inklusive Niederländisch. Läuft auf der GPU des Mac.",
-  "voice.desc.whisper-turboWin":
-    "Whisper von OpenAI, etwa 100 Sprachen inklusive Niederländisch. Läuft auf dem Prozessor.",
+  "voice.desc.cohere-2":
+    "Das genaueste, 14 Sprachen inklusive Niederländisch. Groß: am besten auf einem Mac mit Apple Chip.",
+  "voice.desc.cohere":
+    "Genau und langsam, 14 Sprachen inklusive Niederländisch. Bekommt die Sprache vorgegeben, statt sie zu hören.",
+  "voice.desc.qwen3-asr-0.6b": "Das Modell von Qwen, 30 Sprachen inklusive Niederländisch, und hört welche.",
+  "voice.desc.qwen3-asr-1.7b":
+    "Das größere Modell von Qwen: genauer und langsamer, 30 Sprachen inklusive Niederländisch.",
+  "voice.desc.whisper-turbo": "Whisper von OpenAI, etwa 100 Sprachen inklusive Niederländisch.",
+  "voice.desc.granite-speech-5": "Granite von IBM, nur Englisch. Klein und sehr schnell.",
   "voice.desc.moonshine-base": "Klein und sehr schnell, nur Englisch.",
   "voice.size": "{mb} MB",
   "voice.langs_one": "{n} Sprache",
@@ -2521,7 +2525,7 @@ export default {
   "voice.sec.language": "Sprache",
   "voice.language": "Gesprochene Sprache",
   "voice.languageHelp":
-    "Eine feste Sprache hilft, wenn du nur eine sprichst. Canary hört sie nicht: ohne Wahl nimmt es die Sprache des Mac.",
+    "Eine feste Sprache hilft, wenn du nur eine sprichst. Canary und Cohere Transcribe hören sie nicht: ohne Wahl nehmen sie die Sprache des Mac.",
   "voice.langAuto": "Automatisch erkennen",
   "voice.langMac": "Die Sprache des Mac",
   "voice.sec.meetings": "Meetings",

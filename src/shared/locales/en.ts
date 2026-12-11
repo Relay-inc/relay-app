@@ -2471,9 +2471,13 @@ const en = {
   "voice.desc.parakeet-v2": "English only, and the best at it.",
   "voice.desc.canary-1b-v2":
     "More accurate and slower, 25 European languages. It is told the language instead of hearing it.",
-  "voice.desc.cohere": "The most accurate and the slowest, 14 languages including Dutch.",
-  "voice.desc.whisper-turbo": "OpenAI's Whisper, about 100 languages including Dutch. Runs on the Mac's GPU.",
-  "voice.desc.whisper-turboWin": "OpenAI's Whisper, about 100 languages including Dutch. Runs on the processor.",
+  "voice.desc.cohere-2": "The most accurate, 14 languages including Dutch. Large: best on a Mac with Apple silicon.",
+  "voice.desc.cohere":
+    "Accurate and slow, 14 languages including Dutch. It is told the language instead of hearing it.",
+  "voice.desc.qwen3-asr-0.6b": "Qwen's model, 30 languages including Dutch, and hears which one.",
+  "voice.desc.qwen3-asr-1.7b": "Qwen's larger model: more accurate and slower, 30 languages including Dutch.",
+  "voice.desc.whisper-turbo": "OpenAI's Whisper, about 100 languages including Dutch.",
+  "voice.desc.granite-speech-5": "IBM's Granite, English only. Small and very fast.",
   "voice.desc.moonshine-base": "Tiny and very fast, English only.",
   "voice.size": "{mb} MB",
   "voice.langs_one": "{n} language",
@@ -2485,7 +2489,7 @@ const en = {
   "voice.sec.language": "Language",
   "voice.language": "Spoken language",
   "voice.languageHelp":
-    "A fixed language helps when you only speak one. Canary cannot hear it: without a pick it takes the Mac's language.",
+    "A fixed language helps when you only speak one. Canary and Cohere Transcribe cannot hear it: without a pick they take the Mac's language.",
   "voice.langAuto": "Detect automatically",
   "voice.langMac": "The Mac's language",
   "voice.sec.meetings": "Meetings",

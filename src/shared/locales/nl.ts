@@ -2483,9 +2483,14 @@ export default {
   "voice.desc.parakeet-v3": "Snel en nauwkeurig, 25 Europese talen waaronder Nederlands. De standaard.",
   "voice.desc.parakeet-v2": "Enkel Engels, en daarin het beste.",
   "voice.desc.canary-1b-v2": "Nauwkeuriger en trager, 25 Europese talen. Krijgt de taal mee in plaats van ze te horen.",
-  "voice.desc.cohere": "Het nauwkeurigst en het traagst, 14 talen waaronder Nederlands.",
-  "voice.desc.whisper-turbo": "Whisper van OpenAI, zo'n 100 talen waaronder Nederlands. Draait op de GPU van de Mac.",
-  "voice.desc.whisper-turboWin": "Whisper van OpenAI, zo'n 100 talen waaronder Nederlands. Draait op de processor.",
+  "voice.desc.cohere-2":
+    "Het nauwkeurigst, 14 talen waaronder Nederlands. Groot: het best op een Mac met Apple silicon.",
+  "voice.desc.cohere":
+    "Nauwkeurig en traag, 14 talen waaronder Nederlands. Krijgt de taal mee in plaats van ze te horen.",
+  "voice.desc.qwen3-asr-0.6b": "Het model van Qwen, 30 talen waaronder Nederlands, en hoort welke.",
+  "voice.desc.qwen3-asr-1.7b": "Het grotere model van Qwen: nauwkeuriger en trager, 30 talen waaronder Nederlands.",
+  "voice.desc.whisper-turbo": "Whisper van OpenAI, zo'n 100 talen waaronder Nederlands.",
+  "voice.desc.granite-speech-5": "Granite van IBM, enkel Engels. Klein en heel snel.",
   "voice.desc.moonshine-base": "Klein en heel snel, enkel Engels.",
   "voice.size": "{mb} MB",
   "voice.langs_one": "{n} taal",
@@ -2497,7 +2502,7 @@ export default {
   "voice.sec.language": "Taal",
   "voice.language": "Gesproken taal",
   "voice.languageHelp":
-    "Een vaste taal helpt als je er maar één spreekt. Canary hoort de taal niet: zonder keuze neemt het de taal van de Mac.",
+    "Een vaste taal helpt als je er maar één spreekt. Canary en Cohere Transcribe horen de taal niet: zonder keuze nemen ze de taal van de Mac.",
   "voice.langAuto": "Automatisch herkennen",
   "voice.langMac": "De taal van de Mac",
   "voice.sec.meetings": "Meetings",

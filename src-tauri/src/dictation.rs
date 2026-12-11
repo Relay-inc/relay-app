@@ -1,9 +1,11 @@
-// Dictation in the composer (src/ui/features/conversations/Composer.tsx): speech to text on this Mac, no audio leaves it.
-// The microphone is recorded here (cpal) on a thread of its own, which also sends the input level to the composer's
-// meter; a local model (transcribe-rs on ONNX Runtime, Whisper on whisper.cpp) turns the recording into text. Settings › Voice picks the model
-// from MODELS and the language; each is downloaded once into the app data dir, checked against its SHA-256, and the
+// Dictation in the composer (src/ui/features/conversations/Composer.tsx): speech to text on this computer, no audio
+// leaves it. The microphone is recorded here (cpal) on a thread of its own, which also sends the input level to the
+// composer's meter; a local model turns the recording into text through transcribe.cpp (the transcribe-cpp crate, ggml:
+// Metal on an Apple silicon Mac, the CPU on an Intel Mac and on Windows). Settings › Voice picks the model from MODELS
+// and the language; each is one GGUF file, downloaded once into the app data dir, checked against its SHA-256, and the
 // one in use stays loaded after its first use.
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -15,80 +17,169 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
-#[cfg(onnx)]
-use transcribe_rs::onnx::{canary::CanaryModel, cohere::CohereModel, moonshine::{MoonshineModel, MoonshineVariant}, parakeet::ParakeetModel, Quantization};
-#[cfg(feature = "whisper")]
-use transcribe_rs::whisper_cpp::WhisperEngine;
-use transcribe_rs::{SpeechModel, TranscribeOptions};
 
 const RATE: u32 = 16_000; // what every model takes
-const HOST: &str = "https://blob.handy.computer"; // Handy's model mirror (MIT, cjpais/Handy), the archives transcribe-rs documents
 
-/// A model Settings › Voice offers. `auto`: it hears the language itself; without it the language is passed.
-struct Model { id: &'static str, file: &'static str, sha256: &'static str, mb: u32, langs: &'static [&'static str], auto: bool }
-#[cfg(onnx)]
+/// A model Settings › Voice offers: the GGUF `file` in the Hugging Face repo `repo` at the commit `rev`, `bytes` long.
+/// `auto`: it hears the language itself; without it the language is passed. The models, files and hashes are those of
+/// Handy's catalog (cjpais/Handy, `@handy-computer/models` for transcribe.cpp 0.6.0), at its default quant (Q8_0).
+struct Model {
+    id: &'static str,
+    repo: &'static str,
+    rev: &'static str,
+    file: &'static str,
+    sha256: &'static str,
+    bytes: u64,
+    langs: &'static [&'static str],
+    auto: bool,
+}
 const EU: &[&str] = &["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"];
+const COHERE: &[&str] = &["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"];
+const QWEN: &[&str] = &["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"];
 // Whisper knows ~99; these are the ones the language picker can name
 const WHISPER: &[&str] = &["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk", "zh", "ja", "ko", "vi", "ar"];
 const MODELS: &[Model] = &[
-    #[cfg(onnx)]
-    Model { id: "parakeet-v3", file: "parakeet-v3-int8.tar.gz", sha256: "43d37191602727524a7d8c6da0eef11c4ba24320f5b4730f1a2497befc2efa77", mb: 456, langs: EU, auto: true },
-    #[cfg(onnx)]
-    Model { id: "parakeet-v2", file: "parakeet-v2-int8.tar.gz", sha256: "ac9b9429984dd565b25097337a887bb7f0f8ac393573661c651f0e7d31563991", mb: 451, langs: &["en"], auto: true },
-    #[cfg(onnx)]
-    Model { id: "canary-1b-v2", file: "canary-1b-v2.tar.gz", sha256: "02305b2a25f9cf3e7deaffa7f94df00efa44f442cd55c101c2cb9c000f904666", mb: 691, langs: EU, auto: false },
-    #[cfg(onnx)]
-    Model { id: "cohere", file: "cohere-int8.tar.gz", sha256: "ea2257d52434f3644574f187dcdcf666e302cd11b92866116ab8e14cd9c887f0", mb: 1708, langs: &["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"], auto: true },
-    Model { id: "whisper-turbo", file: "ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", mb: 574, langs: WHISPER, auto: true },
-    #[cfg(onnx)]
-    Model { id: "moonshine-base", file: "moonshine-base.tar.gz", sha256: "04bf6ab012cfceebd4ac7cf88c1b31d027bbdd3cd704649b692e2e935236b7e8", mb: 55, langs: &["en"], auto: true },
+    Model { id: "parakeet-v3", repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf", rev: "85ac09ea12fc4b1112fa76810059364bc6adc9de", file: "parakeet-tdt-0.6b-v3-Q8_0.gguf", sha256: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7", bytes: 739_508_576, langs: EU, auto: true },
+    Model { id: "parakeet-v2", repo: "handy-computer/parakeet-tdt-0.6b-v2-gguf", rev: "07cee0616125a08ef619729bb47f40ef747e4bc4", file: "parakeet-tdt-0.6b-v2-Q8_0.gguf", sha256: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa", bytes: 729_574_912, langs: &["en"], auto: true },
+    Model { id: "canary-1b-v2", repo: "handy-computer/canary-1b-v2-gguf", rev: "58d13c2c0102229aad45f7e19a77ddc42b41dd9a", file: "canary-1b-v2-Q8_0.gguf", sha256: "224f83d1bc487b3303b495a7d6874912fdece93de19d1a04b550829c30a5d289", bytes: 1_144_290_016, langs: EU, auto: false },
+    Model { id: "cohere-2", repo: "handy-computer/cohere-transcribe-2.0-gguf", rev: "c5ee570b152bafdede71a08da15a10526d889209", file: "cohere-transcribe-2.0-Q8_0.gguf", sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca", bytes: 2_352_361_856, langs: COHERE, auto: true },
+    // the first Cohere Transcribe cannot hear the language on transcribe.cpp, it is told one
+    Model { id: "cohere", repo: "handy-computer/cohere-transcribe-03-2026-gguf", rev: "dfa4adebb64f3076b7b6b90b721275cc069cb421", file: "cohere-transcribe-03-2026-Q8_0.gguf", sha256: "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e", bytes: 2_410_655_232, langs: COHERE, auto: false },
+    Model { id: "qwen3-asr-0.6b", repo: "handy-computer/Qwen3-ASR-0.6B-gguf", rev: "e4e16599b900eb0cb36e524514756bb92eb092b7", file: "Qwen3-ASR-0.6B-Q8_0.gguf", sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8", bytes: 850_423_456, langs: QWEN, auto: true },
+    Model { id: "qwen3-asr-1.7b", repo: "handy-computer/Qwen3-ASR-1.7B-gguf", rev: "92282af1610a2db19d66f2bef1e260f5deca782d", file: "Qwen3-ASR-1.7B-Q8_0.gguf", sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7", bytes: 2_185_030_624, langs: QWEN, auto: true },
+    Model { id: "whisper-turbo", repo: "handy-computer/whisper-large-v3-turbo-gguf", rev: "18ada752005f5fddef499256f9a458d0b37a203a", file: "whisper-large-v3-turbo-Q8_0.gguf", sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220", bytes: 886_381_728, langs: WHISPER, auto: true },
+    Model { id: "granite-speech-5", repo: "handy-computer/granite-speech-5.0-470m-turboctc-gguf", rev: "2b0b44d0d6c8b94a2e4f04a2cf3ec6a5c054463b", file: "granite-speech-5.0-470m-turboctc-Q8_0.gguf", sha256: "0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738", bytes: 505_606_496, langs: &["en"], auto: true },
+    Model { id: "moonshine-base", repo: "handy-computer/moonshine-base-gguf", rev: "3ef112378a8cf46ac8b278d9bfa2d15c846704b8", file: "moonshine-base-Q8_0.gguf", sha256: "7f0027dfd857d310b63a85ef57cadf183da712cc374f85a648f8bc18aaa2efc8", bytes: 77_476_480, langs: &["en"], auto: true },
 ];
 // first in MODELS: Settings › Voice falls back to the first model listed, as picked() does to this one
-#[cfg(onnx)]
 const DEFAULT: &str = "parakeet-v3";
-#[cfg(not(onnx))]
-const DEFAULT: &str = "whisper-turbo"; // an Intel Mac, see Cargo.toml
 
 fn model(id: &str) -> Result<&'static Model, String> { MODELS.iter().find(|m| m.id == id).ok_or_else(|| format!("unknown model {id}")) }
 
-fn load(m: &Model, dir: &Path) -> Result<Box<dyn SpeechModel>, String> {
-    #[cfg(onnx)]
-    let int8 = &Quantization::Int8;
-    let e = |e: transcribe_rs::TranscribeError| e.to_string();
-    Ok(match m.id {
-        #[cfg(onnx)]
-        "parakeet-v3" | "parakeet-v2" => Box::new(ParakeetModel::load(dir, int8).map_err(e)?),
-        #[cfg(onnx)]
-        "canary-1b-v2" => Box::new(CanaryModel::load(dir, int8).map_err(e)?),
-        #[cfg(onnx)]
-        "cohere" => Box::new(CohereModel::load(dir, int8).map_err(e)?),
-        #[cfg(onnx)]
-        "moonshine-base" => Box::new(MoonshineModel::load(dir, MoonshineVariant::Base, &Quantization::default()).map_err(e)?),
-        #[cfg(feature = "whisper")]
-        "whisper-turbo" => Box::new(WhisperEngine::load(&dir.join(m.file)).map_err(e)?), // whisper.cpp, Metal on a Mac, the CPU on Windows
-        #[cfg(not(feature = "whisper"))]
-        "whisper-turbo" => return Err("this build has no Whisper".into()),
-        id => return Err(format!("unknown model {id}")),
-    })
+/// Where a model's file comes from, tried in order: Hugging Face at the pinned commit, then Handy's mirror of the same
+/// files (`{mirror}/{repo}/{rev}/{file}`, as Handy's catalog/mod.rs builds it).
+fn urls(m: &Model) -> [String; 2] {
+    [
+        format!("https://huggingface.co/{}/resolve/{}/{}", m.repo, m.rev, m.file),
+        format!("https://blob.handy.computer/{}/{}/{}", m.repo, m.rev, m.file),
+    ]
 }
 
-struct Recording { stop: mpsc::Sender<()>, done: std::thread::JoinHandle<Result<Vec<f32>, String>> }
+/// What a model heard: the text, and its segments as (start, end, text) in seconds from the start of the audio, empty
+/// when the model gives no times.
+pub(crate) struct Heard { pub text: String, pub segments: Vec<(f32, f32, String)> }
 
-type Loaded = Arc<Mutex<Option<(&'static str, Box<dyn SpeechModel>)>>>;
+/// A model loaded, with a session to run it. `max`: the most samples it takes in one run, 0 for no limit.
+#[cfg(feature = "speech")]
+pub(crate) struct Engine { session: transcribe_cpp::Session, langs: Vec<String>, auto: bool, max: usize }
+/// The Windows cross-check from a Mac builds without transcribe.cpp (Cargo.toml, `speech`).
+#[cfg(not(feature = "speech"))]
+pub(crate) struct Engine;
+
+#[cfg(feature = "speech")]
+impl Engine {
+    fn load(m: &Model, dir: &Path) -> Result<Engine, String> {
+        // ggml's diagnostics (a line per Metal kernel) go to the `log` crate, which has no logger here, instead of
+        // stderr; a failure still comes back as the error
+        static QUIET: std::sync::Once = std::sync::Once::new();
+        QUIET.call_once(transcribe_cpp::init_logging);
+        let e = |e: transcribe_cpp::Error| e.to_string();
+        let model = transcribe_cpp::Model::load(dir.join(m.file)).map_err(e)?;
+        let caps = model.capabilities().map_err(e)?;
+        let max = usize::try_from(caps.max_audio_ms).unwrap_or(0) * RATE as usize / 1000;
+        Ok(Engine { session: model.session().map_err(e)?, langs: caps.languages, auto: m.auto, max })
+    }
+
+    /// `samples` at 16 kHz mono, `language` "" to let the model hear it. A language the model does not list is left out
+    /// (transcribe.cpp refuses it), and a model that must be told one then gets English. Audio longer than the model takes
+    /// in one run (Canary and the first Cohere stop at 400 s) is cut at its quietest moments and run piece by piece.
+    pub(crate) fn transcribe(&mut self, samples: &[f32], language: &str) -> Result<Heard, String> {
+        let known = |l: &str| self.langs.iter().any(|k| k == l);
+        let language = Some(language).filter(|l| !l.is_empty() && known(l)).or_else(|| (!self.auto && known("en")).then_some("en"));
+        let options = transcribe_cpp::RunOptions { language: language.map(str::to_string), ..Default::default() };
+        let mut heard = Heard { text: String::new(), segments: Vec::new() };
+        for piece in pieces(samples, self.max) {
+            let at = piece.start as f32 / RATE as f32;
+            let r = self.session.run(&samples[piece], &options).map_err(|e| e.to_string())?;
+            let text = r.text.trim();
+            if !text.is_empty() {
+                if !heard.text.is_empty() { heard.text.push(' '); }
+                heard.text.push_str(text);
+            }
+            if r.timestamp_kind != transcribe_cpp::TimestampKind::None {
+                heard.segments.extend(r.segments.into_iter().map(|s| (at + s.t0_ms as f32 / 1000.0, at + s.t1_ms.max(s.t0_ms) as f32 / 1000.0, s.text)));
+            }
+        }
+        Ok(heard)
+    }
+}
+
+#[cfg(not(feature = "speech"))]
+impl Engine {
+    fn load(_: &Model, _: &Path) -> Result<Engine, String> { Err("this build has no speech models".into()) }
+    pub(crate) fn transcribe(&mut self, _: &[f32], _: &str) -> Result<Heard, String> { Err("this build has no speech models".into()) }
+}
+
+/// The audio cut into runs of at most `max` samples (0: one run), each cut at the quietest 50 ms in the last fifth
+/// before the limit, so a cut falls between words.
+#[cfg_attr(not(feature = "speech"), allow(dead_code))]
+fn pieces(samples: &[f32], max: usize) -> Vec<Range<usize>> {
+    const FRAME: usize = RATE as usize / 20;
+    if max < 5 * FRAME || samples.len() <= max { return vec![0..samples.len()]; }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while samples.len() - start > max {
+        let end = start + max;
+        let loudness = |at: usize| samples[at..at + FRAME].iter().map(|s| s * s).sum::<f32>();
+        let quietest = (end - max / 5..end - FRAME).step_by(FRAME / 2).min_by(|a, b| loudness(*a).total_cmp(&loudness(*b))).unwrap_or(end - FRAME);
+        let cut = quietest + FRAME / 2;
+        out.push(start..cut);
+        start = cut;
+    }
+    out.push(start..samples.len());
+    out
+}
+
+type Loaded = Arc<Mutex<Option<(&'static str, Engine)>>>;
 #[derive(Default)]
 pub struct Dictation {
-    // ponytail: the model in use stays loaded until quit or a switch (~700 MB for Parakeet); unload after some idle
-    // minutes if that shows in Activity Monitor
+    // ponytail: the model in use stays loaded until quit or a switch (its weights are mapped from the file, ~750 MB
+    // for Parakeet); unload after some idle minutes if that shows in Activity Monitor
     loaded: Loaded,
     rec: Mutex<Option<Recording>>,
     downloading: Mutex<HashSet<&'static str>>,
 }
+struct Recording { stop: mpsc::Sender<()>, done: std::thread::JoinHandle<Result<Vec<f32>, String>> }
 
 fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("models"))
 }
-// a model counts once its archive was checked and unpacked: the marker is written last
-fn installed(dir: &Path) -> bool { dir.join(".relay-ok").is_file() }
+/// A model counts once its file was checked and moved in place: the marker, written last, holds the file's SHA-256. A
+/// folder from before transcribe.cpp (ONNX, or Whisper's ggml .bin) has the hash of what was downloaded then, so it no
+/// longer counts and the GGUF is downloaded once.
+fn installed(m: &Model, dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(".relay-ok")).is_ok_and(|sum| sum.trim() == m.sha256) && dir.join(m.file).is_file()
+}
+
+/// Removes the models from before transcribe.cpp, which nothing loads anymore: a folder of a model in MODELS whose
+/// marker holds another hash. One being downloaded is left alone.
+fn clear_old_in(models: &Path, busy: &HashSet<&'static str>) {
+    for m in MODELS.iter().filter(|m| !busy.contains(m.id)) {
+        let dir = models.join(m.id);
+        if std::fs::read_to_string(dir.join(".relay-ok")).is_ok_and(|sum| sum.trim() != m.sha256) {
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+}
+/// At start: the old models out, on a thread of its own (an ONNX folder is up to 1.7 GB).
+pub(crate) fn clear_old(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Ok(models) = models_dir(&app) else { return };
+        let busy = app.state::<Dictation>().downloading.lock().unwrap().clone();
+        clear_old_in(&models, &busy);
+    });
+}
 
 /// The voice settings the backend uses: the model (for a meeting its own, when one is set), and the language to pass
 /// ("" to let the model hear it).
@@ -108,36 +199,35 @@ fn picked(app: &AppHandle, meeting: bool) -> Result<(&'static Model, String), St
 }
 
 /// The model, loaded on first use or after a switch. Whoever takes the lock first loads it, the other waits.
-fn with_model<T>(loaded: &Loaded, m: &'static Model, dir: &Path, f: impl FnOnce(&mut dyn SpeechModel) -> Result<T, String>) -> Result<T, String> {
+fn with_model<T>(loaded: &Loaded, m: &'static Model, dir: &Path, f: impl FnOnce(&mut Engine) -> Result<T, String>) -> Result<T, String> {
     let mut held = loaded.lock().unwrap();
     if held.as_ref().map(|(id, _)| *id) != Some(m.id) {
         *held = None; // the old one out before the new one comes in
-        *held = Some((m.id, load(m, dir)?));
+        *held = Some((m.id, Engine::load(m, dir)?));
     }
-    f(held.as_mut().unwrap().1.as_mut())
+    f(&mut held.as_mut().unwrap().1)
 }
 
-/// Runs `f` with the model a meeting uses, loaded, and the options to transcribe with (src/meeting.rs).
+/// Runs `f` with the model a meeting uses, loaded, and the language to transcribe in (src/meeting.rs).
 /// Err("model") when that model is not downloaded. The model is out of its slot while `f` runs, not behind the lock:
 /// a call that hangs (whisper on Metal after a sleep) then leaves the slot empty for the next one to load afresh,
 /// instead of holding the lock for good. Whatever dictation loaded meanwhile stays in the slot.
-/// `language` (the meeting's, see meeting.rs) wins over Settings; Parakeet ignores it and hears the language itself.
-pub(crate) fn with_meeting_model<T>(app: &AppHandle, language: Option<String>, f: impl FnOnce(&mut dyn SpeechModel, &TranscribeOptions) -> Result<T, String>) -> Result<T, String> {
+/// `language` (the meeting's, see meeting.rs) wins over Settings; a model that does not know it hears the language itself.
+pub(crate) fn with_meeting_model<T>(app: &AppHandle, language: Option<String>, f: impl FnOnce(&mut Engine, &str) -> Result<T, String>) -> Result<T, String> {
     let (m, set) = picked(app, true)?;
     let language = language.unwrap_or(set);
     let dir = models_dir(app)?.join(m.id);
-    if !installed(&dir) { return Err("model".into()); }
-    let options = TranscribeOptions { language: (!language.is_empty()).then_some(language), ..Default::default() };
+    if !installed(m, &dir) { return Err("model".into()); }
     let loaded = &app.state::<Dictation>().loaded;
     let mut taken = {
         let mut held = loaded.lock().unwrap();
         if held.as_ref().map(|(id, _)| *id) != Some(m.id) {
             *held = None;
-            *held = Some((m.id, load(m, &dir)?));
+            *held = Some((m.id, Engine::load(m, &dir)?));
         }
         held.take().unwrap()
     };
-    let result = f(taken.1.as_mut(), &options);
+    let result = f(&mut taken.1, &language);
     loaded.lock().unwrap().get_or_insert(taken);
     result
 }
@@ -145,76 +235,84 @@ pub(crate) fn with_meeting_model<T>(app: &AppHandle, language: Option<String>, f
 /// Err("model") when the model a meeting uses is not downloaded, so no recording starts that cannot be transcribed.
 pub(crate) fn meeting_model_ready(app: &AppHandle) -> Result<(), String> {
     let m = picked(app, true)?.0;
-    if installed(&models_dir(app)?.join(m.id)) { Ok(()) } else { Err("model".into()) }
+    if installed(m, &models_dir(app)?.join(m.id)) { Ok(()) } else { Err("model".into()) }
 }
 
 #[derive(Serialize)]
 pub struct ModelInfo { id: &'static str, mb: u32, langs: &'static [&'static str], auto: bool, installed: bool, downloading: bool }
 
-/// Every model Settings › Voice offers, with whether it is on this Mac.
+/// Every model Settings › Voice offers, with whether it is on this computer.
 #[tauri::command]
 pub fn dictation_models(app: AppHandle, state: State<Dictation>) -> Result<Vec<ModelInfo>, String> {
     let dir = models_dir(&app)?;
     let busy = state.downloading.lock().unwrap();
-    Ok(MODELS.iter().map(|m| ModelInfo { id: m.id, mb: m.mb, langs: m.langs, auto: m.auto, installed: installed(&dir.join(m.id)), downloading: busy.contains(m.id) }).collect())
+    Ok(MODELS.iter().map(|m| ModelInfo {
+        id: m.id,
+        mb: (m.bytes as f64 / 1_000_000.0).round() as u32,
+        langs: m.langs,
+        auto: m.auto,
+        installed: installed(m, &dir.join(m.id)),
+        downloading: busy.contains(m.id),
+    }).collect())
 }
 
-/// Whether the model picked in Settings › Voice is on this Mac.
+/// Whether the model picked in Settings › Voice is on this computer.
 #[tauri::command]
-pub fn dictation_model(app: AppHandle) -> Result<bool, String> { Ok(installed(&models_dir(&app)?.join(picked(&app, false)?.0.id))) }
+pub fn dictation_model(app: AppHandle) -> Result<bool, String> {
+    let m = picked(&app, false)?.0;
+    Ok(installed(m, &models_dir(&app)?.join(m.id)))
+}
 
-/// Downloads a model (`id`, or the picked one), checks and unpacks it, reporting 0..1 on `on_progress`. curl and tar
-/// are on every Mac and in Windows 10 and later.
+/// Downloads a model (`id`, or the picked one) and checks it, reporting 0..1 on `on_progress`. curl is on every Mac
+/// and in Windows 10 and later.
 #[tauri::command]
 pub async fn dictation_download(app: AppHandle, state: State<'_, Dictation>, id: Option<String>, on_progress: Channel<f64>) -> Result<(), String> {
     let m = match id { Some(id) => model(&id)?, None => picked(&app, false)?.0 };
     if !state.downloading.lock().unwrap().insert(m.id) { return Err("busy".into()); }
     let dir = models_dir(&app)?;
-    let done = tauri::async_runtime::spawn_blocking(move || download(m, &dir, &on_progress)).await.map_err(|e| e.to_string());
+    let done = tauri::async_runtime::spawn_blocking(move || download(m, &dir, &|p| { on_progress.send(p).ok(); })).await.map_err(|e| e.to_string());
     state.downloading.lock().unwrap().remove(m.id);
     done?
 }
 
-fn download(m: &Model, models: &Path, progress: &Channel<f64>) -> Result<(), String> {
-    let run = |cmd: &mut Command| cmd.output().map_err(|e| e.to_string());
+fn download(m: &Model, models: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
     std::fs::create_dir_all(models).map_err(|e| e.to_string())?;
-    let url = format!("{HOST}/{}", m.file);
     let part = models.join(format!("{}.part", m.file));
     let unpack = models.join(format!("{}.unpack", m.id));
-    let total = m.mb as f64 * 1_000_000.0;
-    let mut curl = Command::new("curl").args(["-fsSL", "-o"]).arg(&part).arg(&url).spawn().map_err(|e| e.to_string())?;
-    let ok = loop {
-        if let Some(status) = curl.try_wait().map_err(|e| e.to_string())? { break status.success(); }
-        let got = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-        progress.send((got as f64 / total).min(0.99)).ok();
-        std::thread::sleep(Duration::from_millis(250));
-    };
+    // the first address that answers wins; a failed one leaves at most a partial file, which the next overwrites
+    let fetched = urls(m).iter().any(|url| {
+        let Ok(mut curl) = Command::new("curl").args(["-fsSL", "-o"]).arg(&part).arg(url).spawn() else { return false };
+        loop {
+            match curl.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) => {}
+                Err(_) => break false,
+            }
+            let got = std::fs::metadata(&part).map(|f| f.len()).unwrap_or(0);
+            progress((got as f64 / m.bytes as f64).min(0.99));
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
     let result = (|| {
-        if !ok { return Err("download failed".to_string()); }
+        if !fetched { return Err("download failed".to_string()); }
         if sha256(&part)? != m.sha256 { return Err("the download is damaged (checksum differs)".into()); }
-        // the archive holds one folder, named as Handy names it: unpacked aside, then moved under the model's id
+        // the file goes into a folder aside, which then takes the model's place: a loaded model's mapped file is never
+        // written over
         std::fs::remove_dir_all(&unpack).ok();
         std::fs::create_dir_all(&unpack).map_err(|e| e.to_string())?;
-        let inner = if m.file.ends_with(".bin") {
-            // a whisper.cpp model is one file, not an archive: it gets a folder like the others
-            std::fs::rename(&part, unpack.join(m.file)).map_err(|e| e.to_string())?;
-            unpack.clone()
-        } else {
-            if !run(Command::new("tar").arg("xzf").arg(&part).arg("-C").arg(&unpack))?.status.success() { return Err("the model could not be unpacked".into()); }
-            std::fs::read_dir(&unpack).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).find(|p| p.is_dir()).ok_or("the archive holds no model")?
-        };
+        std::fs::rename(&part, unpack.join(m.file)).map_err(|e| e.to_string())?;
         let dir = models.join(m.id);
         std::fs::remove_dir_all(&dir).ok();
-        std::fs::rename(inner, &dir).map_err(|e| e.to_string())?;
+        std::fs::rename(&unpack, &dir).map_err(|e| e.to_string())?;
         std::fs::write(dir.join(".relay-ok"), m.sha256).map_err(|e| e.to_string())
     })();
     std::fs::remove_file(&part).ok();
     std::fs::remove_dir_all(&unpack).ok();
-    if result.is_ok() { progress.send(1.0).ok(); }
+    if result.is_ok() { progress(1.0); }
     result
 }
 
-/// The file's SHA-256 as lowercase hex, read in chunks (a model is up to 1.7 GB).
+/// The file's SHA-256 as lowercase hex, read in chunks (a model is up to 2.4 GB).
 fn sha256(path: &Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -222,9 +320,9 @@ fn sha256(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The app quits: the loaded model goes first. whisper.cpp's Metal device is a C++ static that asserts at exit() while
-/// a model still holds GPU buffers (ggml-metal-device.m `ggml_metal_rsets_free`): Relay aborted on every quit and
-/// update after a dictation. A model busy transcribing is left alone rather than waited for.
+/// The app quits: the loaded model goes first. ggml's Metal device is a C++ static that asserts at exit() while a
+/// model still holds GPU buffers (ggml-metal-device.m `ggml_metal_rsets_free`): Relay aborted on every quit and update
+/// after a dictation when whisper.cpp ran it. A model busy transcribing is left alone rather than waited for.
 pub(crate) fn unload(app: &AppHandle) {
     if let Some(d) = app.try_state::<Dictation>() { if let Ok(mut held) = d.loaded.try_lock() { *held = None; } }
 }
@@ -237,6 +335,7 @@ pub fn dictation_delete(app: AppHandle, state: State<Dictation>, id: String) -> 
     if held.as_ref().is_some_and(|(loaded, _)| *loaded == m.id) { *held = None; }
     std::fs::remove_dir_all(models_dir(&app)?.join(m.id)).map_err(|e| e.to_string())
 }
+
 
 /// Starts recording the default microphone; the input level (0..1) arrives on `on_level` about 15 times a second.
 /// Loads the model meanwhile, so it is ready when the recording stops. Err("model") when it is not downloaded yet.
@@ -251,7 +350,7 @@ pub(crate) fn start(app: &AppHandle, level: Box<dyn Fn(f32) + Send>) -> Result<(
     let state = app.state::<Dictation>();
     let (m, _) = picked(app, false)?;
     let dir = models_dir(app)?.join(m.id);
-    if !installed(&dir) { return Err("model".into()); }
+    if !installed(m, &dir) { return Err("model".into()); }
     // switched off in Windows' privacy settings: say so (meeting.rs, the same answer) instead of recording silence
     if super::permissions::microphone_off() { return Err("microphone".into()); }
     let mut rec = state.rec.lock().unwrap();
@@ -305,7 +404,7 @@ fn record(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<Result<(), String>>, 
     Ok(resample(&recorded, rate, RATE))
 }
 
-/// Linear interpolation between the microphone's rate and Parakeet's. Fine for speech that is downsampled; a
+/// Linear interpolation between the microphone's rate and the models'. Fine for speech that is downsampled; a
 /// windowed-sinc resampler would only matter for music.
 pub(crate) fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || input.is_empty() { return input.to_vec(); }
@@ -343,10 +442,7 @@ pub(crate) fn stop(app: &AppHandle) -> Result<String, String> {
         if samples.len() < RATE as usize / 3 { return Ok(String::new()); }
         // macOS hands over silence, not an error, when Relay may not use the microphone
         if samples.iter().all(|s| *s == 0.0) { return Err("silent".into()); }
-        let options = TranscribeOptions { language: (!language.is_empty()).then_some(language), ..Default::default() };
-        with_model(&loaded, m, &dir, |model| {
-            model.transcribe(&samples, &options).map(|r| r.text.trim().to_string()).map_err(|e| e.to_string())
-        })
+        with_model(&loaded, m, &dir, |engine| engine.transcribe(&samples, &language).map(|heard| heard.text))
     }
 }
 
@@ -356,9 +452,12 @@ pub fn dictation_cancel(state: State<Dictation>) {
     if let Some(rec) = state.rec.lock().unwrap().take() { rec.stop.send(()).ok(); }
 }
 
+
 #[cfg(test)]
 mod tests {
-    use super::{resample, sha256};
+    use super::{clear_old_in, installed, model, pieces, resample, sha256, MODELS, RATE};
+    use std::collections::HashSet;
+
     #[test]
     fn sha256_of_a_known_file() {
         let path = std::env::temp_dir().join(format!("relay-sha256-{}", std::process::id()));
@@ -376,5 +475,95 @@ mod tests {
         assert_eq!(out.len(), 16_000);
         assert!((out[3] - second[9]).abs() < 1e-6);
         assert_eq!(resample(&second[..10], 16_000, 16_000), second[..10].to_vec());
+    }
+    #[test]
+    fn every_model_is_one_pinned_gguf() {
+        let mut ids = HashSet::new();
+        for m in MODELS {
+            assert!(ids.insert(m.id), "{} twice", m.id);
+            assert!(m.file.ends_with(".gguf") && m.repo.starts_with("handy-computer/") && m.rev.len() == 40, "{}", m.id);
+            assert!(m.sha256.len() == 64 && m.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", m.id);
+            assert!(!m.langs.is_empty() && m.bytes > 0, "{}", m.id);
+        }
+        // the ids of before stay, so a saved setting keeps its model
+        for id in ["parakeet-v3", "parakeet-v2", "canary-1b-v2", "cohere", "whisper-turbo", "moonshine-base"] { model(id).unwrap(); }
+        assert_eq!(MODELS[0].id, super::DEFAULT);
+    }
+    #[test]
+    fn a_model_from_before_transcribe_cpp_is_not_installed_and_is_cleared() {
+        let models = std::env::temp_dir().join(format!("relay-models-{}", std::process::id()));
+        std::fs::remove_dir_all(&models).ok();
+        let (v3, turbo, cohere) = (model("parakeet-v3").unwrap(), model("whisper-turbo").unwrap(), model("cohere").unwrap());
+        // Parakeet as transcribe-rs unpacked it: ONNX files, the marker holding the archive's hash
+        let old = models.join(v3.id);
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("encoder-model.int8.onnx"), b"onnx").unwrap();
+        std::fs::write(old.join(".relay-ok"), "43d37191602727524a7d8c6da0eef11c4ba24320f5b4730f1a2497befc2efa77").unwrap();
+        // Whisper's GGUF, current
+        let new = models.join(turbo.id);
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join(turbo.file), b"gguf").unwrap();
+        std::fs::write(new.join(".relay-ok"), turbo.sha256).unwrap();
+        // the old Cohere, but downloading its GGUF right now
+        let busy = models.join(cohere.id);
+        std::fs::create_dir_all(&busy).unwrap();
+        std::fs::write(busy.join(".relay-ok"), "ea2257d52434f3644574f187dcdcf666e302cd11b92866116ab8e14cd9c887f0").unwrap();
+        assert!(!installed(v3, &old));
+        assert!(installed(turbo, &new));
+        assert!(!installed(cohere, &busy));
+        clear_old_in(&models, &HashSet::from(["cohere"]));
+        assert!(!old.exists(), "the ONNX folder is gone");
+        assert!(installed(turbo, &new), "the current model stays");
+        assert!(busy.exists(), "the model being downloaded is left alone");
+        std::fs::remove_dir_all(&models).ok();
+    }
+    #[test]
+    fn long_audio_is_cut_in_its_quietest_moments() {
+        let speech = |n: usize| (0..n).map(|i| (i as f32 * 0.3).sin() * 0.5).collect::<Vec<f32>>();
+        let r = RATE as usize;
+        // 25 s of speech, 1 s of silence, 25 s of speech: a limit of 30 s cuts in the silence
+        let mut audio = speech(25 * r);
+        audio.extend(vec![0.0; r]);
+        audio.extend(speech(25 * r));
+        let cuts = pieces(&audio, 30 * r);
+        assert_eq!(cuts.len(), 2);
+        assert!((25 * r..26 * r).contains(&cuts[0].end), "cut at {}", cuts[0].end);
+        assert_eq!(cuts[1], cuts[0].end..audio.len());
+        // no limit, or audio within it: one run
+        assert_eq!(pieces(&audio, 0), vec![0..audio.len()]);
+        assert_eq!(pieces(&audio, 60 * r), vec![0..audio.len()]);
+        // no silence anywhere: every piece within the limit and nothing lost
+        let long = speech(100 * r);
+        let cuts = pieces(&long, 30 * r);
+        assert!(cuts.iter().all(|c| c.len() <= 30 * r));
+        assert_eq!(cuts.iter().map(|c| c.len()).sum::<usize>(), long.len());
+    }
+
+    /// Real models on a real recording, through the code dictation and meetings use (download, check, load, transcribe):
+    /// `RELAY_STT_MODELS=<folder> RELAY_STT_WAV=<16 kHz mono 16-bit wav> RELAY_STT_MODEL=parakeet-v3,granite-speech-5
+    /// cargo test -p relay --lib dictation::tests::real_models -- --ignored --nocapture`, `RELAY_STT_LANG` to pass one.
+    /// A model not in the folder yet is downloaded into it.
+    #[cfg(feature = "speech")]
+    #[test]
+    #[ignore]
+    fn real_models() {
+        let (Ok(models), Ok(wav), Ok(ids)) = (std::env::var("RELAY_STT_MODELS"), std::env::var("RELAY_STT_WAV"), std::env::var("RELAY_STT_MODEL")) else { return };
+        let models = std::path::PathBuf::from(models);
+        let mut reader = hound::WavReader::open(&wav).unwrap();
+        assert_eq!((reader.spec().sample_rate, reader.spec().channels), (RATE, 1));
+        let samples: Vec<f32> = reader.samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
+        let lang = std::env::var("RELAY_STT_LANG").unwrap_or_default();
+        for id in ids.split(',') {
+            let m = model(id).unwrap();
+            let dir = models.join(m.id);
+            if !installed(m, &dir) { super::download(m, &models, &|_| {}).unwrap(); }
+            assert!(installed(m, &dir));
+            let started = std::time::Instant::now();
+            let mut engine = super::Engine::load(m, &dir).unwrap();
+            let loaded = started.elapsed();
+            let heard = engine.transcribe(&samples, &lang).unwrap();
+            println!("{id}: load {loaded:.1?}, transcribe {:.1?}, {} segments\n  {}", started.elapsed() - loaded, heard.segments.len(), heard.text);
+            assert!(!heard.text.is_empty());
+        }
     }
 }

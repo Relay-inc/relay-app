@@ -412,9 +412,9 @@ const SKIPPED: &str = "[this stretch could not be transcribed]";
 const STALL: Duration = Duration::from_secs(120);
 
 /// `f` on a thread of its own; None when it did not answer within `limit`. The thread is left behind: whisper.cpp
-/// waits on a Metal command buffer that never completes after a sleep, and nothing aborts that (transcribe-rs does
-/// not expose whisper's abort callback, which only the CPU backend polls anyway). It keeps the model it holds, a few
-/// hundred MB, until Relay quits; a wake does not free it.
+/// waited on a Metal command buffer that never completed after a sleep, and nothing aborted that; ggml under
+/// transcribe.cpp has the same Metal backend, so the guard stays. It keeps the model it holds, a few hundred MB, until
+/// Relay quits; a wake does not free it.
 fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || { tx.send(f()).ok(); });
@@ -428,11 +428,11 @@ fn region_text(app: &AppHandle, samples: &[f32], language: Option<String>) -> Re
     let len = samples.len() as f32 / RATE as f32;
     for _ in 0..2 {
         let (app, samples, language) = (app.clone(), samples.to_vec(), language.clone());
-        let done = within(STALL, move || super::dictation::with_meeting_model(&app, language, |model, options|
-            model.transcribe(&samples, options).map(|r| match r.segments {
-                Some(segs) if !segs.is_empty() => segs.into_iter().map(|g| (g.start, g.end.max(g.start), g.text)).collect(),
-                _ => vec![(0.0, len, r.text)],
-            }).map_err(|e| e.to_string())));
+        let done = within(STALL, move || super::dictation::with_meeting_model(&app, language, |model, language|
+            model.transcribe(&samples, language).map(|heard| match heard.segments {
+                segs if !segs.is_empty() => segs,
+                _ => vec![(0.0, len, heard.text)],
+            })));
         if let Some(done) = done { return done.map(Some); }
         eprintln!("meeting: a stretch did not transcribe within {STALL:?}");
     }
@@ -530,14 +530,14 @@ const AUDIO: &str = if cfg!(target_os = "macos") { "m4a" } else { "wav" };
 fn at_16k(dir: &Path, name: &str, raw: &Path) -> Result<Vec<f32>, String> {
     let wav = dir.join(format!("{name}-16k.wav"));
     afconvert(&["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"], raw, &wav)?;
-    transcribe_rs::audio::read_wav_samples(&wav).map_err(|e| e.to_string())
+    read_16k(&wav)
 }
 /// A track as the models take it, 16 kHz mono: read and resampled here, Windows has no afconvert.
 #[cfg(not(target_os = "macos"))]
 fn at_16k(_: &Path, _: &str, raw: &Path) -> Result<Vec<f32>, String> { read_16k(raw) }
 
-/// A WAV that `track` wrote (mono float at the device's rate, any channels taken as their average) at 16 kHz.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+/// A WAV that `track` wrote (mono float at the device's rate, any channels taken as their average) or afconvert made
+/// (16-bit), at 16 kHz.
 fn read_16k(path: &Path) -> Result<Vec<f32>, String> {
     let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = r.spec();

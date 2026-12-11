@@ -2511,11 +2511,13 @@ export default {
   "voice.desc.parakeet-v2": "Anglais seulement, et le meilleur en anglais.",
   "voice.desc.canary-1b-v2":
     "Plus précis et plus lent, 25 langues européennes. On lui donne la langue au lieu qu'il l'entende.",
-  "voice.desc.cohere": "Le plus précis et le plus lent, 14 langues dont le néerlandais.",
-  "voice.desc.whisper-turbo":
-    "Whisper d'OpenAI, une centaine de langues dont le néerlandais. Tourne sur le GPU du Mac.",
-  "voice.desc.whisper-turboWin":
-    "Whisper d'OpenAI, une centaine de langues dont le néerlandais. Tourne sur le processeur.",
+  "voice.desc.cohere-2": "Le plus précis, 14 langues dont le néerlandais. Volumineux : idéal sur un Mac à puce Apple.",
+  "voice.desc.cohere":
+    "Précis et lent, 14 langues dont le néerlandais. On lui donne la langue au lieu qu'il l'entende.",
+  "voice.desc.qwen3-asr-0.6b": "Le modèle de Qwen, 30 langues dont le néerlandais, et il entend laquelle.",
+  "voice.desc.qwen3-asr-1.7b": "Le grand modèle de Qwen : plus précis et plus lent, 30 langues dont le néerlandais.",
+  "voice.desc.whisper-turbo": "Whisper d'OpenAI, une centaine de langues dont le néerlandais.",
+  "voice.desc.granite-speech-5": "Granite d'IBM, anglais seulement. Petit et très rapide.",
   "voice.desc.moonshine-base": "Petit et très rapide, anglais seulement.",
   "voice.size": "{mb} Mo",
   "voice.langs_one": "{n} langue",
@@ -2527,7 +2529,7 @@ export default {
   "voice.sec.language": "Langue",
   "voice.language": "Langue parlée",
   "voice.languageHelp":
-    "Une langue fixe aide si vous n'en parlez qu'une. Canary ne l'entend pas : sans choix, il prend celle du Mac.",
+    "Une langue fixe aide si vous n'en parlez qu'une. Canary et Cohere Transcribe ne l'entendent pas : sans choix, ils prennent celle du Mac.",
   "voice.langAuto": "Détecter automatiquement",
   "voice.langMac": "La langue du Mac",
   "voice.sec.meetings": "Réunions",
