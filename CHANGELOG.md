@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.90] - 2026-12-11
+
 ### Added
 
 - **Connect Slack (Settings › Mentions)**: Relay writes the manifest for your own Slack app, you create it in Slack and
