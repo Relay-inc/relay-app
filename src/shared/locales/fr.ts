@@ -1608,6 +1608,7 @@ export default {
     "Demander : une carte d’autorisation attend dans En attente de vous, et l’exécution attend avec elle.",
   "auto.permHint.edits": "Les modifications passent seules ; les commandes demandent encore.",
   "auto.permHint.full": "Rien ne demande : l’exécution fait ce que dit le prompt, sans surveillance.",
+  "auto.fullConfirm": "Tapez FULL pour autoriser l’accès complet.",
   "auto.missed": "Exécution manquée",
   "auto.graceBefore": "Exécuter une fois au réveil si dans les",
   "auto.graceAfter": "min",

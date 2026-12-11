@@ -1604,6 +1604,7 @@ export default {
   "auto.permHint.ask": "Fragen: eine Berechtigungskarte wartet in Wartet auf dich, und der Lauf wartet mit.",
   "auto.permHint.edits": "Änderungen laufen von selbst; Befehle fragen weiter.",
   "auto.permHint.full": "Nichts fragt: der Lauf tut, was der Prompt sagt, unbeaufsichtigt.",
+  "auto.fullConfirm": "Tippe FULL, um Vollen Zugriff zu erlauben.",
   "auto.missed": "Verpasster Lauf",
   "auto.graceBefore": "Beim Aufwachen einmal ausführen, wenn innerhalb",
   "auto.graceAfter": "Min.",

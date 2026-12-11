@@ -1595,6 +1595,7 @@ export default {
   "auto.permHint.ask": "Vragen: een toestemmingskaart wacht in Wacht op jou, en de run wacht mee.",
   "auto.permHint.edits": "Wijzigingen gaan vanzelf door; commando's vragen nog.",
   "auto.permHint.full": "Niets vraagt: de run doet wat de prompt zegt, zonder toezicht.",
+  "auto.fullConfirm": "Typ FULL om Volledige toegang toe te staan.",
   "auto.missed": "Gemiste run",
   "auto.graceBefore": "Eén keer uitvoeren bij ontwaken als binnen",
   "auto.graceAfter": "min",

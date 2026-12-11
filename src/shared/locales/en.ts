@@ -1584,6 +1584,7 @@ const en = {
   "auto.permHint.ask": "Ask: a permission card waits in Waiting for you, and the run waits with it.",
   "auto.permHint.edits": "Edits go through on their own; commands still ask.",
   "auto.permHint.full": "Nothing asks: the run does what the prompt says, unwatched.",
+  "auto.fullConfirm": "Type FULL to allow Full access.",
   "auto.missed": "Missed run",
   "auto.graceBefore": "Run once on wake if within",
   "auto.graceAfter": "min",

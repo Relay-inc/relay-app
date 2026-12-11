@@ -64,6 +64,8 @@ export function AutomationSheet({
   const [repos, setRepos] = useState<{ slug: string; path: string }[]>([]);
   const [next, setNext] = useState<number[] | string>([]);
   const [busy, setBusy] = useState(false);
+  // Full access runs unwatched on a schedule: switching to it takes the word FULL typed, not a click
+  const [typed, setTyped] = useState("");
   const projects = useDerived(() => projectsByLabel(locale));
   const models = useDerived(() => agentOf("claude")?.models ?? []);
   const set = (patch: Partial<Automation>) => setA(x => ({ ...x, ...patch }));
@@ -89,7 +91,9 @@ export function AutomationSheet({
       minute: "2-digit",
     });
 
-  const why = problem(a, project);
+  const why =
+    problem(a, project) ??
+    (a.permissions === "full" && start.permissions !== "full" && typed.trim() !== "FULL" ? "auto.fullConfirm" : null);
   const save = async () => {
     if (why || busy) return;
     setBusy(true);
@@ -262,6 +266,15 @@ export function AutomationSheet({
             ))}
           </div>
           <Hint>{t(`auto.permHint.${a.permissions}`)}</Hint>
+          {a.permissions === "full" && start.permissions !== "full" ? (
+            <input
+              aria-label={t("auto.fullConfirm")}
+              className={`field w-40 mt-2 ${MONO}`}
+              placeholder="FULL"
+              value={typed}
+              onChange={e => setTyped(e.target.value)}
+            />
+          ) : null}
         </Row>
         <Row label={t("auto.missed")} last>
           <div className="flex items-center gap-2 text-[13px]">
