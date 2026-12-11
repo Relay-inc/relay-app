@@ -303,6 +303,20 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("slack.ownThread", ["This conversation runs with the owner's permissions. Ask in a new thread.", "Dit gesprek loopt met de rechten van de eigenaar. Vraag het in een nieuwe thread.", "Cette conversation tourne avec les droits du propriétaire. Pose ta question dans un nouveau fil.", "Dieses Gespräch läuft mit den Rechten des Besitzers. Frag in einem neuen Thread."]),
     ("slack.failed", ["Relay could not take this on: {v}", "Relay kon dit niet oppakken: {v}", "Relay n'a pas pu s'en charger : {v}", "Relay konnte das nicht übernehmen: {v}"]),
     ("slack.cut", ["Cut short: the full answer is in Relay.", "Ingekort: het volledige antwoord staat in Relay.", "Abrégé : la réponse complète est dans Relay.", "Gekürzt: die ganze Antwort ist in Relay."]),
+    ("slack.waiting", ["Waiting for {v} to approve.", "Wacht op goedkeuring van {v}.", "En attente de l'accord de {v}.", "Wartet auf die Freigabe von {v}."]),
+    ("slack.dm.asked", ["{name} asked in {where}:", "{name} vroeg in {where}:", "{name} a demandé dans {where} :", "{name} hat in {where} gefragt:"]),
+    ("slack.dm.in_dm", ["a direct message", "een privébericht", "un message direct", "einer Direktnachricht"]),
+    ("slack.dm.fallback", ["{name} asks for your approval in Relay.", "{name} vraagt je goedkeuring in Relay.", "{name} demande votre accord dans Relay.", "{name} bittet in Relay um deine Freigabe."]),
+    ("slack.dm.dispatch", ["Start a worker in {v}, in its own worktree:", "Een worker starten in {v}, in een eigen worktree:", "Lancer un worker dans {v}, dans son propre worktree :", "Einen Worker in {v} starten, in einem eigenen Worktree:"]),
+    ("slack.dm.only_relay", ["Approve this in Relay: Slack may only allow work inside the worker's worktree.", "Keur dit goed in Relay: vanuit Slack kan alleen werk binnen de worktree van de worker.", "À approuver dans Relay : Slack n'autorise que le travail dans le worktree du worker.", "Bitte in Relay freigeben: Slack erlaubt nur Arbeit im Worktree des Workers."]),
+    ("slack.dm.allow", ["Allow", "Toestaan", "Autoriser", "Erlauben"]),
+    ("slack.dm.deny", ["Deny", "Weigeren", "Refuser", "Ablehnen"]),
+    ("slack.dm.open", ["Open in Relay", "Openen in Relay", "Ouvrir dans Relay", "In Relay öffnen"]),
+    ("slack.dm.allowed", ["Allowed in {v}", "Toegestaan in {v}", "Autorisé dans {v}", "Erlaubt in {v}"]),
+    ("slack.dm.denied", ["Denied in {v}", "Geweigerd in {v}", "Refusé dans {v}", "Abgelehnt in {v}"]),
+    ("slack.dm.answered", ["Answered in {v}", "Beantwoord in {v}", "Répondu dans {v}", "Beantwortet in {v}"]),
+    ("slack.dm.gone", ["No longer waiting for an answer.", "Wacht niet meer op een antwoord.", "N'attend plus de réponse.", "Wartet nicht mehr auf eine Antwort."]),
+    ("slack.dm.phone", ["Relay on your phone", "Relay op je telefoon", "Relay sur votre téléphone", "Relay auf deinem Handy"]),
     ("err.slack_tokens", ["Paste the app-level token (xapp-…) and the bot token (xoxb-…)", "Plak het app-level token (xapp-…) en het bot token (xoxb-…)", "Collez le jeton au niveau de l'app (xapp-…) et le jeton du bot (xoxb-…)", "Füge das App-Level-Token (xapp-…) und das Bot-Token (xoxb-…) ein"]),
     ("err.slack_me", ["A Slack member ID starts with U or W, letters and digits only", "Een Slack-lid-ID begint met U of W, enkel letters en cijfers", "Un ID de membre Slack commence par U ou W, lettres et chiffres uniquement", "Eine Slack-Mitglieds-ID beginnt mit U oder W, nur Buchstaben und Ziffern"]),
     ("err.slack", ["Slack: {v}", "Slack: {v}", "Slack : {v}", "Slack: {v}"]),
@@ -2425,26 +2439,35 @@ fn merge_cards(mut list: Vec<Value>, machines: Vec<Value>) -> Vec<Value> {
 /// The user's decision. A provider that raised the request in its own protocol gets it over stdin.
 #[tauri::command]
 fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    if !pending::valid_id(&id) { return Err("bad id".into()); }
-    let dir = pending_dir(&app);
-    let req = pending::read(&dir, &id);
+    answer_from(&app, &state, &id, &decision, slack::approve::Place::Relay)
+}
+/// One answer at a time: the app and a Slack click on the same card, the first one wins (the second finds it taken).
+static ANSWERING: Mutex<()> = Mutex::new(());
+/// A decision from the app or from Slack (slack/approve.rs). Slack answers only a card still open on this Mac.
+fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: slack::approve::Place) -> Result<(), String> {
+    if !pending::valid_id(id) { return Err("bad id".into()); }
+    let _one = ANSWERING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = pending_dir(app);
+    let req = pending::read(&dir, id);
+    if req.is_none() && place == slack::approve::Place::Slack { return Err("answered already".into()); }
     // a card of a work machine: its permission tool waits for the answer file there
     if req.is_none() {
-        if let Some(m) = state.machines.pending_owner(&id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
-            state.machines.client(&m).answer(&id, &decision)?;
-            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id.as_str()));
+        if let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
+            state.machines.client(&m).answer(id, decision)?;
+            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
             return Ok(());
         }
     }
-    pending::answer(&dir, &id, &decision)?;
+    pending::answer(&dir, id, decision)?;
     if let Some(r) = req.filter(|r| r.relay) {
-        pending::take(&dir, &id);
-        if let Some(line) = agents::get(&r.provider)?.respond(&r, &decision) {
+        pending::take(&dir, id);
+        if let Some(line) = agents::get(&r.provider)?.respond(&r, decision) {
             if let Some(x) = state.procs.lock().unwrap().get_mut(&r.project) {
                 writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
             }
         }
     }
+    slack::approve::settled(app, id, Some(decision["behavior"] == "allow"), place);
     Ok(())
 }
 

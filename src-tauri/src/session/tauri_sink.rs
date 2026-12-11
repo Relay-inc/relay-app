@@ -43,12 +43,15 @@ impl Sink for TauriSink {
             self.with_proc(|x| { use std::io::Write; writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).ok() });
             return;
         }
-        pending::write(&self.pending, &r).ok();
+        if pending::write(&self.pending, &r).is_ok() { crate::slack::approve::raised(&self.app, &r); } // a guest's: to the user's Slack DM
     }
-    // the webview polls the pending folder: a card whose file is gone disappears there
-    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool) {
+    // the webview polls the pending folder: a card whose file is gone disappears there; its Slack DM says how it ended
+    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool, ev: &Value) {
         for r in pending::list(&self.pending).into_iter().filter_map(|v| serde_json::from_value::<pending::Request>(v).ok()) {
-            if r.project == self.key && closes(&r) { pending::discard(&self.pending, &r.id); }
+            if r.project == self.key && closes(&r) {
+                pending::discard(&self.pending, &r.id);
+                crate::slack::approve::settled(&self.app, &r.id, crate::slack::approve::verdict_elsewhere(&r, ev), crate::slack::approve::Place::Phone);
+            }
         }
     }
     fn committed(&self, repos: Vec<PathBuf>) {
