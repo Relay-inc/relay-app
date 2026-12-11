@@ -4179,6 +4179,7 @@ dependencies = [
  "regex",
  "relay-remote",
  "relay-server",
+ "relay-slack",
  "rrule",
  "rusqlite",
  "serde",
