@@ -1,9 +1,10 @@
 import type { Settings } from "../../domain/settings/types";
-import type { SpeechModelInfo, VoiceCfg } from "../../domain/settings/voice";
+import type { ModelFilter, SpeechModelInfo, VoiceCfg } from "../../domain/settings/voice";
 import {
   dictationAccess,
   dictationAskAccess,
   dictationDelete,
+  dictationDiarizer,
   dictationDownload,
   dictationModels,
   dictationPauseShortcuts,
@@ -22,11 +23,15 @@ type VoicePageState = {
   models: SpeechModelInfo[];
   progress: Record<string, number>;
   errors: Record<string, string>;
+  diarizer: SpeechModelInfo | null; // the speaker model (Meetings › Tell speakers apart), null until asked
+  filter: ModelFilter; // what the models table shows
   access: boolean | null; // Accessibility for pasting into other apps, null until asked
   shortcutError: Partial<Record<ShortcutKey, string>>; // why a shortcut was not taken
 };
 export const useVoicePageStore = makeStore<VoicePageState>(() => ({
   models: [],
+  diarizer: null,
+  filter: "speaks",
   progress: {},
   errors: {},
   access: null,
@@ -35,12 +40,18 @@ export const useVoicePageStore = makeStore<VoicePageState>(() => ({
 const set = useVoicePageStore.setState;
 const current = (): Settings => useSettingsStore.getState().settings;
 
+/** The models and the speaker model, asked for each time the page shows and while one downloads in the background. */
 export async function loadModels() {
-  const models = await dictationModels();
+  const [models, diarizer] = await Promise.all([dictationModels(), dictationDiarizer().catch(() => null)]);
   set(draft => {
     draft.models = models;
+    draft.diarizer = diarizer;
   });
 }
+export const setFilter = (filter: ModelFilter) =>
+  set(draft => {
+    draft.filter = filter;
+  });
 /** One voice setting changed, the others kept. */
 export const saveVoice = (patch: VoiceCfg) => save({ ...current(), voice: { ...current().voice, ...patch } });
 
@@ -65,9 +76,10 @@ export async function downloadModel(id: string) {
   });
   await loadModels();
 }
-/** Picking a model that is not on this Mac yet downloads it. */
-export async function pickModel(id: string) {
-  await saveVoice({ model: id });
+/** Picking a model, for dictation or (`meetingModel`) meetings, that is not on this Mac yet downloads it. "" for
+ *  meetings: the same as dictation. */
+export async function pickModel(id: string, use: "model" | "meetingModel" = "model") {
+  await saveVoice({ [use]: id });
   const model = useVoicePageStore.getState().models.find(m => m.id === id);
   if (model && !model.installed && !model.downloading) await downloadModel(id);
 }

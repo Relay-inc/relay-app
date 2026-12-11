@@ -18,7 +18,7 @@ import { prepRunFor } from "../../domain/calendar/briefing";
 import { digestOf, owedFrom } from "../../domain/today/day";
 import { useWorkspaceStore } from "../workspace/store";
 import { calendarOn as isCalendarOn } from "../../domain/settings/types";
-import { voiceOf } from "../../domain/settings/voice";
+import { meetingSpoken, voiceOf } from "../../domain/settings/voice";
 import { WAIT } from "../../domain/navigation/views";
 import * as backend from "../../infrastructure/backend";
 import { isPrimary } from "../../infrastructure/window";
@@ -141,7 +141,7 @@ export async function chatAbout(meeting: Meeting, how: MeetingChat) {
   const path = note?.path ?? (folder ? `${folder}/${meetingNoteName(meeting)}.md` : undefined);
   if (how === "prep") {
     const existing = note ? (briefingIn(note.text) ?? "") : "";
-    const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "nl";
+    const code = meetingLanguage(note?.text ?? null, meetingSpoken(voiceOf(settings().voice))) ?? "nl";
     // the project's Notion page, when Notion is on and the project is linked to a page (a database has nothing to read)
     const project = meetingProjectOf(meeting);
     const linked = project && settings().integrations.notion?.on === true ? settings().notion?.[project] : undefined;

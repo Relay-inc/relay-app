@@ -12,7 +12,7 @@ import {
   type Addr,
 } from "../../domain/calendar/followup";
 import { draftMessage } from "../../domain/mail/reply";
-import { voiceOf } from "../../domain/settings/voice";
+import { meetingSpoken, voiceOf } from "../../domain/settings/voice";
 import type { Meeting } from "../../domain/calendar/types";
 import * as backend from "../../infrastructure/backend";
 import { makeStore } from "../make-store";
@@ -63,7 +63,7 @@ export async function startFollowup(meeting: Meeting) {
     const note = await meetingNote(meeting);
     const summary = note ? summaryIn(note.text) : null;
     if (!summary) throw new Error(t("meet.mail.noSummary"));
-    const code = meetingLanguage(note?.text ?? null, voiceOf(settings().voice).language) ?? "";
+    const code = meetingLanguage(note?.text ?? null, meetingSpoken(voiceOf(settings().voice))) ?? "";
     const language = code ? (new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code) : "";
     const subject = defaultSubject(meeting, code);
     const { system, text } = followupAsk(

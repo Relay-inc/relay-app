@@ -278,7 +278,7 @@ fn picked(app: &AppHandle, meeting: bool) -> Result<(&'static Model, String), St
     let voice = app.state::<super::App>().settings.lock().unwrap().get("voice").cloned().unwrap_or(Value::Null);
     let own = voice["meetingModel"].as_str().filter(|id| meeting && !id.is_empty());
     let m = model(own.or(voice["model"].as_str()).unwrap_or(DEFAULT)).or_else(|_| model(DEFAULT))?;
-    let set = voice["language"].as_str().filter(|l| !l.is_empty() && *l != "auto").map(str::to_string);
+    let set = set_language(&voice, meeting);
     // a model that cannot hear the language gets the Mac's, else English
     let lang = match set {
         Some(l) => l,
@@ -287,6 +287,13 @@ fn picked(app: &AppHandle, meeting: bool) -> Result<(&'static Model, String), St
             .filter(|l| m.langs.contains(&l.as_str())).unwrap_or_else(|| "en".into()),
     };
     Ok((m, lang))
+}
+
+/// The language Settings › Voice sets, None to let the model hear it ("auto" or nothing). A meeting takes
+/// `voice.meetingLanguage` when it has one ("" or unset: the same as dictation's `voice.language`).
+fn set_language(voice: &Value, meeting: bool) -> Option<String> {
+    let own = voice["meetingLanguage"].as_str().filter(|l| meeting && !l.is_empty());
+    own.or(voice["language"].as_str()).filter(|l| !l.is_empty() && *l != "auto").map(str::to_string)
 }
 
 /// The model, loaded on first use or after a switch. Whoever takes the lock first loads it, the other waits.
@@ -330,22 +337,41 @@ pub(crate) fn meeting_model_ready(app: &AppHandle) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
-pub struct ModelInfo { id: &'static str, mb: u32, langs: &'static [&'static str], auto: bool, stream: bool, installed: bool, downloading: bool }
+pub struct ModelInfo { id: &'static str, mb: u32, langs: &'static [&'static str], auto: bool, stream: bool, installed: bool, downloading: bool, progress: Option<f64> }
+
+/// How far a download is, 0..1, by the size of its partial file; None when there is none (not downloading, or between
+/// the download and the check).
+fn progress_of(m: &Model, models: &Path) -> Option<f64> {
+    let got = std::fs::metadata(models.join(format!("{}.part", m.file))).ok()?.len();
+    Some((got as f64 / m.bytes as f64).min(0.99))
+}
+fn info(m: &'static Model, models: &Path, busy: &HashSet<&'static str>) -> ModelInfo {
+    let downloading = busy.contains(m.id);
+    ModelInfo {
+        id: m.id,
+        mb: (m.bytes as f64 / 1_000_000.0).round() as u32,
+        langs: m.langs,
+        auto: m.auto,
+        stream: m.stream,
+        installed: installed(m, &models.join(m.id)),
+        downloading,
+        progress: if downloading { progress_of(m, models) } else { None },
+    }
+}
 
 /// Every model Settings › Voice offers, with whether it is on this computer.
 #[tauri::command]
 pub fn dictation_models(app: AppHandle, state: State<Dictation>) -> Result<Vec<ModelInfo>, String> {
     let dir = models_dir(&app)?;
     let busy = state.downloading.lock().unwrap();
-    Ok(MODELS.iter().map(|m| ModelInfo {
-        id: m.id,
-        mb: (m.bytes as f64 / 1_000_000.0).round() as u32,
-        langs: m.langs,
-        auto: m.auto,
-        stream: m.stream,
-        installed: installed(m, &dir.join(m.id)),
-        downloading: busy.contains(m.id),
-    }).collect())
+    Ok(MODELS.iter().map(|m| info(m, &dir, &busy)).collect())
+}
+
+/// The speaker model (the diarizer) as Settings › Voice shows it under Meetings › Tell speakers apart: its size, whether
+/// it is here, and how far its background download is (see `fetch_diarizer`).
+#[tauri::command]
+pub fn dictation_diarizer(app: AppHandle, state: State<Dictation>) -> Result<ModelInfo, String> {
+    Ok(info(&DIARIZER, &models_dir(&app)?, &*state.downloading.lock().unwrap()))
 }
 
 /// Whether the model picked in Settings › Voice is on this computer.
@@ -641,6 +667,19 @@ mod tests {
         assert_eq!(sum.unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert!(sha256(std::path::Path::new("/no/such/file")).is_err());
     }
+    #[test]
+    fn a_meeting_takes_its_own_language_else_dictations() {
+        use serde_json::json;
+        let lang = |v: serde_json::Value, meeting: bool| super::set_language(&v, meeting);
+        assert_eq!(lang(json!({ "language": "nl" }), true).as_deref(), Some("nl"));
+        assert_eq!(lang(json!({ "language": "nl", "meetingLanguage": "" }), true).as_deref(), Some("nl"));
+        assert_eq!(lang(json!({ "language": "nl", "meetingLanguage": "fr" }), true).as_deref(), Some("fr"));
+        // its own "auto" lets the model hear it, whatever dictation's is; dictation never takes the meeting's
+        assert_eq!(lang(json!({ "language": "nl", "meetingLanguage": "auto" }), true), None);
+        assert_eq!(lang(json!({ "language": "auto", "meetingLanguage": "fr" }), false), None);
+        assert_eq!(lang(json!({}), true), None);
+    }
+
     #[test]
     fn resample_keeps_duration_and_shape() {
         let second: Vec<f32> = (0..48_000).map(|i| (i as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin()).collect();

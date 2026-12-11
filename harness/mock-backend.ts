@@ -109,6 +109,13 @@ if (fixture === "orch-plain") settings = { ...settings, workerCrabs: false };
 // live-text: dictation on Nemotron Unified ASR, which streams, with live text on (Settings › Voice)
 if (fixture === "live-text")
   settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "nemotron-unified", liveText: true } };
+// voice-models (-dark): Settings › Voice on a Mac in Dutch: Parakeet V3 for dictation, Cohere Transcribe 2 for meetings,
+// Whisper downloaded too, Qwen3-ASR 0.6B coming down, the speaker model here, pasting in any app on
+const voiceLib = fixture === "voice-models" || fixture === "voice-models-dark";
+if (voiceLib) {
+  settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "parakeet-v3", meetingModel: "cohere-2", pasteOn: true } };
+  Object.defineProperty(navigator, "language", { get: () => "nl-BE" });
+}
 // Files is experimental and off in the app until switched on; the harness shows it on, except for `files-off`
 settings = { ...settings, experimental: { files: fixture !== "files-off" } };
 // shared-invite: the same, opened by an invite link (shared_vault_pending_invite); shared-member: a Mac that joined
@@ -435,27 +442,40 @@ let meetingTicks: { channel: number; index: number } | null = null;
 let keptDiscarded = false; // the kept recording thrown away (meeting_kept_discard)
 let dictationLevels: { channel: number; index: number } | null = null;
 let dictationTexts: { channel: number; index: number } | null = null; // the composer's live text, when it asked
+const voiceModel = (id: string, mb: number, langs: string[], more: { auto?: boolean; stream?: boolean } = {}) => ({
+  id,
+  mb,
+  langs,
+  auto: more.auto ?? true,
+  stream: more.stream ?? false,
+  installed: id === "parakeet-v3" || (fixture === "live-text" && id === "nemotron-unified") ||
+    (voiceLib && ["cohere-2", "whisper-turbo"].includes(id)),
+  downloading: voiceLib && id === "qwen3-asr-0.6b",
+  progress: voiceLib && id === "qwen3-asr-0.6b" ? 0.42 : null,
+});
+// the languages as MODELS in src-tauri/src/dictation.rs has them
+const EU = ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"];
+const COHERE = ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"];
+const QWEN = ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"];
+const WHISPER = ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk", "zh", "ja", "ko", "vi", "ar"];
 const voiceModels = [
-  { id: "parakeet-v3", mb: 740, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: true, downloading: false },
-  {
-    id: "nemotron-unified",
-    mb: 740,
-    langs: ["nl", "en", "de", "fr"],
-    auto: true,
-    stream: true,
-    installed: fixture === "live-text",
-    downloading: false,
-  },
-  { id: "parakeet-v2", mb: 730, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "canary-1b-v2", mb: 1144, langs: ["nl", "en", "de", "fr"], auto: false, stream: false, installed: false, downloading: false },
-  { id: "cohere-2", mb: 2352, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "cohere", mb: 2411, langs: ["nl", "en", "de", "fr"], auto: false, stream: false, installed: false, downloading: false },
-  { id: "qwen3-asr-0.6b", mb: 850, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "qwen3-asr-1.7b", mb: 2185, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "whisper-turbo", mb: 886, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "granite-speech-5", mb: 506, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
-  { id: "moonshine-base", mb: 77, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
+  voiceModel("parakeet-v3", 740, EU),
+  voiceModel("nemotron-unified", 740, EU, { stream: true }),
+  voiceModel("parakeet-v2", 730, ["en"]),
+  voiceModel("canary-1b-v2", 1144, EU, { auto: false }),
+  voiceModel("cohere-2", 2352, COHERE),
+  voiceModel("cohere", 2411, COHERE, { auto: false }),
+  voiceModel("qwen3-asr-0.6b", 850, QWEN),
+  voiceModel("qwen3-asr-1.7b", 2185, QWEN),
+  voiceModel("whisper-turbo", 886, WHISPER),
+  voiceModel("granite-speech-5", 506, ["en"]),
+  voiceModel("moonshine-base", 77, ["en"]),
 ];
+// the speaker model (Meetings › Tell speakers apart): here with voice-models, else it comes with the meeting model
+const voiceDiarizer = {
+  ...voiceModel("nemotron-3-diar", 109, []),
+  installed: voiceLib || fixture === "live-text",
+};
 // fixture kb-changes-inbox: the Inbox's notes (fixtures/inbox.ts)
 const inboxOn = fixture.includes("inbox");
 const NOW_S = Math.floor(NOW / 1000);
@@ -1870,6 +1890,8 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     case "dictation_models":
       return structuredClone(voiceModels);
+    case "dictation_diarizer":
+      return structuredClone(voiceDiarizer);
     case "dictation_model":
     case "permissions":
       // mic-off: the microphone switched off in Windows' privacy settings (src-tauri/src/permissions.rs)

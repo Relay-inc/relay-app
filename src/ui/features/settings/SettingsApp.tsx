@@ -28,7 +28,7 @@ export function SettingsApp() {
   const tab = picked;
   const page = (id: typeof tab) => (tab === id ? "contents" : "hidden");
   // Projects, Agents and Integrations are a list and the picked item side by side, the full width; the other pages a
-  // centred column
+  // centred column, Voice's wider for its two cards side by side and its models table
   const wide = tab === "projects" || tab === "agents" || tab === "integrations";
   // the window's line height is 1.4 (the body's is 1.5), set as a plain property: a leading-* utility would also set
   // --tw-leading, which every text-* below would then inherit
@@ -75,7 +75,7 @@ export function SettingsApp() {
           className={
             wide
               ? "flex min-h-0 flex-1"
-              : "mx-auto grid max-w-150 grid-cols-1 content-start gap-7 px-8 pt-6 pb-10 [&>*]:min-w-0"
+              : `mx-auto grid ${tab === "voice" ? "max-w-225" : "max-w-150"} grid-cols-1 content-start gap-7 px-8 pt-6 pb-10 [&>*]:min-w-0`
           }
         >
           <div className={page("general")} data-search-page="general">
