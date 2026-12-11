@@ -12,6 +12,7 @@ import { USAGE } from "../../../domain/navigation/views";
 import { isTerminal } from "../../../domain/navigation/keys";
 import { isCoordKey } from "../../../domain/orchestrator/rules";
 import { projectName } from "../../../application/workspace/vault";
+import { agentOf, chatAgent } from "../../../application/agents/agents";
 import { useNavigationStore } from "../../../application/navigation/store";
 import {
   select,
@@ -49,6 +50,7 @@ import {
   canRemote,
   chatsOf,
   closedOf,
+  label,
   remoteOf,
   sessionIdOf,
   terminalSessions,
@@ -116,6 +118,7 @@ export function NavigationView({ className }: { className: string }) {
   const chatsN = useDerived(() => chatCount());
   const pagesN = useDerived(() => pagesView().total);
   const tabKey = useKeyLabel("app.sidebarTab");
+  const archiveKey = useKeyLabel("app.closeChat");
   const selected = useNavigationStore(s => s.selected);
   const update = useNavigationStore(s => s.update);
   const find = useNavigationStore(s => s.sidebar.find);
@@ -182,29 +185,53 @@ export function NavigationView({ className }: { className: string }) {
       // the other workspaces it can move to, with its transcript; none for a terminal session or the orchestrator's
       const here = workspaceOf(target.chatKey);
       const others = here ? workspaces().filter(w => w.folder !== here) : [];
+      const key = target.chatKey;
+      const terminal = isTerminal(key);
+      const conversation = useConversationsStore.getState().chats[key];
+      const project = terminal
+        ? terminalSessions().find(session => session.key === key)?.project
+        : conversation?.project;
+      const where = project ? projectName(project) : t("general");
+      const agent = terminal ? t("ctx.terminal") : (agentOf(chatAgent(key))?.name ?? "");
+      const phone: MenuItem[] = [
+        ...(canRemote(key) ? [{ id: "remote", label: t("ctx.remoteControl"), checked: !!remoteOf(key) }] : []),
+        ...(canPhoneShare(key) ? [{ id: "phone", label: t("ctx.phoneShare"), checked: isPhoneShared(key) }] : []),
+      ];
+      const sep: MenuItem = { id: "", label: "", sep: true };
       return [
-        { id: "pin", label: t(isPinned(target.chatKey) ? "nav.unpin" : "nav.pin") },
-        { id: "assign", label: t("ctx.assign") },
-        unseenNow(target.chatKey)
-          ? { id: "markread", label: t("mail.markRead") }
-          : { id: "markunread", label: t("mail.markUnread") },
-        ...(sessionIdOf(target.chatKey) ? [{ id: "copyid", label: t("ctx.copyId") }] : []),
-        ...(canRemote(target.chatKey)
-          ? [{ id: "remote", label: t(remoteOf(target.chatKey) ? "ctx.remoteOff" : "ctx.remoteOn") }]
-          : []),
-        ...(canPhoneShare(target.chatKey)
-          ? [{ id: "phone", label: t(isPhoneShared(target.chatKey) ? "ctx.phoneOff" : "ctx.phoneOn") }]
-          : []),
-        { id: "archivechat", label: t("ctx.archiveChat"), icon: "archive" },
-        ...(isTerminal(target.chatKey) || isCoordKey(target.chatKey)
-          ? []
-          : [{ id: "delete", label: t("ctx.delete"), icon: "trash", danger: true }]),
+        { id: "", label: label(key), title: true, detail: [where, agent].filter(Boolean).join(" · ") },
+        sep,
+        // pinned: a tick in place of the pin, the way a Mac menu shows an option that is on
+        { id: "pin", label: t("nav.pin"), icon: isPinned(key) ? "check" : "pin" },
+        unseenNow(key)
+          ? { id: "markread", label: t("mail.markRead"), icon: "read" }
+          : { id: "markunread", label: t("mail.markUnread"), icon: "unread" },
+        sep,
+        { id: "assign", label: t("ctx.assign"), icon: "folder" },
         ...(others.length
           ? [
-              { id: "", label: t("mig.moveTo"), head: true },
-              ...others.map(w => ({ id: `chatto:${w.folder}`, label: w.name })),
+              {
+                id: "",
+                label: t("mig.moveTo"),
+                icon: "folderMove",
+                sub: [
+                  {
+                    id: "",
+                    label: workspaces().find(w => w.folder === here)?.name ?? "",
+                    checked: true,
+                    disabled: true,
+                  },
+                  ...others.map(w => ({ id: `chatto:${w.folder}`, label: w.name, checked: false })),
+                ],
+              },
             ]
           : []),
+        ...(phone.length || sessionIdOf(key) ? [sep] : []),
+        ...(phone.length ? [{ id: "", label: t("ctx.phone"), icon: "phone", sub: phone }] : []),
+        ...(sessionIdOf(key) ? [{ id: "copyid", label: t("ctx.copyId"), icon: "copy" }] : []),
+        sep,
+        { id: "archivechat", label: t("ctx.archiveChat"), icon: "archive", hint: archiveKey },
+        ...(terminal || isCoordKey(key) ? [] : [{ id: "delete", label: t("ctx.delete"), icon: "trash", danger: true }]),
       ];
     }
     const closed = closedOf(target.project);
