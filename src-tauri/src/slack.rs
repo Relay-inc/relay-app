@@ -6,7 +6,10 @@
 // The client runs while the tokens are there: from the start, after Add workspace, until Disconnect or quit. What it
 // receives is logged (kind and channel id only, never text or tokens) to slack.log and kept as the status's `last`.
 // A mention or a DM from the user or a trusted person starts a conversation for its thread (orch.rs thread_conv) or
-// continues it; anyone else is told who can ask. #712 takes the button clicks from `on_event`.
+// continues it; anyone else is told who can ask. A guest's permission card goes to the user's DM (approve.rs), whose
+// buttons come back here.
+
+pub mod approve;
 
 use crate::{data_dir, save_settings, sys_name, trc, trc_v, App};
 use crate::orch::{self, Origin, OriginKind};
@@ -48,8 +51,9 @@ fn on_event(app: &AppHandle, e: Event) {
             s["last"] = json!({"kind": i.kind.as_str(), "channel": i.channel, "at": chrono::Utc::now().timestamp_millis()});
             set_status(app, s);
             // off the socket's thread: the Web API calls and the start take seconds, the socket must keep reading
-            // shortcut: clicks (interactive) are #712's
-            if i.kind != Kind::Interactive { let h = app.clone(); std::thread::spawn(move || asked(&h, i)); }
+            let h = app.clone();
+            if i.kind == Kind::Interactive { std::thread::spawn(move || approve::clicked(&h, &i.payload, &i.user)); }
+            else { std::thread::spawn(move || asked(&h, i)); }
         }
     }
 }
