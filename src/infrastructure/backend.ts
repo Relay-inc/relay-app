@@ -959,7 +959,10 @@ export const meetingRecordStart = (
     meeting,
   });
 };
-/** Stops, then writes the audio and transcript into the vault, `onProgress` 0..1 while it transcribes. `note`: the
+/** How far writing a recording out is (meeting.rs `write_out`): `share` 0..1, the model's windows `done` of `total`,
+ *  and `model` the final model's id while the final transcript is made with it after Stop (null: the live model). */
+export type SaveProgress = { share: number; done: number; total: number; model: string | null };
+/** Stops, then writes the audio and transcript into the vault, `onProgress` while it transcribes. `note`: the
  *  meeting note's name, which the transcript names as its meeting (null for none). */
 export const meetingRecordStop = (
   title: string,
@@ -967,9 +970,9 @@ export const meetingRecordStop = (
   me: string,
   others: string,
   speaker: string, // a voice the diarizer told apart: "Speaker" 1, 2…
-  onProgress: (done: number) => void,
+  onProgress: (progress: SaveProgress) => void,
 ) => {
-  const channel = new Channel<number>();
+  const channel = new Channel<SaveProgress>();
   channel.onmessage = onProgress;
   return invoke<Recording>("meeting_record_stop", { title, note, me, others, speaker, onProgress: channel });
 };
@@ -988,9 +991,9 @@ export const meetingRecordRetry = (
   me: string,
   others: string,
   speaker: string,
-  onProgress: (done: number) => void,
+  onProgress: (progress: SaveProgress) => void,
 ) => {
-  const channel = new Channel<number>();
+  const channel = new Channel<SaveProgress>();
   channel.onmessage = onProgress;
   return invoke<Recording>("meeting_record_retry", { folder, title, note, me, others, speaker, onProgress: channel });
 };
@@ -1003,9 +1006,9 @@ export const meetingImport = (
   title: string,
   note: string | null,
   speaker: string,
-  onProgress: (done: number) => void,
+  onProgress: (progress: SaveProgress) => void,
 ) => {
-  const channel = new Channel<number>();
+  const channel = new Channel<SaveProgress>();
   channel.onmessage = onProgress;
   return invoke<Recording>("meeting_import", { path, language, meeting, title, note, speaker, onProgress: channel });
 };

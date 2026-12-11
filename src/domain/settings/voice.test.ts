@@ -7,9 +7,11 @@ import {
   diskUsed,
   englishOnly,
   filterLanguage,
+  finalModelOf,
   isShortcut,
   languageCount,
   libraryRows,
+  liveModelOf,
   meetingSpoken,
   MODEL_MAKERS,
   MODEL_NAMES,
@@ -59,6 +61,7 @@ test("voice settings fall back to their defaults", () => {
     mode: "both",
     liveText: false,
     meetingModel: "",
+    finalModel: "",
     meetingLanguage: "",
     keepAudio: true,
     summarize: true,
@@ -69,6 +72,20 @@ test("voice settings fall back to their defaults", () => {
   assert.equal(voiceOf({ diarize: false }).diarize, false);
   assert.equal(voiceOf({ shortcut: "nonsense!" }).shortcut, "alt+Space");
   assert.equal(voiceOf({ on: false }).on, false);
+});
+
+test("a meeting's final model is one apart from its live model", () => {
+  // live: the meeting's own model, else dictation's
+  assert.equal(liveModelOf(voiceOf({ model: "parakeet-v3" })), "parakeet-v3");
+  assert.equal(liveModelOf(voiceOf({ model: "parakeet-v3", meetingModel: "nemotron-unified" })), "nemotron-unified");
+  // "Same as live" (unset or ""): the live lines are the transcript
+  assert.equal(finalModelOf(voiceOf({})), null);
+  assert.equal(finalModelOf(voiceOf({ finalModel: "" })), null);
+  assert.equal(finalModelOf(voiceOf({ finalModel: "cohere-2" })), "cohere-2");
+  // the live model picked again is no final pass, whichever way it is live
+  assert.equal(finalModelOf(voiceOf({ finalModel: "parakeet-v3" })), null);
+  assert.equal(finalModelOf(voiceOf({ meetingModel: "cohere-2", finalModel: "cohere-2" })), null);
+  assert.equal(finalModelOf(voiceOf({ meetingModel: "cohere-2", finalModel: "parakeet-v3" })), "parakeet-v3");
 });
 
 test("every speech model has a name and a description, the default first", () => {

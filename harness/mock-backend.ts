@@ -111,9 +111,12 @@ if (fixture === "live-text")
   settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "nemotron-unified", liveText: true } };
 // voice-models (-dark): Settings › Voice on a Mac in Dutch: Parakeet V3 for dictation, Cohere Transcribe 2 for meetings,
 // Whisper downloaded too, Qwen3-ASR 0.6B coming down, the speaker model here, pasting in any app on
-const voiceLib = fixture === "voice-models" || fixture === "voice-models-dark";
+// voice-final: the same Mac, meetings live on Parakeet V3 (the dictation model) and their final transcript on Cohere
+// Transcribe 2
+const voiceLib = fixture === "voice-models" || fixture === "voice-models-dark" || fixture === "voice-final";
 if (voiceLib) {
-  settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "parakeet-v3", meetingModel: "cohere-2", pasteOn: true } };
+  const meetings = fixture === "voice-final" ? { meetingModel: "", finalModel: "cohere-2" } : { meetingModel: "cohere-2" };
+  settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "parakeet-v3", ...meetings, pasteOn: true } };
   Object.defineProperty(navigator, "language", { get: () => "nl-BE" });
 }
 // Files is experimental and off in the app until switched on; the harness shows it on, except for `files-off`
@@ -439,6 +442,8 @@ const channelId = (c: unknown) =>
 const sendTo = (channel: number | null, index: number, message: unknown) =>
   channel !== null && internals().runCallback(channel, { index, message });
 let meetingTicks: { channel: number; index: number } | null = null;
+// the progress of the recording being written out (a retry of a kept one), for `saveProgress`
+let saveProgress: { channel: number; index: number } | null = null;
 let keptDiscarded = false; // the kept recording thrown away (meeting_kept_discard)
 let dictationLevels: { channel: number; index: number } | null = null;
 let dictationTexts: { channel: number; index: number } | null = null; // the composer's live text, when it asked
@@ -1938,6 +1943,7 @@ function handle(cmd: string, a: Args): unknown {
       keptDiscarded = true;
       return null;
     case "meeting_record_retry": // in the kept-recording fixture it never ends, to look at the saving state
+      saveProgress = { channel: channelId(a.onProgress), index: 0 };
       if (fixture === "kept-recording") return new Promise(() => {});
       return { audio: null, transcript: "Attachments/2026-09-30 1526 Meeting.md", seconds: 60 };
     case "meeting_import": // never ends, to look at the saving state
@@ -3042,6 +3048,9 @@ const harness = {
   /** a meeting recording's quarter-second tick: the time and both levels (0..1) */
   recordingTick: (secs: number, me = 0.3, others = 0.2, extra: Record<string, unknown> = {}) =>
     meetingTicks && sendTo(meetingTicks.channel, meetingTicks.index++, { secs, me, others, ...extra }),
+  /** how far the recording being written out is (a retried kept one): meeting.rs `write_out`'s progress */
+  saveProgress: (progress: { share: number; done: number; total: number; model: string | null }) =>
+    saveProgress && sendTo(saveProgress.channel, saveProgress.index++, progress),
   /** the composer's dictation hearing something */
   dictationLevel: (level: number) => dictationLevels && sendTo(dictationLevels.channel, dictationLevels.index++, level),
   /** the words so far of the composer's dictation, with live text on */
