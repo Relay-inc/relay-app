@@ -25,7 +25,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   channel's project (General asks which one first); a reply in the thread continues the same conversation. The
   conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides
   whether its answer goes to Slack. Code work runs in a worker whose report and PR link land in the thread. People
-  you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask.
+  you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask (#723).
 
 ### Changed
 
