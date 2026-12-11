@@ -14,6 +14,7 @@ import type { MeetingAct } from "../../domain/today/kinds/meeting";
 import type { PrAct } from "../../domain/today/kinds/pr";
 import type { ReminderAct } from "../../domain/today/kinds/reminder";
 import type { TimeAct } from "../../domain/today/kinds/time";
+import type { WorkerAct } from "../../domain/today/kinds/worker";
 import type { PR } from "../../domain/pull-requests/types";
 import { prKey } from "../../domain/navigation/keys";
 import { PRS } from "../../domain/navigation/views";
@@ -130,6 +131,7 @@ const FINISH: Finish = {
   chat: ({ subject }) => markSeen(subject.key),
   blocked: ({ subject }) => backgroundAction("hide", subject.session.id),
   ask: () => undefined, // an agent's question is done by answering it
+  // a kept worker's end lives nowhere else: dismissed from Today (the default)
 };
 
 // ---------- what an item does: its actions in the order Today shows them (the first two as buttons, the rest under
@@ -146,6 +148,7 @@ type Run<T extends SubjectType, A extends string> = Record<A, (entry: EntryOf<T>
 const RUN: {
   ask: Run<"ask", AskAct>;
   blocked: Run<"blocked", BlockedAct>;
+  worker: Run<"worker", WorkerAct>;
   meeting: Run<"meeting", MeetingAct>;
   reminder: Run<"reminder", ReminderAct>;
   card: Run<"card", CardAct>;
@@ -159,6 +162,10 @@ const RUN: {
     attach: ({ subject }) => backgroundAction("attach", subject.session.id),
     stop: ({ subject }) => backgroundAction("stop", subject.session.id),
     hide: ({ subject }) => backgroundAction("hide", subject.session.id),
+  },
+  worker: {
+    open: ({ subject }) => select(subject.worker.key),
+    hide: entry => dismiss(entry.id),
   },
   meeting: {
     prep: ({ subject }) => openMeetingView(subject.meeting),

@@ -5,6 +5,7 @@ import type { Meeting } from "../../calendar/types";
 import type { Mail } from "../../mail/types";
 import type { PR, PRs } from "../../pull-requests/types";
 import type { Reminder } from "../../reminders/types";
+import type { Worker } from "../../orchestrator/types";
 import type { Item, Kind, Status } from "../plan";
 import type { TodayCard } from "../rules";
 
@@ -18,6 +19,7 @@ import type { TodayCard } from "../rules";
 export type Subject =
   | { type: "ask"; request: Pending; chat: string }
   | { type: "blocked"; session: AgentSession }
+  | { type: "worker"; worker: Worker }
   | { type: "meeting"; meeting: Meeting }
   | { type: "reminder"; reminder: Reminder }
   | { type: "card"; card: TodayCard }
@@ -61,8 +63,9 @@ export type Snapshot = Pick<Flags, "trackers"> & {
   pendingAt: Record<string, number>; // per request id: since when, ms
   agents: AgentSession[];
   hiddenAgents: string[];
+  workers: Worker[]; // the orchestrator's workers, as the backend last reported them
   unseen: string[]; // conversations finished while the user was elsewhere
-  chats: Record<string, ChatInfo>; // of every conversation `pending` and `unseen` name
+  chats: Record<string, ChatInfo>; // of every conversation `pending` and `unseen` name, and of the workers waiting
   meetings: Meeting[];
   meetingProject: Record<string, string | null>; // per meeting id
   reminders: Reminder[];
