@@ -34,6 +34,7 @@ export const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   pendingAt: {},
   agents: [],
   hiddenAgents: [],
+  workers: [],
   unseen: [],
   chats: {},
   meetings: [],

@@ -30,6 +30,8 @@ export type Worker = {
   decisions?: { at: number; decision: string; why: string; evidence: string | null; result: string | null }[];
   answer?: string | null;
   stalled?: string | null;
+  origin?: { kind: string; ref: unknown } | null;
+  destination?: string | null;
 };
 
 export const ORCH = "c:orch";
@@ -585,4 +587,56 @@ export function pipeStripHistory(key: string, paused: boolean): Ev[] | null {
           "Pass at 09:41:\n\n- #405: waits on you, should discount codes stack or replace each other?\n- #409: the agent is done, review round 1/3 is running.\n- #398: 2 new review comments; CI still running in northwind-api.",
         ),
       ];
+}
+
+// ?fixture=slack: a trusted person tagged Relay in #northwind-portal (#711): the thread's conversation, answered and
+// posted in the thread, then a follow-up Relay is working on
+export const MENTION = "c:orch-w-s1";
+export const mention: Worker = {
+  key: MENTION,
+  project: "Northwind Portal",
+  title: "Is the invoice export live on staging?",
+  task: "Is the invoice export live on staging?",
+  repo: null,
+  worktree: null,
+  branch: null,
+  state: "running",
+  at: NOW - 12 * MIN,
+  ended: null,
+  report: null,
+  origin: {
+    kind: "thread",
+    ref: {
+      channel: "C01NWPORTAL",
+      channelName: "northwind-portal",
+      dm: false,
+      thread: "1790000000.000100",
+      user: "U0JAN",
+      name: "Jan Claes",
+      me: false,
+      link: "https://northwind.slack.com/archives/C01NWPORTAL/p1790000000000100",
+      post: true,
+    },
+  },
+  destination: "thread",
+};
+const slackTurn = (name: string, text: string, rest = "") =>
+  `[Relay] Slack · ${name}\n\n<slack>\n${text}\n</slack>${rest}`;
+export function mentionHistory(key: string): Ev[] | null {
+  if (key !== MENTION) return null;
+  return [
+    time(NOW - 12 * MIN),
+    user(
+      slackTurn(
+        "Jan Claes",
+        "Is the invoice export live on staging?",
+        '\n\nProject: "Northwind Portal". Read its project note first.',
+      ),
+    ),
+    ai(
+      "Yes. The CSV export from PR #88 was deployed to staging yesterday at 16:40; the menu item is under Invoices › Export. Production is still on the previous release.",
+    ),
+    time(NOW - 3 * MIN),
+    user(slackTurn("Jan Claes", "Can it also export credit notes?")),
+  ];
 }

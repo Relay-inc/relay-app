@@ -22,6 +22,16 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
   them comes next. Mentions is in beta: switch it on in Settings › Labs first; off, the Mentions page is hidden and
   Relay does not connect to Slack (#722).
+- **Ask Relay in Slack**: tag Relay in a mapped channel or send it a DM and it answers in the thread, in that
+  channel's project (General asks which one first); a reply in the thread continues the same conversation. The
+  conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides
+  whether its answer goes to Slack. Code work runs in a worker whose report and PR link land in the thread. People
+  you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask (#723).
+- **Approve from Slack**: when someone you trust asks Relay for something that needs your approval, Relay sends you a
+  Slack DM with who asked where and the exact command, and Allow, Deny and Open in Relay; their thread says it waits
+  for you. Slack can only allow starting a worker on a repo and that worker's edits and commands inside its own
+  worktree: anything else shows only Open in Relay. Only your own clicks count, and whichever answers first (Relay,
+  your phone or Slack) wins, after which the DM says where it was answered (#725).
 
 ### Changed
 

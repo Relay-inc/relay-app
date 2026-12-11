@@ -5,6 +5,7 @@
 export type Kind =
   | "ask" // an agent asks a permission or a question
   | "blocked" // a background session in the terminal waits
+  | "worker" // a run kept for Waiting for you (an automation's, a mention's) is blocked or failed
   | "prep" // a meeting still to come: prepare it
   | "mail" // an unread mail from a person
   | "reminder"

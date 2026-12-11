@@ -54,7 +54,7 @@ impl Sink for Fake {
     fn turn_ended(&self) -> String { let n = self.turns.lock().unwrap().ended(); self.save(n); "opus".into() }
     fn session(&self, sid: &str) { self.sessions.lock().unwrap().push(sid.into()); }
     fn permission(&self, req: &pending::Request) { self.cards.lock().unwrap().push(req.clone()); }
-    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool) { self.cards.lock().unwrap().retain(|c| !closes(c)); }
+    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool, _: &Value) { self.cards.lock().unwrap().retain(|c| !closes(c)); }
     fn committed(&self, repos: Vec<PathBuf>) { self.committed.lock().unwrap().push(repos); }
     fn worktrees(&self, made: Vec<String>) { self.worktrees.lock().unwrap().push(made); }
     fn after_turn(&self, e: &TurnEnd) { self.ends.lock().unwrap().push((e.model.clone(), e.limited, e.hint, e.fresh, e.replay, e.last.into())); }

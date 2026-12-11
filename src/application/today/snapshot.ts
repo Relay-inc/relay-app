@@ -5,6 +5,7 @@ import { todayIso } from "../../domain/reminders/rules";
 import type { Reminder } from "../../domain/reminders/types";
 import { mailKey } from "../../domain/navigation/keys";
 import { waitsOnYou } from "../../domain/today/kinds/mail";
+import { waitsForYou } from "../../domain/orchestrator/rules";
 import type { Flags, Snapshot, Words } from "../../domain/today/kinds/types";
 import { useBoardStore } from "../board/store";
 import { useCalendarStore } from "../calendar/store";
@@ -12,6 +13,7 @@ import { meetingProjectOf, timeOf } from "../calendar/calendar";
 import { label } from "../conversations/selectors";
 import { useConversationsStore } from "../conversations/store";
 import { useMailStore } from "../mail/store";
+import { useOrchestratorStore } from "../orchestrator/store";
 import { mailProject } from "../mail/mail";
 import { usePullRequestsStore } from "../pull-requests/store";
 import { mailExperimental, timeFromSessionsOn } from "../settings/settings";
@@ -41,6 +43,7 @@ export function snapshot(): Snapshot {
   const prs = usePullRequestsStore.getState().list;
   const mails = useMailStore.getState().list ?? [];
   const meetings = useCalendarStore.getState().list;
+  const workers = Object.values(useOrchestratorStore.getState().workers);
   const chat = (key: string) => {
     const project = conversations.chats[key]?.project ?? null;
     return [key, { label: label(key), project, projectLabel: projectLabel(project) }] as const;
@@ -60,9 +63,14 @@ export function snapshot(): Snapshot {
     pendingAt: conversations.pendingAt,
     agents: conversations.agentsList,
     hiddenAgents: conversations.hidden,
+    workers,
     unseen: [...conversations.unseen],
     chats: Object.fromEntries(
-      [...conversations.pendingList.map(request => request.project), ...conversations.unseen].map(chat),
+      [
+        ...conversations.pendingList.map(request => request.project),
+        ...conversations.unseen,
+        ...workers.filter(waitsForYou).map(worker => worker.key),
+      ].map(chat),
     ),
     meetings,
     meetingProject: Object.fromEntries(meetings.map(meeting => [meeting.id, meetingProjectOf(meeting)])),

@@ -1,5 +1,5 @@
 import type { Chat, Item } from "../conversations/types";
-import type { Worker } from "./types";
+import type { Destination, SlackRef, Worker } from "./types";
 
 // The orchestrator: one permanent coordinating conversation (`ORCH`) that starts worker conversations in vault projects
 // through its own tools (src-tauri). Each worker is a normal conversation under its project, its report comes back into
@@ -24,6 +24,20 @@ export const isOrchKey = (key: string) => isCoordKey(key) || key.startsWith(WORK
 /** A turn Relay wrote, not the user: shown as its own block, live and from the transcript. */
 export const isRelayTurn = (text: string) => text.startsWith(RELAY_PREFIX);
 export const relayText = (text: string) => (isRelayTurn(text) ? text.slice(RELAY_PREFIX.length) : text);
+// a Slack message Relay writes into its thread's conversation (orch.rs slack_turn): the asker on the first line, the
+// text in an untrusted <slack> block, whose closing tag inside the text is written <\/slack
+const SLACK_TURN = /^\[Relay\] Slack · (.+)\n\n<slack>\n([\s\S]*?)\n<\/slack>/;
+/** A Slack message in its thread's conversation: who wrote it and what, shown as theirs. Null for any other turn. */
+export function slackTurn(text: string) {
+  const match = SLACK_TURN.exec(text);
+  return match ? { name: match[1], text: match[2].replace(/<\\\/slack/gi, "</slack") } : null;
+}
+/** Who asked a worker's run in Slack and where, null when it did not come from a Slack thread. */
+export function slackAsk(worker: Worker | undefined): SlackRef | null {
+  if (worker?.origin?.kind !== "thread") return null;
+  const ref = worker.origin.ref as SlackRef | null;
+  return ref && typeof ref.name === "string" && typeof ref.link === "string" ? ref : null;
+}
 /** Whether the last user turn of a conversation is this text already (a transcript read just before the event). */
 export const lastTurnIs = (items: Item[] | undefined, text: string) =>
   [...(items || [])].reverse().find(item => item.kind === "me")?.text === text;
@@ -99,9 +113,22 @@ export function workerName(key: string) {
 export type Need = { kind: "ask"; question: string; options: string[] } | { kind: "silent" };
 export function needOf(worker: Worker): Need | null {
   if (worker.state === "silent") return { kind: "silent" };
+  if (worker.report?.status === "nothing") return null;
   const question = worker.report?.questions?.trim();
   if ((worker.state !== "blocked" && worker.state !== "done") || worker.answer || !question) return null;
   return { kind: "ask", question, options: worker.report?.options ?? [] };
+}
+/** Where the end of a worker's turn goes: as the backend set it, else as a worker from before destinations ran
+ *  (orch.rs Worker::destination): a ticket's worker to the board pipeline, any other to the coordinator. */
+export const destinationOf = (worker: Worker): Destination =>
+  worker.destination ?? (worker.ticket ? "ticket" : "coordinator");
+/** A worker whose end is kept for Waiting for you and that needs the user there: it is blocked, it failed, or its turn
+ *  ended without a report. A thread's worker counts too (its blocked or failed report also went to the thread); the coordinator's
+ *  and the pipeline's workers are shown where they report. ponytail: "found" and "needs you" reports of automations
+ *  join here when they exist (#714). */
+export function waitsForYou(worker: Worker) {
+  const kept = ["waiting", "thread"].includes(destinationOf(worker));
+  return kept && (worker.state === "blocked" || worker.state === "failed" || worker.state === "silent");
 }
 /** The title bar's summary: what runs, what waits on the user, what is done. */
 export function boardCounts(workers: Worker[]) {

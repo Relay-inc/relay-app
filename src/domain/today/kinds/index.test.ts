@@ -18,7 +18,20 @@ import type { Kind } from "../plan.ts";
 import type { Pending } from "../../conversations/types";
 import type { Entry } from "./types.ts";
 
-const ALL: Kind[] = ["ask", "blocked", "prep", "mail", "reminder", "card", "note", "review", "fix", "time", "finished"];
+const ALL: Kind[] = [
+  "ask",
+  "blocked",
+  "worker",
+  "prep",
+  "mail",
+  "reminder",
+  "card",
+  "note",
+  "review",
+  "fix",
+  "time",
+  "finished",
+];
 
 test("every kind is registered once, with its subject", () => {
   assert.deepEqual(Object.keys(KINDS).sort(), [...ALL].sort());
@@ -32,6 +45,7 @@ test("every kind is registered once, with its subject", () => {
     "pr",
     "reminder",
     "time",
+    "worker",
   ]);
   assert.deepEqual(
     [KINDS.prep.type, KINDS.note.type, KINDS.review.type, KINDS.fix.type, KINDS.finished.type],
@@ -43,6 +57,7 @@ test("how long and how urgent: the ranks and estimates the queue was planned wit
   assert.deepEqual(Object.fromEntries(ALL.map(kind => [kind, [KINDS[kind].rank, KINDS[kind].est]])), {
     ask: [0, 2],
     blocked: [3, 2],
+    worker: [3, 5],
     prep: [1, 10],
     mail: [2, 5],
     reminder: [4, 15],
@@ -144,6 +159,6 @@ test("the header counts the rows the queue shows: three mails in a slot are one 
   assert.equal(rowsIn(three.queue.filter(e => e.kind === "mail")), 1);
 });
 
-test("agents come in this order: asks, blocked sessions, finished conversations", () => {
-  assert.deepEqual(AGENT_KINDS, ["ask", "blocked", "finished"]);
+test("agents come in this order: asks, blocked sessions, runs that wait, finished conversations", () => {
+  assert.deepEqual(AGENT_KINDS, ["ask", "blocked", "worker", "finished"]);
 });

@@ -423,6 +423,8 @@ const pipeStrip = fixture.startsWith("pipeline-strip");
 const pipeOrch = fixture === "pipeline-orch" || pipeStrip;
 let workers = orchOn && !orchEmpty ? structuredClone(orch.workers) : [];
 if (pipeOrch) workers = structuredClone(pipeWorkers) as typeof workers;
+// a Slack thread's conversation (#711) in the slack fixtures
+if (slackOn) workers = [...workers, structuredClone(orch.mention)];
 
 // ---------- the event plugin: listeners by event, emitted synchronously (a real Tauri event is one task per event)
 const listeners = new Map<string, Set<number>>();
@@ -1677,6 +1679,7 @@ function handle(cmd: string, a: Args): unknown {
       if ((orchEmpty || orchClosed) && a.project === orch.ORCH) return [];
       return (
         (orchOn && orch.history(a.project)) ||
+        (slackOn && orch.mentionHistory(a.project)) ||
         (pipeStrip
           ? orch.pipeStripHistory(a.project, fixture.includes("strip-paused"))
           : pipeOrch && orch.pipeHistory(a.project)) ||
@@ -2594,6 +2597,13 @@ function handle(cmd: string, a: Args): unknown {
       slackStatus = { state: "connected", machine: "Studio Mac" };
       emit("slack-status", slackStatus);
       return structuredClone(settings);
+    // "Post answer to thread" on a Slack thread's conversation: the worker with its ref changed
+    case "slack_post": {
+      const worker = workers.find(w => w.key === a.key);
+      if (!worker?.origin) throw `no worker ${a.key}`;
+      worker.origin = { ...worker.origin, ref: { ...(worker.origin.ref as object), post: a.on } };
+      return structuredClone(worker);
+    }
     case "slack_disconnect":
       settings = { ...settings, slack: null, slackChannels: {}, slackTrusted: [] };
       slackStatus = { state: "off", machine: "Studio Mac" };

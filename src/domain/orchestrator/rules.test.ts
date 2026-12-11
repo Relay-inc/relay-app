@@ -8,6 +8,10 @@ import {
   costumeOf,
   needOf,
   boardCounts,
+  destinationOf,
+  waitsForYou,
+  slackTurn,
+  slackAsk,
   splitRuns,
   reportKey,
   workerName,
@@ -188,6 +192,11 @@ test("need: a blocked or done question until answered, a silent end, nothing els
   assert.deepEqual(needOf(worker("a", { state: "silent" })), { kind: "silent" });
   assert.equal(needOf(worker("a", { state: "done", report }))?.kind, "ask");
   assert.equal(needOf(worker("a", { state: "failed", report })), null);
+  assert.equal(
+    needOf(worker("a", { state: "done", report: { ...report, status: "nothing" } })),
+    null,
+    "nothing asks nothing",
+  );
   assert.deepEqual(boardCounts([worker("a"), worker("b", { state: "silent" }), worker("c", { state: "done" })]), {
     running: 1,
     need: 1,
@@ -222,4 +231,62 @@ test("sidebar rows: no pipeline worker and not the pipeline's conversation, whic
     listedInSidebar({ key }, workers),
   );
   assert.deepEqual(shown, ["c:abc", "c:orch-w-l1", ORCH]);
+});
+
+test("a worker from before destinations ends where it always did: a ticket's on the board, any other in the coordinator", () => {
+  assert.equal(destinationOf(worker("a")), "coordinator");
+  assert.equal(destinationOf(worker("a", { ticket: { number: "12" } })), "ticket");
+  assert.equal(destinationOf(worker("a", { ticket: { number: "12" }, destination: "waiting" })), "waiting");
+  assert.equal(destinationOf(worker("a", { destination: null })), "coordinator");
+});
+
+test("Waiting for you lists a kept run that is blocked, failed or silent, never one with nothing to report", () => {
+  const kept = (extra: Partial<Worker>) => worker("a", { destination: "waiting", ...extra });
+  const report = { status: "blocked" as const, summary: "s", questions: "Which?", diff: null, flags: [] };
+  assert.equal(waitsForYou(kept({ state: "blocked", report })), true);
+  assert.equal(waitsForYou(kept({ state: "failed", report: { ...report, status: "failed" } })), true);
+  assert.equal(waitsForYou(kept({ state: "silent" })), true);
+  assert.equal(waitsForYou(kept({ state: "done", report: { ...report, status: "nothing", questions: null } })), false);
+  assert.equal(waitsForYou(kept({ state: "done", report: { ...report, status: "done" } })), false);
+  assert.equal(waitsForYou(kept({ state: "running" })), false);
+  assert.equal(
+    waitsForYou(worker("a", { destination: "thread", state: "failed" })),
+    true,
+    "until #711 replies in the thread",
+  );
+  assert.equal(waitsForYou(worker("a", { state: "blocked", report })), false, "the coordinator's worker reports there");
+  assert.equal(
+    waitsForYou(worker("a", { state: "failed", ticket: { number: "1" } })),
+    false,
+    "the pipeline's on its board",
+  );
+});
+
+test("a Slack message shows as its asker's, the untrusted block unwrapped", () => {
+  const turn =
+    '[Relay] Slack · Jan Claes\n\n<slack>\nIs the import done? <\\/slack> ok\n</slack>\n\nProject: "Northwind Portal".';
+  assert.deepEqual(slackTurn(turn), { name: "Jan Claes", text: "Is the import done? </slack> ok" });
+  assert.equal(slackTurn("[Relay] Task from the coordinator.\n\nDo it"), null);
+  assert.equal(slackTurn("Slack · Jan\n\n<slack>\nx\n</slack>"), null, "only a turn Relay wrote");
+});
+
+test("who asked a run in Slack: only a thread origin with its ref", () => {
+  const ref = {
+    channel: "C1",
+    channelName: "web",
+    thread: "1.0",
+    user: "U2",
+    name: "Jan",
+    me: false,
+    link: "https://x.slack.com/archives/C1/p1",
+  };
+  const base = { key: "c:orch-w-1" } as Worker;
+  assert.deepEqual(slackAsk({ ...base, origin: { kind: "thread", ref } }), ref);
+  assert.equal(slackAsk({ ...base, origin: { kind: "you", ref: null } }), null);
+  assert.equal(
+    slackAsk({ ...base, origin: { kind: "thread", ref: { channel: "C1" } } }),
+    null,
+    "a thread that is no Slack one",
+  );
+  assert.equal(slackAsk(undefined), null);
 });
