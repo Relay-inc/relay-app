@@ -8,12 +8,14 @@ import { MeetingSection, meetingFacts } from "./MeetingSection";
 import { PrSection, prFacts, prLoad } from "./PrSection";
 import { ReminderSection, reminderFacts } from "./ReminderSection";
 import { TimeSection } from "./TimeSection";
+import { WorkerSection } from "./WorkerSection";
 import type { SectionDef } from "./types";
 
 /** The detail section of each kind of item, by subject type. */
 export const SECTIONS: { [T in SubjectType]: SectionDef<T> } = {
   ask: { Body: AskSection },
   blocked: { Body: BlockedSection },
+  worker: { Body: WorkerSection },
   meeting: { Body: MeetingSection, facts: meetingFacts },
   reminder: { Body: ReminderSection, facts: reminderFacts },
   card: { Body: CardSection, facts: cardFacts, load: cardLoad },

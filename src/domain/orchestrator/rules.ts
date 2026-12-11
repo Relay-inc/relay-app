@@ -1,5 +1,5 @@
 import type { Chat, Item } from "../conversations/types";
-import type { Worker } from "./types";
+import type { Destination, Worker } from "./types";
 
 // The orchestrator: one permanent coordinating conversation (`ORCH`) that starts worker conversations in vault projects
 // through its own tools (src-tauri). Each worker is a normal conversation under its project, its report comes back into
@@ -99,9 +99,22 @@ export function workerName(key: string) {
 export type Need = { kind: "ask"; question: string; options: string[] } | { kind: "silent" };
 export function needOf(worker: Worker): Need | null {
   if (worker.state === "silent") return { kind: "silent" };
+  if (worker.report?.status === "nothing") return null;
   const question = worker.report?.questions?.trim();
   if ((worker.state !== "blocked" && worker.state !== "done") || worker.answer || !question) return null;
   return { kind: "ask", question, options: worker.report?.options ?? [] };
+}
+/** Where the end of a worker's turn goes: as the backend set it, else as a worker from before destinations ran
+ *  (orch.rs Worker::destination): a ticket's worker to the board pipeline, any other to the coordinator. */
+export const destinationOf = (worker: Worker): Destination =>
+  worker.destination ?? (worker.ticket ? "ticket" : "coordinator");
+/** A worker whose end is kept for Waiting for you and that needs the user there: it is blocked, it failed, or its turn
+ *  ended without a report. A thread's worker counts until its reply goes to the thread (#711); the coordinator's
+ *  and the pipeline's workers are shown where they report. ponytail: "found" and "needs you" reports of automations
+ *  join here when they exist (#714). */
+export function waitsForYou(worker: Worker) {
+  const kept = ["waiting", "thread"].includes(destinationOf(worker));
+  return kept && (worker.state === "blocked" || worker.state === "failed" || worker.state === "silent");
 }
 /** The title bar's summary: what runs, what waits on the user, what is done. */
 export function boardCounts(workers: Worker[]) {

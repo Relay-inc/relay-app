@@ -1,8 +1,10 @@
 // The orchestrator as the backend reports it (src-tauri/src/orch.rs): its workers and the `orch` event.
 
-/** What a worker reported when it ended its turn; `diff` is what Relay read from git itself, not the worker's word. */
+/** What a worker reported when it ended its turn; `diff` is what Relay read from git itself, not the worker's word.
+ *  `nothing`: it ran and there is nothing to report (only a worker whose destination is waiting or thread may say
+ *  so); its worker is done, and nothing tells the user. */
 export type OrchReport = {
-  status: "done" | "blocked" | "failed";
+  status: "done" | "blocked" | "failed" | "nothing";
   summary: string;
   questions: string | null;
   diff: string | null;
@@ -49,7 +51,18 @@ export type Worker = {
   /** a pipeline worker's repos, each in its own worktree on `branch`, with its PR or why it has none; `repo`,
    *  `worktree` and `pr` are the first one's. Absent or empty for others and for pipeline workers from before */
   trees?: WorkerTree[];
+  /** who asked for the run and where its end goes (orch.rs Origin, Destination). Absent on a worker from before
+   *  them: see destinationOf in rules.ts, which derives it as the backend does */
+  origin?: Origin | null;
+  destination?: Destination | null;
 };
+/** Who a run is for: the user through the coordinator, a board ticket, a mention in a thread, an automation. */
+export type OriginKind = "you" | "ticket" | "thread" | "schedule";
+/** Where a run came from; `ref` is what the code that answers back needs, opaque to everyone else. */
+export type Origin = { kind: OriginKind; ref: unknown };
+/** Where the end of a worker's turn goes: a turn in the coordinator, the board pipeline, a reply in its thread, or
+ *  only its own record, listed under Waiting for you when it needs the user. */
+export type Destination = "coordinator" | "ticket" | "thread" | "waiting";
 /** One repo of a pipeline worker (orch.rs Tree). */
 export type WorkerTree = {
   repo: string;

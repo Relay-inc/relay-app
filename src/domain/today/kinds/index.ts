@@ -9,6 +9,7 @@ import { meeting } from "./meeting.ts";
 import { pr } from "./pr.ts";
 import { reminder } from "./reminder.ts";
 import { time } from "./time.ts";
+import { worker } from "./worker.ts";
 import type {
   ActionSet,
   Draft,
@@ -29,6 +30,7 @@ import type {
 export const SUBJECTS: { [T in SubjectType]: SubjectDef<T> } = {
   ask,
   blocked,
+  worker,
   meeting,
   reminder,
   card,
@@ -49,7 +51,7 @@ export const KINDS = Object.fromEntries(
 export const rankOf = (kind: Kind, late = false) => KINDS[kind].rank - (late ? 2.5 : 0);
 
 /** What an agent needs the user for, in this order on top of Today. */
-export const AGENT_KINDS: Kind[] = ["ask", "blocked", "finished"];
+export const AGENT_KINDS: Kind[] = ["ask", "blocked", "worker", "finished"];
 export const isAgentItem = (entry: { kind: Kind }) => AGENT_KINDS.includes(entry.kind);
 
 const toEntry = (draft: Draft, snap: Snapshot): Entry => {
@@ -75,7 +77,7 @@ export function entries(snap: Snapshot, w: Words, now: number): Entry[] {
     .filter(entry => !snap.dismissed.includes(entry.id) && !asleep(snap, entry.id));
 }
 
-/** The queue in order: what an agent needs you for first (a decision, a blocked session, a result to read), then
+/** The queue in order: what an agent needs you for first (a decision, a blocked session or run, a result to read), then
  *  what is in progress, then the rest by rank, oldest first; what the user put off (`later`) at the end of each. */
 export function queueOf(all: Entry[], later: string[]): Entry[] {
   const sorted = doingFirst(ordered(all, later) as Entry[], entry => entry.status);
