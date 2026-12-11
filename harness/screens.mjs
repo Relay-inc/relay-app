@@ -2760,6 +2760,11 @@ const VIEWS = {
     await settle(page);
   },
   "settings-mentions-add": () => settingsPage("Mentions", "Add workspace"),
+  // the GitHub and Linear card under the Slack sections (#713), scrolled to
+  "settings-mentions-polled": async () => {
+    await settingsPage("Mentions", undefined, "slack");
+    await page.getByText("GitHub and Linear", { exact: true }).scrollIntoViewIfNeeded();
+  },
   "settings-agent-claude-dark": async () => {
     await settingsPage("Agents", undefined, "dark");
     await pickAgent("Claude Code");

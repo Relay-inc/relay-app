@@ -26,6 +26,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides
   whether its answer goes to Slack. Code work runs in a worker whose report and PR link land in the thread. People
   you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask (#723).
+- **Ask Relay on GitHub and in Linear (Settings › Mentions)**: switch on GitHub, Linear or both and Relay checks every
+  2 minutes for mentions and review requests (GitHub) or mentions and issues assigned to you (Linear) on repos and
+  teams mapped to a project. It answers with a comment as you, ending with "via Relay"; a later mention on the same
+  issue continues the conversation, and each mention runs once. Only you and the usernames you list as trusted can ask;
+  anyone else is ignored without a reply.
 
 ### Changed
 
