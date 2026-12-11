@@ -25,7 +25,9 @@ import { byFolder, newFolderId } from "../../domain/navigation/sidebar-folders";
 import type { SidebarCfg } from "../../domain/settings/types";
 import { viewItems } from "../../domain/navigation/sidebar-views";
 import { shownPlugins } from "../../domain/plugins/rules";
-import { WAIT, REM, PRS, MAIL } from "../../domain/navigation/views";
+import { WAIT, REM, PRS, MAIL, AUTO } from "../../domain/navigation/views";
+import { useAutomationsStore } from "../automations/automations";
+import { counts as automationCounts } from "../../domain/automations/rules";
 import type { Chat, TerminalSession } from "../../domain/conversations/types";
 import type { Project } from "../../domain/workspace/types";
 import { unread } from "../../domain/mail/rules";
@@ -372,7 +374,13 @@ const orchMeta = (): Meta | undefined => {
   const running = runningWorkers();
   return running ? { kind: "count", n: running, title: tn("nav.orchRunning", running) } : undefined;
 };
+// automations: a badge for the ones whose last run needs you
+const automationsMeta = (): Meta | undefined => {
+  const { need } = automationCounts(useAutomationsStore.getState().list);
+  return need ? { kind: "badge", n: need } : undefined;
+};
 const META: Record<string, () => Meta | undefined> = {
+  [AUTO]: automationsMeta,
   [ORCH]: orchMeta,
   [WAIT]: waitingMeta,
   [REM]: remindersMeta,

@@ -1,3 +1,4 @@
+import type { Listed, Trigger } from "../domain/automations/types";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Detected } from "../domain/cloudbuild/rules";
 import type { ConversationPin, RunsOn } from "../domain/settings/accounts";
@@ -500,6 +501,12 @@ export const orchDispatchTicket = (a: {
 /** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it) */
 export const orchMessage = (key: string, text: string, task: string | null = null) =>
   invoke<void>("orch_message", { key, text, task });
+/** Every automation with its project, next run and runs (automations.rs). */
+export const automations = () => invoke<Listed[]>("automations");
+/** Run now: at once, without the precheck. */
+export const automationRun = (id: string) => invoke<void>("automation_run", { id });
+/** A trigger's next three runs (ms); rejects with why it is no trigger. */
+export const automationNext = (trigger: Trigger) => invoke<number[]>("automation_next", { trigger });
 export const orchAnswer = (key: string, answer: string) => invoke<Worker | null>("orch_answer", { key, answer });
 export const orchAskReport = (key: string) => invoke<void>("orch_ask_report", { key });
 export const orchRestart = (key: string) => invoke<Worker>("orch_restart", { key });
@@ -1032,6 +1039,8 @@ export const onAgent = (handler: (key: string, event: AgentEvent, provider: stri
     handler(e.payload.project, e.payload.event, e.payload.provider),
   );
 /** A worker made or changed, or a user turn Relay wrote into a conversation itself. */
+/** An automation ran, was skipped or missed. */
+export const onAutomations = (handler: () => void) => listen("automations", () => handler());
 export const onOrch = (handler: (event: OrchEvent) => void) => listen<OrchEvent>("orch", e => handler(e.payload));
 /** The waiting retries changed, or one is due: send it. */
 export const onRetry = (handler: (event: RetryEvent) => void) => listen<RetryEvent>("retry", e => handler(e.payload));

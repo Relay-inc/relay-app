@@ -245,7 +245,11 @@ test("Waiting for you lists a kept run that is blocked, failed or silent, never 
   assert.equal(waitsForYou(kept({ state: "failed", report: { ...report, status: "failed" } })), true);
   assert.equal(waitsForYou(kept({ state: "silent" })), true);
   assert.equal(waitsForYou(kept({ state: "done", report: { ...report, status: "nothing", questions: null } })), false);
-  assert.equal(waitsForYou(kept({ state: "done", report: { ...report, status: "done" } })), false);
+  assert.equal(waitsForYou(kept({ state: "done", report: { ...report, status: "done" } })), true, "found something");
+  assert.equal(
+    waitsForYou(worker("a", { destination: "thread", state: "done", report: { ...report, status: "done" } })),
+    false,
+  );
   assert.equal(waitsForYou(kept({ state: "running" })), false);
   assert.equal(
     waitsForYou(worker("a", { destination: "thread", state: "failed" })),

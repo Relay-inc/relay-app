@@ -19,6 +19,7 @@ export const viewItems = (
   { key: ORCH, icon: "agent", name: t("nav.orch") },
   { key: VIEW.wait, icon: "sun", name: t("nav.today") },
   { key: VIEW.reminders, icon: "list", name: t("nav.reminders") },
+  { key: VIEW.automations, icon: "clock", name: t("nav.automations") },
   ...boards.map(board => ({ key: boardKey(board.id), mark: board.mark, name: board.name })),
   ...(github ? [{ key: VIEW.prs, icon: "pr", name: t("nav.prs") }] : []),
   ...(mail ? [{ key: VIEW.mail, icon: "mail", name: t("nav.mail") }] : []),

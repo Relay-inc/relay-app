@@ -109,11 +109,13 @@ export function needOf(worker: Worker): Need | null {
 export const destinationOf = (worker: Worker): Destination =>
   worker.destination ?? (worker.ticket ? "ticket" : "coordinator");
 /** A worker whose end is kept for Waiting for you and that needs the user there: it is blocked, it failed, or its turn
- *  ended without a report. A thread's worker counts until its reply goes to the thread (#711); the coordinator's
- *  and the pipeline's workers are shown where they report. ponytail: "found" and "needs you" reports of automations
- *  join here when they exist (#714). */
+ *  ended without a report; a kept run (an automation's) also when it found something (done, not `nothing`). A
+ *  thread's worker counts until its reply goes to the thread (#711); the coordinator's and the pipeline's workers are
+ *  shown where they report. */
 export function waitsForYou(worker: Worker) {
-  const kept = ["waiting", "thread"].includes(destinationOf(worker));
+  const destination = destinationOf(worker);
+  if (destination === "waiting" && worker.state === "done") return worker.report?.status === "done";
+  const kept = destination === "waiting" || destination === "thread";
   return kept && (worker.state === "blocked" || worker.state === "failed" || worker.state === "silent");
 }
 /** The title bar's summary: what runs, what waits on the user, what is done. */

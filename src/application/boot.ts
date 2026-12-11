@@ -45,6 +45,7 @@ import { listenToFileDrops } from "./conversations/attachments";
 import { keepWorkspacesApart, watchLive } from "./navigation/workspaces";
 import { loadPhoneShared } from "./conversations/phoneShare";
 import { loadWorkers, onOrchEvent } from "./orchestrator/orchestrator";
+import { loadAutomations, watchAutomations } from "./automations/automations";
 import { onPipelineWorker, runPipelines } from "./pipeline/runner";
 import { onPipeTool } from "./pipeline/tools";
 import { startPhoneWork } from "./pipeline/phone-work";
@@ -111,6 +112,7 @@ export async function boot() {
   await adoptEarlierConversations();
   finishPendingPreps(); // a prep the app was closed on: its snapshot goes back into the briefing
   await loadWorkers();
+  watchAutomations(); // the Automations view and its sidebar badge
   await loadRetries();
   loadPhoneShared();
   await pickStartView();
@@ -141,6 +143,7 @@ function listenToBackend() {
   backend.onOrch(event => {
     onOrchEvent(event);
     if (event.type === "worker") onPipelineWorker(event.worker);
+    if (event.type === "worker" && event.worker.origin?.kind === "schedule") void loadAutomations(); // a run's result
   });
   backend.onRetry(onRetryEvent);
   backend.onVaultPulled(loadSnapshot); // the team's changes came into a shared vault
