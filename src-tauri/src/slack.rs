@@ -11,7 +11,7 @@ use crate::{data_dir, save_settings, sys_name, trc, trc_v, App};
 use relay_slack::socket::{Client, Event, Status};
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const SERVICE: &str = "vault-app.slack";
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
@@ -21,9 +21,12 @@ static STATUS: Mutex<Option<Value>> = Mutex::new(None);
 
 fn tokens() -> Option<(String, String)> { Some((crate::secrets::get(SERVICE, "app")?, crate::secrets::get(SERVICE, "bot")?)) }
 
-/// Connect when the tokens are there (at the start, after Add workspace), replacing a client that runs.
+/// Connect when the tokens are there and Mentions is on in Labs (at the start, after Add workspace, on the switch),
+/// replacing a client that runs.
 pub fn start(app: &AppHandle) {
     stop();
+    // Mentions is beta, behind its switch in Settings › Labs: off, nothing connects
+    if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return set_status(app, json!({"state": "off"})); }
     let Some((app_token, _)) = tokens() else { return set_status(app, json!({"state": "off"})) };
     let h = app.clone();
     *CLIENT.lock().unwrap() = Some(Client::start(app_token, move |e| on_event(&h, e)));

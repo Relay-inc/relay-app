@@ -162,6 +162,8 @@ fn norm(mut v: Value) -> Value {
     // Files (pages, editing, team documents) is experimental and off until switched on in Settings › General
     if !v["experimental"].is_object() { v["experimental"] = json!({}); }
     if !v["experimental"]["files"].is_boolean() { v["experimental"]["files"] = json!(false); }
+    // Mentions (Slack, beta) is off until switched on in Settings › Labs: off, the Slack client does not run
+    if !v["experimental"]["mentions"].is_boolean() { v["experimental"]["mentions"] = json!(false); }
     // the old himalaya account names are no emails: those fall back to the first account
     let known = v["mail"]["accounts"].as_array().unwrap().iter().any(|a| a["email"] == v["mail"]["account"]);
     if !known { v["mail"]["account"] = json!(""); }
@@ -1886,6 +1888,8 @@ fn env_of(app: &AppHandle, st: &App, p: &dyn AgentProvider) -> EnvBuf {
     }
     EnvBuf { home: home(), vault: s["vault"].as_str().unwrap_or("").into(), path: st.path.clone(), bin: agents::bin(&s, p, &home(), &st.path), pending: pending_dir(app), grants, opts }
 }
+/// Mentions (beta) is on: Settings › Mentions shows and the Slack client may run (Settings › Labs).
+pub(crate) fn mentions_on(s: &Value) -> bool { s["experimental"]["mentions"] == true }
 /// Files is on: the Pages tab, a note as a page and what builds on it (Settings › General › Experimental). Team documents
 /// keep syncing without it, so a Mac with it off never lets a workspace's notes go stale.
 pub(crate) fn files_on(s: &Value) -> bool { s["experimental"]["files"] == true }
@@ -2841,20 +2845,21 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // all checked: a folder added stops the agents here under the vault lock, held until the new list is in
     let _gate = added.then(|| policy::hold_for_vault(&app));
     // the shared vaults as they are now, read, written and set under one lock: a join or leave meanwhile stays
-    let (relang, rekey) = {
+    let (relang, rekey, mentions) = {
         let mut cur = state.settings.lock().unwrap();
         s["sharedVaults"] = cur["sharedVaults"].clone();
         s["teams"] = cur["teams"].clone();
         s["slack"] = cur["slack"].clone();
         shared_vaults::keepers(&mut s);
         relay_remote::sync::write_atomic(&data_dir(&app).join("settings.json"), serde_json::to_string_pretty(&s).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
-        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"]);
+        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"], mentions_on(&cur) != mentions_on(&s));
         *cur = s.clone();
         changes::AUTO_KEEP.store(s["autoKeepChanges"] == true, std::sync::atomic::Ordering::Relaxed);
         changed
     };
     app.emit("settings-changed", &s).ok(); // the main window follows a change made in the settings window
     plugins::sync(&app); // a plugin switched off or removed stops
+    if mentions { slack::start(&app); } // Mentions switched on or off in Labs: the Slack client follows
     anywhere::apply(&app); // the shortcut follows Settings › Voice
     set_cur_lang(lang);
     tray::refresh(&app); // another vault or language
@@ -4025,6 +4030,8 @@ mod lang_tests {
         assert!(!files_on(&norm(json!({}))));
         assert!(!files_on(&norm(json!({"experimental": "yes"}))));
         assert!(files_on(&norm(json!({"experimental": {"files": true}}))));
+        assert!(!mentions_on(&norm(json!({}))), "mentions (beta) is off until switched on in Labs");
+        assert!(mentions_on(&norm(json!({"experimental": {"mentions": true}}))));
     }
     #[test]
     fn language_from_settings_or_system() {

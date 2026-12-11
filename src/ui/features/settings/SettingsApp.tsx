@@ -1,5 +1,5 @@
 import { useSettingsStore } from "../../../application/settings/store";
-import { go, openServersPage, TABS, TAB_GROUPS } from "../../../application/settings/window";
+import { go, isBeta, openServersPage, tabShown, TABS, TAB_GROUPS } from "../../../application/settings/window";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { AccessPage } from "./AccessPage";
@@ -16,6 +16,7 @@ import { ShortcutsPage } from "./ShortcutsPage";
 import { UpdatesPage } from "./UpdatesPage";
 import { VaultPage } from "./VaultPage";
 import { VoicePage } from "./VoicePage";
+import { BETA_PILL } from "./blocks";
 
 /** The settings window, laid out like bb's: the pages in a sidebar on the left, the shown page on the right. Every
  *  page stays mounted and only the shown one takes part in the column, so what is typed survives switching pages, and
@@ -25,8 +26,10 @@ export function SettingsApp() {
   const { t } = useT();
   const picked = useSettingsStore(s => s.tab);
   const vaultStatus = useSettingsStore(s => s.vaultStatus);
+  const settings = useSettingsStore(s => s.settings);
   if (!vaultStatus) return null;
-  const tab = picked;
+  // a beta page whose Labs switch is off is not in the nav: kept from before, the window opens on General instead
+  const tab = tabShown(picked, settings) ? picked : "general";
   const page = (id: typeof tab) => (tab === id ? "contents" : "hidden");
   // Projects, Agents and Integrations are a list and the picked item side by side, the full width; the other pages a
   // centred column, Voice's wider for its two cards side by side and its models table
@@ -40,20 +43,23 @@ export function SettingsApp() {
           {/* four groups, a hairline between them */}
           {TAB_GROUPS.map((group, i) => (
             <div key={group[0][0]} className={`grid gap-px py-1 ${i ? "mt-1 border-t border-s-seam pt-2" : ""}`}>
-              {group.map(([id, name, glyph]) => (
-                <button
-                  key={id}
-                  className={`flex h-7 items-center gap-2.5 overflow-hidden rounded-[7px] px-2 text-[13px] text-s-fg focus-visible:ring-2 ring-s-ring focus-visible:outline-none ${tab === id ? "bg-s-sel font-medium" : "hover:bg-s-hover"}`}
-                  onClick={() => go(id)}
-                  aria-current={tab === id ? "page" : undefined}
-                >
-                  <Icon
-                    name={glyph}
-                    className={`size-4 flex-none fill-none stroke-current stroke-2 glyph ${tab === id ? "text-accent-text" : "text-secondary"}`}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-left">{t(name)}</span>
-                </button>
-              ))}
+              {group
+                .filter(([id]) => tabShown(id, settings))
+                .map(([id, name, glyph]) => (
+                  <button
+                    key={id}
+                    className={`flex h-7 items-center gap-2.5 overflow-hidden rounded-[7px] px-2 text-[13px] text-s-fg focus-visible:ring-2 ring-s-ring focus-visible:outline-none ${tab === id ? "bg-s-sel font-medium" : "hover:bg-s-hover"}`}
+                    onClick={() => go(id)}
+                    aria-current={tab === id ? "page" : undefined}
+                  >
+                    <Icon
+                      name={glyph}
+                      className={`size-4 flex-none fill-none stroke-current stroke-2 glyph ${tab === id ? "text-accent-text" : "text-secondary"}`}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-left">{t(name)}</span>
+                    {isBeta(id) && <span className={BETA_PILL}>{t("set.beta")}</span>}
+                  </button>
+                ))}
             </div>
           ))}
         </SettingsSearch>
@@ -71,6 +77,7 @@ export function SettingsApp() {
       <section className={`min-w-0 flex-1 min-h-0 ${wide ? "flex flex-col" : "overflow-y-auto"}`}>
         <div className="flex h-12 flex-none items-center border-b border-s-seam px-8 text-[13px] font-semibold">
           {t(TABS.find(x => x[0] === tab)![1])}
+          {isBeta(tab) && <span className={`ml-2 ${BETA_PILL}`}>{t("set.beta")}</span>}
         </div>
         <div
           className={
@@ -103,9 +110,11 @@ export function SettingsApp() {
           <div className={page("shortcuts")} data-search-page="shortcuts">
             <ShortcutsPage />
           </div>
-          <div className={page("mentions")} data-search-page="mentions">
-            <MentionsPage active={tab === "mentions"} />
-          </div>
+          {tabShown("mentions", settings) && (
+            <div className={page("mentions")} data-search-page="mentions">
+              <MentionsPage active={tab === "mentions"} />
+            </div>
+          )}
           <div className={page("automation")} data-search-page="automation">
             <AutomationPage />
           </div>
