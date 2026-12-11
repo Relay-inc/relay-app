@@ -114,9 +114,12 @@ pub struct Grants {
     pub orch: Option<String>,
     /// Appended to the system prompt (after [`envelope::HINT`]).
     pub system: Option<String>,
+    /// Someone else's request runs on the user's account (a trusted asker in Slack): it asks before anything but
+    /// reading, whatever the user's mode, and gets no mail, no `relay` actions and no secrets.
+    pub guest: bool,
 }
 /// No grants, for a call that is not a conversation (and for tests).
-pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, machine: false, orch: None, system: None };
+pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, machine: false, orch: None, system: None, guest: false };
 
 /// Installed, which version, logged in. `None` where the provider cannot tell.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
