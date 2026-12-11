@@ -47,6 +47,7 @@ import { MoveBar } from "./MoveBar";
 import { RetryBar } from "./RetryBar";
 import { RepoBar } from "./RepoBar";
 import { RepoWorkBar } from "./RepoWorkBar";
+import { SlackBar } from "./SlackBar";
 import { BtwCard } from "./BtwCard";
 import { Composer } from "./Composer";
 import { NewReminder } from "./NewReminder";
@@ -299,6 +300,7 @@ export function ConversationsView({ className }: { className: string }) {
       <RepoBar className={column} />
       <RepoWorkBar className={column} />
       <RetryBar className={column} />
+      {onView || agentPage || workerPage ? null : <SlackBar className={`${column} mt-2`} />}
       <MoveBar className={column} session={bar.session} asked={asked} />
       {onView || agentPage ? null : <BtwCard className={column} />}
       {onView || agentPage ? null : <Composer className={`${column} mt-2 ${orchHint ? "mb-1.5" : "mb-4.5"}`} />}

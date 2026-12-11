@@ -21,6 +21,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   page shows whether it is connected and on which Mac, which vault project each Slack channel belongs to (the rest
   goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
   them comes next (#722).
+- **Ask Relay in Slack**: tag Relay in a mapped channel or send it a DM and it answers in the thread, in that
+  channel's project (General asks which one first); a reply in the thread continues the same conversation. The
+  conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides
+  whether its answer goes to Slack. Code work runs in a worker whose report and PR link land in the thread. People
+  you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask.
 
 ### Changed
 

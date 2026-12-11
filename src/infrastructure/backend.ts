@@ -1100,3 +1100,5 @@ export const slackDisconnect = () => invoke<Settings>("slack_disconnect");
 export const slackChannels = () => invoke<{ id: string; name: string }[]>("slack_channels");
 /** A Slack user by member id, with their name. */
 export const slackPerson = (id: string) => invoke<SlackPerson>("slack_person", { id });
+/** A Slack thread's conversation: whether the end of a turn is posted in the thread. Answers the worker. */
+export const slackPost = (key: string, on: boolean) => invoke<Worker>("slack_post", { key, on });

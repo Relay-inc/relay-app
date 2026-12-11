@@ -2748,6 +2748,17 @@ const VIEWS = {
   "settings-mentions": () => settingsPage("Mentions", undefined, "slack"),
   "settings-mentions-dark": () => settingsPage("Mentions", undefined, "slack-dark"),
   "settings-mentions-empty": () => settingsPage("Mentions"),
+  // a Slack thread's conversation (#711): Jan's messages shown as his, "Asked by" with the link back and the post toggle
+  "slack-thread": async () => {
+    await open(page, server.url, { fixture: "slack", sel: "c:orch-w-s1" });
+    await page.locator("[data-slack-bar]").waitFor();
+    await settle(page);
+  },
+  "slack-thread-dark": async () => {
+    await open(page, server.url, { fixture: "slack-dark", sel: "c:orch-w-s1" });
+    await page.locator("[data-slack-bar]").waitFor();
+    await settle(page);
+  },
   "settings-mentions-add": () => settingsPage("Mentions", "Add workspace"),
   "settings-agent-claude-dark": async () => {
     await settingsPage("Agents", undefined, "dark");
