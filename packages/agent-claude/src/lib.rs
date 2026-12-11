@@ -38,6 +38,14 @@ pub const RELAY_TOOL: &str = "Bash(relay *)";
 /// The relay-orch tools of the orchestrator's coordinator and of its workers, without a card (src-tauri orch.rs).
 pub const ORCH_COORD_TOOLS: [&str; 4] = ["mcp__relay-orch__dispatch", "mcp__relay-orch__workers", "mcp__relay-orch__message", "mcp__relay-orch__stop"];
 pub const ORCH_WORKER_TOOLS: [&str; 3] = ["mcp__relay-orch__step", "mcp__relay-orch__decision", "mcp__relay-orch__report"];
+/// A conversation answering a Slack thread (src-tauri orch.rs): its report, a worker for code work and a message to it.
+/// A guest's run (Grants::guest) asks before it dispatches: a worktree is work on the user's account.
+pub const ORCH_THREAD_TOOLS: [&str; 3] = ["mcp__relay-orch__report", "mcp__relay-orch__message", "mcp__relay-orch__dispatch"];
+/// What a guest's run may do without asking: read. Everything else asks the user, in the default mode.
+pub const GUEST_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
+/// What a guest's run never does: mail, Relay's own actions, and the usual places secrets live.
+pub const GUEST_DENIED: [&str; 10] = ["mcp__relay-mail__*", RELAY_TOOL, "Bash(security *)", "Read(**/.env)", "Read(**/.env.*)",
+    "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.config/gcloud/**)", "Read(~/.config/gh/**)", "Read(~/.netrc)"];
 /// A board pipeline's coordinator: allowed without a card, Relay itself refuses the actions in a turn it started.
 pub const ORCH_PIPE_TOOLS: [&str; 7] = ["mcp__relay-orch__tickets", "mcp__relay-orch__answer", "mcp__relay-orch__take_over", "mcp__relay-orch__ignore", "mcp__relay-orch__unignore", "mcp__relay-orch__pause", "mcp__relay-orch__create_ticket"];
 
@@ -279,16 +287,18 @@ impl AgentProvider for Claude {
         }
         let mut mcp = json!({"mcpServers": {}});
         // grants.mail, set by the app: the relay-mail tools, answered by the app over this pipe
-        if env.grants.mail { mcp["mcpServers"]["relay-mail"] = json!({"type": "sdk", "name": "relay-mail"}); }
+        let guest = env.grants.guest;
+        if env.grants.mail && !guest { mcp["mcpServers"]["relay-mail"] = json!({"type": "sdk", "name": "relay-mail"}); }
         // grants.orch, set by the app for the orchestrator's coordinator and workers: the relay-orch tools, their
         // role prompt, and the denies and asks that hold whatever the user's settings allow (ask beats allow)
         let strs = |k: &str| env.opts[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
-        let mut allowed: Vec<String> = MAIL_TOOLS.iter().chain([RELAY_TOOL].iter()).map(|t| t.to_string()).collect();
+        let mut allowed: Vec<String> = if guest { GUEST_TOOLS.to_vec() } else { MAIL_TOOLS.iter().chain([RELAY_TOOL].iter()).copied().collect() }.into_iter().map(String::from).collect();
         if let Some(role) = env.grants.orch.as_deref() {
             mcp["mcpServers"]["relay-orch"] = json!({"type": "sdk", "name": "relay-orch"});
-            allowed.extend(match role { "coordinator" => &ORCH_COORD_TOOLS[..], "pipeline" => &ORCH_PIPE_TOOLS[..], _ => &ORCH_WORKER_TOOLS[..] }.iter().map(|t| t.to_string()));
+            let tools = match role { "coordinator" => &ORCH_COORD_TOOLS[..], "pipeline" => &ORCH_PIPE_TOOLS[..], "thread" if guest => &ORCH_THREAD_TOOLS[..2], "thread" => &ORCH_THREAD_TOOLS[..], _ => &ORCH_WORKER_TOOLS[..] };
+            allowed.extend(tools.iter().map(|t| t.to_string()));
         }
-        let denied: Vec<String> = DENIED.iter().map(|d| d.to_string()).chain(env.grants.deny.iter().cloned()).collect();
+        let denied: Vec<String> = DENIED.iter().chain(if guest { &GUEST_DENIED[..] } else { &[] }).map(|d| d.to_string()).chain(env.grants.deny.iter().cloned()).collect();
         let system = match env.grants.system.as_deref() { Some(s) => format!("{}\n\n{s}", agent_core::envelope::HINT), None => agent_core::envelope::HINT.to_string() };
         let fenced = env.grants.fenced;
         let mut cmd = Command::new(env.bin);
@@ -325,7 +335,7 @@ impl AgentProvider for Claude {
         if fenced { cmd.arg("--strict-mcp-config"); }
         // Claude in Chrome as the account has it, except in a shared vault (the browser holds the user's own logins)
         // and on a work machine (its Chrome is not this Mac's, and this reads this Mac's setting)
-        if !fenced && !env.grants.machine && chrome_on(env) { cmd.arg("--chrome"); }
+        if !fenced && !guest && !env.grants.machine && chrome_on(env) { cmd.arg("--chrome"); }
         let ask = strs("ask");
         let mut settings: serde_json::Map<String, Value> = if fenced { serde_json::from_str(fenced_settings()).unwrap() } else { Default::default() };
         if !ask.is_empty() { settings.insert("permissions".into(), json!({"ask": ask})); }
@@ -334,8 +344,10 @@ impl AgentProvider for Claude {
         // machine (grants.machine) gets the mode with this Mac's mirrored settings (src-tauri mirror.rs)
         // a shared vault (grants.fenced) always: a mode like bypassPermissions has no auto classifier, and that is
         // what stops a script reading another vault where no deny rule reaches (Bash)
+        // a guest's run asks for everything its allow list leaves out, whatever mode the user works in
         let asked = env.grants.mode.as_deref().filter(|m| !fenced && !env.grants.machine && agent_core::safe_model(m));
-        if let Some(m) = asked { cmd.args(["--permission-mode", m]); }
+        if guest { cmd.args(["--permission-mode", "default"]); }
+        else if let Some(m) = asked { cmd.args(["--permission-mode", m]); }
         else if !env.grants.machine && (fenced || !mode_set(env)) { cmd.args(["--permission-mode", "auto"]); }
         if !l.model.is_empty() { cmd.args(["--model", l.model]); }
         if !l.effort.is_empty() { cmd.args(["--effort", l.effort]); }
@@ -613,6 +625,18 @@ mod tests {
         let settings: Value = serde_json::from_str(&args[args.iter().position(|a| a == "--settings").unwrap() + 1]).unwrap();
         assert_eq!(settings, json!({"disableAllHooks": true, "autoMemoryEnabled": false, "permissions": {"ask": ["Bash(git push*)"]}}), "no hook and no auto memory there, the asks kept");
         assert!(args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1].contains("relay-mail"));
+        // a guest's run: reading only without a card, no mail or relay, the default mode whatever the account says
+        let grants = Grants { mail: true, guest: true, orch: Some("thread".into()), ..Default::default() };
+        let args: Vec<String> = PROVIDER.command(&Env { grants: &grants, ..env(&p) }, &l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let at = |f: &str| args.iter().position(|a| a == f).unwrap();
+        assert_eq!(&args[at("--allowedTools") + 1..at("--disallowedTools")], ["Read", "Glob", "Grep", "mcp__relay-orch__report", "mcp__relay-orch__message"], "dispatch asks");
+        let denied = &args[at("--disallowedTools") + 1..at("--append-system-prompt")];
+        assert!(denied.contains(&RELAY_TOOL.to_string()) && denied.contains(&"mcp__relay-mail__*".to_string()) && denied.contains(&"Read(~/.ssh/**)".to_string()));
+        assert_eq!(args[at("--permission-mode") + 1], "default");
+        assert!(!args[at("--mcp-config") + 1].contains("relay-mail") && !args.contains(&"--chrome".to_string()));
+        let grants = Grants { orch: Some("thread".into()), ..Default::default() };
+        let args: Vec<String> = PROVIDER.command(&Env { grants: &grants, ..env(&p) }, &l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(args.contains(&"mcp__relay-orch__dispatch".to_string()) && args.contains(&RELAY_TOOL.to_string()), "the user's own mention");
     }
     #[test]
     fn one_shot_calls_keep_their_flags() {

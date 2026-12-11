@@ -164,7 +164,7 @@ export function List() {
           role="status"
           className="absolute inset-x-4 bottom-[max(env(safe-area-inset-bottom),1.5rem)] flex min-h-13 items-center gap-3 rounded-2xl bg-label py-1 pr-1 pl-4 text-bg shadow-lg"
         >
-          <span className="min-w-0 flex-1 truncate">{t("toast.closed", { title: undo.title })}</span>
+          <span className="min-w-0 flex-1 truncate">{t("toast.archived", { title: undo.title })}</span>
           <button className="h-11 rounded-xl px-4 font-semibold" onClick={undoClose}>
             {t("toast.undo")}
           </button>

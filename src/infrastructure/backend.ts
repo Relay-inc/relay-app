@@ -46,6 +46,7 @@ import type {
   PhonePairing,
   MailAcct,
   Settings,
+  SlackPerson,
   SharedInfo,
   SharedInvite,
   SharedRole,
@@ -422,6 +423,9 @@ export const remoteControl = (project: string, on: boolean) => invoke<void>("rem
 /** Removes the git worktrees a conversation made; the ones with work git would lose stay. */
 export const dropWorktrees = (project: string) =>
   invoke<{ removed: number; kept: number }>("drop_worktrees", { project });
+/** Delete's last step, after its Undo: a Claude Code conversation's transcript goes to the Trash. The number of items
+ *  moved; 0 for a terminal session, another agent, a work machine or off the Mac, where the transcript stays. */
+export const trashConversation = (key: string) => invoke<number>("trash_conversation", { key });
 /** What a conversation changed, per repo, from git: the repos of the paths it wrote and the worktrees it made. */
 // the Git drawer (src-tauri/src/git.rs): a project's checkouts, open in conversation `key` (its worktrees count too)
 export const gitRepos = (key: string, project: string) => invoke<GitRepo[]>("git_repos", { key, project });
@@ -1083,3 +1087,27 @@ export const onDeepLink = (handler: (url: string) => void) => onOpenUrl(urls => 
 
 // ---------- related notes: the vault's full-text index (src-tauri/src/related.rs)
 export const relatedNotes = (text: string) => invoke<Related[]>("related_notes", { text });
+
+// ---------- Slack over Socket Mode (src-tauri/src/slack.rs): Settings › Mentions
+/** The connection as Settings › Mentions shows it, and the last mention, DM or click it received. */
+export type SlackStatus = {
+  state: "off" | "connecting" | "connected" | "error";
+  reason?: string | null;
+  machine: string;
+  last?: { kind: string; channel: string; at: number } | null;
+};
+/** The manifest of this person's Slack app, as JSON for Slack's "From an app manifest". */
+export const slackManifest = () => invoke<string>("slack_manifest");
+export const slackStatus = () => invoke<SlackStatus>("slack_status");
+export const onSlackStatus = (handler: (status: SlackStatus) => void) =>
+  listen<SlackStatus>("slack-status", e => handler(e.payload));
+/** Check the tokens and member id with Slack, keep them, connect; answers the saved settings. */
+export const slackConnect = (appToken: string, botToken: string, me: string) =>
+  invoke<Settings>("slack_connect", { appToken, botToken, me });
+export const slackDisconnect = () => invoke<Settings>("slack_disconnect");
+/** The channels the bot is in. */
+export const slackChannels = () => invoke<{ id: string; name: string }[]>("slack_channels");
+/** A Slack user by member id, with their name. */
+export const slackPerson = (id: string) => invoke<SlackPerson>("slack_person", { id });
+/** A Slack thread's conversation: whether the end of a turn is posted in the thread. Answers the worker. */
+export const slackPost = (key: string, on: boolean) => invoke<Worker>("slack_post", { key, on });

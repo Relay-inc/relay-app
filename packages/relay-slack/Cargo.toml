@@ -1,0 +1,13 @@
+[package]
+name = "relay-slack"
+version = "0.1.0"
+edition = "2021"
+description = "Relay's link to a Slack workspace: the app manifest, Web API calls and the Socket Mode client, free of Tauri so relay-server can run it too"
+
+[dependencies]
+serde_json.workspace = true
+# the Socket Mode WebSocket (socket.rs): tungstenite's handshake and framing only, TLS by rustls below
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+# TLS with ring, as relay-remote has it; the roots from the OS (Keychain on a Mac), the verifier reqwest already brings
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+rustls-platform-verifier = "0.7"

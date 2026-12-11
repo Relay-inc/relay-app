@@ -157,7 +157,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         eb.vault = dir.clone();
         if p.caps().accounts { eb.opts["account"] = json!(account); }
         if caps.control && orch::is_orch(project) { // the orchestrator's coordinator and workers (orch.rs)
-            orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir));
+            orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref());
             eb.grants.mode = crate::automations::mode_of(app, project); // an automation's run: its permissions
         }
         // fenced and started under the vault lock, which the caller holds (taken before `procs`, policy.rs): a vault

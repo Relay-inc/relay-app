@@ -87,6 +87,8 @@ mod session;
 mod policy;
 mod share;
 mod shared_vaults;
+mod slack;
+mod mentions;
 mod sso;
 mod team;
 pub(crate) use policy::{all_vaults, extra_vaults, fence_in, in_shared_vault, own_extra, project_home, SHARED_NO_READ};
@@ -152,6 +154,8 @@ fn norm(mut v: Value) -> Value {
     agents::migrate(&mut v);    // agents.default and agents.providers.<id>: on, bin
     plugins::norm(&mut v);      // plugins: the MCP servers (plugins.rs), checked in set_settings
     calendar::norm(&mut v);     // calendar.on and calendar.feeds[].email, the addresses are in the keychain
+    slack::norm(&mut v);        // slackChannels and slackTrusted (Settings › Mentions), the tokens are in the keychain
+    mentions::norm(&mut v);     // githubMentions and linearMentions (Settings › Mentions): on, trusted usernames
     if !v["github"]["on"].is_boolean() { v["github"]["on"] = json!(false); }
     if !v["github"]["owners"].is_string() { v["github"]["owners"] = json!(""); }
     if !v["mail"]["on"].is_boolean() { v["mail"]["on"] = json!(false); }
@@ -161,6 +165,8 @@ fn norm(mut v: Value) -> Value {
     // Files (pages, editing, team documents) is experimental and off until switched on in Settings › General
     if !v["experimental"].is_object() { v["experimental"] = json!({}); }
     if !v["experimental"]["files"].is_boolean() { v["experimental"]["files"] = json!(false); }
+    // Mentions (Slack, beta) is off until switched on in Settings › Labs: off, the Slack client does not run
+    if !v["experimental"]["mentions"].is_boolean() { v["experimental"]["mentions"] = json!(false); }
     // the old himalaya account names are no emails: those fall back to the first account
     let known = v["mail"]["accounts"].as_array().unwrap().iter().any(|a| a["email"] == v["mail"]["account"]);
     if !known { v["mail"]["account"] = json!(""); }
@@ -227,10 +233,10 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("chat", ["Conversation", "Gesprek", "Conversation", "Gespräch"]),
     ("new_general", ["New General Conversation", "Nieuw algemeen gesprek", "Nouvelle conversation générale", "Neues allgemeines Gespräch"]),
     ("new_project", ["New Conversation in This Project", "Nieuw gesprek in dit project", "Nouvelle conversation dans ce projet", "Neues Gespräch in diesem Projekt"]),
-    ("reopen_chat", ["Reopen Closed Conversation", "Heropen gesloten gesprek", "Rouvrir la conversation fermée", "Geschlossenes Gespräch öffnen"]),
+    ("reopen_chat", ["Reopen Archived Conversation", "Heropen gearchiveerd gesprek", "Rouvrir la conversation archivée", "Archiviertes Gespräch öffnen"]),
     ("new_window", ["New Window", "Nieuw venster", "Nouvelle fenêtre", "Neues Fenster"]),
     ("record_now", ["Record a Meeting Now", "Nu een meeting opnemen", "Enregistrer une réunion maintenant", "Jetzt ein Meeting aufnehmen"]),
-    ("close_chat", ["Close Conversation", "Sluit gesprek", "Fermer la conversation", "Gespräch schließen"]),
+    ("close_chat", ["Archive Conversation", "Archiveer gesprek", "Archiver la conversation", "Gespräch archivieren"]),
     ("run_setup", ["Set Up Vault…", "Vault instellen…", "Configurer la vault…", "Vault einrichten…"]),
     ("err.no_vault", ["No vault: work-state.md not found in {v}", "Geen vault: work-state.md niet gevonden in {v}",
         "Pas de coffre : work-state.md introuvable dans {v}", "Kein Vault: work-state.md nicht gefunden in {v}"]),
@@ -294,6 +300,29 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("ws.mentionedPush", ["You were mentioned in a comment", "Je werd genoemd in een opmerking", "Vous avez été mentionné dans un commentaire", "Du wurdest in einem Kommentar erwähnt"]),
     ("err.override", ["Invalid override '{v}'", "Ongeldige override '{v}'", "Remplacement '{v}' invalide", "Ungültige Zuordnung '{v}'"]),
     ("err.empty", ["empty message", "leeg bericht", "message vide", "leere Nachricht"]),
+    ("slack.only", ["Only {v} can ask Relay here.", "Alleen {v} kan Relay hier iets vragen.", "Seul·e {v} peut interroger Relay ici.", "Nur {v} kann Relay hier fragen."]),
+    ("slack.looking", ["Looking into it in {v}.", "Ik zoek het uit in {v}.", "Je regarde ça dans {v}.", "Ich sehe mir das in {v} an."]),
+    ("slack.general", ["General", "Algemeen", "Général", "Allgemein"]),
+    ("slack.ownThread", ["This conversation runs with the owner's permissions. Ask in a new thread.", "Dit gesprek loopt met de rechten van de eigenaar. Vraag het in een nieuwe thread.", "Cette conversation tourne avec les droits du propriétaire. Pose ta question dans un nouveau fil.", "Dieses Gespräch läuft mit den Rechten des Besitzers. Frag in einem neuen Thread."]),
+    ("slack.failed", ["Relay could not take this on: {v}", "Relay kon dit niet oppakken: {v}", "Relay n'a pas pu s'en charger : {v}", "Relay konnte das nicht übernehmen: {v}"]),
+    ("slack.cut", ["Cut short: the full answer is in Relay.", "Ingekort: het volledige antwoord staat in Relay.", "Abrégé : la réponse complète est dans Relay.", "Gekürzt: die ganze Antwort ist in Relay."]),
+    ("slack.waiting", ["Waiting for {v} to approve.", "Wacht op goedkeuring van {v}.", "En attente de l'accord de {v}.", "Wartet auf die Freigabe von {v}."]),
+    ("slack.dm.asked", ["{name} asked in {where}:", "{name} vroeg in {where}:", "{name} a demandé dans {where} :", "{name} hat in {where} gefragt:"]),
+    ("slack.dm.in_dm", ["a direct message", "een privébericht", "un message direct", "einer Direktnachricht"]),
+    ("slack.dm.fallback", ["{name} asks for your approval in Relay.", "{name} vraagt je goedkeuring in Relay.", "{name} demande votre accord dans Relay.", "{name} bittet in Relay um deine Freigabe."]),
+    ("slack.dm.dispatch", ["Start a worker in {v}, in its own worktree:", "Een worker starten in {v}, in een eigen worktree:", "Lancer un worker dans {v}, dans son propre worktree :", "Einen Worker in {v} starten, in einem eigenen Worktree:"]),
+    ("slack.dm.only_relay", ["Approve this in Relay: Slack may only allow work inside the worker's worktree.", "Keur dit goed in Relay: vanuit Slack kan alleen werk binnen de worktree van de worker.", "À approuver dans Relay : Slack n'autorise que le travail dans le worktree du worker.", "Bitte in Relay freigeben: Slack erlaubt nur Arbeit im Worktree des Workers."]),
+    ("slack.dm.allow", ["Allow", "Toestaan", "Autoriser", "Erlauben"]),
+    ("slack.dm.deny", ["Deny", "Weigeren", "Refuser", "Ablehnen"]),
+    ("slack.dm.open", ["Open in Relay", "Openen in Relay", "Ouvrir dans Relay", "In Relay öffnen"]),
+    ("slack.dm.allowed", ["Allowed in {v}", "Toegestaan in {v}", "Autorisé dans {v}", "Erlaubt in {v}"]),
+    ("slack.dm.denied", ["Denied in {v}", "Geweigerd in {v}", "Refusé dans {v}", "Abgelehnt in {v}"]),
+    ("slack.dm.answered", ["Answered in {v}", "Beantwoord in {v}", "Répondu dans {v}", "Beantwortet in {v}"]),
+    ("slack.dm.gone", ["No longer waiting for an answer.", "Wacht niet meer op een antwoord.", "N'attend plus de réponse.", "Wartet nicht mehr auf eine Antwort."]),
+    ("slack.dm.phone", ["Relay on your phone", "Relay op je telefoon", "Relay sur votre téléphone", "Relay auf deinem Handy"]),
+    ("err.slack_tokens", ["Paste the app-level token (xapp-…) and the bot token (xoxb-…)", "Plak het app-level token (xapp-…) en het bot token (xoxb-…)", "Collez le jeton au niveau de l'app (xapp-…) et le jeton du bot (xoxb-…)", "Füge das App-Level-Token (xapp-…) und das Bot-Token (xoxb-…) ein"]),
+    ("err.slack_me", ["A Slack member ID starts with U or W, letters and digits only", "Een Slack-lid-ID begint met U of W, enkel letters en cijfers", "Un ID de membre Slack commence par U ou W, lettres et chiffres uniquement", "Eine Slack-Mitglieds-ID beginnt mit U oder W, nur Buchstaben und Ziffern"]),
+    ("err.slack", ["Slack: {v}", "Slack: {v}", "Slack : {v}", "Slack: {v}"]),
     ("err.gh_owners", ["GitHub: at most 10 owners, only letters, digits and -", "GitHub: hoogstens 10 owners, enkel letters, cijfers en -", "GitHub : 10 propriétaires au plus, uniquement lettres, chiffres et -", "GitHub: höchstens 10 Owner, nur Buchstaben, Ziffern und -"]),
     ("err.secret_chars", ["A secret may only contain printable ASCII characters", "Een geheim mag enkel afdrukbare ASCII-tekens bevatten", "Un secret ne peut contenir que des caractères ASCII imprimables", "Ein Geheimnis darf nur druckbare ASCII-Zeichen enthalten"]),
     ("err.plugin_start", ["Could not start the plugin: {v}", "Kon de plug-in niet starten: {v}", "Impossible de démarrer le plugin : {v}", "Das Plugin konnte nicht gestartet werden: {v}"]),
@@ -1882,6 +1911,8 @@ fn env_of(app: &AppHandle, st: &App, p: &dyn AgentProvider) -> EnvBuf {
     }
     EnvBuf { home: home(), vault: s["vault"].as_str().unwrap_or("").into(), path: st.path.clone(), bin: agents::bin(&s, p, &home(), &st.path), pending: pending_dir(app), grants, opts }
 }
+/// Mentions (beta) is on: Settings › Mentions shows and the Slack client may run (Settings › Labs).
+pub(crate) fn mentions_on(s: &Value) -> bool { s["experimental"]["mentions"] == true }
 /// Files is on: the Pages tab, a note as a page and what builds on it (Settings › General › Experimental). Team documents
 /// keep syncing without it, so a Mac with it off never lets a workspace's notes go stale.
 pub(crate) fn files_on(s: &Value) -> bool { s["experimental"]["files"] == true }
@@ -2344,6 +2375,24 @@ fn sid_of(state: &App, key: &str) -> Option<(&'static dyn AgentProvider, String)
         .filter(|(p, s)| p.valid_session(s))
 }
 
+/// Delete's last step, once its Undo is gone: a Claude Code conversation's transcript and its folder (subagents, tool
+/// results) go to the Trash, so they can still come back from there. A terminal session, another agent or a
+/// conversation on a work machine keeps its transcript, as before. The number of items moved.
+#[tauri::command]
+async fn trash_conversation(app: AppHandle, state: State<'_, App>, key: String) -> Result<usize, String> {
+    let on_this_mac = state.sids.lock().unwrap().get(&key).map(|s| s.account.is_empty() || !session::here(&s.account).is_empty());
+    if on_this_mac != Some(true) { return Ok(0); }
+    let Some((p, sid)) = sid_of(&state, &key) else { return Ok(0) };
+    if p.id() != agent_claude::PROVIDER.id() { return Ok(0); }
+    let dir = PathBuf::from(agent_claude::transcripts_of(&env_for(&app, &state, p, &key).env(), &sid));
+    let items: Vec<PathBuf> = [dir.join(format!("{sid}.jsonl")), dir.join(&sid)].into_iter().filter(|f| f.exists()).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut moved = 0;
+        for f in &items { if files::to_trash(f)? { moved += 1; } }
+        Ok(moved)
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// Subagents per conversation key, only for keys that ever spawned one.
 #[tauri::command]
 async fn subagents(app: AppHandle, keys: Vec<String>) -> Result<Value, String> {
@@ -2395,26 +2444,35 @@ fn merge_cards(mut list: Vec<Value>, machines: Vec<Value>) -> Vec<Value> {
 /// The user's decision. A provider that raised the request in its own protocol gets it over stdin.
 #[tauri::command]
 fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    if !pending::valid_id(&id) { return Err("bad id".into()); }
-    let dir = pending_dir(&app);
-    let req = pending::read(&dir, &id);
+    answer_from(&app, &state, &id, &decision, slack::approve::Place::Relay)
+}
+/// One answer at a time: the app and a Slack click on the same card, the first one wins (the second finds it taken).
+static ANSWERING: Mutex<()> = Mutex::new(());
+/// A decision from the app or from Slack (slack/approve.rs). Slack answers only a card still open on this Mac.
+fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: slack::approve::Place) -> Result<(), String> {
+    if !pending::valid_id(id) { return Err("bad id".into()); }
+    let _one = ANSWERING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = pending_dir(app);
+    let req = pending::read(&dir, id);
+    if req.is_none() && place == slack::approve::Place::Slack { return Err("answered already".into()); }
     // a card of a work machine: its permission tool waits for the answer file there
     if req.is_none() {
-        if let Some(m) = state.machines.pending_owner(&id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
-            state.machines.client(&m).answer(&id, &decision)?;
-            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id.as_str()));
+        if let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
+            state.machines.client(&m).answer(id, decision)?;
+            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
             return Ok(());
         }
     }
-    pending::answer(&dir, &id, &decision)?;
+    pending::answer(&dir, id, decision)?;
     if let Some(r) = req.filter(|r| r.relay) {
-        pending::take(&dir, &id);
-        if let Some(line) = agents::get(&r.provider)?.respond(&r, &decision) {
+        pending::take(&dir, id);
+        if let Some(line) = agents::get(&r.provider)?.respond(&r, decision) {
             if let Some(x) = state.procs.lock().unwrap().get_mut(&r.project) {
                 writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
             }
         }
     }
+    slack::approve::settled(app, id, Some(decision["behavior"] == "allow"), place);
     Ok(())
 }
 
@@ -2777,6 +2835,7 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // the shared vaults are this app's to write (shared_vaults.rs): what the window sends back is ignored
     s["sharedVaults"] = state.settings.lock().unwrap()["sharedVaults"].clone();
     s["teams"] = state.settings.lock().unwrap()["teams"].clone();
+    s["slack"] = state.settings.lock().unwrap()["slack"].clone(); // the Slack workspace is slack.rs's to write
     let shared: Vec<String> = shared_vaults::list(&s).into_iter().map(|x| x.folder).collect();
     if !policy::fenceable(&v, cfg!(windows)) { return Err(tr_v(lang, "err.unfenceable_vault", &v)); }
     // the main vault may not hold a shared vault's folder or lie inside one either
@@ -2820,19 +2879,21 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // all checked: a folder added stops the agents here under the vault lock, held until the new list is in
     let _gate = added.then(|| policy::hold_for_vault(&app));
     // the shared vaults as they are now, read, written and set under one lock: a join or leave meanwhile stays
-    let (relang, rekey) = {
+    let (relang, rekey, mentions) = {
         let mut cur = state.settings.lock().unwrap();
         s["sharedVaults"] = cur["sharedVaults"].clone();
         s["teams"] = cur["teams"].clone();
+        s["slack"] = cur["slack"].clone();
         shared_vaults::keepers(&mut s);
         relay_remote::sync::write_atomic(&data_dir(&app).join("settings.json"), serde_json::to_string_pretty(&s).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
-        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"]);
+        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"], mentions_on(&cur) != mentions_on(&s));
         *cur = s.clone();
         changes::AUTO_KEEP.store(s["autoKeepChanges"] == true, std::sync::atomic::Ordering::Relaxed);
         changed
     };
     app.emit("settings-changed", &s).ok(); // the main window follows a change made in the settings window
     plugins::sync(&app); // a plugin switched off or removed stops
+    if mentions { slack::start(&app); } // Mentions switched on or off in Labs: the Slack client follows
     anywhere::apply(&app); // the shortcut follows Settings › Voice
     set_cur_lang(lang);
     tray::refresh(&app); // another vault or language
@@ -3862,6 +3923,8 @@ pub fn run() {
             awake::start(app.handle());
             retry::start(app.handle());
             vaultsync::start(app.handle());
+            slack::boot(app.handle()); // Socket Mode, when a Slack workspace is connected
+            mentions::boot(app.handle()); // GitHub and Linear mentions, polled when switched on
             watch::start(app.handle()); // the notes changed outside Relay: an open page merges them, the Pages tab redraws
             // another Relay on this machine changed the UI state (a development build next to the app): the windows follow
             let ui = app.handle().clone();
@@ -3976,14 +4039,14 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![shared_doc_absorb, shared_doc_open, page_history, page_restore, page_comments, page_comment, workspace_inbox, shared_doc_edit, shared_awareness, shared_vaults::shared_vault_docs, shared_vaults::shared_vault_admin, snapshot, webview_theme, ui_state_get, ui_state_init, ui_state_set, uilog::ui_state_log, chat_projects, favicons, project_icons, set_project_icon, find_icon_sites, capture_vault, page_action, change_record, changes_list, change_keep, change_undo, change_resolve, project_repos, set_project_repos, migrate_project, move_chat_workspace, ignore_repo, open_settings_window, updater::updates_status, updater::updates_check, updater::updates_install, updater::agent_updates, updater::agent_update, usage_tokens, usage_limits, agents_status, conversation_pin, set_conversation_pin, conversation_account, agent_commands, chat_providers, agent_login, send, side_question, remote_control, ai_title, stop, orch_workers, orch_stop, orch_dispatch_ticket, pipeline_repos, cloudbuild_detect, orch_message, orch_answer, orch_ask_report, orch_restart, orch_pr, orch_board, orch_adopt, orch_republish, orch_pipe_say, orch_pipe_reset, orch::orch_pipe_done, automations::automations, automations::automation_run, automations::automation_next, drop_worktrees, git_repos, git_stage, git_discard, git_commit, git_log, git_show, git_pull, file_roots, list_dir, read_file_text, chats, bg, app_sids, activity, history_sid, history, running, subagents, agent_history, pending, answer, agents, app_sessions, open_terminal, get_settings, set_settings, pick_folder, pick_path, files::pick_files, files::read_image, files::open_file, files::pasted_files, files::copy_text, vault_status, extra_vaults_status, detect_vault, check_vault, create_default_vault, reminder, reminder_add, ui_lang, ui_locale, integration_status, integration_has_token, integration_token, integration_call, notion_add, notion_remove, notion_oauth_client, notion_oauth_start, integration_upload, integration_thumb, open_viewer, ticket_pictures, integration_mcp, integration_import, read_note, note_by_event, note_home, write_note, property_values, create_note, create_context, create_project, project_kinds, set_project_state, project_row, vault_check, vault_garden, garden_ask, garden_about, vault_repair, tidy_preview, tidy_apply, tidy_undo, free_page_name, attach_copy, attach_save, attach_dest, embed_info, duplicate_note, move_path, trash_path, restore_path, vault_notes, related_notes, github_status, gcloud_status, github_prs, github_pr, mail_list, mail_read, mail_seen, mail_move, mail_tool, ai_write, github_pr_files, github_pr_review, mail_test, mail_connect, mail_forget, calendar_connect, calendar_meetings, calendar_days, notify::notify, notify::record_nudge, notify::record_nudge_now, actions::action_config, actions::set_action_config, pty::pty_spawn, pty::pty_write, pty::pty_resize, pty::pty_kill, quick_capture_save, inbox_list, inbox_home, note_types, inbox_propose, inbox_accept, anywhere::quick_capture_hide, machine_pair, machine_pair_phone, machine_status, machine_forget, chat_machines, set_machine_mirror, set_machine_hosts, mirror_status, mirror_allow_deletes, mirror_restore_held, mirror_progress, move_conversation, server_setup, machine_update, machine_git::machine_github, machine_git::machine_github_connect, machine_git::machine_github_poll, machine_git::machine_github_disconnect, machine_git::machine_repos, machine_git::machine_repo_push, machine_git::machine_repo_to_mac, machine_git::machine_repo_ensure, host_status, host_set, host_pair, machines_list, set_machines_default, retry::retries, retry::retry_cancel, vaultsync::vault_sync, vaultsync::set_vault_sync, shared_vaults::shared_vaults_status, shared_vaults::shared_vault_create, shared_vaults::shared_vault_join, shared_vaults::shared_vault_invite, shared_vaults::shared_vault_info, shared_vaults::shared_vault_invite_revoke, shared_vaults::shared_vault_remove, shared_vaults::shared_vault_held, shared_vaults::shared_vault_recovery, shared_vaults::shared_vault_trust, shared_vaults::shared_vault_add, shared_vaults::shared_vault_pending_invite, team::team_login, team::team_me, team::team_open, team::team_create, team::team_call, team::team_peek, team::team_link, team::team_logout, sso::sso_cancel, notes_graph, notes_linked, notes_collection, views_list, view_save, view_delete, note_rail, find_notes, note_times, note_icons, note_templates, new_from_template, daily_note, favourites, set_favourites, note_touches, dictation::dictation_models, dictation::dictation_diarizer, dictation::dictation_model, dictation::dictation_download, dictation::dictation_delete, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, meeting::meeting_record_start, meeting::meeting_record_stop, meeting::meeting_record_retry, meeting::meeting_import, phone_recording::phone_recordings, phone_recording::phone_recording_join, phone_recording::phone_recording_done, meeting::meeting_kept, meeting::meeting_kept_discard, meeting::meeting_record_cancel, tray::tray_recording, anywhere::dictation_access, anywhere::dictation_ask_access, anywhere::dictation_pause_shortcuts, permissions::permissions, permissions::permissions_open, plugins::plugins_list, plugins::plugin_secret, plugins::plugin_forget, plugins::plugin_test, plugins::plugin_view, plugins::plugin_call, plugins::plugin_import_list, plugins::plugin_import, design::design_show, design::design_bounds, design::design_hide, share::phone_share, share::phone_shared, share::today_sync, share::phone_work_wanted, share::phone_work_put, github_pr_merge, windows::active_window, windows::new_window, agent_skills, agent_reload, agent_plugins, agent_mcp, task_stop, task_output])
+        .invoke_handler(tauri::generate_handler![shared_doc_absorb, shared_doc_open, page_history, page_restore, page_comments, page_comment, workspace_inbox, shared_doc_edit, shared_awareness, shared_vaults::shared_vault_docs, shared_vaults::shared_vault_admin, snapshot, webview_theme, ui_state_get, ui_state_init, ui_state_set, uilog::ui_state_log, chat_projects, favicons, project_icons, set_project_icon, find_icon_sites, capture_vault, page_action, change_record, changes_list, change_keep, change_undo, change_resolve, project_repos, set_project_repos, migrate_project, move_chat_workspace, ignore_repo, open_settings_window, updater::updates_status, updater::updates_check, updater::updates_install, updater::agent_updates, updater::agent_update, usage_tokens, usage_limits, agents_status, conversation_pin, set_conversation_pin, conversation_account, agent_commands, chat_providers, agent_login, send, side_question, remote_control, ai_title, stop, orch_workers, orch_stop, orch_dispatch_ticket, pipeline_repos, cloudbuild_detect, orch_message, orch_answer, orch_ask_report, orch_restart, orch_pr, orch_board, orch_adopt, orch_republish, orch_pipe_say, orch_pipe_reset, orch::orch_pipe_done, automations::automations, automations::automation_run, automations::automation_next, drop_worktrees, trash_conversation, git_repos, git_stage, git_discard, git_commit, git_log, git_show, git_pull, file_roots, list_dir, read_file_text, chats, bg, app_sids, activity, history_sid, history, running, subagents, agent_history, pending, answer, agents, app_sessions, open_terminal, get_settings, set_settings, pick_folder, pick_path, files::pick_files, files::read_image, files::open_file, files::pasted_files, files::copy_text, vault_status, extra_vaults_status, detect_vault, check_vault, create_default_vault, reminder, reminder_add, ui_lang, ui_locale, integration_status, integration_has_token, integration_token, integration_call, notion_add, notion_remove, notion_oauth_client, notion_oauth_start, integration_upload, integration_thumb, open_viewer, ticket_pictures, integration_mcp, integration_import, read_note, note_by_event, note_home, write_note, property_values, create_note, create_context, create_project, project_kinds, set_project_state, project_row, vault_check, vault_garden, garden_ask, garden_about, vault_repair, tidy_preview, tidy_apply, tidy_undo, free_page_name, attach_copy, attach_save, attach_dest, embed_info, duplicate_note, move_path, trash_path, restore_path, vault_notes, related_notes, github_status, gcloud_status, github_prs, github_pr, mail_list, mail_read, mail_seen, mail_move, mail_tool, ai_write, github_pr_files, github_pr_review, mail_test, mail_connect, mail_forget, calendar_connect, calendar_meetings, calendar_days, notify::notify, notify::record_nudge, notify::record_nudge_now, actions::action_config, actions::set_action_config, pty::pty_spawn, pty::pty_write, pty::pty_resize, pty::pty_kill, quick_capture_save, inbox_list, inbox_home, note_types, inbox_propose, inbox_accept, anywhere::quick_capture_hide, machine_pair, machine_pair_phone, machine_status, machine_forget, chat_machines, set_machine_mirror, set_machine_hosts, mirror_status, mirror_allow_deletes, mirror_restore_held, mirror_progress, move_conversation, server_setup, machine_update, machine_git::machine_github, machine_git::machine_github_connect, machine_git::machine_github_poll, machine_git::machine_github_disconnect, machine_git::machine_repos, machine_git::machine_repo_push, machine_git::machine_repo_to_mac, machine_git::machine_repo_ensure, host_status, host_set, host_pair, machines_list, set_machines_default, retry::retries, retry::retry_cancel, vaultsync::vault_sync, vaultsync::set_vault_sync, shared_vaults::shared_vaults_status, shared_vaults::shared_vault_create, shared_vaults::shared_vault_join, shared_vaults::shared_vault_invite, shared_vaults::shared_vault_info, shared_vaults::shared_vault_invite_revoke, shared_vaults::shared_vault_remove, shared_vaults::shared_vault_held, shared_vaults::shared_vault_recovery, shared_vaults::shared_vault_trust, shared_vaults::shared_vault_add, shared_vaults::shared_vault_pending_invite, team::team_login, team::team_me, team::team_open, team::team_create, team::team_call, team::team_peek, team::team_link, team::team_logout, sso::sso_cancel, notes_graph, notes_linked, notes_collection, views_list, view_save, view_delete, note_rail, find_notes, note_times, note_icons, note_templates, new_from_template, daily_note, favourites, set_favourites, note_touches, dictation::dictation_models, dictation::dictation_diarizer, dictation::dictation_model, dictation::dictation_download, dictation::dictation_delete, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, meeting::meeting_record_start, meeting::meeting_record_stop, meeting::meeting_record_retry, meeting::meeting_import, phone_recording::phone_recordings, phone_recording::phone_recording_join, phone_recording::phone_recording_done, meeting::meeting_kept, meeting::meeting_kept_discard, meeting::meeting_record_cancel, tray::tray_recording, anywhere::dictation_access, anywhere::dictation_ask_access, anywhere::dictation_pause_shortcuts, permissions::permissions, permissions::permissions_open, plugins::plugins_list, plugins::plugin_secret, plugins::plugin_forget, plugins::plugin_test, plugins::plugin_view, plugins::plugin_call, plugins::plugin_import_list, plugins::plugin_import, design::design_show, design::design_bounds, design::design_hide, share::phone_share, share::phone_shared, share::today_sync, share::phone_work_wanted, share::phone_work_put, github_pr_merge, windows::active_window, windows::new_window, agent_skills, agent_reload, agent_plugins, agent_mcp, task_stop, task_output, slack::slack_manifest, slack::slack_status, slack::slack_connect, slack::slack_disconnect, slack::slack_channels, slack::slack_person, slack::slack_post])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // a click on the Dock icon brings the window used last back (the main one may be hidden)
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
+            tauri::RunEvent::Exit => { slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }
@@ -4003,6 +4066,8 @@ mod lang_tests {
         assert!(!files_on(&norm(json!({}))));
         assert!(!files_on(&norm(json!({"experimental": "yes"}))));
         assert!(files_on(&norm(json!({"experimental": {"files": true}}))));
+        assert!(!mentions_on(&norm(json!({}))), "mentions (beta) is off until switched on in Labs");
+        assert!(mentions_on(&norm(json!({"experimental": {"mentions": true}}))));
     }
     #[test]
     fn language_from_settings_or_system() {

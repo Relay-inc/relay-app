@@ -106,6 +106,23 @@ pub fn copy_text(text: String) {
     let _ = text;
 }
 
+/// Moves a file or folder to the Trash, where Finder's Put Back still finds it. Only on a Mac: elsewhere it stays
+/// where it is and this answers false.
+pub fn to_trash(path: &std::path::Path) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSFileManager, NSString, NSURL};
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).map_err(|e| e.localizedDescription().to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Ok(false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

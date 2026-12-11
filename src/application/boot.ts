@@ -26,7 +26,7 @@ import { terminalOf } from "./conversations/selectors";
 import { onAgentEvent, sawModel } from "./conversations/events";
 import { ensureHistory, tailTerm, tailOutside } from "./conversations/history";
 import { pollPending, pollAgents, pollSubs, agentsStale, fetchAgents, setSessions } from "./conversations/polls";
-import { closeChat, closedFromPhone, reopenLast, DELETED } from "./conversations/actions";
+import { archiveChat, closedFromPhone, reopenLast, DELETED } from "./conversations/actions";
 import { loadAgents, sawDefaults } from "./agents/agents";
 import { useNavigationStore } from "./navigation/store";
 import { select, newHere, watchUpdate } from "./navigation/navigation";
@@ -160,7 +160,7 @@ function onMenu(item: string) {
   if (item === "new-general") select(newChatHere(null));
   else if (item === "new-project") newHere();
   else if (item === "reopen-chat") void reopenLast();
-  else if (item === "close-chat" && !isView(selected()) && !cs().chats[selected()]?.draft) closeChat(selected());
+  else if (item === "close-chat" && !isView(selected()) && !cs().chats[selected()]?.draft) archiveChat(selected());
   else if (item === "run-setup") void runSetup();
   else if (item === "record-now") void recordNow();
 }

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  archiveBucket,
   archived,
   canPhoneShare,
   activeWorkspace,
@@ -233,4 +234,18 @@ test("the archive lists closed conversations newest first, found by title or pro
   assert.deepEqual(keys(""), ["b", "d", "a"]);
   assert.deepEqual(keys("  spardex "), ["a"]);
   assert.deepEqual(keys("PR"), ["b", "d"]);
+  // filtered on a project: null is Algemeen, undefined every project
+  const of = (project?: string | null) =>
+    archived({ chats }, "", key => key, project).map(conversation => conversation.key);
+  assert.deepEqual(of("Spardex"), ["a"]);
+  assert.deepEqual(of(null), ["b"]);
+  assert.deepEqual(of(), ["b", "d", "a"]);
+});
+
+test("the archive groups by when a conversation was archived: today, the six days before, earlier", () => {
+  const now = new Date(2026, 11, 11, 15, 0).getTime();
+  assert.equal(archiveBucket(new Date(2026, 11, 11, 0, 0).getTime(), now), "today");
+  assert.equal(archiveBucket(new Date(2026, 11, 10, 23, 59).getTime(), now), "week");
+  assert.equal(archiveBucket(new Date(2026, 11, 5, 0, 0).getTime(), now), "week");
+  assert.equal(archiveBucket(new Date(2026, 11, 4, 23, 59).getTime(), now), "earlier");
 });

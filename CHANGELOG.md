@@ -16,7 +16,40 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Connect Slack (Settings › Mentions)**: Relay writes the manifest for your own Slack app, you create it in Slack and
+  paste its two tokens (kept in the keychain), and Relay connects over Socket Mode, so no public URL is needed. The
+  page shows whether it is connected and on which Mac, which vault project each Slack channel belongs to (the rest
+  goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
+  them comes next. Mentions is in beta: switch it on in Settings › Labs first; off, the Mentions page is hidden and
+  Relay does not connect to Slack (#722).
+- **Ask Relay in Slack**: tag Relay in a mapped channel or send it a DM and it answers in the thread, in that
+  channel's project (General asks which one first); a reply in the thread continues the same conversation. The
+  conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides
+  whether its answer goes to Slack. Code work runs in a worker whose report and PR link land in the thread. People
+  you trust run read-only without asking, everything else waits for your approval; anyone else is told who can ask (#723).
+- **Approve from Slack**: when someone you trust asks Relay for something that needs your approval, Relay sends you a
+  Slack DM with who asked where and the exact command, and Allow, Deny and Open in Relay; their thread says it waits
+  for you. Slack can only allow starting a worker on a repo and that worker's edits and commands inside its own
+  worktree: anything else shows only Open in Relay. Only your own clicks count, and whichever answers first (Relay,
+  your phone or Slack) wins, after which the DM says where it was answered (#725).
+- **Ask Relay on GitHub and in Linear (Settings › Mentions)**: switch on GitHub, Linear or both and Relay checks every
+  2 minutes for mentions and review requests (GitHub) or mentions and issues assigned to you (Linear) on repos and
+  teams mapped to a project. It answers with a comment as you, ending with "via Relay"; a later mention on the same
+  issue continues the conversation, and each mention runs once. Only you and the usernames you list as trusted can ask;
+  anyone else is ignored without a reply. Like Slack, it only runs with Mentions (beta) on in Settings › Labs (#726).
 - Automations: a project runs a prompt on its own, hourly, daily, on weekdays, weekly or by cron, and only tells you under Waiting for you when it found something or needs you. An optional check skips a run without a turn, a run missed while the Mac slept runs once on wake within its grace, and each automation keeps its run history (sidebar › Automations) (#724).
+
+### Changed
+
+- **Archive and Delete instead of Close**: a conversation's menu, the × on its row, middle-click and ⌘W now archive it
+  (the same as Close did: it stops, and Reopen or the Archive view brings it back on the same session), and a red
+  Delete takes it out of Relay for good, with Undo; once the Undo is gone, a Claude Code transcript goes to the Trash.
+  The Archive view groups by Today, This week and Earlier, filters on a project, and reopens or deletes several ticked
+  conversations at once. (#718)
+- **A tidier conversation menu**: right-click on a conversation shows its title, project and agent on top, then the
+  actions in groups with an icon each. The two phone items move into a Phone submenu with a tick on what is on, Move
+  to workspace becomes a submenu with a tick on the current workspace, and a pinned conversation shows a tick in place
+  of the pin. (#719)
 
 ## [0.0.89] - 2026-12-11
 

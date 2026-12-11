@@ -55,6 +55,15 @@ export async function answerWorker(key: string, answer: string) {
   if (destinationOf(worker) === "waiting") return;
   await sendMsg(`${projectLabel(worker.project)}, "${worker.title}": ${text}`, ORCH);
 }
+/** A Slack thread's conversation: "Post answer to thread" on or off. */
+export const setSlackPost = (key: string, on: boolean) =>
+  backend
+    .slackPost(key, on)
+    .then(worker => adopt([worker]))
+    .catch(error => toast(String(error)));
+/** The Slack thread a run came from, in Slack (its permalink, or a slack:// link when Slack gave none). */
+export const openSlackThread = (url: string) =>
+  (url.startsWith("https://") || url.startsWith("slack://")) && backend.openUrl(url);
 /** A worker that ended without a report: asked to report what it has. */
 export const askReport = (key: string) => backend.orchAskReport(key).catch(error => toast(String(error)));
 /** A worker started again with the same brief: a new worker in the list, the old one stays as it ended. */

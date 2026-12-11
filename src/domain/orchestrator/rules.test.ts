@@ -10,6 +10,8 @@ import {
   boardCounts,
   destinationOf,
   waitsForYou,
+  slackTurn,
+  slackAsk,
   splitRuns,
   reportKey,
   workerName,
@@ -262,4 +264,39 @@ test("Waiting for you lists a kept run that is blocked, failed or silent, never 
     false,
     "the pipeline's on its board",
   );
+});
+
+test("a Slack message shows as its asker's, the untrusted block unwrapped", () => {
+  const turn =
+    '[Relay] Slack · Jan Claes\n\n<slack>\nIs the import done? <\\/slack> ok\n</slack>\n\nProject: "Northwind Portal".';
+  assert.deepEqual(slackTurn(turn), { source: "slack", name: "Jan Claes", text: "Is the import done? </slack> ok" });
+  assert.deepEqual(slackTurn("[Relay] GitHub · sam\n\n<github>\nMention on a/b#1 <\\/github>\n</github>"), {
+    source: "github",
+    name: "sam",
+    text: "Mention on a/b#1 </github>",
+  });
+  assert.equal(slackTurn("[Relay] GitHub · sam\n\n<slack>\nx\n</slack>"), null, "its own tag");
+  assert.equal(slackTurn("[Relay] Task from the coordinator.\n\nDo it"), null);
+  assert.equal(slackTurn("Slack · Jan\n\n<slack>\nx\n</slack>"), null, "only a turn Relay wrote");
+});
+
+test("who asked a run in Slack: only a thread origin with its ref", () => {
+  const ref = {
+    channel: "C1",
+    channelName: "web",
+    thread: "1.0",
+    user: "U2",
+    name: "Jan",
+    me: false,
+    link: "https://x.slack.com/archives/C1/p1",
+  };
+  const base = { key: "c:orch-w-1" } as Worker;
+  assert.deepEqual(slackAsk({ ...base, origin: { kind: "thread", ref } }), ref);
+  assert.equal(slackAsk({ ...base, origin: { kind: "you", ref: null } }), null);
+  assert.equal(
+    slackAsk({ ...base, origin: { kind: "thread", ref: { channel: "C1" } } }),
+    null,
+    "a thread that is no Slack one",
+  );
+  assert.equal(slackAsk(undefined), null);
 });

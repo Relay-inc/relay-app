@@ -4,7 +4,7 @@ import { esc } from "../../../shared/html";
 import { sentAt } from "../../../shared/format";
 import { usd } from "../../../application/usage/usage";
 import { raw } from "../../../shared/i18n";
-import { isRelayTurn, reportKey } from "../../../domain/orchestrator/rules";
+import { isRelayTurn, reportKey, slackTurn } from "../../../domain/orchestrator/rules";
 import { useT } from "../../hooks/useT";
 import { Html } from "../../components/Html";
 import { Icon } from "../../components/Icon";
@@ -19,15 +19,20 @@ import { LoginCard } from "./LoginCard";
 import { RelayTurn } from "./RelayTurn";
 import { ReportCard } from "../orchestrator/ReportCard";
 
+const FROM = { slack: "slack.from", github: "slack.fromGithub", linear: "slack.fromLinear" } as const;
+
 /** One line of the conversation. Memoised on the item: Immer keeps untouched items identical, so a stream delta
  *  redraws only the item it changed (the compiler does not skip a list child whose props did not change). */
 export const ConversationItem = memo(function ConversationItem({ item }: { item: Item }) {
   const { t, th, tn, locale } = useT();
   switch (item.kind) {
     case "me":
-      // a worker's report into the coordinator shows as that worker
-      if (isRelayTurn(item.text))
+      // a worker's report into the coordinator shows as that worker, a Slack message as its asker's
+      if (isRelayTurn(item.text)) {
+        const slack = slackTurn(item.text);
+        if (slack) return <RelayTurn text={slack.text} label={t(FROM[slack.source], { name: slack.name })} />;
         return reportKey(item.text) ? <ReportCard item={item} /> : <RelayTurn text={item.text} />;
+      }
       return <UserMessage text={item.text} imgs={item.imgs} files={item.files} at={item.at} />;
     case "agent":
       return <RelayTurn text={item.text} label={t("conv.fromAgent", { from: item.from || "?" })} />;

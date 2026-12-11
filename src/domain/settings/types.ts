@@ -231,9 +231,23 @@ export type Settings = {
   plugins?: Plugin[]; // the MCP servers (domain/plugins), their secrets are in the keychain
   sidebar?: SidebarCfg;
   machines?: Machine[];
-  experimental?: { files?: boolean }; // features to try first, off by default (Settings › Labs)
+  experimental?: { files?: boolean; mentions?: boolean }; // features to try first, off by default (Settings › Labs)
   machines_default?: string; // where new conversations run without a pick: "" this Mac, or a machine id
+  slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
+  slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
+  slackTrusted?: SlackPerson[]; // who may ask Relay in Slack besides `slack.me` (domain/settings/mentions)
+  githubMentions?: PolledMentions; // GitHub mentions and review requests, polled (src-tauri/src/mentions.rs)
+  linearMentions?: PolledMentions; // Linear mentions and assigned issues, polled (src-tauri/src/mentions.rs)
 };
+/** A polled source of mentions: on or off, and the usernames besides you whose mentions run (GitHub logins, Linear
+ *  usernames). Anyone else's are ignored. */
+export type PolledMentions = { on: boolean; trusted: string[] };
+/** A Slack user by member id, with the name Slack gives them. */
+export type SlackPerson = { id: string; name: string };
+/** The Slack workspace Relay is connected to: its team, the bot's user id and the person Relay is (`me`). */
+export type SlackWorkspace = { team: { id: string; name: string }; bot: string; me: SlackPerson };
+/** A Slack channel mapped to a vault project; `name` as Slack had it when mapped. */
+export type SlackChannel = { name: string; project: string };
 
 /** The settings before the backend answered. */
 export const EMPTY_SETTINGS: Settings = {
@@ -253,6 +267,8 @@ export const mailExperimental = (settings: Settings) => mailOn(settings) && !!se
 /** Files: the Pages tab, a note as a page and what builds on it (Settings › Labs), off until switched
  *  on. Team documents keep syncing in the backend either way. */
 export const filesOn = (settings: Settings) => !!settings.experimental?.files;
+/** Mentions (beta): Settings › Mentions and the Slack connection behind it (Settings › Labs), off until switched on. */
+export const mentionsOn = (settings: Settings) => !!settings.experimental?.mentions;
 export const calendarOn = (settings: Settings) => !!settings.calendar?.on && !!settings.calendar.feeds?.length;
 /** A message under a settings section: what the last action said, and whether it worked. */
 export type Message = { text: string; ok: boolean };

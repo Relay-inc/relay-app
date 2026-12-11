@@ -43,8 +43,8 @@ pub(crate) trait Sink {
     fn session(&self, sid: &str);
     /// A permission card or question raised in the provider's own protocol.
     fn permission(&self, req: &pending::Request);
-    /// Closes this conversation's open cards that `closes` picks: another device answered them (see `closes`).
-    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool);
+    /// Closes this conversation's open cards that `closes` picks: another device answered them (see `closes`). `ev`: the line that closed them.
+    fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool, ev: &Value);
     /// Repos whose reflog changed around a tool call, and the git worktrees a tool call made.
     fn committed(&self, repos: Vec<PathBuf>);
     fn worktrees(&self, made: Vec<String>);
@@ -115,7 +115,7 @@ impl Reader {
         let replay = n < self.backlog;
         // a card answered elsewhere (the phone) goes away; the desktop's own answer arrives here too, nothing left to close
         if let Ok(ev) = serde_json::from_str::<Value>(&line) {
-            if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| closes(c, &ev, replay)); }
+            if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| closes(c, &ev, replay), &ev); }
         }
         // the events of a provider's own message (a refusal) are not work the turn did
         let mut synthetic = false;
