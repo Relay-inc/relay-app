@@ -24,7 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **A tidier conversation menu**: right-click on a conversation shows its title, project and agent on top, then the
   actions in groups with an icon each. The two phone items move into a Phone submenu with a tick on what is on, Move
   to workspace becomes a submenu with a tick on the current workspace, and a pinned conversation shows a tick in place
-  of the pin.
+  of the pin. (#719)
 
 ## [0.0.89] - 2026-12-11
 
