@@ -106,12 +106,15 @@ export async function noteFor(meeting: Meeting) {
   const folder = await backend.noteHome("meeting", meetingDay(meeting.start));
   const path = await backend.createNote(`${root}/${folder}`, meetingNoteName(meeting), false);
   const empty = (await backend.readNote(path)) as { hash: string };
+  const project = meetingProjectOf(meeting);
+  const context = useWorkspaceStore.getState().snap.projects.find(p => p.name === project)?.context || null;
   const text = newMeetingNote(
     meeting,
     meeting.title || t("wait.meetingUntitled"),
     new Date().toLocaleDateString("sv-SE"),
     undefined,
-    meetingProjectOf(meeting),
+    project,
+    context,
   );
   const { hash } = await backend.writeNote(path, text, empty.hash, false);
   return { path, text, hash };
