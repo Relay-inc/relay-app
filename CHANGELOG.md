@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- Automations: a project runs a prompt on its own, hourly, daily, on weekdays, weekly or by cron, and only tells you under Waiting for you when it found something or needs you. An optional check skips a run without a turn, a run missed while the Mac slept runs once on wake within its grace, and each automation keeps its run history (sidebar › Automations).
+- Automations: a project runs a prompt on its own, hourly, daily, on weekdays, weekly or by cron, and only tells you under Waiting for you when it found something or needs you. An optional check skips a run without a turn, a run missed while the Mac slept runs once on wake within its grace, and each automation keeps its run history (sidebar › Automations) (#724).
 
 ## [0.0.89] - 2026-12-11
 
