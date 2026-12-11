@@ -95,7 +95,7 @@ fn asked(app: &AppHandle, i: Incoming) {
     };
     let text = clean(e["text"].as_str().unwrap_or(""), s["slack"]["bot"].as_str().unwrap_or(""));
     if text.is_empty() { return; }
-    if let Some(key) = orch::thread_of(&orch::load(app), &i.channel, &thread) {
+    if let Some(key) = orch::thread_of(&orch::load(app), "slack", &i.channel, &thread) {
         if let Err(e) = orch::thread_say(app, &key, &text) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
         return;
     }
@@ -124,7 +124,7 @@ pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
 }
 /// Slack shows up to 40,000 characters, but a wall of text in a thread helps nobody: the rest stays in Relay.
 const MAX_POST: usize = 3500;
-fn cut(t: &str, max: usize, more: &str) -> String {
+pub(crate) fn cut(t: &str, max: usize, more: &str) -> String {
     if t.chars().count() <= max { return t.to_string(); }
     format!("{}…\n\n_{more}_", t.chars().take(max).collect::<String>().trim_end())
 }

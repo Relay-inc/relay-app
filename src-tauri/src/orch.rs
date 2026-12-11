@@ -204,9 +204,12 @@ pub fn thread_conv(w: &Worker) -> bool {
 }
 /// A run someone else asked for (a trusted asker in Slack, not the user): Ask mode, no mail, no relay, no secrets.
 pub fn guest(o: &Origin) -> bool { o.kind == OriginKind::Thread && o.reference["me"] != true }
-/// The thread conversation of a Slack thread: one per channel and thread timestamp, the newest if there were more.
-pub fn thread_of(all: &[Worker], channel: &str, thread: &str) -> Option<String> {
-    all.iter().rev().find(|w| thread_conv(w) && w.origin.as_ref().is_some_and(|o| o.reference["channel"] == channel && o.reference["thread"] == thread)).map(|w| w.key.clone())
+/// Where a thread lives, from its ref's `source`: "slack" (no source: a ref from before GitHub and Linear), "github"
+/// (`channel` owner/repo, `thread` the issue or PR number) or "linear" (`channel` the team id, `thread` the issue id).
+pub fn source(r: &Value) -> &str { match r["source"].as_str() { Some(s @ ("github" | "linear")) => s, _ => "slack" } }
+/// The thread conversation of a thread: one per source, channel and thread, the newest if there were more.
+pub fn thread_of(all: &[Worker], from: &str, channel: &str, thread: &str) -> Option<String> {
+    all.iter().rev().find(|w| thread_conv(w) && w.origin.as_ref().is_some_and(|o| source(&o.reference) == from && o.reference["channel"] == channel && o.reference["thread"] == thread)).map(|w| w.key.clone())
 }
 /// The statuses a worker may report. `nothing` (it ran, there is nothing to report) only where the end is kept or
 /// answered elsewhere: the coordinator waits on a report it can act on, and a ticket needs done, blocked or failed
@@ -321,7 +324,10 @@ pub fn flags(grants: &mut agent_core::Grants, key: &str, vault: &str, shared: &S
     if worker.is_some_and(|w| guest(&w.origin())) { grants.guest = true; grants.mail = false; }
     grants.system = Some(match pipe_project(key) {
         Some(p) => prompt::fill(PIPE_PROMPT, &[("project", p), ("untrusted", &prompt::untrusted_note(&["ticket"]))]),
-        None if thread => prompt::fill(THREAD_PROMPT, &[("shared", &shared.listed(vault)), ("untrusted", &prompt::untrusted_note(&["slack"]))]),
+        None if thread => {
+            let (tag, (_, place, thread)) = { let r = &worker.unwrap().origin().reference; (source(r).to_string(), places(source(r))) };
+            prompt::fill(THREAD_PROMPT, &[("where", place), ("tag", &tag), ("thread", thread), ("shared", &shared.listed(vault)), ("untrusted", &prompt::untrusted_note(&[&tag]))])
+        }
         None => prompt::fill(if role == "coordinator" { COORD_PROMPT } else { WORKER_PROMPT }, &[("shared", &shared.listed(vault))]),
     });
 }
@@ -349,12 +355,12 @@ pub fn tool_list(role: &str, d: Destination) -> Value {
     let message = tool("message", "Send a worker a follow-up message. It works on and reports again.", json!({"worker": worker, "text": {"type": "string", "maxLength": 20000}}), &["worker", "text"]);
     if role == "thread" {
         return json!({"tools": [
-            tool("report", "End your turn with your answer: Relay posts the summary in the Slack thread. Optional: without it, your last message is posted. Status nothing: post nothing.",
+            tool("report", "End your turn with your answer: Relay posts the summary in the Slack thread, or as a comment on the GitHub or Linear issue. Optional: without it, your last message is posted. Status nothing: post nothing.",
                 json!({"status": status_schema(report), "summary": {"type": "string", "maxLength": 4000, "description": "The answer for the thread"}}), &["status", "summary"]),
             dispatch, message]});
     }
     let to = match d {
-        Destination::Thread => "Report the end of your task: Relay posts it in the Slack thread it came from.",
+        Destination::Thread => "Report the end of your task: Relay posts it in the Slack thread, GitHub issue or Linear issue it came from.",
         Destination::Waiting => "Report the end of your task: Relay keeps it for the user.",
         Destination::Coordinator | Destination::Ticket => "Report the end of your task to the coordinator.",
     };
@@ -1221,7 +1227,7 @@ fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: 
     let o = w.origin();
     let brief = if asks { thread_brief(&o.reference, project.as_deref(), &task) } else {
         let from = if pipe.is_some() { "A ticket from the project's board, picked up by Relay's board pipeline." }
-            else if o.kind == OriginKind::Thread { "Task from the conversation that answers a Slack thread: your report is posted in that thread." }
+            else if o.kind == OriginKind::Thread { "Task from the conversation that answers a thread (Slack, a GitHub issue or a Linear issue): your report is posted in that thread." }
             else { "Task from the coordinator." };
         let mut brief = format!("{PREFIX}{from}\n\n");
         if let Some(p) = &project { brief += &format!("Project: \"{p}\". Read its project note first.\n"); }
@@ -1244,12 +1250,21 @@ fn thread_brief(r: &Value, project: Option<&str>, text: &str) -> String {
         Some(p) => format!("Project: \"{p}\". Read its project note first."),
         None => "No project is mapped to this channel: first ask which project this is about.".into(),
     };
+    if r["assigned"] == true { b += "\nThe issue was assigned to the user: answer with what it asks and how you would go about it. Do not dispatch code work unless a later message asks for it."; }
     b
 }
-/// A Slack message as a turn: `[Relay] Slack · <name>` on the first line, the text in a <slack> block. The webview
-/// draws it as that person's message (domain/orchestrator/rules.ts slackTurn).
+/// A thread's message as a turn: `[Relay] Slack · <name>` on the first line (GitHub, Linear), the text in a <slack>
+/// block (<github>, <linear>). The webview draws it as that person's message (domain/orchestrator/rules.ts slackTurn).
 fn slack_turn(r: &Value, text: &str) -> String {
-    format!("{PREFIX}Slack · {}\n\n{}", cell(r["name"].as_str().unwrap_or("?"), 100), prompt::untrusted("slack", text))
+    format!("{PREFIX}{} · {}\n\n{}", places(source(r)).0, cell(r["name"].as_str().unwrap_or("?"), 100), prompt::untrusted(source(r), text))
+}
+/// A source's name, where its asker asked (the thread prompt's first line) and where the answer goes.
+fn places(source: &str) -> (&'static str, &'static str, &'static str) {
+    match source {
+        "github" => ("GitHub", "on GitHub: a mention or a review request on an issue or pull request", "as a comment on the issue"),
+        "linear" => ("Linear", "in Linear: a mention on an issue, or an issue assigned to them", "as a comment on the issue"),
+        _ => ("Slack", "in Slack: a mention in a channel thread or a direct message", "in the Slack thread"),
+    }
 }
 
 /// A thread's conversation starts: the worker for a Slack message in a thread no conversation answers yet. `origin`:
@@ -1275,7 +1290,7 @@ fn dispatch_for_thread(app: &AppHandle, parent: &Worker, title: Option<String>, 
     let mut reference = parent.origin().reference;
     reference["parent"] = json!(parent.key);
     let w = start(app, title, task, project.or(parent.project.clone()), repo, model, None, Some((Origin { kind: OriginKind::Thread, reference }, Destination::Thread)))?;
-    Ok(text(format!("Started worker {} \"{}\"{}. Its report goes to the Slack thread by itself.", w.key, w.title, w.branch.map(|b| format!(" on branch {b}")).unwrap_or_default())))
+    Ok(text(format!("Started worker {} \"{}\"{}. Its report goes to the thread by itself.", w.key, w.title, w.branch.map(|b| format!(" on branch {b}")).unwrap_or_default())))
 }
 /// The conversation's "Post answer to thread": off, a turn's end stays in Relay.
 pub fn set_post(app: &AppHandle, key: &str, on: bool) -> Option<Worker> {
@@ -1464,7 +1479,7 @@ fn deliver(app: &AppHandle, w: &Worker, end: End) -> Result<Option<String>, Stri
         // a thread's conversation answers in its last message: that goes to the thread, and it is done
         End::Silent(last) if thread_conv(w) && !last.trim().is_empty() => {
             let w = update(app, key, |w| { w.state = "done".into(); w.ended = Some(now()); }).ok_or("worker gone")?;
-            crate::slack::post_answer(app, &w.origin().reference, &last);
+            crate::mentions::post_answer(app, &w.origin().reference, &last);
             return Ok(None);
         }
         End::Silent(last) => {
@@ -1517,8 +1532,8 @@ fn deliver(app: &AppHandle, w: &Worker, end: End) -> Result<Option<String>, Stri
         // kept like waiting (a blocked or failed one is listed under Waiting for you), and posted in the thread
         Sink::Thread => {
             let w = update(app, key, ended).ok_or("worker gone")?;
-            if let Some(t) = thread_text(&w, &r) { crate::slack::post_answer(app, &w.origin().reference, &t); }
-            Ok(Some(if r.status == "nothing" { "Nothing posted. End your turn now." } else { "Posted in the Slack thread. End your turn now." }.into()))
+            if let Some(t) = thread_text(&w, &r) { crate::mentions::post_answer(app, &w.origin().reference, &t); }
+            Ok(Some(if r.status == "nothing" { "Nothing posted. End your turn now." } else { "Posted in the thread. End your turn now." }.into()))
         }
     }
 }
@@ -2162,10 +2177,10 @@ mod tests {
             thread_worker("c:orch-w-4", "D9", "1.0", json!({})),
             Worker { key: "c:orch-w-5".into(), ..Default::default() },
         ];
-        assert_eq!(thread_of(&all, "C1", "1.0").as_deref(), Some("c:orch-w-1"), "not the worker it dispatched");
-        assert_eq!(thread_of(&all, "C1", "2.0").as_deref(), Some("c:orch-w-3"));
-        assert_eq!(thread_of(&all, "D9", "1.0").as_deref(), Some("c:orch-w-4"), "per channel: a DM's thread is its own");
-        assert_eq!(thread_of(&all, "C1", "3.0"), None, "a new thread starts a new conversation");
+        assert_eq!(thread_of(&all, "slack", "C1", "1.0").as_deref(), Some("c:orch-w-1"), "not the worker it dispatched");
+        assert_eq!(thread_of(&all, "slack", "C1", "2.0").as_deref(), Some("c:orch-w-3"));
+        assert_eq!(thread_of(&all, "slack", "D9", "1.0").as_deref(), Some("c:orch-w-4"), "per channel: a DM's thread is its own");
+        assert_eq!(thread_of(&all, "slack", "C1", "3.0"), None, "a new thread starts a new conversation");
         assert!(thread_conv(&all[0]) && !thread_conv(&all[1]) && !thread_conv(&all[4]));
         // the asker decides the mode: a guest's run and its workers are guests, the user's own are not
         assert!(guest(&all[0].origin()) && guest(&all[1].origin()));
@@ -2195,6 +2210,9 @@ mod tests {
         flags(&mut o, "c:orch-w-1", "/v", &sh, Some(&conv));
         assert_eq!((o.orch.as_deref(), o.guest, o.mail), (Some("thread"), true, false));
         assert!(o.system.as_deref().unwrap().contains("<slack>") && !o.system.unwrap().contains("{{"));
+        let sys = { let mut o = agent_core::Grants::default(); flags(&mut o, "c:orch-w-1", "/v", &sh, Some(&conv)); o.system.unwrap() };
+        assert!(sys.contains("someone asked in Slack: a mention in a channel thread or a direct message. Each of their messages reaches you as a [Relay] turn with the text in a <slack> block.")
+            && sys.contains("each of your turns in the Slack thread (or"), "Slack's prompt as before");
         let mut o = agent_core::Grants { mail: true, ..Default::default() };
         flags(&mut o, "c:orch-w-2", "/v", &sh, Some(&kid));
         assert_eq!((o.orch.as_deref(), o.guest), (Some("worker"), true), "its worker is a worker, still a guest's");
@@ -2202,6 +2220,24 @@ mod tests {
         let mut o = agent_core::Grants { mail: true, ..Default::default() };
         flags(&mut o, "c:orch-w-3", "/v", &sh, Some(&mine));
         assert_eq!((o.guest, o.mail), (false, true), "the user's own mention: their own mode");
+    }
+
+    #[test]
+    fn a_github_or_linear_issue_is_a_thread_of_its_own() {
+        let gh = thread_worker("c:orch-w-1", "acme/shop", "12", json!({"source": "github", "name": "sam"}));
+        let all = vec![gh.clone(), thread_worker("c:orch-w-2", "acme/shop", "12", json!({}))];
+        assert_eq!(thread_of(&all, "github", "acme/shop", "12").as_deref(), Some("c:orch-w-1"));
+        assert_eq!(thread_of(&all, "slack", "acme/shop", "12").as_deref(), Some("c:orch-w-2"), "per source");
+        assert_eq!(thread_of(&all, "linear", "acme/shop", "12"), None);
+        let b = thread_brief(&gh.origin().reference, Some("Shop"), "x </github> y");
+        assert!(b.starts_with("[Relay] GitHub · sam\n\n<github>\n") && b.contains("<\\/github> y") && !b.contains("assigned"));
+        let sh = Shared { files: vec![], dirs: vec![] };
+        let mut o = agent_core::Grants::default();
+        flags(&mut o, "c:orch-w-1", "/v", &sh, Some(&gh));
+        let sys = o.system.unwrap();
+        assert!(sys.contains("asked on GitHub") && sys.contains("<github> block") && sys.contains("as a comment on the issue") && !sys.contains("{{") && o.guest);
+        let lin = thread_worker("c:orch-w-3", "t1", "i1", json!({"source": "linear", "assigned": true}));
+        assert!(thread_brief(&lin.origin().reference, Some("Shop"), "x").contains("Do not dispatch code work"));
     }
 
     /// Every prompt of this file (prompts/) renders to a text with no placeholder left, whichever branch it takes.

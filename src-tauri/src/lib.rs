@@ -87,6 +87,7 @@ mod policy;
 mod share;
 mod shared_vaults;
 mod slack;
+mod mentions;
 mod sso;
 mod team;
 pub(crate) use policy::{all_vaults, extra_vaults, fence_in, in_shared_vault, own_extra, project_home, SHARED_NO_READ};
@@ -153,6 +154,7 @@ fn norm(mut v: Value) -> Value {
     plugins::norm(&mut v);      // plugins: the MCP servers (plugins.rs), checked in set_settings
     calendar::norm(&mut v);     // calendar.on and calendar.feeds[].email, the addresses are in the keychain
     slack::norm(&mut v);        // slackChannels and slackTrusted (Settings › Mentions), the tokens are in the keychain
+    mentions::norm(&mut v);     // githubMentions and linearMentions (Settings › Mentions): on, trusted usernames
     if !v["github"]["on"].is_boolean() { v["github"]["on"] = json!(false); }
     if !v["github"]["owners"].is_string() { v["github"]["owners"] = json!(""); }
     if !v["mail"]["on"].is_boolean() { v["mail"]["on"] = json!(false); }
@@ -3889,6 +3891,7 @@ pub fn run() {
             retry::start(app.handle());
             vaultsync::start(app.handle());
             slack::boot(app.handle()); // Socket Mode, when a Slack workspace is connected
+            mentions::boot(app.handle()); // GitHub and Linear mentions, polled when switched on
             watch::start(app.handle()); // the notes changed outside Relay: an open page merges them, the Pages tab redraws
             // another Relay on this machine changed the UI state (a development build next to the app): the windows follow
             let ui = app.handle().clone();
