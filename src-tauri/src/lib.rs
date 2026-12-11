@@ -300,6 +300,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("slack.only", ["Only {v} can ask Relay here.", "Alleen {v} kan Relay hier iets vragen.", "Seul·e {v} peut interroger Relay ici.", "Nur {v} kann Relay hier fragen."]),
     ("slack.looking", ["Looking into it in {v}.", "Ik zoek het uit in {v}.", "Je regarde ça dans {v}.", "Ich sehe mir das in {v} an."]),
     ("slack.general", ["General", "Algemeen", "Général", "Allgemein"]),
+    ("slack.ownThread", ["This conversation runs with the owner's permissions. Ask in a new thread.", "Dit gesprek loopt met de rechten van de eigenaar. Vraag het in een nieuwe thread.", "Cette conversation tourne avec les droits du propriétaire. Pose ta question dans un nouveau fil.", "Dieses Gespräch läuft mit den Rechten des Besitzers. Frag in einem neuen Thread."]),
     ("slack.failed", ["Relay could not take this on: {v}", "Relay kon dit niet oppakken: {v}", "Relay n'a pas pu s'en charger : {v}", "Relay konnte das nicht übernehmen: {v}"]),
     ("slack.cut", ["Cut short: the full answer is in Relay.", "Ingekort: het volledige antwoord staat in Relay.", "Abrégé : la réponse complète est dans Relay.", "Gekürzt: die ganze Antwort ist in Relay."]),
     ("err.slack_tokens", ["Paste the app-level token (xapp-…) and the bot token (xoxb-…)", "Plak het app-level token (xapp-…) en het bot token (xoxb-…)", "Collez le jeton au niveau de l'app (xapp-…) et le jeton du bot (xoxb-…)", "Füge das App-Level-Token (xapp-…) und das Bot-Token (xoxb-…) ein"]),

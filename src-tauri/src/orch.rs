@@ -204,6 +204,9 @@ pub fn thread_conv(w: &Worker) -> bool {
 }
 /// A run someone else asked for (a trusted asker in Slack, not the user): Ask mode, no mail, no relay, no secrets.
 pub fn guest(o: &Origin) -> bool { o.kind == OriginKind::Thread && o.reference["me"] != true }
+/// Grants are fixed when a conversation starts, so a trusted person may only follow up in a guest conversation:
+/// one the user started runs with the user's permissions.
+pub fn may_follow(o: Origin, me: bool) -> bool { me || guest(&o) }
 /// Where a thread lives, from its ref's `source`: "slack" (no source: a ref from before GitHub and Linear), "github"
 /// (`channel` owner/repo, `thread` the issue or PR number) or "linear" (`channel` the team id, `thread` the issue id).
 pub fn source(r: &Value) -> &str { match r["source"].as_str() { Some(s @ ("github" | "linear")) => s, _ => "slack" } }

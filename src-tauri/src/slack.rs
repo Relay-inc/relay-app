@@ -95,7 +95,12 @@ fn asked(app: &AppHandle, i: Incoming) {
     };
     let text = clean(e["text"].as_str().unwrap_or(""), s["slack"]["bot"].as_str().unwrap_or(""));
     if text.is_empty() { return; }
-    if let Some(key) = orch::thread_of(&orch::load(app), "slack", &i.channel, &thread) {
+    let all = orch::load(app);
+    if let Some(key) = orch::thread_of(&all, "slack", &i.channel, &thread) {
+        if !orch::may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), me) {
+            log(app, &format!("refused {name}'s follow-up in {}: the conversation runs with the owner's permissions", i.channel));
+            return say(&trc("slack.ownThread"));
+        }
         if let Err(e) = orch::thread_say(app, &key, &text) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
         return;
     }
@@ -289,6 +294,13 @@ pub fn boot(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_user_follows_up_in_their_own_conversation() {
+        let o = |me: bool| orch::Origin { kind: orch::OriginKind::Thread, reference: json!({"me": me}) };
+        assert!(orch::may_follow(o(true), true) && orch::may_follow(o(false), true) && orch::may_follow(o(false), false));
+        assert!(!orch::may_follow(o(true), false));
+    }
 
     #[test]
     fn norm_keeps_only_well_formed_channels_and_people() {

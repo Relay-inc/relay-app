@@ -94,7 +94,14 @@ pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
 /// A new conversation for an issue, or the next turn of the one that answers it.
 struct Ask { source: &'static str, channel: String, thread: String, who: String, me: bool, title: String, text: String, link: String, assigned: bool }
 fn ask(app: &AppHandle, a: Ask, project: String) -> Result<(), String> {
-    if let Some(key) = orch::thread_of(&orch::load(app), a.source, &a.channel, &a.thread) { return orch::thread_say(app, &key, &a.text); }
+    let all = orch::load(app);
+    if let Some(key) = orch::thread_of(&all, a.source, &a.channel, &a.thread) {
+        if !orch::may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), a.me) {
+            log(app, &format!("{}: refused {}'s follow-up on {}: the conversation runs with the owner's permissions", a.source, a.who, a.link));
+            return Ok(()); // handled: marked read, not retried
+        }
+        return orch::thread_say(app, &key, &a.text);
+    }
     let reference = json!({"source": a.source, "channel": a.channel, "channelName": a.title, "dm": false, "thread": a.thread,
         "user": a.who, "name": a.who, "me": a.me, "link": a.link, "post": true, "assigned": a.assigned});
     let title: String = a.title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
