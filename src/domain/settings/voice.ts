@@ -13,16 +13,20 @@ export type VoiceCfg = {
   model?: string;
   language?: string;
   mode?: VoiceMode;
+  liveText?: boolean; // the composer shows the words while they are said, with a model that streams; off unless true
   meetingModel?: string; // "" or unset: the dictation model
   keepAudio?: boolean; // a recorded meeting's audio goes into the vault, on unless false
   summarize?: boolean; // a recorded meeting starts the conversation that writes its note, on unless false
+  diarize?: boolean; // a meeting's voices told apart (Speaker 1, 2…) when the diarizer is downloaded, on unless false
 };
-/** A speech model as `dictation_models` lists it: `langs` the languages it knows, `auto` whether it hears which. */
+/** A speech model as `dictation_models` lists it: `langs` the languages it knows, `auto` whether it hears which,
+ *  `stream` whether it can show the words while they are said (live text). */
 export type SpeechModelInfo = {
   id: string;
   mb: number;
   langs: string[];
   auto: boolean;
+  stream: boolean;
   installed: boolean;
   downloading: boolean;
 };
@@ -59,9 +63,11 @@ export const voiceOf = (cfg: VoiceCfg | undefined) => {
     model: cfg?.model || DEFAULT_MODEL,
     language: cfg?.language || "auto",
     mode: cfg?.mode || "both",
+    liveText: cfg?.liveText === true,
     meetingModel: cfg?.meetingModel || "",
     keepAudio: cfg?.keepAudio !== false,
     summarize: cfg?.summarize !== false,
+    diarize: cfg?.diarize !== false,
   };
 };
 
@@ -95,6 +101,7 @@ export const shortcutCode = (shortcut: string) => shortcut.split("+").pop()!;
 /** The models' names (their makers', not translated), in the order Settings › Voice lists them. */
 export const MODEL_NAMES: Record<string, string> = {
   "parakeet-v3": "Parakeet V3",
+  "nemotron-unified": "Nemotron Unified ASR",
   "parakeet-v2": "Parakeet V2",
   "canary-1b-v2": "Canary 1B v2",
   "cohere-2": "Cohere Transcribe 2",

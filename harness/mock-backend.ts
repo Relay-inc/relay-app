@@ -106,6 +106,9 @@ document.head.append(material);
 let settings = vault.settings(fixture);
 // orch-plain: the orchestrator with the workers' crabs switched off (Settings › General)
 if (fixture === "orch-plain") settings = { ...settings, workerCrabs: false };
+// live-text: dictation on Nemotron Unified ASR, which streams, with live text on (Settings › Voice)
+if (fixture === "live-text")
+  settings = { ...settings, voice: { ...(settings.voice ?? {}), model: "nemotron-unified", liveText: true } };
 // Files is experimental and off in the app until switched on; the harness shows it on, except for `files-off`
 settings = { ...settings, experimental: { files: fixture !== "files-off" } };
 // shared-invite: the same, opened by an invite link (shared_vault_pending_invite); shared-member: a Mac that joined
@@ -431,17 +434,27 @@ const sendTo = (channel: number | null, index: number, message: unknown) =>
 let meetingTicks: { channel: number; index: number } | null = null;
 let keptDiscarded = false; // the kept recording thrown away (meeting_kept_discard)
 let dictationLevels: { channel: number; index: number } | null = null;
+let dictationTexts: { channel: number; index: number } | null = null; // the composer's live text, when it asked
 const voiceModels = [
-  { id: "parakeet-v3", mb: 740, langs: ["nl", "en", "de", "fr"], auto: true, installed: true, downloading: false },
-  { id: "parakeet-v2", mb: 730, langs: ["en"], auto: true, installed: false, downloading: false },
-  { id: "canary-1b-v2", mb: 1144, langs: ["nl", "en", "de", "fr"], auto: false, installed: false, downloading: false },
-  { id: "cohere-2", mb: 2352, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "cohere", mb: 2411, langs: ["nl", "en", "de", "fr"], auto: false, installed: false, downloading: false },
-  { id: "qwen3-asr-0.6b", mb: 850, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "qwen3-asr-1.7b", mb: 2185, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "whisper-turbo", mb: 886, langs: ["nl", "en", "de", "fr"], auto: true, installed: false, downloading: false },
-  { id: "granite-speech-5", mb: 506, langs: ["en"], auto: true, installed: false, downloading: false },
-  { id: "moonshine-base", mb: 77, langs: ["en"], auto: true, installed: false, downloading: false },
+  { id: "parakeet-v3", mb: 740, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: true, downloading: false },
+  {
+    id: "nemotron-unified",
+    mb: 740,
+    langs: ["nl", "en", "de", "fr"],
+    auto: true,
+    stream: true,
+    installed: fixture === "live-text",
+    downloading: false,
+  },
+  { id: "parakeet-v2", mb: 730, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "canary-1b-v2", mb: 1144, langs: ["nl", "en", "de", "fr"], auto: false, stream: false, installed: false, downloading: false },
+  { id: "cohere-2", mb: 2352, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "cohere", mb: 2411, langs: ["nl", "en", "de", "fr"], auto: false, stream: false, installed: false, downloading: false },
+  { id: "qwen3-asr-0.6b", mb: 850, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "qwen3-asr-1.7b", mb: 2185, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "whisper-turbo", mb: 886, langs: ["nl", "en", "de", "fr"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "granite-speech-5", mb: 506, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
+  { id: "moonshine-base", mb: 77, langs: ["en"], auto: true, stream: false, installed: false, downloading: false },
 ];
 // fixture kb-changes-inbox: the Inbox's notes (fixtures/inbox.ts)
 const inboxOn = fixture.includes("inbox");
@@ -1878,6 +1891,7 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     case "dictation_start":
       dictationLevels = { channel: channelId(a.onLevel), index: 0 };
+      dictationTexts = a.live ? { channel: channelId(a.onText), index: 0 } : null;
       return null;
     case "dictation_stop":
       dictationLevels = null;
@@ -3008,6 +3022,8 @@ const harness = {
     meetingTicks && sendTo(meetingTicks.channel, meetingTicks.index++, { secs, me, others, ...extra }),
   /** the composer's dictation hearing something */
   dictationLevel: (level: number) => dictationLevels && sendTo(dictationLevels.channel, dictationLevels.index++, level),
+  /** the words so far of the composer's dictation, with live text on */
+  dictationText: (text: string) => dictationTexts && sendTo(dictationTexts.channel, dictationTexts.index++, text),
   /** a setting changed in the Settings window: saved, and the main window told (settings-changed) */
   changeSettings: (patch: Record<string, unknown>) => {
     settings = { ...settings, ...structuredClone(patch) };

@@ -2502,6 +2502,8 @@ export default {
   "voice.modelHelp":
     "Jedes Modell wird einmal geladen; das verwendete bleibt im Speicher. Ein Modell zu wählen, das noch fehlt, lädt es herunter.",
   "voice.desc.parakeet-v3": "Schnell und genau, 25 europäische Sprachen inklusive Niederländisch. Der Standard.",
+  "voice.desc.nemotron-unified":
+    "Dieselben 25 Sprachen wie Parakeet V3, etwa so genau, und zeigt die Wörter, während Sie sprechen (Live-Text).",
   "voice.desc.parakeet-v2": "Nur Englisch, darin das beste.",
   "voice.desc.canary-1b-v2":
     "Genauer und langsamer, 25 europäische Sprachen. Bekommt die Sprache vorgegeben, statt sie zu hören.",
@@ -2542,6 +2544,9 @@ export default {
   "voice.summarize": "Zusammenfassung schreiben",
   "voice.summarizeHelp":
     "Nach dem Transkript schreibt Claude im Abschluss des Meetings einen Entwurf aus deinen Notizen und dem Transkript. In die Notiz kommt nichts, bevor du ihn übernimmst.",
+  "voice.diarize": "Sprecher unterscheiden",
+  "voice.diarizeHelp":
+    "Teilt die Stimmen im Raum, oder mehrerer Personen in einem Anruf, in Sprecher 1, 2 und so weiter auf. Braucht ein Modell von 109 MB, das mit dem Meeting-Modell geladen wird. Die Zusammenfassung darf raten, wer wer ist, und sagt, dass es geraten ist.",
   "meet.name": "Meeting",
   "meet.open": "Meeting öffnen",
   "meet.stage": "Phase",
@@ -2733,6 +2738,9 @@ export default {
   "voice.mode.tap": "Tippen",
   "voice.modeHelp":
     "Halten nimmt auf, solange die Taste unten ist. Tippen startet mit einem Druck und stoppt mit dem nächsten. Halten oder tippen richtet sich nach der Dauer.",
+  "voice.liveText": "Live-Text",
+  "voice.liveTextHelp":
+    "Im Eingabefeld erscheinen die Wörter, während Sie sprechen; wenn Sie aufhören, ersetzt der Text der ganzen Aufnahme sie. Nur mit einem Modell, das es kann: Nemotron Unified ASR.",
   "composer.onMachine": "auf {name}",
   "composer.moveHelp":
     "Wo dieses Gespräch läuft. Wähle einen anderen Ort, um es zwischen zwei Runden dorthin zu verschieben: der Verlauf kommt mit, Dateien, die nur auf einer Seite liegen, nicht.",

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,6 +33,8 @@ struct Model {
     bytes: u64,
     langs: &'static [&'static str],
     auto: bool,
+    /// it can also stream (buffered, see `Engine::live`): the composer's live text
+    stream: bool,
 }
 const EU: &[&str] = &["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"];
 const COHERE: &[&str] = &["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"];
@@ -39,18 +42,23 @@ const QWEN: &[&str] = &["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "
 // Whisper knows ~99; these are the ones the language picker can name
 const WHISPER: &[&str] = &["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk", "zh", "ja", "ko", "vi", "ar"];
 const MODELS: &[Model] = &[
-    Model { id: "parakeet-v3", repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf", rev: "85ac09ea12fc4b1112fa76810059364bc6adc9de", file: "parakeet-tdt-0.6b-v3-Q8_0.gguf", sha256: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7", bytes: 739_508_576, langs: EU, auto: true },
-    Model { id: "parakeet-v2", repo: "handy-computer/parakeet-tdt-0.6b-v2-gguf", rev: "07cee0616125a08ef619729bb47f40ef747e4bc4", file: "parakeet-tdt-0.6b-v2-Q8_0.gguf", sha256: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa", bytes: 729_574_912, langs: &["en"], auto: true },
-    Model { id: "canary-1b-v2", repo: "handy-computer/canary-1b-v2-gguf", rev: "58d13c2c0102229aad45f7e19a77ddc42b41dd9a", file: "canary-1b-v2-Q8_0.gguf", sha256: "224f83d1bc487b3303b495a7d6874912fdece93de19d1a04b550829c30a5d289", bytes: 1_144_290_016, langs: EU, auto: false },
-    Model { id: "cohere-2", repo: "handy-computer/cohere-transcribe-2.0-gguf", rev: "c5ee570b152bafdede71a08da15a10526d889209", file: "cohere-transcribe-2.0-Q8_0.gguf", sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca", bytes: 2_352_361_856, langs: COHERE, auto: true },
+    Model { id: "parakeet-v3", repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf", rev: "85ac09ea12fc4b1112fa76810059364bc6adc9de", file: "parakeet-tdt-0.6b-v3-Q8_0.gguf", sha256: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7", bytes: 739_508_576, langs: EU, auto: true, stream: false },
+    // the same 25 languages as Parakeet V3 at about its accuracy, and it streams too: the model for live text
+    Model { id: "nemotron-unified", repo: "handy-computer/nemotron-labs-unified-asr-0.6b-gguf", rev: "b4e9896606dea32ab54d35ad8751e54864fb1af2", file: "nemotron-labs-unified-asr-0.6b-Q8_0.gguf", sha256: "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c", bytes: 740_361_088, langs: EU, auto: true, stream: true },
+    Model { id: "parakeet-v2", repo: "handy-computer/parakeet-tdt-0.6b-v2-gguf", rev: "07cee0616125a08ef619729bb47f40ef747e4bc4", file: "parakeet-tdt-0.6b-v2-Q8_0.gguf", sha256: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa", bytes: 729_574_912, langs: &["en"], auto: true, stream: false },
+    Model { id: "canary-1b-v2", repo: "handy-computer/canary-1b-v2-gguf", rev: "58d13c2c0102229aad45f7e19a77ddc42b41dd9a", file: "canary-1b-v2-Q8_0.gguf", sha256: "224f83d1bc487b3303b495a7d6874912fdece93de19d1a04b550829c30a5d289", bytes: 1_144_290_016, langs: EU, auto: false, stream: false },
+    Model { id: "cohere-2", repo: "handy-computer/cohere-transcribe-2.0-gguf", rev: "c5ee570b152bafdede71a08da15a10526d889209", file: "cohere-transcribe-2.0-Q8_0.gguf", sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca", bytes: 2_352_361_856, langs: COHERE, auto: true, stream: false },
     // the first Cohere Transcribe cannot hear the language on transcribe.cpp, it is told one
-    Model { id: "cohere", repo: "handy-computer/cohere-transcribe-03-2026-gguf", rev: "dfa4adebb64f3076b7b6b90b721275cc069cb421", file: "cohere-transcribe-03-2026-Q8_0.gguf", sha256: "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e", bytes: 2_410_655_232, langs: COHERE, auto: false },
-    Model { id: "qwen3-asr-0.6b", repo: "handy-computer/Qwen3-ASR-0.6B-gguf", rev: "e4e16599b900eb0cb36e524514756bb92eb092b7", file: "Qwen3-ASR-0.6B-Q8_0.gguf", sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8", bytes: 850_423_456, langs: QWEN, auto: true },
-    Model { id: "qwen3-asr-1.7b", repo: "handy-computer/Qwen3-ASR-1.7B-gguf", rev: "92282af1610a2db19d66f2bef1e260f5deca782d", file: "Qwen3-ASR-1.7B-Q8_0.gguf", sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7", bytes: 2_185_030_624, langs: QWEN, auto: true },
-    Model { id: "whisper-turbo", repo: "handy-computer/whisper-large-v3-turbo-gguf", rev: "18ada752005f5fddef499256f9a458d0b37a203a", file: "whisper-large-v3-turbo-Q8_0.gguf", sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220", bytes: 886_381_728, langs: WHISPER, auto: true },
-    Model { id: "granite-speech-5", repo: "handy-computer/granite-speech-5.0-470m-turboctc-gguf", rev: "2b0b44d0d6c8b94a2e4f04a2cf3ec6a5c054463b", file: "granite-speech-5.0-470m-turboctc-Q8_0.gguf", sha256: "0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738", bytes: 505_606_496, langs: &["en"], auto: true },
-    Model { id: "moonshine-base", repo: "handy-computer/moonshine-base-gguf", rev: "3ef112378a8cf46ac8b278d9bfa2d15c846704b8", file: "moonshine-base-Q8_0.gguf", sha256: "7f0027dfd857d310b63a85ef57cadf183da712cc374f85a648f8bc18aaa2efc8", bytes: 77_476_480, langs: &["en"], auto: true },
+    Model { id: "cohere", repo: "handy-computer/cohere-transcribe-03-2026-gguf", rev: "dfa4adebb64f3076b7b6b90b721275cc069cb421", file: "cohere-transcribe-03-2026-Q8_0.gguf", sha256: "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e", bytes: 2_410_655_232, langs: COHERE, auto: false, stream: false },
+    Model { id: "qwen3-asr-0.6b", repo: "handy-computer/Qwen3-ASR-0.6B-gguf", rev: "e4e16599b900eb0cb36e524514756bb92eb092b7", file: "Qwen3-ASR-0.6B-Q8_0.gguf", sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8", bytes: 850_423_456, langs: QWEN, auto: true, stream: false },
+    Model { id: "qwen3-asr-1.7b", repo: "handy-computer/Qwen3-ASR-1.7B-gguf", rev: "92282af1610a2db19d66f2bef1e260f5deca782d", file: "Qwen3-ASR-1.7B-Q8_0.gguf", sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7", bytes: 2_185_030_624, langs: QWEN, auto: true, stream: false },
+    Model { id: "whisper-turbo", repo: "handy-computer/whisper-large-v3-turbo-gguf", rev: "18ada752005f5fddef499256f9a458d0b37a203a", file: "whisper-large-v3-turbo-Q8_0.gguf", sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220", bytes: 886_381_728, langs: WHISPER, auto: true, stream: false },
+    Model { id: "granite-speech-5", repo: "handy-computer/granite-speech-5.0-470m-turboctc-gguf", rev: "2b0b44d0d6c8b94a2e4f04a2cf3ec6a5c054463b", file: "granite-speech-5.0-470m-turboctc-Q8_0.gguf", sha256: "0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738", bytes: 505_606_496, langs: &["en"], auto: true, stream: false },
+    Model { id: "moonshine-base", repo: "handy-computer/moonshine-base-gguf", rev: "3ef112378a8cf46ac8b278d9bfa2d15c846704b8", file: "moonshine-base-Q8_0.gguf", sha256: "7f0027dfd857d310b63a85ef57cadf183da712cc374f85a648f8bc18aaa2efc8", bytes: 77_476_480, langs: &["en"], auto: true, stream: false },
 ];
+/// Who spoke when, not what: Nemotron 3 Diarization (up to 8 voices) splits a meeting's track into its voices
+/// (meeting.rs). Not in MODELS, nobody picks it: it comes with the meeting model and is used while `voice.diarize` is on.
+const DIARIZER: Model = Model { id: "nemotron-3-diar", repo: "handy-computer/Nemotron-3-Diarization-gguf", rev: "dfb4385f5adcd8a108821404b787dbf3835b4590", file: "Nemotron-3-Diarization-Q8_0.gguf", sha256: "8bb6dbb3de10c94f2b413e83e0219f6a7c4a86e3a9be3074e2b46e17b9770028", bytes: 108_664_384, langs: &[], auto: true, stream: false };
 // first in MODELS: Settings › Voice falls back to the first model listed, as picked() does to this one
 const DEFAULT: &str = "parakeet-v3";
 
@@ -71,7 +79,7 @@ pub(crate) struct Heard { pub text: String, pub segments: Vec<(f32, f32, String)
 
 /// A model loaded, with a session to run it. `max`: the most samples it takes in one run, 0 for no limit.
 #[cfg(feature = "speech")]
-pub(crate) struct Engine { session: transcribe_cpp::Session, langs: Vec<String>, auto: bool, max: usize }
+pub(crate) struct Engine { session: transcribe_cpp::Session, langs: Vec<String>, auto: bool, max: usize, stream: bool }
 /// The Windows cross-check from a Mac builds without transcribe.cpp (Cargo.toml, `speech`).
 #[cfg(not(feature = "speech"))]
 pub(crate) struct Engine;
@@ -87,16 +95,22 @@ impl Engine {
         let model = transcribe_cpp::Model::load(dir.join(m.file)).map_err(e)?;
         let caps = model.capabilities().map_err(e)?;
         let max = usize::try_from(caps.max_audio_ms).unwrap_or(0) * RATE as usize / 1000;
-        Ok(Engine { session: model.session().map_err(e)?, langs: caps.languages, auto: m.auto, max })
+        Ok(Engine { session: model.session().map_err(e)?, langs: caps.languages, auto: m.auto, max, stream: m.stream && caps.supports_streaming })
+    }
+
+    /// The run options for `language` ("" to let the model hear it): a language the model does not list is left out
+    /// (transcribe.cpp refuses it), and a model that must be told one then gets English.
+    fn options(&self, language: &str) -> transcribe_cpp::RunOptions {
+        let known = |l: &str| self.langs.iter().any(|k| k == l);
+        let language = Some(language).filter(|l| !l.is_empty() && known(l)).or_else(|| (!self.auto && known("en")).then_some("en"));
+        transcribe_cpp::RunOptions { language: language.map(str::to_string), ..Default::default() }
     }
 
     /// `samples` at 16 kHz mono, `language` "" to let the model hear it. A language the model does not list is left out
     /// (transcribe.cpp refuses it), and a model that must be told one then gets English. Audio longer than the model takes
     /// in one run (Canary and the first Cohere stop at 400 s) is cut at its quietest moments and run piece by piece.
     pub(crate) fn transcribe(&mut self, samples: &[f32], language: &str) -> Result<Heard, String> {
-        let known = |l: &str| self.langs.iter().any(|k| k == l);
-        let language = Some(language).filter(|l| !l.is_empty() && known(l)).or_else(|| (!self.auto && known("en")).then_some("en"));
-        let options = transcribe_cpp::RunOptions { language: language.map(str::to_string), ..Default::default() };
+        let options = self.options(language);
         let mut heard = Heard { text: String::new(), segments: Vec::new() };
         for piece in pieces(samples, self.max) {
             let at = piece.start as f32 / RATE as f32;
@@ -112,12 +126,87 @@ impl Engine {
         }
         Ok(heard)
     }
+
+    /// Streams `chunks` (16 kHz) through the model while they come, sending the text so far to `text` each time it
+    /// changes, until the sender is gone or `stop` is set. Buffered streaming: 5.6 s of context to the left, 560 ms
+    /// chunks, 560 ms of lookahead (1.1 s behind the voice). The stream holds the model's compute lease from begin to
+    /// drop, so any other run on this model gets Busy meanwhile; it is dropped before this returns, so the offline pass
+    /// at the end can run on the same session.
+    pub(crate) fn live(&mut self, chunks: &mpsc::Receiver<Vec<f32>>, stop: &AtomicBool, language: &str, text: &dyn Fn(String)) -> Result<(), String> {
+        if !self.stream { return Ok(()); }
+        let e = |e: transcribe_cpp::Error| e.to_string();
+        let run = self.options(language);
+        let buffered = transcribe_cpp::ParakeetBufferedStreamOptions { left_ms: Some(5600), chunk_ms: Some(560), right_ms: Some(560) };
+        let options = transcribe_cpp::StreamOptions { family: Some(transcribe_cpp::StreamExtension::ParakeetBuffered(buffered)), ..Default::default() };
+        let mut stream = self.session.stream(&run, &options).map_err(e)?;
+        let mut shown = String::new();
+        while !stop.load(Relaxed) {
+            let mut pcm = match chunks.recv_timeout(Duration::from_millis(100)) {
+                Ok(pcm) => pcm,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            // behind: what queued up meanwhile goes in one feed, so the text catches up instead of lagging further
+            for more in chunks.try_iter() { pcm.extend(more); }
+            let update = stream.feed(&pcm).map_err(e)?;
+            if !(update.committed_changed || update.tentative_changed) { continue; }
+            let now = stream.text().display().trim().to_string();
+            if now != shown { text(now.clone()); shown = now; }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(feature = "speech"))]
 impl Engine {
     fn load(_: &Model, _: &Path) -> Result<Engine, String> { Err("this build has no speech models".into()) }
     pub(crate) fn transcribe(&mut self, _: &[f32], _: &str) -> Result<Heard, String> { Err("this build has no speech models".into()) }
+    pub(crate) fn live(&mut self, _: &mpsc::Receiver<Vec<f32>>, _: &AtomicBool, _: &str, _: &dyn Fn(String)) -> Result<(), String> { Ok(()) }
+}
+
+/// A voice's turn as the diarizer gives it: from and to in ms, and the voice (1.., in the order they first spoke).
+pub(crate) type SpeakerTurn = (i64, i64, i32);
+
+/// Who spoke when in `samples` (16 kHz mono), with the diarizer in `dir`: its offline preset (it looks 30 s ahead).
+/// Loaded for the call and dropped after it: 109 MB, loaded in well under a second, used once per track at Stop.
+#[cfg(feature = "speech")]
+fn diarize_in(dir: &Path, samples: &[f32]) -> Result<Vec<SpeakerTurn>, String> {
+    use transcribe_cpp::{DiarizeExtension, DiarizeOptions, Nemotron3DiarDiarizeOptions, Nemotron3DiarPreset};
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(transcribe_cpp::init_logging);
+    let e = |e: transcribe_cpp::Error| e.to_string();
+    let model = transcribe_cpp::Model::load(dir.join(DIARIZER.file)).map_err(e)?;
+    let mut session = model.diarize_session().map_err(e)?;
+    let preset = Nemotron3DiarDiarizeOptions { preset: Some(Nemotron3DiarPreset::VeryHighLatency) };
+    let options = DiarizeOptions { family: Some(DiarizeExtension::Nemotron3Diar(preset)) };
+    Ok(session.run(samples, &options).map_err(e)?.into_iter().map(|t| (t.t0_ms, t.t1_ms, t.speaker_id)).collect())
+}
+#[cfg(not(feature = "speech"))]
+fn diarize_in(_: &Path, _: &[f32]) -> Result<Vec<SpeakerTurn>, String> { Err("this build has no speech models".into()) }
+
+/// Whether a meeting's tracks are split into voices: `voice.diarize` is on (the default) and the diarizer is here.
+/// Then the folder it is in.
+pub(crate) fn diarizer(app: &AppHandle) -> Option<PathBuf> {
+    let on = app.state::<super::App>().settings.lock().unwrap()["voice"]["diarize"] != false;
+    let dir = models_dir(app).ok()?.join(DIARIZER.id);
+    (on && installed(&DIARIZER, &dir)).then_some(dir)
+}
+/// Who spoke when in one track (meeting.rs, at Stop), with the diarizer `diarizer` found.
+pub(crate) fn diarize(dir: &Path, samples: &[f32]) -> Result<Vec<SpeakerTurn>, String> { diarize_in(dir, samples) }
+
+/// Downloads the diarizer in the background when `voice.diarize` is on and it is not here yet: with the meeting
+/// model, and at the start of a recording (a Relay that had the meeting model before it). A failure is silent: a meeting
+/// without it is transcribed as before, and the next recording tries again.
+pub(crate) fn fetch_diarizer(app: &AppHandle) {
+    let on = app.state::<super::App>().settings.lock().unwrap()["voice"]["diarize"] != false;
+    let Ok(models) = models_dir(app) else { return };
+    if !on || installed(&DIARIZER, &models.join(DIARIZER.id)) { return; }
+    if !app.state::<Dictation>().downloading.lock().unwrap().insert(DIARIZER.id) { return; }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = download(&DIARIZER, &models, &|_| {}) { eprintln!("diarizer: {e}"); }
+        app.state::<Dictation>().downloading.lock().unwrap().remove(DIARIZER.id);
+    });
 }
 
 /// The audio cut into runs of at most `max` samples (0: one run), each cut at the quietest 50 ms in the last fifth
@@ -149,7 +238,9 @@ pub struct Dictation {
     rec: Mutex<Option<Recording>>,
     downloading: Mutex<HashSet<&'static str>>,
 }
-struct Recording { stop: mpsc::Sender<()>, done: std::thread::JoinHandle<Result<Vec<f32>, String>> }
+struct Recording { stop: mpsc::Sender<()>, done: std::thread::JoinHandle<Result<Vec<f32>, String>>, live: Option<Live> }
+/// The composer's live text while it records: the worker streaming the audio through the model, and its stop.
+struct Live { stop: Arc<AtomicBool>, done: std::thread::JoinHandle<()> }
 
 fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("models"))
@@ -239,7 +330,7 @@ pub(crate) fn meeting_model_ready(app: &AppHandle) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
-pub struct ModelInfo { id: &'static str, mb: u32, langs: &'static [&'static str], auto: bool, installed: bool, downloading: bool }
+pub struct ModelInfo { id: &'static str, mb: u32, langs: &'static [&'static str], auto: bool, stream: bool, installed: bool, downloading: bool }
 
 /// Every model Settings › Voice offers, with whether it is on this computer.
 #[tauri::command]
@@ -251,6 +342,7 @@ pub fn dictation_models(app: AppHandle, state: State<Dictation>) -> Result<Vec<M
         mb: (m.bytes as f64 / 1_000_000.0).round() as u32,
         langs: m.langs,
         auto: m.auto,
+        stream: m.stream,
         installed: installed(m, &dir.join(m.id)),
         downloading: busy.contains(m.id),
     }).collect())
@@ -272,7 +364,10 @@ pub async fn dictation_download(app: AppHandle, state: State<'_, Dictation>, id:
     let dir = models_dir(&app)?;
     let done = tauri::async_runtime::spawn_blocking(move || download(m, &dir, &|p| { on_progress.send(p).ok(); })).await.map_err(|e| e.to_string());
     state.downloading.lock().unwrap().remove(m.id);
-    done?
+    done??;
+    // the diarizer comes with the model meetings use
+    if picked(&app, true).is_ok_and(|(meeting, _)| meeting.id == m.id) { fetch_diarizer(&app); }
+    Ok(())
 }
 
 fn download(m: &Model, models: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
@@ -339,16 +434,26 @@ pub fn dictation_delete(app: AppHandle, state: State<Dictation>, id: String) -> 
 
 /// Starts recording the default microphone; the input level (0..1) arrives on `on_level` about 15 times a second.
 /// Loads the model meanwhile, so it is ready when the recording stops. Err("model") when it is not downloaded yet.
+/// `live` (the composer asks, quick capture does not): the words so far arrive on `on_text` while it records, when
+/// Settings › Voice has live text on and the model streams; what `dictation_stop` answers replaces them.
 #[tauri::command]
-pub fn dictation_start(app: AppHandle, on_level: Channel<f32>) -> Result<(), String> {
-    start(&app, Box::new(move |level| { on_level.send(level).ok(); }))
+pub fn dictation_start(app: AppHandle, on_level: Channel<f32>, live: Option<bool>, on_text: Channel<String>) -> Result<(), String> {
+    let text = (live == Some(true)).then(|| Box::new(move |t: String| { on_text.send(t).ok(); }) as Box<dyn Fn(String) + Send>);
+    start(&app, Box::new(move |level| { on_level.send(level).ok(); }), text)
 }
 
-/// Starts recording, the level going to `level` (the composer's channel, or the pill of anywhere.rs). Nothing when it
-/// already records.
-pub(crate) fn start(app: &AppHandle, level: Box<dyn Fn(f32) + Send>) -> Result<(), String> {
+/// Whether the composer shows the words while they are said: `voice.liveText` is on (off unless true) and the model
+/// can stream.
+fn live_text(app: &AppHandle, m: &Model) -> bool {
+    m.stream && app.state::<super::App>().settings.lock().unwrap()["voice"]["liveText"] == true
+}
+
+/// Starts recording, the level going to `level` (the composer's channel, or the pill of anywhere.rs), the words so far
+/// to `text` when it is given and live text is on (dictate-anywhere gives none: it pastes once, at the end). Nothing
+/// when it already records.
+pub(crate) fn start(app: &AppHandle, level: Box<dyn Fn(f32) + Send>, text: Option<Box<dyn Fn(String) + Send>>) -> Result<(), String> {
     let state = app.state::<Dictation>();
-    let (m, _) = picked(app, false)?;
+    let (m, language) = picked(app, false)?;
     let dir = models_dir(app)?.join(m.id);
     if !installed(m, &dir) { return Err("model".into()); }
     // switched off in Windows' privacy settings: say so (meeting.rs, the same answer) instead of recording silence
@@ -356,17 +461,51 @@ pub(crate) fn start(app: &AppHandle, level: Box<dyn Fn(f32) + Send>) -> Result<(
     let mut rec = state.rec.lock().unwrap();
     if rec.is_some() { return Ok(()); }
     let loaded = state.loaded.clone();
-    std::thread::spawn(move || { with_model(&loaded, m, &dir, |_| Ok(())).ok(); });
+    let text = text.filter(|_| live_text(app, m));
+    let (chunks, live) = match text {
+        // the worker loads the model and streams the audio through it as it comes
+        Some(text) => {
+            let (into, chunks) = mpsc::channel();
+            let stop = Arc::new(AtomicBool::new(false));
+            let halt = stop.clone();
+            let done = std::thread::spawn(move || stream_live(&loaded, m, &dir, &chunks, &halt, &language, &*text));
+            (Some(into), Some(Live { stop, done }))
+        }
+        None => {
+            std::thread::spawn(move || { with_model(&loaded, m, &dir, |_| Ok(())).ok(); });
+            (None, None)
+        }
+    };
     let (stop, stopped) = mpsc::channel();
     let (ready, started) = mpsc::channel();
-    let done = std::thread::spawn(move || record(stopped, ready, level));
+    let done = std::thread::spawn(move || record(stopped, ready, level, chunks));
     // the stream opens on its own thread (it may not move between threads), its error comes back here
-    started.recv().map_err(|e| e.to_string())??;
-    *rec = Some(Recording { stop, done });
+    if let Err(e) = started.recv().map_err(|e| e.to_string()).and_then(|r| r) {
+        if let Some(live) = live { live.stop.store(true, Relaxed); }
+        return Err(e);
+    }
+    *rec = Some(Recording { stop, done, live });
     Ok(())
 }
 
-fn record(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<Result<(), String>>, level: Box<dyn Fn(f32) + Send>) -> Result<Vec<f32>, String> {
+/// The live text's worker: the model out of its slot while it streams, as `with_meeting_model` takes it, so a meeting
+/// that needs this model meanwhile loads a handle of its own instead of meeting the stream's lease (Busy). Back in the
+/// slot once the stream is dropped, for the offline pass at the end; a failed stream only ends the live text.
+fn stream_live(loaded: &Loaded, m: &'static Model, dir: &Path, chunks: &mpsc::Receiver<Vec<f32>>, stop: &AtomicBool, language: &str, text: &dyn Fn(String)) {
+    let taken = {
+        let mut held = loaded.lock().unwrap();
+        if held.as_ref().map(|(id, _)| *id) != Some(m.id) {
+            *held = None;
+            match Engine::load(m, dir) { Ok(engine) => *held = Some((m.id, engine)), Err(_) => return }
+        }
+        held.take()
+    };
+    let Some(mut taken) = taken else { return };
+    if let Err(e) = taken.1.live(chunks, stop, language, text) { eprintln!("dictation: live text: {e}"); }
+    loaded.lock().unwrap().get_or_insert(taken);
+}
+
+fn record(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<Result<(), String>>, level: Box<dyn Fn(f32) + Send>, live: Option<mpsc::Sender<Vec<f32>>>) -> Result<Vec<f32>, String> {
     let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
     let peak = Arc::new(Mutex::new(0f32));
     let opened = (|| {
@@ -396,9 +535,21 @@ fn record(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<Result<(), String>>, 
         Ok(v) => { ready.send(Ok(())).ok(); v }
         Err(e) => { ready.send(Err(e.clone())).ok(); return Err(e); }
     };
+    // the live text gets the new audio at 16 kHz every tick; `Down` carries its position over, as a meeting's does
+    let (mut down, mut sent) = (super::meeting::Down::new(rate), 0);
     while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(Duration::from_millis(66)) {
         level(std::mem::take(&mut *peak.lock().unwrap()).min(1.0));
+        if let Some(live) = &live {
+            let mut chunk = Vec::new();
+            {
+                let all = samples.lock().unwrap();
+                down.push(&all[sent..], &mut chunk);
+                sent = all.len();
+            }
+            if !chunk.is_empty() { live.send(chunk).ok(); }
+        }
     }
+    drop(live);
     drop(stream);
     let recorded = std::mem::take(&mut *samples.lock().unwrap());
     Ok(resample(&recorded, rate, RATE))
@@ -433,6 +584,12 @@ pub(crate) fn stop(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<Dictation>();
     let Some(rec) = state.rec.lock().unwrap().take() else { return Ok(String::new()) };
     rec.stop.send(()).ok();
+    // the live text stops first: its stream is dropped and the model back in its slot before the offline pass below
+    // runs over the whole recording, whose text replaces what was shown
+    if let Some(live) = rec.live {
+        live.stop.store(true, Relaxed);
+        live.done.join().ok();
+    }
     let (m, language) = picked(app, false)?;
     let dir = models_dir(app)?.join(m.id);
     let loaded = state.loaded.clone();
@@ -449,9 +606,25 @@ pub(crate) fn stop(app: &AppHandle) -> Result<String, String> {
 /// Stops the recording and throws it away.
 #[tauri::command]
 pub fn dictation_cancel(state: State<Dictation>) {
-    if let Some(rec) = state.rec.lock().unwrap().take() { rec.stop.send(()).ok(); }
+    if let Some(rec) = state.rec.lock().unwrap().take() {
+        rec.stop.send(()).ok();
+        if let Some(live) = rec.live { live.stop.store(true, Relaxed); }
+    }
 }
 
+
+/// For the real-model tests (here and in meeting.rs): the model `id` (or the diarizer) in `models`, downloaded and
+/// checked first when it is not there yet; its folder.
+#[cfg(all(test, feature = "speech"))]
+pub(crate) fn ready_for_test(models: &Path, id: &str) -> PathBuf {
+    let m = if id == DIARIZER.id { &DIARIZER } else { model(id).unwrap() };
+    let dir = models.join(m.id);
+    if !installed(m, &dir) { download(m, models, &|_| {}).unwrap(); }
+    assert!(installed(m, &dir));
+    dir
+}
+#[cfg(all(test, feature = "speech"))]
+pub(crate) fn engine_for_test(models: &Path, id: &str) -> Engine { Engine::load(model(id).unwrap(), &ready_for_test(models, id)).unwrap() }
 
 #[cfg(test)]
 mod tests {
@@ -488,6 +661,11 @@ mod tests {
         // the ids of before stay, so a saved setting keeps its model
         for id in ["parakeet-v3", "parakeet-v2", "canary-1b-v2", "cohere", "whisper-turbo", "moonshine-base"] { model(id).unwrap(); }
         assert_eq!(MODELS[0].id, super::DEFAULT);
+        // only the unified model streams; the diarizer is pinned as the others and nobody picks it
+        assert_eq!(MODELS.iter().filter(|m| m.stream).map(|m| m.id).collect::<Vec<_>>(), ["nemotron-unified"]);
+        let d = &super::DIARIZER;
+        assert!(d.file.ends_with(".gguf") && d.repo.starts_with("handy-computer/") && d.rev.len() == 40 && d.sha256.len() == 64 && d.bytes > 0);
+        assert!(model(d.id).is_err());
     }
     #[test]
     fn a_model_from_before_transcribe_cpp_is_not_installed_and_is_cleared() {
@@ -565,5 +743,52 @@ mod tests {
             println!("{id}: load {loaded:.1?}, transcribe {:.1?}, {} segments\n  {}", started.elapsed() - loaded, heard.segments.len(), heard.text);
             assert!(!heard.text.is_empty());
         }
+    }
+
+    /// Live text on a real model and recording, as the composer gets it: the audio fed in 100 ms chunks at the pace it
+    /// is spoken, the text so far collected, then the offline pass over the whole clip on the same engine (the stream
+    /// must have let go of the model), whose text replaces it. `RELAY_STT_MODELS=<folder> RELAY_STT_WAV=<16 kHz mono
+    /// 16-bit wav> cargo test -p relay --lib dictation::tests::real_live_text -- --ignored --nocapture`.
+    #[cfg(feature = "speech")]
+    #[test]
+    #[ignore]
+    fn real_live_text() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{mpsc, Mutex};
+        let (Ok(models), Ok(wav)) = (std::env::var("RELAY_STT_MODELS"), std::env::var("RELAY_STT_WAV")) else { return };
+        let samples: Vec<f32> = hound::WavReader::open(&wav).unwrap().samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
+        let lang = std::env::var("RELAY_STT_LANG").unwrap_or_default();
+        let mut engine = super::engine_for_test(std::path::Path::new(&models), "nemotron-unified");
+        let (into, chunks) = mpsc::channel();
+        let feeder = {
+            let samples = samples.clone();
+            std::thread::spawn(move || for chunk in samples.chunks(RATE as usize / 10) {
+                into.send(chunk.to_vec()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            })
+        };
+        // a meeting meanwhile, on the same model: a handle of its own, which the stream's lease does not hold up
+        let meeting = {
+            let (models, clip) = (models.clone(), samples[..samples.len().min(5 * RATE as usize)].to_vec());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                super::engine_for_test(std::path::Path::new(&models), "nemotron-unified").transcribe(&clip, "").map(|h| h.text)
+            })
+        };
+        let started = std::time::Instant::now();
+        let seen = Mutex::new(Vec::<(f32, String)>::new());
+        engine.live(&chunks, &AtomicBool::new(false), &lang, &|text| seen.lock().unwrap().push((started.elapsed().as_secs_f32(), text))).unwrap();
+        feeder.join().unwrap();
+        let meeting = meeting.join().unwrap();
+        println!("a second handle while it streamed: {meeting:?}");
+        assert!(meeting.is_ok_and(|t| !t.is_empty()));
+        let seen = seen.into_inner().unwrap();
+        println!("{} updates; the first, a middle one and the last:", seen.len());
+        for (at, text) in [&seen[0], &seen[seen.len() / 2], &seen[seen.len() - 1]] { println!("live {at:>5.1} s: {text}"); }
+        let final_text = engine.transcribe(&samples, &lang).unwrap().text;
+        println!("offline (replaces it): {final_text}");
+        assert!(seen.len() >= 2, "the text grew while it was spoken");
+        assert!(seen[0].0 < samples.len() as f32 / RATE as f32 - 1.0, "the first words came before the end");
+        assert!(!final_text.is_empty());
     }
 }

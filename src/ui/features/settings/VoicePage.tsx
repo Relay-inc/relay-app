@@ -98,6 +98,17 @@ export function VoicePage({ active }: { active: boolean }) {
             />
           </Field>
         ) : null}
+        {/* the composer's live text: only a model that streams can, the switch waits for one */}
+        {voice.on ? (
+          <Field label={t("voice.liveText")} id="voicelive" hint={t("voice.liveTextHelp")}>
+            <Switch
+              id="voicelive"
+              on={voice.liveText && !!picked?.stream}
+              disabled={!picked?.stream}
+              onToggle={liveText => saveVoice({ liveText })}
+            />
+          </Field>
+        ) : null}
         <Field label={<span className="text-xs text-s-muted">{t("voice.keysElsewhere")}</span>}>
           <button className="text-xs text-accent-text hover:underline" onClick={() => go("shortcuts")}>
             {t("voice.keysLink")}
@@ -182,6 +193,9 @@ export function VoicePage({ active }: { active: boolean }) {
           </Field>
           <Field label={t("voice.summarize")} id="voicesum" hint={t("voice.summarizeHelp")}>
             <Switch id="voicesum" on={voice.summarize} onToggle={summarize => saveVoice({ summarize })} />
+          </Field>
+          <Field label={t("voice.diarize")} id="voicediar" hint={t("voice.diarizeHelp")}>
+            <Switch id="voicediar" on={voice.diarize} onToggle={diarize => saveVoice({ diarize })} />
           </Field>
         </Section>
       </div>

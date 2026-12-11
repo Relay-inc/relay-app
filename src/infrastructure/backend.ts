@@ -916,11 +916,15 @@ export type PillState = {
   error?: string;
 };
 export const onPill = (handler: (state: PillState) => void) => listen<PillState>("pill", e => handler(e.payload));
-/** Starts recording the microphone, its level (0..1) on `onLevel`. Rejects with "model" while the model is missing. */
-export const dictationStart = (onLevel: (level: number) => void) => {
+/** Starts recording the microphone, its level (0..1) on `onLevel`. Rejects with "model" while the model is missing.
+ *  `onText` (the composer's): the words so far while it records, when Settings › Voice has live text on and the model
+ *  streams; what `dictationStop` resolves with replaces them. */
+export const dictationStart = (onLevel: (level: number) => void, onText?: (text: string) => void) => {
   const channel = new Channel<number>();
   channel.onmessage = onLevel;
-  return invoke("dictation_start", { onLevel: channel });
+  const text = new Channel<string>();
+  if (onText) text.onmessage = onText;
+  return invoke("dictation_start", { onLevel: channel, live: !!onText, onText: text });
 };
 /** Stops recording; resolves with the text, rejects with "silent" when the microphone gave nothing. */
 export const dictationStop = () => invoke<string>("dictation_stop");
@@ -960,11 +964,12 @@ export const meetingRecordStop = (
   note: string | null,
   me: string,
   others: string,
+  speaker: string, // a voice the diarizer told apart: "Speaker" 1, 2…
   onProgress: (done: number) => void,
 ) => {
   const channel = new Channel<number>();
   channel.onmessage = onProgress;
-  return invoke<Recording>("meeting_record_stop", { title, note, me, others, onProgress: channel });
+  return invoke<Recording>("meeting_record_stop", { title, note, me, others, speaker, onProgress: channel });
 };
 /** The folders of recordings a failure kept, newest first; their names are their start times (20261029-152600). */
 export const meetingKept = () =>
@@ -980,11 +985,12 @@ export const meetingRecordRetry = (
   note: string | null,
   me: string,
   others: string,
+  speaker: string,
   onProgress: (done: number) => void,
 ) => {
   const channel = new Channel<number>();
   channel.onmessage = onProgress;
-  return invoke<Recording>("meeting_record_retry", { folder, title, note, me, others, onProgress: channel });
+  return invoke<Recording>("meeting_record_retry", { folder, title, note, me, others, speaker, onProgress: channel });
 };
 /** Writes out an audio file recorded elsewhere as the recording of `meeting`, as `meetingRecordStop`; every line of the
  *  transcript is `speaker`'s. */

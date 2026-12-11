@@ -23,7 +23,7 @@ import { makeStore } from "../make-store";
 import { toast } from "../navigation/navigation";
 import { meetingLanguage, meetingNoteName, withEvent, withTitle, type Recording } from "../../domain/calendar/rules";
 import { meetingNote } from "./calendar";
-import { hhmm, notesIn, withNotes } from "../../domain/calendar/meeting-view";
+import { hhmm, notesIn, othersLabel, withNotes } from "../../domain/calendar/meeting-view";
 import { meetingOf, noteLines, parsePhoneRecording, withLines, type PhoneRecording } from "../../domain/mobile/record";
 import { noteFor, openMeetingView, remember } from "./meeting-view";
 import * as backend from "../../infrastructure/backend";
@@ -135,7 +135,7 @@ export async function importRecording(meeting: Meeting) {
   const path = await pickPath(false, "", AUDIO).catch(() => null);
   if (!path || rec().phase !== "idle") return;
   set({ meeting });
-  await save(async (title, note, _me, _others, onProgress) => {
+  await save(async (title, note, _me, _others, _speaker, onProgress) => {
     const text = (await meetingNote(meeting).catch(() => null))?.text ?? null;
     const language = meetingLanguage(text, voiceOf(settings().voice).language);
     const { id, start, end, people, join } = meeting;
@@ -169,7 +169,7 @@ export async function importPhoneRecording() {
   const known = useCalendarStore.getState().list.find(x => x.id === phone.meeting?.id);
   const meeting = meetingOf(phone, known, time => t("rec.nowTitle", { time }));
   set({ meeting });
-  await save(async (title, note, _me, _others, onProgress) => {
+  await save(async (title, note, _me, _others, _speaker, onProgress) => {
     const lines = noteLines(phone, at => hhmm(new Date(at)), t("rec.marked"));
     if (lines.length) {
       const own = await noteFor(meeting);
@@ -282,8 +282,16 @@ async function save(write: typeof meetingRecordStop, folder = "") {
   try {
     // the transcript names the meeting's note: the one it has (renamed or not), else the one attachRecording makes
     const note = meeting ? ((await noteNameOf(meeting)) ?? meetingNoteName(meeting)) : null;
-    recording = await write(meeting?.title || t("wait.meetingUntitled"), note, t("rec.me"), t("rec.others"), progress =>
-      set({ progress }),
+    // the call's side is named after the attendee in a 1:1, as the live view does; a voice the diarizer told apart is
+    // "Speaker" and a number
+    const others = meeting ? othersLabel(meeting.people, t("rec.others")) : t("rec.others");
+    recording = await write(
+      meeting?.title || t("wait.meetingUntitled"),
+      note,
+      t("rec.me"),
+      others,
+      t("rec.speaker"),
+      progress => set({ progress }),
     );
     set({ phase: "idle", meeting: null });
     loadKept();

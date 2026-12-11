@@ -1,7 +1,7 @@
 import { WRITE_MAX } from "@relay/agent-core";
 import { t } from "../../shared/i18n";
 import { briefingIn, meetingLanguage, meetingNoteName, withEvent, type Recording } from "../../domain/calendar/rules";
-import { notesIn } from "../../domain/calendar/meeting-view";
+import { notesIn, othersLabel } from "../../domain/calendar/meeting-view";
 import {
   builtFrom,
   parseDraft,
@@ -112,6 +112,7 @@ export async function generateDraft(meeting: Meeting, recording?: Recording | nu
       today(),
       language,
       WRITE_MAX,
+      { me: t("rec.me"), others: othersLabel(meeting.people, t("rec.others")), speaker: t("rec.speaker") },
     );
     const draft = parseDraft(await backend.aiWrite(system, text, "claude"));
     if (!draft) throw new Error(t("meet.wrap.unreadable"));
