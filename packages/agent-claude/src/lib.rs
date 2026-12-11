@@ -334,7 +334,9 @@ impl AgentProvider for Claude {
         // machine (grants.machine) gets the mode with this Mac's mirrored settings (src-tauri mirror.rs)
         // a shared vault (grants.fenced) always: a mode like bypassPermissions has no auto classifier, and that is
         // what stops a script reading another vault where no deny rule reaches (Bash)
-        if !env.grants.machine && (fenced || !mode_set(env)) { cmd.args(["--permission-mode", "auto"]); }
+        let asked = env.grants.mode.as_deref().filter(|m| !fenced && !env.grants.machine && agent_core::safe_model(m));
+        if let Some(m) = asked { cmd.args(["--permission-mode", m]); }
+        else if !env.grants.machine && (fenced || !mode_set(env)) { cmd.args(["--permission-mode", "auto"]); }
         if !l.model.is_empty() { cmd.args(["--model", l.model]); }
         if !l.effort.is_empty() { cmd.args(["--effort", l.effort]); }
         if let Some(sid) = l.resume { carry(env, sid)?; cmd.args(["--resume", sid]); }
@@ -526,6 +528,13 @@ mod tests {
         let mode = |f: &Path, m: &str| std::fs::write(f, json!({"permissions": {"defaultMode": m}}).to_string()).unwrap();
         assert!(auto(&NO_GRANTS), "nothing set: auto");
         assert!(!auto(&Grants { machine: true, ..Default::default() }), "a work machine takes the mirrored mode");
+        let asked = |grants: &Grants| {
+            let e = Env { home: home.to_str().unwrap(), vault: vault.to_str().unwrap(), grants, ..env(&p) };
+            let args: Vec<String> = PROVIDER.command(&e, &l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            args.iter().position(|a| a == "--permission-mode").map(|i| args[i + 1].clone())
+        };
+        assert_eq!(asked(&Grants { mode: Some("default".into()), ..Default::default() }).as_deref(), Some("default"), "an automation's Ask");
+        assert_eq!(asked(&Grants { mode: Some("default".into()), fenced: true, ..Default::default() }).as_deref(), Some("auto"), "never over the fence");
         mode(&vault.join(".claude/settings.json"), "auto");
         assert!(auto(&NO_GRANTS), "the CLI ignores auto in a project's settings");
         mode(&vault.join(".claude/settings.local.json"), "acceptEdits");
