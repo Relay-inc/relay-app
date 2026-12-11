@@ -3848,6 +3848,7 @@ pub fn run() {
                 return Ok(());
             }
             anywhere::apply(app.handle());
+            dictation::clear_old(app.handle()); // the speech models from before transcribe.cpp, which nothing loads anymore
             reattach(app.handle());
             std::thread::spawn(host::refresh); // a new Relay restarts this Mac's relay-server on its own binary
             orch::flush_all(app.handle()); // briefs and reports that waited while the app was closed

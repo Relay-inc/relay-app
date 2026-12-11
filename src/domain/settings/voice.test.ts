@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isShortcut, shortcutCode, shortcutLabel, shortcutOf, voiceOf } from "./voice.ts";
+import en from "../../shared/locales/en.ts";
+import { DEFAULT_MODEL, isShortcut, MODEL_NAMES, shortcutCode, shortcutLabel, shortcutOf, voiceOf } from "./voice.ts";
 
 const key = (code: string, mods: string[] = []) => ({
   code,
@@ -45,4 +46,11 @@ test("voice settings fall back to their defaults", () => {
   });
   assert.equal(voiceOf({ shortcut: "nonsense!" }).shortcut, "alt+Space");
   assert.equal(voiceOf({ on: false }).on, false);
+});
+
+test("every speech model has a name and a description, the default first", () => {
+  const ids = Object.keys(MODEL_NAMES);
+  assert.equal(ids[0], DEFAULT_MODEL);
+  for (const id of ids) assert.ok(`voice.desc.${id}` in en, id);
+  assert.ok(ids.includes("cohere-2") && ids.includes("qwen3-asr-0.6b") && ids.includes("granite-speech-5"));
 });

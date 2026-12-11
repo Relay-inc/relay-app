@@ -15,10 +15,10 @@ name = "relay_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-default = ["whisper"]
-# Whisper in dictation and meetings (src/dictation.rs). Off only for the Windows cross-check from a Mac
-# (docs/development.md), which cannot generate whisper.cpp's bindings without Windows' C headers
-whisper = ["transcribe-rs/whisper-cpp"]
+default = ["speech"]
+# speech to text in dictation and meetings (src/dictation.rs): transcribe.cpp, C++ built by cmake. Off only for the
+# Windows cross-check from a Mac (docs/development.md), whose stand-in compilers cannot build it
+speech = ["dep:transcribe-cpp"]
 # a self-test of the work machines inside the app (src/selftest.rs), run by packages/relay-server/docker/selftest.sh
 selftest = []
 
@@ -66,12 +66,13 @@ rrule = "0.14"
 chrono-tz = "0.10"
 # the shells of the embedded terminals (src/pty.rs)
 portable-pty = "0.9"
-# dictation in the composer (src/dictation.rs): the microphone, Parakeet speech to text on ONNX Runtime, and Whisper on
-# whisper.cpp through the `whisper` feature (on the CPU, Metal is added for macOS below). whisper.cpp is C++ built by
-# cmake: MSVC and cmake on Windows.
-# ponytail: CPU only on Windows. Vulkan (`whisper-vulkan`) needs the Vulkan SDK and VULKAN_SDK on the build machine
+# dictation in the composer (src/dictation.rs): the microphone, and every speech model (GGUF) on transcribe.cpp through
+# the `speech` feature, linked statically: on the CPU, Metal is added for Apple silicon below. transcribe.cpp is C++
+# built by cmake (MSVC and cmake on Windows), its Rust bindings come generated, so no libclang.
+# ponytail: CPU only on Windows. Vulkan (`vulkan`) needs the Vulkan SDK on the build machine and ships as DLLs
+# (`dynamic-backends`, as Handy does)
 cpal = "0.18"
-transcribe-rs = "0.3.12"
+transcribe-cpp = { version = "0.6.0", default-features = false, optional = true }
 # the downloaded speech model's SHA-256 (src/dictation.rs)
 sha2 = "0.10"
 # the meeting recordings (src/meeting.rs): their tracks on disk
@@ -94,10 +95,10 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 tauri-plugin-updater = "2"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 
-# Parakeet and the other ONNX models (src/dictation.rs). ort-sys downloads ONNX Runtime per target and has none for an
-# Intel Mac, so dictation there has Whisper only (build.rs sets `onnx` to match)
-[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
-transcribe-rs = { version = "0.3.12", features = ["onnx"] }
+# the speech models on the GPU of an Apple silicon Mac (src/dictation.rs). An Intel Mac stays on the CPU, as in Handy:
+# ggml-metal compiles its shaders when the backend starts, which never finishes on some AMD GPUs (cjpais/Handy#2340)
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
 
 # Windows: a second start and a relay:// link go to the running window (src/lib.rs run), toasts for a finished turn or a
 # waiting card (src/notify.rs)
@@ -129,8 +130,6 @@ objc2-core-audio = "0.3"
 objc2-core-foundation = "0.3"
 # banners for a finished turn or a waiting card (src/notify.rs), with the click coming back to the app
 mac-notification-sys = "0.6"
-# Whisper on the Mac's GPU: whisper.cpp on Metal (src/dictation.rs)
-transcribe-rs = { version = "0.3.12", features = ["whisper-metal"] }
 
 # this computer as a work machine: the app runs relay-server itself (`relay --relay-server`), under a LaunchAgent on a
 # Mac (src/host.rs) and a scheduled task on Windows (src/host_windows.rs)

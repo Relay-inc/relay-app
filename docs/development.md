@@ -386,15 +386,17 @@ A meeting on Windows records the microphone and the default output device, which
 reads and resamples the tracks in-process at Stop (`read_16k` in `src-tauri/src/meeting.rs`) instead of `afconvert`,
 and keeps the 16 kHz WAV mix (~115 MB an hour) where the Mac keeps m4a. Whether the microphone is switched off comes
 from the privacy settings in the registry (`src-tauri/src/permissions.rs`), checked before the recording starts.
-Whisper (dictation and meetings, `src-tauri/src/dictation.rs`) runs on whisper.cpp through transcribe-rs: on Metal on a
-Mac, on the CPU on Windows. whisper-rs-sys builds whisper.cpp with cmake and MSVC and generates its bindings with
-bindgen, which needs libclang: the `windows-latest` runner has cmake, MSVC and LLVM, so `cargo check` there compiles
-whisper.cpp for real. A build on another Windows machine needs the Visual Studio C++ tools, cmake and LLVM (or
-`LIBCLANG_PATH`). ggml optimises for the CPU it is built on: a Windows release build sets `GGML_NATIVE=OFF` in its
-environment (whisper-rs-sys passes `GGML_*` to cmake), which builds for AVX2, or the app may not start on an older CPU.
-Vulkan (transcribe-rs's `whisper-vulkan`) is not in: it needs the Vulkan SDK and `VULKAN_SDK` on the build machine,
-which the runner does not have. The model download checks its SHA-256 with `sha2`, curl and tar come with Windows 10
-and later.
+The speech models (dictation and meetings, `src-tauri/src/dictation.rs`) run on transcribe.cpp through the
+transcribe-cpp crate, linked statically: on Metal on an Apple silicon Mac, on the CPU on an Intel Mac (as in Handy,
+ggml-metal's shader compile can hang on an AMD GPU) and on Windows. transcribe-cpp-sys builds transcribe.cpp and ggml
+with cmake and MSVC and ships its bindings generated, so no libclang: the `windows-latest` runner has cmake and MSVC, so
+`cargo check` there compiles it for real. A build on another Windows machine needs the Visual Studio C++ tools and
+cmake. ggml optimises for the CPU it is built on: a Windows release build sets `TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=OFF`
+in its environment (transcribe-cpp-sys passes it to cmake), which builds for AVX2, or the app may not start on an
+older CPU. Vulkan (transcribe-cpp's `vulkan`) is not in: it needs the Vulkan SDK on the build machine and ships as DLLs
+(`dynamic-backends`). Each model is one GGUF file from Handy's catalog (`@handy-computer/models`), pinned to a commit
+of its Hugging Face repo with its SHA-256, downloaded from Hugging Face or else Handy's mirror; the download checks it
+with `sha2`, curl comes with Windows 10 and later.
 Dictation from any app (`src-tauri/src/anywhere.rs`) registers its shortcuts through tauri-plugin-global-shortcut on
 Windows too (global-hotkey's `RegisterHotKey`, a release is polled). Pasting there needs no permission: the window in
 front when the shortcut went down (`GetForegroundWindow`) gets the focus back if it lost it, the clipboard's formats
@@ -457,21 +459,21 @@ and `llvm-rc` (touches the `/fo` file):
 
 ```sh
 CC_x86_64_pc_windows_msvc=fakecc CXX_x86_64_pc_windows_msvc=fakecc AR_x86_64_pc_windows_msvc=fakear \
-  DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 \
+  DOCS_RS=1 \
   cargo check --workspace --exclude relay-mobile --target x86_64-pc-windows-msvc --no-default-features
 # relay-server with its tests
 CC_x86_64_pc_windows_msvc=fakecc CXX_x86_64_pc_windows_msvc=fakecc AR_x86_64_pc_windows_msvc=fakear \
-  DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 \
+  DOCS_RS=1 \
   cargo check -p relay-server --all-targets --target x86_64-pc-windows-msvc
 # the app's unit tests
 CC_x86_64_pc_windows_msvc=fakecc CXX_x86_64_pc_windows_msvc=fakecc AR_x86_64_pc_windows_msvc=fakear \
-  DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 \
+  DOCS_RS=1 \
   cargo check -p relay --lib --tests --target x86_64-pc-windows-msvc --no-default-features
 ```
 
-`--no-default-features` leaves the `whisper` feature out: whisper-rs-sys cannot generate its bindings without Windows'
-C headers, and the bindings it ships are laid out for another platform. Only Rust is checked, nothing is compiled or
-linked for Windows: CI on `windows-latest` is the real check.
+`--no-default-features` leaves the `speech` feature out: transcribe-cpp-sys builds transcribe.cpp with cmake, which the
+stand-in compilers cannot do. Only Rust is checked, nothing is compiled or linked for Windows: CI on `windows-latest` is
+the real check.
 
 The frontend has a harness (`harness/`, see its README) that runs the real webview against a mocked Tauri backend,
 on the dev server (`pnpm exec vite --config harness/vite.config.ts`, http://127.0.0.1:1430):
@@ -491,8 +493,8 @@ skip themselves without it.
 
 Relay for Windows x64 is an NSIS installer, `Relay_<version>_x64-setup.exe`. It is not built in GitHub Actions (those
 minutes cost money): `scripts/release-windows.ps1` builds it on a Windows machine (`pnpm tauri build --bundles nsis`,
-with `GGML_NATIVE=OFF` for whisper.cpp, see Tests above) and says where it is. It needs the Visual Studio C++ build
-tools, cmake, LLVM, Node, pnpm and Rust, listed at the top of the script. A first build without a Rust cache took 17
+with `GGML_NATIVE=OFF` for transcribe.cpp, see Tests above) and says where it is. It needs the Visual Studio C++ build
+tools, cmake, Node, pnpm and Rust, listed at the top of the script. A first build without a Rust cache took 17
 to 21 minutes on a CI runner, 14.5 to 18 of them in `tauri build`. The script is not tested on a Windows machine yet
 (it was written from the CI workflow it replaces), and the install-and-uninstall check that workflow ran is gone: try
 the installer by hand once per release (install, `relay` in a new terminal, `relay://`, uninstall).

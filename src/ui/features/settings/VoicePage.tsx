@@ -46,7 +46,7 @@ export function VoicePage({ active }: { active: boolean }) {
     return () => clearInterval(timer);
   }, [active, access]);
 
-  // a model this build lacks (Parakeet on an Intel Mac) is the first one listed, as in src-tauri/src/dictation.rs
+  // a model the backend no longer lists is the first one listed, as in src-tauri/src/dictation.rs
   const picked = models.find(model => model.id === voice.model) ?? models[0];
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const languages = [
@@ -125,13 +125,7 @@ export function VoicePage({ active }: { active: boolean }) {
                     <span className={`ml-2 ${DEFAULT_PILL}`}>{t("voice.inUse")}</span>
                   ) : null}
                 </span>
-                <span className={HINT_IN_ROW}>
-                  {t(
-                    model.id === "whisper-turbo" && !isMac()
-                      ? "voice.desc.whisper-turboWin"
-                      : (`voice.desc.${model.id}` as Key),
-                  )}
-                </span>
+                <span className={HINT_IN_ROW}>{t(`voice.desc.${model.id}` as Key)}</span>
                 <span className={HINT_IN_ROW}>
                   {t("voice.size", { mb: model.mb })} · {tn("voice.langs", model.langs.length)}
                 </span>

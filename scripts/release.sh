@@ -79,7 +79,7 @@ bundle=target/release/bundle/macos/Relay.app.tar.gz
 [ -f "$bundle.sig" ] || { echo "no $bundle.sig after the build" >&2; exit 1; }
 tgz="$(mktemp -d)/Relay_${version}_aarch64.app.tar.gz"
 cp "$bundle" "$tgz"
-# the same for Intel Macs, without the ONNX speech models (src-tauri/Cargo.toml)
+# the same for Intel Macs, the speech models on the CPU (src-tauri/Cargo.toml)
 pnpm tauri build --target x86_64-apple-darwin
 step Intel
 intel=target/x86_64-apple-darwin/release/bundle
