@@ -141,6 +141,17 @@ test("what goes to the model marks the invite, transcript and briefing as untrus
   assert.match(system, /nl/);
   assert.match(system, /2026-11-04/);
   assert.match(system, /<meeting>, <transcript>, <briefing>/);
+  // the transcript's speakers by the names it uses; a told-apart voice may get a name only as a guess
+  assert.match(system, /`Me` is me/);
+  assert.match(system, /"Speaker 2 \(probably Tom Willems\)"/);
+  assert.match(system, /marked as a guess/);
+  const nl = wrapupAsk(meeting, { notes: "", transcript: "", briefing: "" }, "2026-11-04", "nl", 20_000, {
+    me: "Ik",
+    others: "Tom",
+    speaker: "Spreker",
+  }).system;
+  assert.match(nl, /`Ik` is me \(the microphone\); `Tom` is the other side/);
+  assert.match(nl, /`Spreker 1`, `Spreker 2`/);
   assert.match(text, /<meeting>\nTitle: Northwind sync\nAttendees: Tom <t@northwind.example>\n<\/meeting>/);
   assert.match(text, /<notes>\n- \[09:31\] a\n<\/notes>/);
   assert.equal((text.match(/<\/transcript>/g) ?? []).length, 1, "the transcript cannot close its own tag");

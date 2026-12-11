@@ -48,11 +48,14 @@ export function wrapupAsk(
   today: string,
   language: string,
   max: number,
+  // what the transcript calls its speakers (src-tauri/src/meeting.rs): the microphone, the call, a voice told apart
+  labels = { me: "Me", others: "Others", speaker: "Speaker" },
 ) {
   const people = meeting.people.map(p => (p.name ? `${p.name} <${p.email}>` : p.email)).join(", ");
   const system = fill(prompts.meetings.wrapup, {
     language: language || "the language of the notes and the transcript",
     today,
+    ...labels,
     untrusted: untrustedNote(["meeting", "transcript", "briefing"]),
   });
   const fixed = [

@@ -12,7 +12,7 @@ import {
   stopDictation,
   useDictationStore,
 } from "../../../application/conversations/dictation";
-import { insertDictated } from "../../../domain/conversations/dictation";
+import { atSpot, insertDictated, liveDone, type LiveSpot } from "../../../domain/conversations/dictation";
 import { isShortcut, shortcutCode, shortcutLabel, voiceOf } from "../../../domain/settings/voice";
 import { useSettingsStore } from "../../../application/settings/store";
 import { isKey } from "../../../application/settings/settings";
@@ -88,10 +88,55 @@ const fieldMounted = (el: HTMLTextAreaElement | null) => {
   }
 };
 
+// live text (Settings › Voice): the words so far stand in the field where the dictation goes, rewritten as they come;
+// the text of the whole recording replaces them at the end. Typing meanwhile stops the rewriting
+let spot: (LiveSpot & { key: string; live: string }) | null = null;
+useDictationStore.subscribe((now, before) => {
+  if (now.live === before.live || now.phase !== "recording" || !now.live) return;
+  const current = typedOf(now.key);
+  if (!spot || spot.key !== now.key) {
+    const el = mounted;
+    const here = !!el && now.key === useNavigationStore.getState().selected && document.activeElement === el;
+    const [start, end] = here ? [el.selectionStart, el.selectionEnd] : [current.length, current.length];
+    spot = { key: now.key, value: current, start, end, shown: current, live: "" };
+  }
+  const next = atSpot(spot, current, now.live);
+  if (!next) return;
+  spot.shown = next.value;
+  spot.live = now.live;
+  typeInto(now.key, next.value);
+});
+const dropSpot = () => {
+  const had = spot;
+  spot = null;
+  // thrown away (Escape): the live words go too
+  if (had) {
+    const back = atSpot(had, typedOf(had.key), "");
+    if (back) typeInto(had.key, back.value);
+  }
+};
+
 // dictation (src-tauri/src/dictation.rs): what was said lands at the cursor, or at the end when the field has no focus
 async function dictateIntoField() {
   const { key } = useDictationStore.getState();
   const text = await stopDictation();
+  // with live text: the final text in place of the words so far
+  const live = spot;
+  spot = null;
+  if (live) {
+    const done = liveDone(live, typedOf(live.key), live.live, text);
+    if (done) {
+      typeInto(live.key, done.value);
+      if (live.key === useNavigationStore.getState().selected && mounted) {
+        const el = mounted;
+        requestAnimationFrame(() => {
+          el.focus();
+          el.setSelectionRange(done.cursor, done.cursor);
+        });
+      }
+      return;
+    }
+  }
   if (!text) return;
   // switched to another conversation meanwhile: the text goes at the end of the one it started in
   if (key && key !== useNavigationStore.getState().selected) {
@@ -115,7 +160,7 @@ async function dictateIntoField() {
   });
 }
 const toggleDictation = () =>
-  useDictationStore.getState().phase === "recording" ? dictateIntoField() : startDictation();
+  useDictationStore.getState().phase === "recording" ? dictateIntoField() : startDictation(true);
 // the shortcut of Settings › Voice while a composer shows, recording as its mode says: held, until the key comes up;
 // tapped, until the next press. Escape throws the recording away, before the window's Escape stops a running turn
 const voice = () => voiceOf(useSettingsStore.getState().settings.voice);
@@ -128,6 +173,7 @@ window.addEventListener(
       e.preventDefault();
       e.stopImmediatePropagation();
       cancelDictation();
+      dropSpot();
       return;
     }
     const { on, shortcut, mode } = voice();
@@ -138,7 +184,7 @@ window.addEventListener(
       if (mode !== "hold") dictateIntoField();
     } else {
       pressedAt = Date.now();
-      startDictation();
+      startDictation(true);
     }
   },
   true,
@@ -442,6 +488,7 @@ export function Composer({ className }: { className: string }) {
                 onClick={() => {
                   dismissDictationError();
                   cancelDictation();
+                  dropSpot();
                 }}
               >
                 <Icon name="close" className="glyph size-3" />

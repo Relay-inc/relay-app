@@ -1,11 +1,14 @@
 // Recording a meeting (Waiting for you › Record, src/ui/features/conversations/WaitingView.tsx): two tracks streamed to
 // disk, the microphone ("me") and what the Mac plays ("others", through a Core Audio process tap, macOS 14.2+, which
 // asks for the System Audio Recording permission once). On Windows "others" is WASAPI loopback on the default output
-// device, which asks for nothing. Two tracks name the speakers without a diarization model.
+// device, which asks for nothing. Two tracks name the speakers without a diarization model: you, and the call.
 // Stopping converts them (afconvert on the Mac, in-process on Windows), transcribes each on its silences with the meeting
 // model (dictation.rs), and writes the mixed audio (.m4a, .wav on Windows) and the transcript (.md) into Obsidian's
 // attachment folder. An agent then makes the meeting note around them (src/application/calendar/recording.ts). Until
 // that worked the recording stays in the app data dir, so a failure loses nothing.
+// Behind one track there can be several voices: the call's people, or everyone in the room on the microphone. At Stop a
+// diarizer (dictation.rs, `voice.diarize`) tells them apart per track; a track with two or more is transcribed again on
+// its speakers' turns, each line under `Speaker n` (see `split_voices`). Without the diarizer it goes as before.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{mpsc, Arc, Mutex};
@@ -126,11 +129,11 @@ fn denied(e: String) -> String {
 }
 
 /// Linear interpolation down to 16 kHz as the samples arrive; the position carries over between chunks, so an hour
-/// does not drift against the file afconvert makes at Stop.
-struct Down { step: f64, pos: f64, carry: Vec<f32> }
+/// does not drift against the file afconvert makes at Stop. The composer's live text (dictation.rs) uses it too.
+pub(crate) struct Down { step: f64, pos: f64, carry: Vec<f32> }
 impl Down {
-    fn new(rate: u32) -> Self { Down { step: rate as f64 / RATE as f64, pos: 0.0, carry: vec![] } }
-    fn push(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
+    pub(crate) fn new(rate: u32) -> Self { Down { step: rate as f64 / RATE as f64, pos: 0.0, carry: vec![] } }
+    pub(crate) fn push(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
         self.carry.extend_from_slice(chunk);
         while self.pos + 1.0 < self.carry.len() as f64 {
             let (j, f) = (self.pos as usize, self.pos.fract() as f32);
@@ -204,6 +207,7 @@ pub fn meeting_record_start(app: AppHandle, state: State<MeetingRec>, language: 
     let mut session = state.session.lock().unwrap();
     if session.is_some() { return Err("already recording".into()); }
     super::dictation::meeting_model_ready(&app)?;
+    super::dictation::fetch_diarizer(&app);
     let dir = recordings(&app)?.join(chrono::Local::now().format("%Y%m%d-%H%M%S").to_string());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Some(m) = &meeting { write_meta(&dir, m, language.as_deref())?; }
@@ -267,11 +271,12 @@ pub fn meeting_record_cancel(state: State<MeetingRec>) -> Result<(), String> {
 }
 
 /// Stops recording, then writes the audio and the transcript into the vault: `title` names the files, `me` and `others`
-/// the two speakers in the transcript, `on_progress` gets 0..1 while it transcribes. Answers the files' vault paths.
+/// the two tracks' speakers in the transcript (`others` the attendee's name in a 1:1), `speaker` the word for a voice
+/// the diarizer told apart ("Speaker" 1, 2…), `on_progress` gets 0..1 while it transcribes. Answers the files' vault paths.
 #[tauri::command]
-pub async fn meeting_record_stop(app: AppHandle, state: State<'_, MeetingRec>, title: String, note: Option<String>, me: String, others: String, on_progress: Channel<f64>) -> Result<Value, String> {
+pub async fn meeting_record_stop(app: AppHandle, state: State<'_, MeetingRec>, title: String, note: Option<String>, me: String, others: String, speaker: String, on_progress: Channel<f64>) -> Result<Value, String> {
     let (dir, heard) = end(&state)?;
-    save(app, dir, title, note, me, others, heard, on_progress).await
+    save(app, dir, title, note, [me, others, speaker], heard, on_progress).await
 }
 
 /// The recordings a failure kept (one that worked or was cancelled is gone), newest first: what a restart finds
@@ -319,7 +324,7 @@ fn kept(root: &Path, busy: Option<&Path>) -> Vec<String> {
 
 /// Writes out the recording a failure kept, `folder` one of `meeting_kept`'s, as `meeting_record_stop`.
 #[tauri::command]
-pub async fn meeting_record_retry(app: AppHandle, state: State<'_, MeetingRec>, folder: String, title: String, note: Option<String>, me: String, others: String, on_progress: Channel<f64>) -> Result<Value, String> {
+pub async fn meeting_record_retry(app: AppHandle, state: State<'_, MeetingRec>, folder: String, title: String, note: Option<String>, me: String, others: String, speaker: String, on_progress: Channel<f64>) -> Result<Value, String> {
     if state.session.lock().unwrap().is_some() { return Err("already recording".into()); }
     let dir = recordings(&app)?.join(&folder);
     // only a folder this app made: its name is a start time, no path
@@ -328,13 +333,14 @@ pub async fn meeting_record_retry(app: AppHandle, state: State<'_, MeetingRec>, 
     let language = Language(meta.as_ref().and_then(|m| m["language"].as_str().map(str::to_string)));
     // an imported recording keeps the label it was given, not the microphone's
     let me = meta.as_ref().and_then(|m| m["speaker"].as_str().map(str::to_string)).unwrap_or(me);
-    save(app, dir, title, note, me, others, (vec![], vec![], language), on_progress).await
+    save(app, dir, title, note, [me, others, speaker], (vec![], vec![], language), on_progress).await
 }
 
 /// Attaches an audio file recorded elsewhere to `meeting`: a recordings folder named by the meeting's start, the file as
 /// its one track (`me.wav`, so a failure is a kept recording like any other), then written out as `meeting_record_stop`.
-/// The track is a stranger's voices, not the microphone: `speaker` names every line, and with no second track the echo
-/// check has nothing to drop. `speaker` goes into `meeting.json`, so a retry keeps it.
+/// The track is a stranger's voices, not the microphone: `speaker` names every line (numbered when the diarizer hears
+/// several), and with no second track the echo check has nothing to drop. `speaker` goes into `meeting.json`, so a retry
+/// keeps it.
 #[tauri::command]
 pub async fn meeting_import(app: AppHandle, state: State<'_, MeetingRec>, path: String, language: Option<String>, mut meeting: Value, title: String, note: Option<String>, speaker: String, on_progress: Channel<f64>) -> Result<Value, String> {
     if state.session.lock().unwrap().is_some() { return Err("already recording".into()); }
@@ -347,7 +353,7 @@ pub async fn meeting_import(app: AppHandle, state: State<'_, MeetingRec>, path: 
     }).await.map_err(|e| e.to_string())?;
     // nothing to keep when the file could not be read
     if let Err(e) = made { std::fs::remove_dir_all(&dir).ok(); return Err(e); }
-    save(app, dir, title, note, speaker, String::new(), (vec![], vec![], Language(language)), on_progress).await
+    save(app, dir, title, note, [speaker.clone(), String::new(), speaker], (vec![], vec![], Language(language)), on_progress).await
 }
 
 /// A new recordings folder named by `start` (an ISO time, now when it is not one), a second on when that is taken.
@@ -382,12 +388,13 @@ fn started(dir: &Path) -> Option<chrono::NaiveDateTime> {
     chrono::NaiveDateTime::parse_from_str(&dir.file_name()?.to_string_lossy(), "%Y%m%d-%H%M%S").ok()
 }
 
-async fn save(app: AppHandle, dir: PathBuf, title: String, note: Option<String>, me: String, others: String, heard: Done, on_progress: Channel<f64>) -> Result<Value, String> {
+async fn save(app: AppHandle, dir: PathBuf, title: String, note: Option<String>, names: [String; 3], heard: Done, on_progress: Channel<f64>) -> Result<Value, String> {
     let vault = super::need_vault(&app.state::<super::App>())?;
     let keep_audio = app.state::<super::App>().settings.lock().unwrap()["voice"]["keepAudio"] != false;
     let work = dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let done = write_out(&app, &work, Path::new(&vault), &title, note.as_deref(), [&me, &others], keep_audio, heard, &on_progress);
+        let [me, others, speaker] = &names;
+        let done = write_out(&app, &work, Path::new(&vault), &title, note.as_deref(), [me, others], speaker, keep_audio, heard, &on_progress);
         // kept when it failed, so nothing is lost: the error says where it is
         match done {
             Ok(v) => { std::fs::remove_dir_all(&work).ok(); Ok(v) }
@@ -439,16 +446,18 @@ fn region_text(app: &AppHandle, samples: &[f32], language: Option<String>) -> Re
     Ok(None)
 }
 
-/// `heard`: what live transcription already did (lines, and per track where they end); only the rest is transcribed.
+/// `heard`: what live transcription already did (lines, and per track where they end); only the rest is transcribed,
+/// but for a track the diarizer splits into voices, which is transcribed again on their turns (`speaker` and a number).
 /// The transcript goes next to the meeting notes (a note of its own, `note` the meeting note's name it belongs to), the
 /// audio into the attachments, both in the folders `homes` gives for the recording's year.
-fn write_out(app: &AppHandle, dir: &Path, vault: &Path, title: &str, note: Option<&str>, speakers: [&str; 2], keep_audio: bool, heard: Done, progress: &Channel<f64>) -> Result<Value, String> {
-    // each track as Parakeet takes it: 16 kHz mono 16-bit
+#[allow(clippy::too_many_arguments)]
+fn write_out(app: &AppHandle, dir: &Path, vault: &Path, title: &str, note: Option<&str>, speakers: [&str; 2], speaker: &str, keep_audio: bool, heard: Done, progress: &Channel<f64>) -> Result<Value, String> {
+    // each track as Parakeet takes it: 16 kHz mono 16-bit (shared, the diarizer reads it on a thread of its own)
     let mut tracks = vec![];
     for (i, name) in ["me", "others"].iter().enumerate() {
         let raw = dir.join(format!("{name}.wav"));
         if !raw.is_file() { continue; }
-        tracks.push((speakers[i], at_16k(dir, name, &raw)?));
+        tracks.push((speakers[i], Arc::new(at_16k(dir, name, &raw)?)));
     }
     // named by when the recording started (its folder's name), so a retry later in the day keeps the meeting's time
     let started = started(dir).unwrap_or_else(|| chrono::Local::now().naive_local());
@@ -462,29 +471,18 @@ fn write_out(app: &AppHandle, dir: &Path, vault: &Path, title: &str, note: Optio
     // a track that hardly said anything is left out of the transcript and the audio: the Mac's in a meeting in the
     // room (a notification or two), the microphone's when you only listened
     let used: Vec<bool> = tracks.iter().map(|(_, s)| said_something(s)).collect();
-    let regions: Vec<(usize, (usize, usize))> = tracks.iter().enumerate().filter(|(t, _)| used[*t]).flat_map(|(t, (_, s))| {
-        let from = upto.get(t).copied().unwrap_or(0).min(s.len());
-        windows(speech_regions(&s[from..])).into_iter().map(move |(a, b)| (t, (from + a, from + b)))
-    }).collect();
-    let mut lines: Vec<Line> = done.into_iter().filter(|(t, ..)| *t < tracks.len() && used[*t])
-        .map(|(t, at, end, text)| Line { at, end, mic: t == 0, who: tracks[t].0, text }).collect();
-    let mut stalled = 0;
-    for (n, (t, (a, b))) in regions.iter().enumerate() {
-        let secs = |i: usize| i as f32 / RATE as f32;
-        let segments = match region_text(app, &tracks[*t].1[*a..*b], language.0.clone())? {
-            Some(segments) => { stalled = 0; segments }
-            // two windows in a row means the model is gone, not one unlucky call: keep the recording, try later
-            None if stalled >= 1 => return Err("the speech model stopped answering, try again later".into()),
-            None => { stalled += 1; vec![(0.0, secs(b - a), SKIPPED.into())] }
-        };
-        language.see(&segments.iter().map(|g| g.2.as_str()).collect::<Vec<_>>().join(" "));
-        // a line per segment at its own time, so turns between the tracks and the echo check stay as fine as before
-        for (from, to, text) in segments {
-            let text = text.trim();
-            if !text.is_empty() { lines.push(Line { at: secs(*a) + from, end: secs(*a) + to, mic: *t == 0, who: tracks[*t].0, text: text.to_string() }); }
+    // who spoke when: per track its voices' turns, none for a track of one voice
+    let parted = split_voices(&tracks, &used, |samples, limit| {
+        let dir = super::dictation::diarizer(app)?;
+        match within(limit, move || super::dictation::diarize(&dir, &samples)) {
+            Some(Ok(turns)) => Some(turns),
+            Some(Err(e)) => { eprintln!("meeting: diarization failed: {e}"); None }
+            None => { eprintln!("meeting: diarization did not finish within {limit:?}"); None }
         }
-        progress.send((n + 1) as f64 / regions.len() as f64).ok();
-    }
+    });
+    let names = voice_names(&parted, speaker);
+    let lines = lines_of(&tracks, &used, &parted, &names, done, &upto, &mut language,
+        &mut |samples, language| region_text(app, samples, language), &|share| { progress.send(share).ok(); })?;
     // the audio only once the transcript worked, so a failure leaves nothing in the vault and a retry no second copy
     let audio = if keep_audio {
         let mixed = dir.join("mixed.wav");
@@ -500,16 +498,19 @@ fn write_out(app: &AppHandle, dir: &Path, vault: &Path, title: &str, note: Optio
         Some(kept)
     } else { None };
     let md = notes.join(format!("{stem}.transcript.md"));
-    std::fs::write(&md, format!("{}# {title}\n\n{}", transcript_front(note), transcript(drop_echo(lines)))).map_err(|e| e.to_string())?;
+    let lines = drop_echo(lines);
+    let voices = lines.iter().map(|l| l.who).collect::<std::collections::HashSet<_>>().len();
+    std::fs::write(&md, format!("{}# {title}\n\n{}", transcript_front(note, voices), transcript(lines))).map_err(|e| e.to_string())?;
     let rel = |p: &Path| p.strip_prefix(vault).unwrap_or(p).to_string_lossy().to_string();
     let seconds = tracks.iter().map(|(_, s)| s.len()).max().unwrap_or(0) / RATE;
     Ok(json!({ "audio": audio.as_deref().map(rel), "transcript": rel(&md), "seconds": seconds, "language": language.0 }))
 }
 
-/// A transcript note's frontmatter: its type, and the meeting note it belongs to when there is one.
-fn transcript_front(note: Option<&str>) -> String {
+/// A transcript note's frontmatter: its type, the meeting note it belongs to when there is one, and how many speakers
+/// its lines name (the meeting note's agent maps `Speaker n` to the attendees from it).
+fn transcript_front(note: Option<&str>, speakers: usize) -> String {
     let meeting = note.filter(|n| !n.trim().is_empty()).map(|n| format!("meeting: {}\n", serde_json::to_string(&format!("[[{}]]", n.trim())).unwrap()));
-    format!("---\ntype: Transcript\n{}---\n", meeting.unwrap_or_default())
+    format!("---\ntype: Transcript\n{}speakers: {speakers}\n---\n", meeting.unwrap_or_default())
 }
 /// A title as a file name: no characters Obsidian or the Mac refuse in one.
 fn safe_name(title: &str) -> String {
@@ -611,6 +612,130 @@ fn windows(regions: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
         }
     }
     out
+}
+
+/// The transcript's lines from the tracks: the live lines of a track of one voice, and the rest of it cut on its
+/// silences; a track split into voices (`parted`, named by `names`) all again, cut on their turns, each window one voice.
+/// `hear` is what a window says (`region_text`: None when it stalled), `progress` gets the share done after each window.
+#[allow(clippy::too_many_arguments)]
+fn lines_of<'a>(
+    tracks: &'a [(&'a str, Arc<Vec<f32>>)], used: &[bool], parted: &[Vec<Turn>], names: &'a [Vec<String>], done: Vec<(usize, f32, f32, String)>,
+    upto: &[usize], language: &mut Language, hear: &mut dyn FnMut(&[f32], Option<String>) -> Result<Option<Vec<(f32, f32, String)>>, String>,
+    progress: &dyn Fn(f64),
+) -> Result<Vec<Line<'a>>, String> {
+    let regions: Vec<(usize, (usize, usize), &str)> = tracks.iter().enumerate().filter(|(t, _)| used[*t]).flat_map(|(t, (who, s))| {
+        if !parted[t].is_empty() {
+            return turn_windows(s, &parted[t]).into_iter().map(|(a, b, v)| (t, (a, b), names[t][v].as_str())).collect::<Vec<_>>();
+        }
+        let from = upto.get(t).copied().unwrap_or(0).min(s.len());
+        windows(speech_regions(&s[from..])).into_iter().map(|(a, b)| (t, (from + a, from + b), *who)).collect()
+    }).collect();
+    let mut lines: Vec<Line> = done.into_iter().filter(|(t, ..)| *t < tracks.len() && used[*t] && parted[*t].is_empty())
+        .map(|(t, at, end, text)| Line { at, end, mic: t == 0, who: tracks[t].0, text }).collect();
+    let mut stalled = 0;
+    for (n, (t, (a, b), who)) in regions.iter().enumerate() {
+        let secs = |i: usize| i as f32 / RATE as f32;
+        let segments = match hear(&tracks[*t].1[*a..*b], language.0.clone())? {
+            Some(segments) => { stalled = 0; segments }
+            // two windows in a row means the model is gone, not one unlucky call: keep the recording, try later
+            None if stalled >= 1 => return Err("the speech model stopped answering, try again later".into()),
+            None => { stalled += 1; vec![(0.0, secs(b - a), SKIPPED.into())] }
+        };
+        language.see(&segments.iter().map(|g| g.2.as_str()).collect::<Vec<_>>().join(" "));
+        // a line per segment at its own time, so turns between the tracks and the echo check stay as fine as before
+        for (from, to, text) in segments {
+            let text = text.trim();
+            if !text.is_empty() { lines.push(Line { at: secs(*a) + from, end: secs(*a) + to, mic: *t == 0, who, text: text.to_string() }); }
+        }
+        progress((n + 1) as f64 / regions.len() as f64);
+    }
+    Ok(lines)
+}
+
+/// A voice's turn in a track, in samples: from, to, and the voice (0.., in the order the voices first spoke).
+type Turn = (usize, usize, usize);
+/// A voice the diarizer found with less speech than this in all is not someone: a cough, a door, a bit split off
+/// someone else's voice.
+const MIN_VOICE: usize = 3 * RATE;
+/// A voice on the microphone with at least this share of its turns under the Mac's speech is the speakers heard back
+/// (no headphones), not someone in the room.
+const ECHO: f32 = 0.7;
+
+/// The diarizer's turns (`(from ms, to ms, speaker)`) as the voices that count: MIN_VOICE of speech, and on the
+/// microphone not an echo of `heard` (the Mac's speech, empty for any other track). Numbered from 0 in the order they
+/// first spoke. A turn of a voice that does not count goes to the counted voice whose turn is nearest in time, so its
+/// words are still transcribed (an echo's are then dropped by `drop_echo`, as before). Sorted by start.
+fn voices(turns: &[super::dictation::SpeakerTurn], heard: &[(usize, usize)]) -> Vec<Turn> {
+    let at = |ms: i64| usize::try_from(ms).unwrap_or(0) * (RATE / 1000);
+    let turns: Vec<(usize, usize, i32)> = turns.iter().map(|&(a, b, v)| (at(a), at(b), v)).filter(|(a, b, _)| b > a).collect();
+    let mut ids: Vec<i32> = turns.iter().map(|t| t.2).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let overlap = |a: usize, b: usize| heard.iter().map(|&(x, y)| b.min(y).saturating_sub(a.max(x))).sum::<usize>();
+    let mut counted: Vec<(usize, i32)> = ids.into_iter().filter_map(|id| {
+        let mine = turns.iter().filter(|t| t.2 == id);
+        let total: usize = mine.clone().map(|t| t.1 - t.0).sum();
+        let echoed: usize = mine.clone().map(|t| overlap(t.0, t.1)).sum();
+        let first = mine.map(|t| t.0).min()?;
+        (total >= MIN_VOICE && (echoed as f32) < ECHO * total as f32).then_some((first, id))
+    }).collect();
+    counted.sort_unstable();
+    let index = |id: i32| counted.iter().position(|c| c.1 == id);
+    let kept: Vec<Turn> = turns.iter().filter_map(|&(a, b, v)| index(v).map(|i| (a, b, i))).collect();
+    let mut out: Vec<Turn> = turns.iter().filter_map(|&(a, b, v)| match index(v) {
+        Some(i) => Some((a, b, i)),
+        None => kept.iter().min_by_key(|k| if k.1 < a { a - k.1 } else { k.0.saturating_sub(b) }).map(|k| (a, b, k.2)),
+    }).collect();
+    out.sort_unstable();
+    out
+}
+
+/// How many voices `turns` has.
+fn voice_count(turns: &[Turn]) -> usize { turns.iter().map(|t| t.2 + 1).max().unwrap_or(0) }
+
+/// The windows for the model on a track's turns, each one voice: a turn joins the same voice's turn before it when
+/// nobody else spoke between them, the pause is at most WINDOW_PAUSE and the window stays within WINDOW_MAX. A turn that
+/// starts before the one before it ended starts at its end (talking over each other is transcribed once, under whoever
+/// started), and what is left of it under 0.3 s is dropped. A turn longer than a window is cut on its silences.
+fn turn_windows(s: &[f32], turns: &[Turn]) -> Vec<(usize, usize, usize)> {
+    let mut merged: Vec<Turn> = vec![];
+    let mut end = 0;
+    for &(a, b, v) in turns {
+        let (a, b) = (a.max(end).min(s.len()), b.min(s.len()));
+        if b < a + RATE * 3 / 10 { continue; }
+        end = end.max(b);
+        match merged.last_mut() {
+            Some(w) if w.2 == v && a <= w.1 + WINDOW_PAUSE && b - w.0 <= WINDOW_MAX => w.1 = b,
+            _ => merged.push((a, b, v)),
+        }
+    }
+    merged.into_iter().flat_map(|(a, b, v)| {
+        if b - a <= WINDOW_MAX { return vec![(a, b, v)]; }
+        windows(speech_regions(&s[a..b])).into_iter().map(|(x, y)| (a + x, a + y, v)).collect()
+    }).collect()
+}
+
+/// Who spoke when, per track in use: its voices' turns when the diarizer hears two or more, else none (one voice, the
+/// track's own name). `diarize` runs the diarizer on a track within a time limit, None without one (`voice.diarize` off,
+/// not downloaded) or when it fails or stalls: a save never fails on it, the transcript is then as before.
+fn split_voices(tracks: &[(&str, Arc<Vec<f32>>)], used: &[bool], diarize: impl Fn(Arc<Vec<f32>>, Duration) -> Option<Vec<super::dictation::SpeakerTurn>>) -> Vec<Vec<Turn>> {
+    // the Mac's speech, for the echo check on the microphone
+    let heard = if used.get(1) == Some(&true) { speech_regions(&tracks[1].1) } else { vec![] };
+    tracks.iter().enumerate().map(|(t, (_, s))| {
+        if !used[t] { return vec![]; }
+        // seconds on Metal for an hour; a CPU is slower, so the limit grows with the audio
+        let limit = STALL + Duration::from_secs((s.len() / RATE / 4) as u64);
+        let Some(turns) = diarize(s.clone(), limit) else { return vec![] };
+        let found = voices(&turns, if t == 0 { &heard } else { &[] });
+        if voice_count(&found) >= 2 { found } else { vec![] }
+    }).collect()
+}
+
+/// The names of each track's voices: `speaker` and a number, counted on across the tracks (the microphone's first),
+/// so two tracks never share one. A track of one voice has none, its lines keep the track's name.
+fn voice_names(parted: &[Vec<Turn>], speaker: &str) -> Vec<Vec<String>> {
+    let mut next = 0;
+    parted.iter().map(|turns| (0..voice_count(turns)).map(|_| { next += 1; format!("{speaker} {next}") }).collect()).collect()
 }
 
 /// A transcribed stretch: when (seconds), from which track, and what was said.
@@ -1005,6 +1130,147 @@ mod tests {
         assert_eq!(kept(vec![line(10.0, false, "Donderdag gepland."), line(60.0, true, "Donderdag gepland.")]).len(), 2);
     }
 
+    const S: usize = RATE; // a second in samples
+    fn tone(secs: f32) -> Vec<f32> { (0..(secs * 16_000.0) as usize).map(|i| (i as f32 * 0.05).sin() * 0.3).collect() }
+
+    #[test]
+    fn voices_count_from_three_seconds_and_are_numbered_by_who_spoke_first() {
+        // the diarizer's 2 speaks first, 1 later, 3 only coughs (1 s) between two turns of 1
+        let turns = [(0, 4000, 2), (5000, 9000, 1), (9500, 10_500, 3), (11_000, 15_000, 1)];
+        let v = voices(&turns, &[]);
+        assert_eq!(voice_count(&v), 2);
+        assert_eq!(v[0], (0, 4 * S, 0), "the first to speak is voice 0");
+        assert_eq!(v[1], (5 * S, 9 * S, 1));
+        // the cough goes to the nearest voice that counts, so its words would still be transcribed
+        assert_eq!(v[2], (9 * S + S / 2, 10 * S + S / 2, 1));
+        assert_eq!(v.len(), 4);
+        // nobody with three seconds: no voices
+        assert!(voices(&[(0, 1000, 1), (2000, 3000, 2)], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_voice_on_the_microphone_under_the_macs_speech_is_its_echo() {
+        // me at 0-10 s and 30-40 s; the speakers heard back at 12-20 s, exactly when the Mac's track speaks
+        let turns = [(0, 10_000, 1), (12_000, 20_000, 2), (30_000, 40_000, 1)];
+        let heard = [(12 * S, 20 * S)];
+        let v = voices(&turns, &heard);
+        assert_eq!(voice_count(&v), 1, "{v:?}");
+        // in a room nothing plays on the Mac: two people
+        assert_eq!(voice_count(&voices(&turns, &[])), 2);
+    }
+
+    #[test]
+    fn turn_windows_join_a_voice_and_cut_where_another_speaks() {
+        let s = tone(80.0);
+        // A 0-4 s, A 5-8 s (joins), B 8.5-12 s, A 11-16 s (starts inside B: from 12 s), B 15.9-16.1 s (all inside: gone)
+        let turns = [(0, 4 * S, 0), (5 * S, 8 * S, 0), (8 * S + S / 2, 12 * S, 1), (11 * S, 16 * S, 0), (15 * S + 9 * S / 10, 16 * S + S / 10, 1)];
+        assert_eq!(turn_windows(&s, &turns), vec![(0, 8 * S, 0), (8 * S + S / 2, 12 * S, 1), (12 * S, 16 * S, 0)]);
+        // the same voice after a long pause: a window of its own
+        assert_eq!(turn_windows(&s, &[(0, 2 * S, 0), (20 * S, 22 * S, 0)]).len(), 2);
+        // one voice for 60 s: cut as speech_regions cuts (25 s and its 150 ms margins), all of it that voice's
+        let long = turn_windows(&s, &[(0, 60 * S, 1)]);
+        assert!(long.len() == 3 && long.iter().all(|w| w.1 - w.0 <= WINDOW_MAX + S / 2 && w.2 == 1), "{long:?}");
+        assert_eq!((long[0].0, long[2].1), (0, 60 * S));
+    }
+
+    #[test]
+    fn speakers_are_numbered_across_the_tracks_and_a_lone_voice_keeps_the_tracks_name() {
+        let two = vec![(0, S, 0), (S, 2 * S, 1)];
+        let three = vec![(0, S, 0), (S, 2 * S, 1), (2 * S, 3 * S, 2)];
+        // hybrid: two in the room, three on the call
+        assert_eq!(voice_names(&[two.clone(), three], "Speaker"), vec![vec!["Speaker 1", "Speaker 2"], vec!["Speaker 3", "Speaker 4", "Speaker 5"]]);
+        // a call: me alone, two on the call
+        assert_eq!(voice_names(&[vec![], two], "Spreker"), vec![vec![] as Vec<String>, vec!["Spreker 1".to_string(), "Spreker 2".to_string()]]);
+    }
+
+    /// What the transcript says for `tracks` when the diarizer answers `diarizer` per track (None: none, or it failed)
+    /// and every window is heard as its track and start second.
+    fn written(tracks: Vec<(&'static str, Vec<f32>)>, diarizer: Vec<Option<Vec<super::super::dictation::SpeakerTurn>>>, done: Vec<(usize, f32, f32, String)>, upto: Vec<usize>) -> String {
+        let tracks: Vec<(&str, Arc<Vec<f32>>)> = tracks.into_iter().map(|(w, s)| (w, Arc::new(s))).collect();
+        let used: Vec<bool> = tracks.iter().map(|(_, s)| said_something(s)).collect();
+        let lens: Vec<usize> = tracks.iter().map(|(_, s)| s.len()).collect();
+        let parted = split_voices(&tracks, &used, |s, _| diarizer[lens.iter().position(|l| *l == s.len()).unwrap()].clone());
+        let names = voice_names(&parted, "Speaker");
+        let mut hear = |w: &[f32], _: Option<String>| Ok(Some(vec![(0.0, w.len() as f32 / RATE as f32, format!("w{}", w.len() / RATE))]));
+        let lines = lines_of(&tracks, &used, &parted, &names, done, &upto, &mut Language::default(), &mut hear, &|_| {}).unwrap();
+        let lines = drop_echo(lines);
+        let n = lines.iter().map(|l| l.who).collect::<std::collections::HashSet<_>>().len();
+        format!("{n}|{}", transcript(lines))
+    }
+
+    #[test]
+    fn a_room_meeting_splits_the_microphone_into_speakers() {
+        // the Mac said nothing; three people on the microphone, 10 s each
+        let room = [tone(10.0), vec![0.0; S], tone(10.0), vec![0.0; S], tone(10.0)].concat();
+        let turns = vec![(0, 10_000, 1), (11_000, 21_000, 2), (22_000, 32_000, 3)];
+        let got = written(vec![("Me", room), ("Others", vec![0.0; 33 * S])], vec![Some(turns), None], vec![], vec![]);
+        assert!(got.starts_with("3|**[00:00] Speaker 1:**"), "{got}");
+        assert!(got.contains("**[00:11] Speaker 2:**") && got.contains("**[00:22] Speaker 3:**"), "{got}");
+        assert!(!got.contains("Me:"), "{got}");
+    }
+
+    #[test]
+    fn a_call_keeps_me_and_splits_the_others_and_drops_their_live_lines() {
+        let me = [tone(6.0), vec![0.0; 34 * S]].concat();
+        let others = [vec![0.0; 8 * S], tone(10.0), vec![0.0; S], tone(10.0), vec![0.0; 12 * S]].concat();
+        // live had a line from each track; mine stays, the call's is transcribed again under its voices
+        let done = vec![(0, 0.5, 5.5, "live me".to_string()), (1, 8.0, 18.0, "live others".to_string())];
+        let upto = vec![me.len(), others.len()];
+        let turns = vec![(8000, 18_000, 1), (19_000, 29_000, 2)];
+        let got = written(vec![("Me", me), ("Sofie Claes", others)], vec![Some(vec![(500, 5500, 1)]), Some(turns)], done, upto);
+        assert_eq!(got, "3|**[00:00] Me:** live me\n\n**[00:08] Speaker 1:** w10\n\n**[00:19] Speaker 2:** w10\n\n");
+    }
+
+    #[test]
+    fn without_the_diarizer_or_with_one_voice_the_transcript_is_as_before() {
+        let me = [tone(6.0), vec![0.0; 4 * S]].concat();
+        let others = [vec![0.0; 2 * S], tone(7.0), vec![0.0; S]].concat();
+        let done = vec![(1, 2.0, 9.0, "live others".to_string())];
+        let upto = vec![0, others.len()];
+        let before = written(vec![("Me", me.clone()), ("Tom Willems", others.clone())], vec![None, None], done.clone(), upto.clone());
+        assert!(before.starts_with("2|**[00:00] Me:**") && before.contains("Tom Willems:** live others"), "{before}");
+        // the diarizer hears one voice per track: the same transcript
+        let one = written(vec![("Me", me), ("Tom Willems", others)], vec![Some(vec![(0, 6000, 1)]), Some(vec![(2000, 9000, 1)])], done, upto);
+        assert_eq!(one, before);
+    }
+
+    /// Diarization and the transcription on the speakers' turns with real models, through what Stop runs
+    /// (`split_voices`, `voice_names`, `lines_of`, `drop_echo`, `transcript`): `RELAY_STT_MODELS=<folder>
+    /// RELAY_DIAR_ME=<wav> [RELAY_DIAR_OTHERS=<wav>] [RELAY_STT_MODEL=parakeet-v3] cargo test -p relay --lib
+    /// meeting::tests::real_diarization -- --ignored --nocapture`. Each wav 16 kHz mono 16-bit; ME alone is a meeting in
+    /// the room, with OTHERS a call. Models not in the folder yet are downloaded into it.
+    #[cfg(feature = "speech")]
+    #[test]
+    #[ignore]
+    fn real_diarization() {
+        let (Ok(models), Ok(me)) = (std::env::var("RELAY_STT_MODELS"), std::env::var("RELAY_DIAR_ME")) else { return };
+        let models = PathBuf::from(models);
+        let read = |p: &str| hound::WavReader::open(p).unwrap().samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect::<Vec<f32>>();
+        let mut tracks = vec![("Me", Arc::new(read(&me)))];
+        if let Ok(others) = std::env::var("RELAY_DIAR_OTHERS") { tracks.push(("Others", Arc::new(read(&others)))); }
+        let used: Vec<bool> = tracks.iter().map(|(_, s)| said_something(s)).collect();
+        let diarizer = super::super::dictation::ready_for_test(&models, "nemotron-3-diar");
+        let id = std::env::var("RELAY_STT_MODEL").unwrap_or_else(|_| "parakeet-v3".into());
+        let mut engine = super::super::dictation::engine_for_test(&models, &id);
+        let started = Instant::now();
+        let parted = split_voices(&tracks, &used, |s, _| {
+            let turns = super::super::dictation::diarize(&diarizer, &s).unwrap();
+            println!("diarizer turns (ms, speaker): {turns:?}");
+            Some(turns)
+        });
+        let diarized = started.elapsed();
+        let names = voice_names(&parted, "Speaker");
+        let mut hear = |w: &[f32], l: Option<String>| engine.transcribe(w, l.as_deref().unwrap_or("")).map(|h| Some(match h.segments {
+            segs if !segs.is_empty() => segs,
+            _ => vec![(0.0, w.len() as f32 / RATE as f32, h.text)],
+        }));
+        let lines = lines_of(&tracks, &used, &parted, &names, vec![], &[], &mut Language::default(), &mut hear, &|_| {}).unwrap();
+        let lines = drop_echo(lines);
+        let n = lines.iter().map(|l| l.who).collect::<std::collections::HashSet<_>>().len();
+        println!("diarized in {diarized:.1?}, all in {:.1?}\n{}{}", started.elapsed(), transcript_front(None, n), transcript(lines));
+        assert!(n >= 2);
+    }
+
     #[test]
     fn names_and_folders_stay_inside_the_vault() {
         assert_eq!(safe_name("Northwind / status: Q4?"), "Northwind status Q4");
@@ -1013,7 +1279,7 @@ mod tests {
 
     #[test]
     fn a_transcript_names_its_meeting_note() {
-        assert_eq!(transcript_front(Some("2026-11-04 Beacon \"sync\"")), "---\ntype: Transcript\nmeeting: \"[[2026-11-04 Beacon \\\"sync\\\"]]\"\n---\n");
-        assert_eq!(transcript_front(None), "---\ntype: Transcript\n---\n");
+        assert_eq!(transcript_front(Some("2026-11-04 Beacon \"sync\""), 2), "---\ntype: Transcript\nmeeting: \"[[2026-11-04 Beacon \\\"sync\\\"]]\"\nspeakers: 2\n---\n");
+        assert_eq!(transcript_front(None, 0), "---\ntype: Transcript\nspeakers: 0\n---\n");
     }
 }

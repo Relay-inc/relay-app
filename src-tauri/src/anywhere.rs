@@ -151,7 +151,7 @@ fn pill(app: &AppHandle, state: Value) {
 
 fn start(app: &AppHandle) {
     let a = app.clone();
-    match super::dictation::start(app, Box::new(move |level| { a.emit_to(PILL, "pill", json!({ "phase": "recording", "level": level })).ok(); })) {
+    match super::dictation::start(app, Box::new(move |level| { a.emit_to(PILL, "pill", json!({ "phase": "recording", "level": level })).ok(); }), None) {
         Ok(()) => pill(app, json!({ "phase": "recording", "level": 0 })),
         // the model is downloaded from Settings › Voice, the pill says so
         Err(e) => pill_for(app, json!({ "phase": "error", "error": e })),

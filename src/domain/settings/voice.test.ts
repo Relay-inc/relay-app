@@ -40,10 +40,15 @@ test("voice settings fall back to their defaults", () => {
     model: "parakeet-v3",
     language: "auto",
     mode: "both",
+    liveText: false,
     meetingModel: "",
     keepAudio: true,
     summarize: true,
+    diarize: true,
   });
+  // live text is opt-in, telling voices apart opt-out
+  assert.equal(voiceOf({ liveText: true }).liveText, true);
+  assert.equal(voiceOf({ diarize: false }).diarize, false);
   assert.equal(voiceOf({ shortcut: "nonsense!" }).shortcut, "alt+Space");
   assert.equal(voiceOf({ on: false }).on, false);
 });
@@ -53,4 +58,5 @@ test("every speech model has a name and a description, the default first", () =>
   assert.equal(ids[0], DEFAULT_MODEL);
   for (const id of ids) assert.ok(`voice.desc.${id}` in en, id);
   assert.ok(ids.includes("cohere-2") && ids.includes("qwen3-asr-0.6b") && ids.includes("granite-speech-5"));
+  assert.ok(ids.includes("nemotron-unified"));
 });

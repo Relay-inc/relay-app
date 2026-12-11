@@ -2468,6 +2468,8 @@ const en = {
   "voice.modelHelp":
     "Each model is downloaded once; the one in use stays loaded. Picking one that isn't on this Mac downloads it.",
   "voice.desc.parakeet-v3": "Fast and accurate, 25 European languages including Dutch. The default.",
+  "voice.desc.nemotron-unified":
+    "The same 25 languages as Parakeet V3, about as accurate, and it can show the words while you speak (Live text).",
   "voice.desc.parakeet-v2": "English only, and the best at it.",
   "voice.desc.canary-1b-v2":
     "More accurate and slower, 25 European languages. It is told the language instead of hearing it.",
@@ -2506,6 +2508,9 @@ const en = {
   "voice.summarize": "Write the summary",
   "voice.summarizeHelp":
     "After the transcript, Claude writes a draft summary in the meeting's Wrap-up, from your notes and the transcript. Nothing goes into the note until you accept it.",
+  "voice.diarize": "Tell speakers apart",
+  "voice.diarizeHelp":
+    "Splits the voices in the room, or of several people on a call, into Speaker 1, 2 and so on. Takes a 109 MB model, downloaded with the meeting model. The summary may guess who is who, and says it is a guess.",
   "meet.name": "Meeting",
   "meet.open": "Open the meeting",
   "meet.stage": "Stage",
@@ -2695,6 +2700,9 @@ const en = {
   "voice.mode.tap": "Tap",
   "voice.modeHelp":
     "Hold records while the key is down. Tap starts with one press and stops with the next. Hold or tap goes by how long you press.",
+  "voice.liveText": "Live text",
+  "voice.liveTextHelp":
+    "In the composer the words appear while you speak; when you stop, the text of the whole recording replaces them. Only with a model that can do it: Nemotron Unified ASR.",
   "composer.onMachine": "on {name}",
   "composer.moveHelp":
     "Where this conversation runs. Pick another place to move it there between two turns: its history goes along, files only on one side do not.",

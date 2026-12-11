@@ -4648,6 +4648,24 @@ const VIEWS = {
     await settle(page, 300);
   },
   // dictation started in a conversation, then on to Reminders: the sidebar's row links back to it (#103)
+  // Settings › Voice with Nemotron Unified ASR picked and Live text on (fixture live-text), and the meetings' Tell
+  // speakers apart further down (PR diarization + live text)
+  "settings-voice-live": async () => {
+    await settingsPage("Voice", undefined, "live-text");
+  },
+  "settings-voice-diarize": async () => {
+    await settingsPage("Voice", undefined, "live-text");
+    await intoView("Tell speakers apart");
+  },
+  // the composer while it records with live text: the words so far in the field (fixture live-text)
+  "composer-live-text": async () => {
+    await open(page, server.url, { sel: keys.switchTo, fixture: "live-text" });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: /^Dictate/ }).click();
+    await page.evaluate(() => window.__harness.dictationLevel(0.4));
+    await page.evaluate(() => window.__harness.dictationText("Can you check why the export skips"));
+    await settle(page);
+  },
   "recording-dictation": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);

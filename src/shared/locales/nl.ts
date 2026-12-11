@@ -2481,6 +2481,8 @@ export default {
   "voice.modelHelp":
     "Elk model wordt één keer gedownload; het model in gebruik blijft geladen. Een model kiezen dat nog niet op deze Mac staat, downloadt het.",
   "voice.desc.parakeet-v3": "Snel en nauwkeurig, 25 Europese talen waaronder Nederlands. De standaard.",
+  "voice.desc.nemotron-unified":
+    "Dezelfde 25 talen als Parakeet V3, ongeveer even nauwkeurig, en toont de woorden terwijl je spreekt (Live tekst).",
   "voice.desc.parakeet-v2": "Enkel Engels, en daarin het beste.",
   "voice.desc.canary-1b-v2": "Nauwkeuriger en trager, 25 Europese talen. Krijgt de taal mee in plaats van ze te horen.",
   "voice.desc.cohere-2":
@@ -2519,6 +2521,9 @@ export default {
   "voice.summarize": "Samenvatting schrijven",
   "voice.summarizeHelp":
     "Na de transcriptie schrijft Claude in de Wrap-up van de meeting een conceptsamenvatting uit je notities en de transcriptie. Er komt niets in de note tot je het accepteert.",
+  "voice.diarize": "Sprekers uit elkaar houden",
+  "voice.diarizeHelp":
+    "Splitst de stemmen in de ruimte, of van meerdere mensen in een call, in Spreker 1, 2 enzovoort. Gebruikt een model van 109 MB, gedownload met het vergadermodel. De samenvatting mag raden wie wie is, en zegt dat het een gok is.",
   "meet.name": "Meeting",
   "meet.open": "Meeting openen",
   "meet.stage": "Fase",
@@ -2710,6 +2715,9 @@ export default {
   "voice.mode.tap": "Tikken",
   "voice.modeHelp":
     "Vasthouden neemt op zolang de toets ingedrukt is. Tikken start met één druk en stopt met de volgende. Vasthouden of tikken kijkt hoe lang je drukt.",
+  "voice.liveText": "Live tekst",
+  "voice.liveTextHelp":
+    "In het invoerveld verschijnen de woorden terwijl je spreekt; als je stopt, vervangt de tekst van de hele opname ze. Alleen met een model dat het kan: Nemotron Unified ASR.",
   "composer.onMachine": "op {name}",
   "composer.moveHelp":
     "Waar dit gesprek loopt. Kies een andere plaats om het tussen twee beurten te verhuizen: de geschiedenis gaat mee, bestanden die maar aan één kant staan niet.",

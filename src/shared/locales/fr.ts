@@ -2508,6 +2508,8 @@ export default {
   "voice.modelHelp":
     "Chaque modèle est téléchargé une fois ; celui utilisé reste chargé. Choisir un modèle absent le télécharge.",
   "voice.desc.parakeet-v3": "Rapide et précis, 25 langues européennes dont le néerlandais. Par défaut.",
+  "voice.desc.nemotron-unified":
+    "Les mêmes 25 langues que Parakeet V3, à peu près aussi précis, et il affiche les mots pendant que vous parlez (Texte en direct).",
   "voice.desc.parakeet-v2": "Anglais seulement, et le meilleur en anglais.",
   "voice.desc.canary-1b-v2":
     "Plus précis et plus lent, 25 langues européennes. On lui donne la langue au lieu qu'il l'entende.",
@@ -2547,6 +2549,9 @@ export default {
   "voice.summarize": "Rédiger le résumé",
   "voice.summarizeHelp":
     "Après la transcription, Claude rédige un brouillon de résumé dans la clôture de la réunion, à partir de vos notes et de la transcription. Rien n'entre dans la note avant que vous l'acceptiez.",
+  "voice.diarize": "Distinguer les intervenants",
+  "voice.diarizeHelp":
+    "Sépare les voix dans la salle, ou de plusieurs personnes dans un appel, en Intervenant 1, 2, etc. Utilise un modèle de 109 Mo, téléchargé avec le modèle des réunions. Le résumé peut deviner qui est qui, en précisant que c'est une supposition.",
   "meet.name": "Réunion",
   "meet.open": "Ouvrir la réunion",
   "meet.stage": "Étape",
@@ -2738,6 +2743,9 @@ export default {
   "voice.mode.tap": "Toucher",
   "voice.modeHelp":
     "Maintenir enregistre tant que la touche est enfoncée. Toucher démarre d'un appui et s'arrête au suivant. Maintenir ou toucher dépend de la durée de l'appui.",
+  "voice.liveText": "Texte en direct",
+  "voice.liveTextHelp":
+    "Dans le champ de saisie, les mots apparaissent pendant que vous parlez ; quand vous arrêtez, le texte de tout l'enregistrement les remplace. Seulement avec un modèle qui le permet : Nemotron Unified ASR.",
   "composer.onMachine": "sur {name}",
   "composer.moveHelp":
     "Où cette conversation s'exécute. Choisissez un autre endroit pour l'y déplacer entre deux tours : l'historique suit, les fichiers présents d'un seul côté non.",

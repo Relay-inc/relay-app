@@ -14,6 +14,7 @@ type DictationState = {
   error: string;
   key: string; // the conversation it started in: the text goes there, and the sidebar's recording row links to it
   startedAt: number;
+  live: string; // the words so far while it records (live text, the composer's only); "" without it
 };
 
 export const useDictationStore = makeStore<DictationState>(() => ({
@@ -23,15 +24,28 @@ export const useDictationStore = makeStore<DictationState>(() => ({
   error: "",
   key: "",
   startedAt: 0,
+  live: "",
 }));
 const set = (patch: Partial<DictationState>) => useDictationStore.setState(patch);
 const phase = () => useDictationStore.getState().phase;
 
-export async function startDictation() {
+/** `live`: the words so far go to the store's `live` while it records (the composer asks; Settings › Voice and the
+ *  model decide whether any come). */
+export async function startDictation(live = false) {
   if (phase() !== "idle") return;
-  set({ phase: "recording", level: 0, error: "", key: useNavigationStore.getState().selected, startedAt: Date.now() });
+  set({
+    phase: "recording",
+    level: 0,
+    error: "",
+    key: useNavigationStore.getState().selected,
+    startedAt: Date.now(),
+    live: "",
+  });
   try {
-    await dictationStart(level => set({ level }));
+    await dictationStart(
+      level => set({ level }),
+      live ? text => phase() === "recording" && set({ live: text }) : undefined,
+    );
   } catch (e) {
     set(e === "model" ? { phase: "offer" } : { phase: "idle", error: String(e) });
   }
@@ -47,13 +61,13 @@ export async function stopDictation() {
     set({ error: String(e) });
     return "";
   } finally {
-    set({ phase: "idle" });
+    set({ phase: "idle", live: "" });
   }
 }
 
 export function cancelDictation() {
   if (phase() === "recording") dictationCancel();
-  if (phase() === "recording" || phase() === "offer") set({ phase: "idle", level: 0 });
+  if (phase() === "recording" || phase() === "offer") set({ phase: "idle", level: 0, live: "" });
 }
 
 export async function downloadModel() {
