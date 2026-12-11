@@ -199,8 +199,9 @@ fn guest_of(w: &Worker) -> Option<(bool, Vec<String>)> {
 }
 
 /// A card was written for conversation `card.project`: a guest's goes to the owner's DM. Off the caller's thread.
+/// Not while Mentions (beta) is off in Labs: the card then waits in Relay only.
 pub fn raised(app: &AppHandle, card: &Request) {
-    if !orch::is_worker(&card.project) { return; }
+    if !orch::is_worker(&card.project) || !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
     let (app, card) = (app.clone(), card.clone());
     std::thread::spawn(move || post(&app, &card));
 }
