@@ -8,6 +8,7 @@ import { AutomationPage } from "./AutomationPage";
 import { GeneralPage } from "./GeneralPage";
 import { IntegrationsPage } from "./IntegrationsPage";
 import { LabsPage } from "./LabsPage";
+import { MentionsPage } from "./MentionsPage";
 import { SettingsSearch } from "./SettingsSearch";
 import { PluginsPage } from "./PluginsPage";
 import { ProjectsPage } from "./ProjectsPage";
@@ -101,6 +102,9 @@ export function SettingsApp() {
           </div>
           <div className={page("shortcuts")} data-search-page="shortcuts">
             <ShortcutsPage />
+          </div>
+          <div className={page("mentions")} data-search-page="mentions">
+            <MentionsPage active={tab === "mentions"} />
           </div>
           <div className={page("automation")} data-search-page="automation">
             <AutomationPage />

@@ -2743,6 +2743,12 @@ const VIEWS = {
   // Settings › Privacy & access (PR settings-pages): what macOS lets Relay do, then what agents may do with tools
   "settings-access": () => settingsPage("Privacy & access"),
   "settings-automation-dark": () => settingsPage("Automation", undefined, "dark"),
+  // Settings › Mentions (#710): a Slack workspace connected over Socket Mode with its channels and who can ask (fixture
+  // slack), the same dark, the page before a workspace, and Add workspace with the manifest and the token fields
+  "settings-mentions": () => settingsPage("Mentions", undefined, "slack"),
+  "settings-mentions-dark": () => settingsPage("Mentions", undefined, "slack-dark"),
+  "settings-mentions-empty": () => settingsPage("Mentions"),
+  "settings-mentions-add": () => settingsPage("Mentions", "Add workspace"),
   "settings-agent-claude-dark": async () => {
     await settingsPage("Agents", undefined, "dark");
     await pickAgent("Claude Code");

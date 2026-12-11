@@ -217,6 +217,29 @@ if (aikidoFixture)
     ...settings,
     integrations: { ...settings.integrations, aikido: { on: true, region: "eu" } },
   };
+// slack(-dark): a Slack workspace connected over Socket Mode (Settings › Mentions, #710): one channel mapped to the
+// first project, a trusted person, a mention received
+const slackOn = fixture.startsWith("slack");
+const SLACK_CHANNELS = [
+  { id: "C01NWPORTAL", name: "northwind-portal" },
+  { id: "C02ORCHARD", name: "orchard-dev" },
+  { id: "C03RANDOM", name: "random" },
+];
+if (slackOn)
+  settings = {
+    ...settings,
+    ...(fixture === "slack-dark" ? { theme: "dark" as const } : {}),
+    slack: {
+      team: { id: "T0NORTHWIND", name: "Northwind" },
+      bot: "U0RELAYBOT",
+      me: { id: "U0SAM", name: "Sam Peeters" },
+    },
+    slackChannels: { C01NWPORTAL: { name: "northwind-portal", project: vault.projectNames[0] } },
+    slackTrusted: [{ id: "U0JAN", name: "Jan Claes" }],
+  };
+let slackStatus: Record<string, unknown> = slackOn
+  ? { state: "connected", machine: "Studio Mac", last: { kind: "app_mention", channel: "C01NWPORTAL", at: NOW } }
+  : { state: "off", machine: "Studio Mac" };
 // the Pages tab with its folders shown in every workspace, as the views from before issue 420 expect; ?typed=1 opens
 // on the tree by type, the app's default (a fresh vault)
 if (!query.get("typed") && !onboarding)
@@ -914,7 +937,12 @@ function handle(cmd: string, a: Args): unknown {
       return structuredClone(settings);
     case "set_settings":
       // the shared vaults are the backend's own: what the window sends for them is ignored
-      settings = { ...structuredClone(a.settings), sharedVaults: settings.sharedVaults, teams: settings.teams };
+      settings = {
+        ...structuredClone(a.settings),
+        sharedVaults: settings.sharedVaults,
+        teams: settings.teams,
+        slack: settings.slack,
+      };
       if (settings.vault) vaultOk = true;
       return structuredClone(settings);
     case "ui_lang":
@@ -2538,6 +2566,43 @@ function handle(cmd: string, a: Args): unknown {
       return { supported: a.provider === "productive", found: false };
     case "integration_token":
       return null;
+    // Slack over Socket Mode (Settings › Mentions): a connect always works, with the fixture's workspace
+    case "slack_manifest":
+      return JSON.stringify(
+        {
+          display_information: { name: "Relay · Sam" },
+          features: { bot_user: { display_name: "relay-sam", always_online: true } },
+          oauth_config: {
+            scopes: { bot: ["app_mentions:read", "chat:write", "im:history", "im:write", "users:read"] },
+          },
+          settings: { event_subscriptions: { bot_events: ["app_mention", "message.im"] }, socket_mode_enabled: true },
+        },
+        null,
+        2,
+      );
+    case "slack_status":
+      return structuredClone(slackStatus);
+    case "slack_connect":
+      settings = {
+        ...settings,
+        slack: {
+          team: { id: "T0NORTHWIND", name: "Northwind" },
+          bot: "U0RELAYBOT",
+          me: { id: String(a.me), name: "Sam Peeters" },
+        },
+      };
+      slackStatus = { state: "connected", machine: "Studio Mac" };
+      emit("slack-status", slackStatus);
+      return structuredClone(settings);
+    case "slack_disconnect":
+      settings = { ...settings, slack: null, slackChannels: {}, slackTrusted: [] };
+      slackStatus = { state: "off", machine: "Studio Mac" };
+      emit("slack-status", slackStatus);
+      return structuredClone(settings);
+    case "slack_channels":
+      return structuredClone(SLACK_CHANNELS);
+    case "slack_person":
+      return { id: String(a.id), name: "Lotte Wouters" };
     case "notion_add":
       return { id: "0b1d2e3f4a5b6c7d8e9f0011223344cc", name: "Harbor Labs" };
     case "notion_remove":

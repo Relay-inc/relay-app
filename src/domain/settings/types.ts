@@ -231,7 +231,16 @@ export type Settings = {
   machines?: Machine[];
   experimental?: { files?: boolean }; // features to try first, off by default (Settings › Labs)
   machines_default?: string; // where new conversations run without a pick: "" this Mac, or a machine id
+  slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
+  slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
+  slackTrusted?: SlackPerson[]; // who may ask Relay in Slack besides `slack.me` (domain/settings/mentions)
 };
+/** A Slack user by member id, with the name Slack gives them. */
+export type SlackPerson = { id: string; name: string };
+/** The Slack workspace Relay is connected to: its team, the bot's user id and the person Relay is (`me`). */
+export type SlackWorkspace = { team: { id: string; name: string }; bot: string; me: SlackPerson };
+/** A Slack channel mapped to a vault project; `name` as Slack had it when mapped. */
+export type SlackChannel = { name: string; project: string };
 
 /** The settings before the backend answered. */
 export const EMPTY_SETTINGS: Settings = {

@@ -13,7 +13,7 @@ import { useSettingsStore, type SettingsTab } from "./store";
 // General holds how Relay looks (appearance, language, terminal, the sidebar), Vault the vault folder with its
 // mapping and git backup, Projects the projects the user customised, Agents the coding-agent CLIs (and where
 // conversations run), Integrations the external services, Plugins the MCP servers that bring views, Voice dictation,
-// Shortcuts the keys, Automation what Relay does on its own, Privacy & access what macOS lets Relay do and what agents
+// Shortcuts the keys, Mentions the Slack workspace that can ask Relay (mentions-page.ts), Automation what Relay does on its own, Privacy & access what macOS lets Relay do and what agents
 // may do with the user's tools, Labs the features still being tried, Updates Relay itself and the agent CLIs; each
 // page's use cases are in <page>-page.ts and integrations.ts. Saving emits "settings-changed" from the backend, the main window follows it.
 const PAGES = {
@@ -25,6 +25,7 @@ const PAGES = {
   agents: ["set.tab.agents", "agent"],
   integrations: ["set.tab.integrations", "plug"],
   plugins: ["set.tab.plugins", "puzzle"],
+  mentions: ["set.tab.mentions", "talk"],
   automation: ["set.tab.automation", "flash"],
   access: ["set.tab.access", "shield"],
   updates: ["set.tab.updates", "refresh"],
@@ -34,7 +35,7 @@ const PAGES = {
 const GROUPS: SettingsTab[][] = [
   ["general", "vault", "shortcuts", "voice"],
   ["projects", "agents", "integrations", "plugins"],
-  ["automation", "access"],
+  ["mentions", "automation", "access"],
   ["updates", "labs"],
 ];
 const row = (id: SettingsTab) => [id, PAGES[id][0], PAGES[id][1]] as const;
