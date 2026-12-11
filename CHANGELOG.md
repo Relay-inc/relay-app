@@ -17,14 +17,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - **Newer speech models for dictation and meetings**: Cohere Transcribe 2, Qwen3-ASR 0.6B and 1.7B, and Granite Speech
-  5 (English) in Settings › Voice.
+  5 (English) in Settings › Voice. (#701)
 
 ### Changed
 
 - Dictation and meetings run every speech model on transcribe.cpp, on the GPU of a Mac with Apple silicon (Parakeet,
   Canary and Cohere ran on the processor before), and an Intel Mac now has every model, not only Whisper. A model
   downloaded before is downloaded once more in the new format; the old copy is removed on start, and the model you
-  picked stays picked.
+  picked stays picked. (#701)
 
 ### Fixed
 
