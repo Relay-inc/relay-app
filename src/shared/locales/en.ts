@@ -3327,6 +3327,13 @@ const en = {
   "labs.mail": "Mail: archive, delete and Inbox/Other",
   "labs.mailHelp": "Mail gets archive and delete, and splits the inbox in two.",
   "labs.mail.keys": "Shortcuts: Mail",
+  "set.beta": "Beta",
+  "labs.mentions": "Mentions: ask Relay from Slack",
+  "labs.mentionsHelp":
+    "Tag Relay in a Slack channel or DM it, and it answers in the thread. Off, Relay does not connect to Slack.",
+  "labs.mentions.page": "Settings › Mentions",
+  "labs.mentions.slack": "Slack over Socket Mode",
+  "labs.mentions.open": "Open Mentions →",
   "mail.labsOpen": "Switch on in Labs →",
   "set.gitDrawerInfo":
     "A <b>Git</b> button in the title bar of a project's conversation: the project's repos on this Mac and the worktrees the conversation made, with their changed files to stage, discard, commit and push. Never the vault, its own backup commits there.",

@@ -20,7 +20,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   paste its two tokens (kept in the keychain), and Relay connects over Socket Mode, so no public URL is needed. The
   page shows whether it is connected and on which Mac, which vault project each Slack channel belongs to (the rest
   goes to General), and who besides you may ask Relay in Slack. Mentions and DMs reach Relay's log for now; answering
-  them comes next (#722).
+  them comes next. Mentions is in beta: switch it on in Settings › Labs first; off, the Mentions page is hidden and
+  Relay does not connect to Slack (#722).
 - **Ask Relay in Slack**: tag Relay in a mapped channel or send it a DM and it answers in the thread, in that
   channel's project (General asks which one first); a reply in the thread continues the same conversation. The
   conversation shows who asked where with a link back, you can steer it privately, and "Post answer to thread" decides

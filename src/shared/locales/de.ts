@@ -3381,6 +3381,13 @@ export default {
   "labs.mail": "Mail: archivieren, löschen und Posteingang/Sonstige",
   "labs.mailHelp": "Mail bekommt Archivieren und Löschen und teilt den Posteingang in zwei.",
   "labs.mail.keys": "Tastenkürzel: Mail",
+  "set.beta": "Beta",
+  "labs.mentions": "Erwähnungen: Relay aus Slack fragen",
+  "labs.mentionsHelp":
+    "Erwähne Relay in einem Slack-Kanal oder schreib ihm eine DM, und es antwortet im Thread. Aus: Relay verbindet sich nicht mit Slack.",
+  "labs.mentions.page": "Einstellungen › Erwähnungen",
+  "labs.mentions.slack": "Slack über Socket Mode",
+  "labs.mentions.open": "Erwähnungen öffnen →",
   "mail.labsOpen": "In Labs einschalten →",
   "set.gitDrawerInfo":
     "Ein <b>Git</b>-Knopf in der Titelleiste eines Projektgesprächs: die Repos des Projekts auf diesem Mac und die Worktrees, die das Gespräch angelegt hat, mit ihren geänderten Dateien zum Stagen, Verwerfen, Committen und Pushen. Nie der Vault, dort committet sein eigenes Backup.",

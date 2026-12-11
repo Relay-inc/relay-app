@@ -73,6 +73,9 @@ export const saveGitDrawer = (gitDrawer: boolean) => save({ ...current(), gitDra
 export const saveWorkerCrabs = (workerCrabs: boolean) => save({ ...current(), workerCrabs });
 export const saveCaptureOnClose = (captureOnClose: boolean) => save({ ...current(), captureOnClose });
 export const saveFiles = (files: boolean) => save({ ...current(), experimental: { ...current().experimental, files } });
+/** Mentions (beta) switched in Labs: Settings › Mentions shows, and the backend starts or stops the Slack client. */
+export const saveMentions = (mentions: boolean) =>
+  save({ ...current(), experimental: { ...current().experimental, mentions } });
 /** The sidebar's views: the layout, the order, the ones switched off (each patch keeps the rest). */
 export const saveSidebar = (patch: SidebarCfg) => save({ ...current(), sidebar: { ...current().sidebar, ...patch } });
 /** One view on top of the sidebar switched on or off. */
