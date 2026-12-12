@@ -1,4 +1,4 @@
-import type { SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
+import type { OrgConvertCheck, SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { reload, run } from "./shared-vaults";
 import { useSettingsStore, type SettingsState } from "./store";
@@ -37,6 +37,25 @@ export async function loadTeam(fp: string) {
     if (me.admin) await loadOverview(fp);
   });
   void loadSlackBot(fp);
+}
+
+// ---------- a server of this Mac's made an organisation in place (relay-server team.rs `convert`)
+
+/** What making server `fp` an organisation takes; null when it could not be asked (the message under "convert:<fp>"). */
+export async function checkConvert(fp: string) {
+  let out: OrgConvertCheck | null = null;
+  await run(`convert:${fp}`, async () => void (out = await backend.teamConvertCheck(fp)));
+  return out as OrgConvertCheck | null;
+}
+/** Server `fp` made an organisation named `name`, this Mac's account `email` its admin, `devices` the other devices'
+ *  addresses ("" for one that goes). Whether it worked; then it is a team server in the settings. */
+export async function convertToOrg(fp: string, name: string, email: string, devices: Record<string, string>) {
+  const ok = await run(`convert:${fp}`, async () => {
+    await backend.teamConvert(fp, name.trim(), email.trim(), devices);
+    await reload();
+  });
+  if (ok) await loadTeam(fp.toLowerCase());
+  return ok;
 }
 
 // ---------- the team's shared Slack bot (relay-server slack.rs bot_op): its state for anyone, its setup for an admin

@@ -135,6 +135,75 @@ pub fn init(data: &Path, owner: &str, name: Option<&str>) -> Result<Value, Strin
     Ok(out)
 }
 
+/// `team_convert` from Relay (docs/relay-server.md, An organisation from a server you have): a server with shared vaults
+/// made a team server in place, by a device that is admin of every vault here (with none, a paired device). The vaults
+/// stay as they are and become its workspaces; what changes is who keeps their keys and who says who is in.
+///
+/// `check`: what it would take, changing nothing: every vault with its members (device, name, role), every device
+/// paired here (`paired`: by a pairing, not a vault's invite; `phone`: linked to one, it goes).
+///
+/// Else `name` (the organisation's, may be ""), `email` (the caller's, an organisation admin), `devices` (per device
+/// paired here: its account's address, "" for one that goes; a phone always goes) and `keys` (per vault, its keys as
+/// `Keys::recovery` writes them: the server keeps them from now on, so the vault is no longer end-to-end). The keys
+/// are checked against the vault's records before anything changes. Then: an account per address, each device with
+/// one a session of it and a vault-only client, every other device unpaired, each vault's members by address with
+/// the highest role any of its devices had, every vault's invite links gone. Returns what `team_login` does.
+pub fn convert(vaults: &Vaults, fp: &str, req: &Value) -> Result<Value, String> {
+    let data = vaults.data();
+    let _t = TEAM.lock().unwrap_or_else(|e| e.into_inner());
+    if is_team(data) { return Err("this server is an organisation already".into()); }
+    let all = crate::vaults::all(data);
+    let list = clients(data);
+    let me = list.iter().find(|c| c.fp == fp).ok_or("not paired")?;
+    let admin = all.iter().all(|v| v.members.iter().any(|m| m.fp == fp && m.role == "admin"));
+    if me.parent.is_some() || !admin || (all.is_empty() && me.vaults_only) { return Err("only an admin of every workspace here makes it an organisation".into()); }
+    if req["check"] == true {
+        let ws: Vec<Value> = all.iter().map(|v| json!({"id": v.id, "name": v.name,
+            "members": v.members.iter().map(|m| json!({"fp": m.fp, "name": m.name, "role": m.role})).collect::<Vec<_>>()})).collect();
+        let devices: Vec<Value> = list.iter().map(|c| json!({"fp": c.fp, "name": c.name, "paired": !c.vaults_only, "phone": c.parent.is_some()})).collect();
+        return Ok(json!({"workspaces": ws, "devices": devices}));
+    }
+    let name = org_name(req["name"].as_str().unwrap_or(""))?;
+    let owner = email(req["email"].as_str().unwrap_or(""))?;
+    let mut emails: BTreeMap<String, String> = BTreeMap::new();
+    for c in list.iter().filter(|c| c.parent.is_none() && c.fp != fp) {
+        let e = req["devices"][&c.fp].as_str().ok_or_else(|| format!("{}: give it an address, or let it go", c.name))?;
+        if !e.trim().is_empty() { emails.insert(c.fp.clone(), email(e)?); }
+    }
+    emails.insert(fp.into(), owner.clone());
+    let mut rings = BTreeMap::new();
+    for v in &all {
+        let k = req["keys"][&v.id].as_str().and_then(relay_remote::vault::Keys::parse).ok_or_else(|| format!("{}: no keys for it from this Mac", v.name))?;
+        vaults.check_keys(&v.id, &k)?;
+        rings.insert(v.id.clone(), k.recovery());
+    }
+    let rank = |r: &str| ROLES.iter().position(|x| *x == r).unwrap_or(ROLES.len());
+    let mut t = Team { name, ..Default::default() };
+    for e in emails.values() { t.ensure(e); }
+    t.accounts.iter_mut().filter(|a| a.email == owner).for_each(|a| a.admin = true);
+    t.sessions = emails.iter().map(|(f, e)| Session { fp: f.clone(), email: e.clone(), added: now() }).collect();
+    for v in &all {
+        let mut members: BTreeMap<String, String> = BTreeMap::new();
+        for m in &v.members {
+            let Some(e) = emails.get(&m.fp) else { continue };
+            if members.get(e).is_none_or(|r| rank(&m.role) < rank(r)) { members.insert(e.clone(), m.role.clone()); }
+        }
+        t.workspaces.insert(v.id.clone(), Space { key: rings.remove(&v.id).unwrap_or_default(), nohistory: false, members });
+    }
+    {
+        let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut l = clients(data);
+        l.retain(|c| emails.contains_key(&c.fp));
+        for c in l.iter_mut() { c.vaults_only = true; c.parent = None; }
+        save_clients(data, &l).map_err(|e| e.to_string())?;
+    }
+    for v in &all { vaults.drop_invites(&v.id)?; }
+    // from here a team server
+    save(data, &t)?;
+    apply(vaults, &t)?;
+    Ok(json!({"email": owner, "admin": true, "name": t.name}))
+}
+
 /// One team op from device `fp` (OPS, OPEN_OPS). `server`: this server's fingerprint, which a proof and a nonce bind.
 pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Result<Value, String> {
     let data = vaults.data();
@@ -411,6 +480,50 @@ mod tests {
         assert_eq!(load(&d).name, "Northwind", "a refused name changes nothing");
         name(&admin, "").unwrap();
         assert!(!std::fs::read_to_string(d.join("team.json")).unwrap().contains("\"name\""), "no name: not written");
+        std::fs::remove_dir_all(&d).ok();
+    }
+    /// A server with a shared vault made an organisation from Relay: only by an admin of every vault, only with the
+    /// vault's own keys and an address (or a goodbye) for every device. The vault stays, its members become accounts
+    /// with their roles, the server hands its keys out from then on; phones and devices without an address go.
+    #[test]
+    fn an_admin_of_every_vault_makes_the_server_an_organisation_in_place() {
+        use relay_remote::vault::VaultKey;
+        let d = std::env::temp_dir().join(format!("relay-team-convert-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        let v = Vaults::new(&d, SERVER);
+        let (owner, bob, phone, stray) = ("a".repeat(64), "b".repeat(64), "d".repeat(64), "e".repeat(64));
+        let dev = |fp: &str, name: &str, only: bool, parent: Option<&str>| Client { name: name.into(), fp: fp.into(), added: 1, parent: parent.map(String::from), vaults_only: only };
+        save_clients(&d, &[dev(&owner, "laptop", false, None), dev(&bob, "bob-mac", true, None), dev(&phone, "phone", false, Some(&owner)), dev(&stray, "old-mac", false, None)]).unwrap();
+        let id = v.create(&owner, "laptop", "Antenna").unwrap()["vault"]["id"].as_str().unwrap().to_string();
+        let i = v.invite(&owner, &id, "member", &"ab".repeat(32), 0).unwrap();
+        v.join(&bob, &id, i["invite"]["id"].as_str().unwrap(), "bob-mac", &tls::proof(i["invite"]["code"].as_str().unwrap(), &bob, SERVER)).unwrap();
+        v.invite(&owner, &id, "member", &"ab".repeat(32), 0).unwrap();
+        let k = VaultKey::generate();
+        v.put(&owner, &id, &k.name("Home.md"), &k.record("Home.md", b"hello", 1).unwrap(), Some("")).unwrap();
+        let go = |fp: &str, req: Value| convert(&v, fp, &req);
+        assert!(go(&bob, json!({"check": true})).unwrap_err().contains("only an admin of every workspace"));
+        assert!(go(&phone, json!({"check": true})).is_err(), "a phone never");
+        let c = go(&owner, json!({"check": true})).unwrap();
+        assert_eq!(c["workspaces"][0]["members"].as_array().unwrap().len(), 2);
+        assert_eq!(c["devices"].as_array().unwrap().len(), 4);
+        let req = |keys: &str, devices: Value| json!({"name": "Antenna", "email": "Ann@X.be", "devices": devices, "keys": {&id: keys}});
+        let both = json!({&bob: "bob@x.be", &stray: ""});
+        assert!(go(&owner, req(&VaultKey::generate().to_hex(), both.clone())).unwrap_err().contains("not the workspace's keys"));
+        assert!(go(&owner, req(&k.to_hex(), json!({&bob: "bob@x.be"}))).unwrap_err().contains("old-mac"), "every device: an address or none");
+        assert!(go(&owner, req(&k.to_hex(), json!({&bob: "bob", &stray: ""}))).is_err(), "an address");
+        assert!(!is_team(&d), "a refused one changes nothing");
+        assert_eq!(go(&owner, req(&k.to_hex(), both.clone())).unwrap()["email"], "ann@x.be");
+        assert!(is_team(&d));
+        let left = clients(&d);
+        assert_eq!(left.len(), 2, "the phone and the device without an address are unpaired");
+        assert!(left.iter().all(|c| c.vaults_only && c.parent.is_none()));
+        let me = op(&v, SERVER, &bob, "team_me", &json!({})).unwrap();
+        assert_eq!(me["workspaces"][0]["role"], "member");
+        assert_eq!(me["workspaces"][0]["key"], k.to_hex(), "the server hands out the vault's own key");
+        assert_eq!(op(&v, SERVER, &owner, "team_me", &json!({})).unwrap()["admin"], true);
+        assert!(crate::vaults::all(&d)[0].invites.is_empty(), "its invite links went");
+        assert!(go(&owner, req(&k.to_hex(), both)).unwrap_err().contains("already"));
         std::fs::remove_dir_all(&d).ok();
     }
     #[test]

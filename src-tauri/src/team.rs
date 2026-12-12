@@ -8,10 +8,10 @@
 use crate::shared_vaults::{self, Shared};
 use relay_remote::client::Client;
 use relay_remote::team::Link;
-use relay_remote::vault::{Keys, VaultKey};
+use relay_remote::vault::Keys;
 use serde_json::{json, Value};
 use std::path::Path;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 type St<'a> = tauri::State<'a, crate::App>;
 
@@ -132,8 +132,8 @@ fn open(app: &AppHandle, state: &crate::App, fp: &str, w: &Value, folder: String
     let s = |k: &str| w[k].as_str().unwrap_or_default().to_string();
     let id = s("id");
     if !shared_vaults::valid_id(&id) { return Err(format!("not a workspace id: {id:?}")); }
-    let key = VaultKey::from_hex(&s("key")).ok_or("the server sent no key for this workspace")?;
-    let mut k = Keys::from(key);
+    // one key, or a server made an organisation: every key the workspace had (Keys::recovery)
+    let mut k = Keys::parse(&s("key")).ok_or("the server sent no key for this workspace")?;
     k.ensure();
     shared_vaults::save_key(&crate::data_dir(app), &id, &k)?;
     let l = find(&state.settings.lock().unwrap(), fp)?;
@@ -184,6 +184,106 @@ pub async fn team_logout(app: AppHandle, state: St<'_>, fp: String) -> Result<()
     let gone: Vec<String> = shared_vaults::list(&state.settings.lock().unwrap()).into_iter().filter(|v| v.team && v.fp == fp).map(|v| v.id).collect();
     for id in gone { shared_vaults::forget_here(&app, &state, &id).await?; }
     change(&app, &state, |all| all.retain(|t| t["fp"] != fp.as_str()))
+}
+
+/// Server `fp` as this Mac knows it: a machine of its own (its entry), else by a shared vault on it.
+fn server_of(s: &Value, fp: &str) -> Result<(Link, Option<Value>), String> {
+    let same = |f: &str| f.eq_ignore_ascii_case(fp);
+    if let Some(m) = s["machines"].as_array().into_iter().flatten().find(|m| m["fp"].as_str().is_some_and(same)) {
+        let l = Link { host: m["host"].as_str().unwrap_or("").into(), port: m["port"].as_u64().unwrap_or(0) as u16, fp: fp.to_lowercase(), invite: None };
+        return Ok((l, Some(m.clone())));
+    }
+    let v = shared_vaults::list(s).into_iter().find(|v| same(&v.fp)).ok_or("this Mac knows no server with that fingerprint")?;
+    Ok((Link { host: v.host, port: v.port, fp: v.fp.to_lowercase(), invite: None }, None))
+}
+/// A server this Mac uses for more than workspaces (its mirror, conversations) stays a machine: an organisation pairs none.
+fn workspaces_only(m: &Option<Value>) -> Result<(), String> {
+    if m.as_ref().is_some_and(|m| m["sharedOnly"] != true) { return Err("this Mac uses that server as a machine of its own (its mirror, conversations): an organisation keeps workspaces only".into()); }
+    Ok(())
+}
+async fn call_link(state: &St<'_>, l: &Link, req: Value) -> Result<Value, String> {
+    let c = client(l, state);
+    tauri::async_runtime::spawn_blocking(move || c.call(req)).await.map_err(|e| e.to_string())?
+}
+
+/// What making server `fp` an organisation takes (docs/relay-server.md, An organisation from a server you have): its
+/// workspaces with their members (`here`: this Mac syncs it, so it has its keys) and the devices paired there, `me`
+/// this Mac's device among them.
+#[tauri::command]
+pub async fn team_convert_check(state: St<'_>, fp: String) -> Result<Value, String> {
+    let (l, m) = server_of(&state.settings.lock().unwrap(), &fp)?;
+    workspaces_only(&m)?;
+    let mut out = call_link(&state, &l, json!({"op": "team_convert", "check": true})).await?;
+    let here = shared_vaults::list(&state.settings.lock().unwrap());
+    for w in out["workspaces"].as_array_mut().into_iter().flatten() { w["here"] = json!(here.iter().any(|v| w["id"] == v.id.as_str())); }
+    out["me"] = json!(state.machines.id.fingerprint());
+    Ok(out)
+}
+
+/// Server `fp` made an organisation named `name`, this Mac's account `email` its admin, `devices` the address of each
+/// device paired there ("" for one that goes). Every workspace's keys go along from this Mac: the server keeps them
+/// from now on. Then this Mac is logged in to it as to any team server, and its workspaces there are team workspaces.
+#[tauri::command]
+pub async fn team_convert(app: AppHandle, state: St<'_>, fp: String, name: String, email: String, devices: Value) -> Result<Value, String> {
+    let (l, m) = server_of(&state.settings.lock().unwrap(), &fp)?;
+    workspaces_only(&m)?;
+    let check = call_link(&state, &l, json!({"op": "team_convert", "check": true})).await?;
+    let data = crate::data_dir(&app);
+    let mut keys = serde_json::Map::new();
+    for w in check["workspaces"].as_array().into_iter().flatten() {
+        let id = w["id"].as_str().unwrap_or_default();
+        let k = shared_vaults::load_key(&data, id).map_err(|_| format!("{}: this Mac does not sync it, so it has no keys for it", w["name"].as_str().unwrap_or(id)))?;
+        keys.insert(id.into(), json!(k.recovery()));
+    }
+    let who = call_link(&state, &l, json!({"op": "team_convert", "name": name, "email": email, "devices": devices, "keys": keys})).await?;
+    follow(&app, &state, &l, &who, m.as_ref())?;
+    Ok(who)
+}
+
+/// Server `l` is an organisation now, where this Mac is `who` ({email, admin, name}): kept as a team server, its
+/// workspaces there team workspaces, a machine entry for it gone (an organisation pairs no machines).
+fn follow(app: &AppHandle, state: &crate::App, l: &Link, who: &Value, m: Option<&Value>) -> Result<(), String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        let mut next = s.clone();
+        let same = |v: &Value| v["fp"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(&l.fp));
+        let mut teams = list(&next);
+        teams.retain(|t| !same(t));
+        teams.push(json!({"host": l.host, "port": l.port, "fp": l.fp, "email": who["email"], "admin": who["admin"], "name": who["name"].as_str().unwrap_or("")}));
+        next["teams"] = Value::Array(teams);
+        for v in next["sharedVaults"].as_array_mut().into_iter().flatten().filter(|v| same(v)) { v["team"] = json!(true); v["fp"] = json!(l.fp); }
+        if let Some(ms) = next["machines"].as_array_mut() { ms.retain(|x| !same(x)); }
+        if let Some(id) = m.and_then(|m| m["id"].as_str()) { if next["machines_default"] == id { next["machines_default"] = json!(""); } }
+        shared_vaults::keepers(&mut next);
+        crate::save_settings(app, &next)?;
+        app.emit("settings-changed", &next).ok();
+        *s = next;
+    }
+    if let Some(id) = m.and_then(|m| m["id"].as_str()) {
+        state.mirrors.forget(&crate::data_dir(app), id);
+        state.machines.forget(id);
+        crate::share::forget(app, id);
+    }
+    shared_vaults::sync_now();
+    Ok(())
+}
+
+/// Shared vault `v`'s server says it is a team workspace now: an admin made the server an organisation from another
+/// Mac. This Mac asks who it is there (its device became a session of the account the admin gave it) and follows. Once
+/// per server while the app runs: a device the admin let go has no account there, and asks no more.
+pub fn adopt(app: &AppHandle, v: &Shared) {
+    static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut asked = ASKED.lock().unwrap();
+        if asked.contains(&v.fp) { return; }
+        asked.push(v.fp.clone());
+    }
+    let st = app.state::<crate::App>();
+    let (l, m) = match server_of(&st.settings.lock().unwrap(), &v.fp) { Ok(x) => x, Err(_) => return };
+    match client(&l, &st).call(json!({"op": "team_me"})) {
+        Ok(who) => { if let Err(e) = follow(app, &st, &l, &who, m.as_ref()) { eprintln!("relay: following {} as an organisation: {e}", l.host); } }
+        Err(e) => eprintln!("relay: {} is an organisation now, without an account for this Mac: {e}", l.host),
+    }
 }
 
 /// A team workspace's leave: the server takes this account out of it.

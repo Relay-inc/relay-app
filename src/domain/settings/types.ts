@@ -186,6 +186,14 @@ export type TeamSlackBot = {
 };
 /** The sign-in a team server takes besides invite links: Google (with its email domains) or one Entra tenant. */
 export type TeamSso = { issuer: string; client: string; domains: string[] };
+/** What making a server of this Mac's an organisation takes (`team_convert_check`): its workspaces with their members
+ *  (`here`: this Mac syncs it, so it has its keys), the devices paired there (`paired`: by a pairing, not a workspace's
+ *  invite; `phone`: linked to one, it goes) and `me`, this Mac's device. */
+export type OrgConvertCheck = {
+  workspaces: { id: string; name: string; here: boolean; members: { fp: string; name: string; role: string }[] }[];
+  devices: { fp: string; name: string; paired: boolean; phone: boolean }[];
+  me: string;
+};
 /** This Mac's account on a team server (`team_me`) and its workspaces there, `here` the folder one syncs into. */
 export type TeamMe = {
   email: string;

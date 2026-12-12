@@ -2462,7 +2462,10 @@ const VIEWS = {
   // the archive with every project, a row ticked: the bar with Reopen and Delete for the ticked rows
   "archive-selection": async () => {
     await VIEWS.archive();
-    await page.getByRole("button", { name: "All", exact: true }).click().catch(() => {});
+    await page
+      .getByRole("button", { name: "All", exact: true })
+      .click()
+      .catch(() => {});
     await page.getByRole("checkbox").first().check();
     await waitText("1 selected");
     await settle(page);
@@ -3241,6 +3244,24 @@ const VIEWS = {
     await waitText("You keep this server");
     await waitText("Update to");
     await intoView("You keep this server");
+  },
+  // a workspaces-only server this Mac is a workspace admin of, made an organisation in place (PR org-convert): the
+  // offer on its page, then the form with the other devices' addresses
+  "servers-machine-convert": async () => {
+    await serversItem("shared-convert", "192.168.1.2", 1300);
+    await waitText("Make it an organisation…");
+    await intoView("Make it an organisation…");
+  },
+  "servers-machine-convert-form": async () => {
+    await VIEWS["servers-machine-convert"]();
+    await button("Make it an organisation…").click();
+    await waitText("The other devices on this server");
+    await page.getByLabel("Organisation name").fill("Northwind Studio");
+    await page.getByLabel("Your email address (organisation admin)").fill("ann@northwind.example");
+    await page.getByLabel("Email address for Studio Mac").fill("sam@northwind.example");
+    await page.getByLabel("Email address for Design laptop").fill("dee@northwind.example");
+    await page.getByLabel("The server keeps the workspaces' keys from now on").check();
+    await intoView("The other devices on this server");
   },
   // Relay opened by an invite link: Add a server › Join in the main window, the link in it and recognised
   "settings-shared-join": async () => {
@@ -4722,9 +4743,7 @@ const VIEWS = {
     await waitText("was never transcribed");
     await click("Transcribe");
     await waitText("Keep the laptop open");
-    await page.evaluate(() =>
-      window.__harness.saveProgress({ share: 0.4, done: 12, total: 30, model: "cohere-2" }),
-    );
+    await page.evaluate(() => window.__harness.saveProgress({ share: 0.4, done: 12, total: 30, model: "cohere-2" }));
     await waitText("Final transcript with Cohere Transcribe 2");
     await settle(page);
   },

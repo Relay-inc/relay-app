@@ -3731,6 +3731,28 @@ export default {
   "srv.slackNextTitle": "Ensuite, chaque personne",
   "srv.slackNext":
     "Active Mentions dans Réglages › Labs et choisit le bot d'équipe dans Réglages › Mentions. Son e-mail Slack doit être l'adresse de son compte ici, et son Relay doit tourner pour répondre.",
+  "srv.convertTitle": "En faire une organisation",
+  "srv.convertLead":
+    "Des comptes par adresse e-mail, les onglets Personnes et Espaces, la connexion avec Google ou Microsoft, et le bot Slack de l'équipe. Les espaces restent tels quels sur ce serveur, avec leur historique, et personne ne doit les rejoindre à nouveau.",
+  "srv.convertStart": "En faire une organisation…",
+  "srv.convertKeys":
+    "Dès lors, le serveur garde les clés des espaces, comme tout serveur d'organisation : il les remet à qui un admin laisse entrer. Les espaces ne sont alors plus chiffrés de bout en bout vis-à-vis du serveur.",
+  "srv.convertName": "Nom de l'organisation",
+  "srv.convertEmail": "Votre adresse e-mail (admin de l'organisation)",
+  "srv.convertDevices": "Les autres appareils sur ce serveur",
+  "srv.convertDevicesHelp":
+    "Chacun devient un appareil du compte à cette adresse et garde ses espaces et ses rôles. Plusieurs appareils peuvent partager une adresse. Un appareil sans adresse est dissocié.",
+  "srv.convertNoDevices": "Aucun autre appareil.",
+  "srv.convertNoWorkspace": "Dans aucun espace",
+  "srv.convertAddressOf": "Adresse e-mail pour {name}",
+  "srv.convertPhone": "Un téléphone : dissocié",
+  "srv.convertGoes": "Dissocié",
+  "srv.convertNotHere":
+    "Ce Mac remet les clés, il doit donc synchroniser chaque espace du serveur. Absent de ce Mac : {names}",
+  "srv.convertMacs":
+    "Chaque Mac a besoin de Relay 0.0.92 ou plus récent. Un Mac qui synchronise un espace ici rejoint l'organisation de lui-même à sa prochaine synchronisation.",
+  "srv.convertConfirm": "Le serveur garde désormais les clés des espaces",
+  "srv.convertGo": "En faire une organisation",
   "mn.teamHint": "{server} a un bot Slack pour toute l'équipe : mentionnez-le dans Slack et votre Relay répond.",
   "mn.useTeamBot": "Utiliser le bot d'équipe",
   "mn.ownInstead": "Plutôt ma propre app Slack",

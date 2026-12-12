@@ -3698,6 +3698,28 @@ export default {
   "srv.slackNextTitle": "Daarna, iedereen",
   "srv.slackNext":
     "Zet Vermeldingen aan in Instellingen › Labs en kiest Teambot in Instellingen › Vermeldingen. Hun Slack-e-mailadres moet het adres van hun account hier zijn, en hun Relay moet draaien om te antwoorden.",
+  "srv.convertTitle": "Maak er een organisatie van",
+  "srv.convertLead":
+    "Accounts per e-mailadres, de tabbladen Mensen en Workspaces, aanmelden met Google of Microsoft, en de Slack-bot van het team. De workspaces blijven zoals ze zijn op deze server, met hun geschiedenis, en niemand moet opnieuw deelnemen.",
+  "srv.convertStart": "Maak er een organisatie van…",
+  "srv.convertKeys":
+    "Vanaf dan bewaart de server de sleutels van de workspaces, zoals elke organisatieserver: hij geeft ze aan wie een beheerder binnenlaat. De workspaces zijn dan niet langer end-to-end versleuteld tegenover de server.",
+  "srv.convertName": "Naam van de organisatie",
+  "srv.convertEmail": "Je e-mailadres (beheerder van de organisatie)",
+  "srv.convertDevices": "De andere toestellen op deze server",
+  "srv.convertDevicesHelp":
+    "Elk toestel wordt een toestel van het account met dit adres en houdt zijn workspaces en rollen. Meerdere toestellen kunnen één adres delen. Een toestel zonder adres wordt ontkoppeld.",
+  "srv.convertNoDevices": "Geen andere toestellen.",
+  "srv.convertNoWorkspace": "In geen enkele workspace",
+  "srv.convertAddressOf": "E-mailadres voor {name}",
+  "srv.convertPhone": "Een telefoon: wordt ontkoppeld",
+  "srv.convertGoes": "Ontkoppeld",
+  "srv.convertNotHere":
+    "Deze Mac geeft de sleutels door, dus hij moet elke workspace op de server synchroniseren. Niet op deze Mac: {names}",
+  "srv.convertMacs":
+    "Elke Mac heeft Relay 0.0.92 of later nodig. Een Mac die hier een workspace synchroniseert, wordt bij zijn volgende synchronisatie vanzelf deel van de organisatie.",
+  "srv.convertConfirm": "De server bewaart vanaf nu de sleutels van de workspaces",
+  "srv.convertGo": "Maak er een organisatie van",
   "mn.teamHint": "{server} heeft een Slack-bot voor het hele team: vermeld hem in Slack en je Relay antwoordt.",
   "mn.useTeamBot": "Teambot gebruiken",
   "mn.ownInstead": "Liever een eigen Slack-app",
