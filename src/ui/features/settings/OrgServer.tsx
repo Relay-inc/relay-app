@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
+import { ServerClaudeLogin } from "./ServerClaudeLogin";
 import { StatusLine } from "./StatusLine";
 
 export const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
@@ -94,6 +95,9 @@ export function OrgServer({ team }: { team: TeamServer }) {
           ) : null}
         </div>
       ) : null}
+      <div className={`${ROW} empty:hidden`}>
+        <ServerClaudeLogin target={{ team: team.fp }} />
+      </div>
       <Folded title={t("srv.backups")} help={t("srv.backupsHelp")} more={t("srv.how")}>
         {c ? (
           <>

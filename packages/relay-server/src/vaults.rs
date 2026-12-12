@@ -718,10 +718,10 @@ mod tests {
         let (id, id2) = (made(&s), made(&s));
         join(&s, OTHER, &id, "member");
         join(&s, OTHER, &id2, "member");
-        assert!(may("vault_info") && !may("info") && !may("update") && !may("claude_update"), "a member only works with its vaults");
+        assert!(may("vault_info") && !may("info") && !may("update") && !may("claude_update") && !may("claude_login_start"), "a member only works with its vaults");
         // promoted (an admin invite raises it): it may see and update the server, not more
         join(&s, OTHER, &id, "admin");
-        assert!(may("info") && may("update") && may("claude_update"));
+        assert!(may("info") && may("update") && may("claude_update") && may("claude_login_start") && may("claude_login_code"));
         for op in ["launch", "attach", "start", "list", "kill", "pending", "answer", "history", "unlock", "sync_manifest", "sync_get", "sync_put",
             "wipe", "session_get", "session_put", "pair_device", "github_status", "repos", "repo_ensure", "vault_create", "share", "profile_put"] { assert!(!may(op), "{op}"); }
         // demoted: removed from the vault it was admin of, a member of the other one, and refused again at once

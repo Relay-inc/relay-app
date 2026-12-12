@@ -32,6 +32,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Update Claude Code on a server from Relay**: a machine's page and the Server card on an organisation's Settings tab
   show the Claude Code version there and Update Claude Code, which runs `claude update` on the server and says what it went to. Before,
   Claude Code on a server stayed at the version its first start installed. (#758)
+- **Sign a server in to Claude from Relay**: the same pages show whether Claude Code there is signed in and as whom,
+  and Sign in… gives the sign-in link to open in your browser and a field for the code it shows. No more `docker
+  compose exec` and `/login` on the box.
 
 ### Changed
 

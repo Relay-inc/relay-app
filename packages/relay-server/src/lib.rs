@@ -17,6 +17,7 @@
 
 pub mod accounts;
 pub mod channel;
+mod claude_login;
 pub mod docs;
 pub mod cli;
 pub mod github;
@@ -110,10 +111,10 @@ const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite
     "doc_push", "doc_pull", "doc_snapshot_put", "doc_list", "doc_bind", "doc_unbind"];
 /// What a vault-only device may ask besides, while it is admin of a vault here: it keeps the server, so it sees what
 /// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs),
-/// and Claude Code there (`claude_update`).
+/// and Claude Code there (`claude_update`, and its login: `claude_login_*`, claude_login.rs).
 /// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
 /// admin of every vault here (team.rs `convert` checks that).
-const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "team_convert"];
+const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel", "team_convert"];
 /// Whether a vault-only device may ask `op`: from its memberships now, so a promotion or a demotion counts at once.
 /// On a team server (team.rs) its accounts' ops too, and the server is kept by its organisation admins.
 pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
@@ -431,6 +432,11 @@ impl Server {
             }
             // Claude Code there updated by its own `claude update` (where `update` goes too, upgrade.rs)
             "claude_update" => reply(&mut w, upgrade::claude_update(&self.info.claude, &self.info.path)),
+            // the server's own Claude login, signed in from Relay (claude_login.rs): the link, then the code it shows
+            "claude_login_start" => reply(&mut w, claude_login::start(&self.info.claude, &self.info.path)),
+            "claude_login_code" => reply(&mut w, claude_login::code(s("code")).map(|_| claude_login::status(&self.info.home))),
+            "claude_login_status" => reply(&mut w, Ok(claude_login::status(&self.info.home))),
+            "claude_login_cancel" => { claude_login::cancel(); reply(&mut w, Ok(claude_login::status(&self.info.home))) }
             // GitHub there (github.rs), not from a linked device: the token, and the repos cloned with it
             "github_status" => reply(&mut w, Ok(json!({"github": self.github.status(ns)}))),
             "github_login_start" => reply(&mut w, self.github.login_start(ns).map(|d| json!({"device": d}))),

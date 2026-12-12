@@ -10,6 +10,7 @@ import {
 } from "../../domain/settings/machines";
 import * as backend from "../../infrastructure/backend";
 import { checkAgents } from "./agents-page";
+import { loadClaudeLogin } from "./claude-login";
 import { commit } from "./window";
 import { useSettingsStore } from "./store";
 
@@ -114,6 +115,8 @@ export async function checkMachine(id: string) {
     draft.status[id] = status;
   });
   if (hasRepos(id)) readMachineGit(id);
+  // the Claude login there, where Relay may sign it in (as for Update Claude Code)
+  if (status.ok && "update" in status && status.update && status.claude) void loadClaudeLogin({ machine: id });
 }
 export const checkAll = () => machines().forEach(machine => checkMachine(machine.id));
 

@@ -34,6 +34,8 @@ import type {
   OrgConvertCheck,
   TeamServerInfo,
   ClaudeUpdate,
+  ClaudeLoginStatus,
+  ServerTarget,
   VaultSync,
   ActionEntry,
   DeviceCode,
@@ -582,6 +584,11 @@ export const teamServerInfo = (fp: string) => invoke<TeamServerInfo>("team_serve
 export const teamServerUpdate = (fp: string) => invoke<{ version: string }>("team_server_update", { fp });
 /** Claude Code on a machine, or on an organisation's server, updated there with its own `claude update`. */
 export const machineClaudeUpdate = (id: string) => invoke<ClaudeUpdate>("machine_claude_update", { id });
+/** The Claude login on a server: start gives the sign-in link, code the status once signed in (relay-server claude_login.rs). */
+export const serverClaudeLoginStart = (target: ServerTarget) =>
+  invoke<{ url: string }>("server_claude_login", { ...target, step: "start" });
+export const serverClaudeLogin = (target: ServerTarget, step: "code" | "status" | "cancel", code = "") =>
+  invoke<ClaudeLoginStatus>("server_claude_login", { ...target, step, code });
 export const teamServerClaudeUpdate = (fp: string) => invoke<ClaudeUpdate>("team_server_claude_update", { fp });
 /** Where new conversations run without a pick ("" this Mac); the backend emits settings-changed. */
 export const setMachinesDefault = (id: string) => invoke("set_machines_default", { id });

@@ -3307,6 +3307,20 @@ export default {
   "mc.claudeUpdating": "Mise à jour de Claude Code…",
   "mc.claudeUpdated": "Claude Code mis à jour vers {version}",
   "mc.claudeCurrent": "Claude Code {version} est la version la plus récente",
+  "mc.claudeLogin": "Connexion Claude",
+  "mc.claudeLoginHelp":
+    "Les conversations y tournent avec cette connexion, gardée sur le serveur. Connectez le compte qu’elles doivent utiliser.",
+  "mc.claudeSignedIn": "Connecté en tant que {email}",
+  "mc.claudeSignedInNoEmail": "Connecté",
+  "mc.claudeSignedOut": "Non connecté",
+  "mc.claudeSignIn": "Se connecter…",
+  "mc.claudeSignInAgain": "Se reconnecter…",
+  "mc.claudeStarting": "Démarrage…",
+  "mc.claudeLoginUrl": "Ouvrez ce lien, connectez-vous, puis collez le code affiché par la page :",
+  "mc.claudeOpen": "Ouvrir dans le navigateur",
+  "mc.claudeCode": "Code de la page de connexion",
+  "mc.claudeFinish": "Terminer la connexion",
+  "mc.claudeFinishing": "Connexion…",
   "mc.updateHelp":
     "À lancer sur la machine. Elle met la nouvelle version dans .env et redémarre, le volume garde l'appairage, la connexion et les conversations.",
   "mc.refresh": "Actualiser",
@@ -3966,7 +3980,8 @@ export default {
   "srv.afterConversationsHelp":
     "Choisissez la machine à côté du modèle en démarrant une conversation. Mails et agenda restent sur ce Mac.",
   "srv.afterLogin": "Connexion Claude sur la machine",
-  "srv.afterLoginHelp": "Nécessaire pour les conversations là-bas. Lancez claude sur la machine, puis tapez /login.",
+  "srv.afterLoginHelp":
+    "Nécessaire pour les conversations sur la machine. Connectez-vous depuis la page de la machine, sous Connexion Claude.",
   "srv.afterLater": "Plus tard, sur la page de la machine",
   "srv.afterLaterHelp":
     "Ajouter un téléphone, Connecter GitHub, Mettre à jour vers une nouvelle version, Mettre à jour Claude Code, Oublier.",

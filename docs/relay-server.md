@@ -72,8 +72,11 @@ Tick Only for workspaces when this Mac should use the server for workspaces and 
 
 Everyone else joins through a workspace's invite link and needs no pairing line.
 
-Conversations on this machine need a Claude login, a server for workspaces only does not:
-`docker compose exec -it relay-server claude`, then `/login`. The login stays in the volume.
+Conversations on this machine need a Claude login, a server for workspaces only does not. On the machine's page in
+Relay (an organisation's server: its Server tab), Claude login › **Sign in…**: the server runs `claude auth login`,
+Relay shows its sign-in link, you sign in in your browser and paste the code the page shows back into Relay. The login
+stays in the volume. The page says as whom the server is signed in, and Sign in again… switches the account. By hand
+it is still `docker compose exec -it relay-server claude`, then `/login`.
 
 ## A team server
 
