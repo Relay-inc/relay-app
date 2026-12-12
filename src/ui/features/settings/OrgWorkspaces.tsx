@@ -11,11 +11,8 @@ import { OrgNewWorkspace } from "./OrgNewWorkspace";
 import { OrgWorkspace } from "./OrgWorkspace";
 import { WorkspacePage } from "./SharedVaults";
 import { StatusLine } from "./StatusLine";
-import { TrustBadge } from "./TrustBadge";
 
 const NO_VAULTS: SharedVault[] = [];
-const TH = "px-2 pb-2 text-left text-xs font-normal text-s-muted";
-const TD = "border-t border-s-border px-2 py-2.5 align-middle text-xs";
 
 type Row = {
   id: string;
@@ -26,9 +23,10 @@ type Row = {
   here: boolean;
 };
 
-/** Workspaces: every workspace of the organisation (an organisation admin) or yours (a member), with members, admins,
- *  your role and whether it syncs here; New workspace… opens in the page. A workspace synced here opens its page (the
- *  one Settings › Workspaces had), another its members. */
+/** Workspaces: every workspace of the organisation (an organisation admin) or yours (a member), one row each with who
+ *  is in it, its only admin or that you manage it without being in it, your role and whether it syncs here; New
+ *  workspace… opens in the page; who can read them under the list. A workspace synced here opens its page (the one
+ *  Settings › Workspaces had), another its members. */
 export function OrgWorkspaces({ team }: { team: TeamServer }) {
   const { t, tn } = useT();
   const o = useSettingsStore(s => s.team.overview[team.fp]);
@@ -48,13 +46,29 @@ export function OrgWorkspaces({ team }: { team: TeamServer }) {
     : (me?.workspaces ?? []).map(w => ({ ...w, members: null, here: here(w.id) }));
   const roleKey = (role: string) =>
     role === "admin" ? "set.sharedAdmin" : role === "reader" ? "set.sharedReader" : "set.sharedMember";
-  const who = (email: string) => (email === team.email ? t("srv.youCap") : email);
+  const short = (email: string) => (email === team.email ? t("srv.youCap") : email.split("@")[0]);
+  // who is in it and the one thing to know: its only admin, or that you manage it without being in it
+  const line = (r: Row) => {
+    if (!r.members) return t(r.nohistory ? "srv.noHistoryLine" : "srv.historyLine");
+    const names = Object.keys(r.members).map(short);
+    const shown =
+      names.length > 4
+        ? t("srv.andMore", { names: names.slice(0, 3).join(", "), n: names.length - 3 })
+        : names.join(", ");
+    const admins = adminsOf(r.members);
+    const note = !r.role
+      ? t("srv.notInIt")
+      : admins.length === 1
+        ? t("srv.onlyAdminIs", { who: short(admins[0]) })
+        : "";
+    return [shown || t("srv.nobodyYet"), note].filter(Boolean).join(" · ");
+  };
   return (
     <div className="grid min-w-0 gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="flex flex-1 flex-wrap items-center gap-2 text-xs text-s-muted">
-          {t("srv.workspacesCount", { n: rows.length, in: rows.filter(r => r.role).length })}
-          <TrustBadge kind="org" name={orgDisplayName(team)} />
+        <span className="grid flex-1 gap-0.5">
+          <h2 className="text-[13px] font-semibold text-s-fg">{tn("srv.workspacesN", rows.length)}</h2>
+          <span className="text-xs text-s-muted">{t("srv.workspacesAbout")}</span>
         </span>
         <button className={buttonClass()} disabled={forming} onClick={() => openForm("new", `team:${team.fp}`)}>
           <Icon name="plus" className={BUTTON_GLYPH} />
@@ -62,77 +76,45 @@ export function OrgWorkspaces({ team }: { team: TeamServer }) {
         </button>
       </div>
       {rows.length ? (
-        <table className="w-full min-w-0 border-collapse">
-          <thead>
-            <tr>
-              <th className={TH}>{t("srv.workspace")}</th>
-              {o ? <th className={TH}>{t("srv.members")}</th> : null}
-              {o ? <th className={TH}>{t("srv.admins")}</th> : null}
-              <th className={TH}>{t("srv.youCap")}</th>
-              <th className={TH}>{t("srv.onThisMac")}</th>
-              <th className={TH}>
-                <span className="sr-only">{t("srv.actions")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(r => (
-              <tr key={r.id} className="hover:bg-s-hover">
-                <td className={TD}>
-                  <button className="grid min-w-0 gap-0.5 text-left" onClick={() => openOrgWorkspace(r.id)}>
-                    <span className="truncate text-[13px] font-medium text-s-fg">{r.name}</span>
-                    <span className="flex items-center gap-1 text-xs text-s-muted">
-                      {r.nohistory ? <Icon name="bookmark" className="glyph size-3 stroke-2" /> : null}
-                      {t(r.nohistory ? "srv.noHistoryLine" : "srv.historyLine")}
-                    </span>
-                  </button>
-                </td>
-                {r.members ? <td className={`${TD} text-s-fg tabular-nums`}>{Object.keys(r.members).length}</td> : null}
-                {r.members ? (
-                  <td className={`${TD} text-s-fg`}>
-                    {adminsOf(r.members).map(who).join(", ")}
-                    {adminsOf(r.members).length === 1 ? (
-                      <span className="ml-1.5 text-s-warn">{t("srv.onlyAdmin")}</span>
-                    ) : null}
-                  </td>
-                ) : null}
-                <td className={`${TD} text-s-fg`}>{r.role ? t(roleKey(r.role)) : t("srv.notMember")}</td>
-                <td className={TD}>
-                  {r.here ? (
-                    <StatusLine level="ok">{t("srv.synced")}</StatusLine>
-                  ) : r.role ? (
-                    <button
-                      className={buttonClass()}
-                      disabled={busy}
-                      onClick={() => void syncTeamWorkspace(team.fp, r.id)}
-                    >
-                      {t("set.teamSyncHere")}
-                    </button>
-                  ) : (
-                    <span className="text-s-muted">{t("srv.notHere")}</span>
-                  )}
-                </td>
-                <td className={`${TD} text-right`}>
-                  <button
-                    className={buttonClass("ghost", true)}
-                    aria-label={t("srv.openWorkspace", { name: r.name })}
-                    onClick={() => openOrgWorkspace(r.id)}
-                  >
-                    <Icon name="right" className={BUTTON_GLYPH} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div role="list" className="grid min-w-0 rounded-xl border border-s-border bg-raised">
+          {rows.map(r => (
+            <div
+              key={r.id}
+              role="listitem"
+              className="flex min-w-0 items-center gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0"
+            >
+              <Icon name="folder" className="glyph size-5 flex-none stroke-[1.5] text-s-muted" />
+              <button className="grid min-w-0 flex-1 gap-0.5 text-left" onClick={() => openOrgWorkspace(r.id)}>
+                <span className="truncate text-[13px] font-medium text-s-fg">{r.name}</span>
+                <span className="truncate text-xs text-s-muted">{line(r)}</span>
+              </button>
+              <span className="text-xs text-s-muted">
+                {r.role ? t("srv.youRole", { role: t(roleKey(r.role)) }) : t("srv.notMember")}
+              </span>
+              {r.here ? (
+                <StatusLine level="ok">{t("srv.synced")}</StatusLine>
+              ) : r.role ? (
+                <button className={buttonClass()} disabled={busy} onClick={() => void syncTeamWorkspace(team.fp, r.id)}>
+                  {t("set.teamSyncHere")}
+                </button>
+              ) : null}
+              <button
+                className={buttonClass()}
+                aria-label={t("srv.openWorkspace", { name: r.name })}
+                onClick={() => openOrgWorkspace(r.id)}
+              >
+                {t("srv.tabPeople")}
+              </button>
+            </div>
+          ))}
+        </div>
       ) : (
         <span className="text-xs text-s-muted">{t("set.orgNoWorkspaces")}</span>
       )}
-      {o && o.workspaces.length > rows.filter(r => r.role).length ? (
-        <span className="text-xs text-s-muted">
-          {tn("srv.seenAsAdmin", o.workspaces.length - rows.filter(r => r.role).length)}
-        </span>
-      ) : null}
+      <p className="flex items-start gap-2.5 rounded-xl bg-well px-3.5 py-3 text-xs leading-relaxed text-s-muted">
+        <Icon name="lock" className="glyph mt-px size-4 flex-none stroke-[1.5]" />
+        {t("srv.trustLine", { name: orgDisplayName(team) })}
+      </p>
       {forming ? <OrgNewWorkspace team={team} /> : null}
     </div>
   );

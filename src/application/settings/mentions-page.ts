@@ -74,7 +74,7 @@ async function loadBots() {
   set(draft => void (draft.bots = Object.fromEntries(bots)));
 }
 /** An organisation admin without a bot yet: Organisations and servers on that organisation's Slack bot tab. */
-export const setUpTeamBot = (fp: string) => openRoute(`org:${fp}#slack`);
+export const setUpTeamBot = (fp: string) => openRoute(`org:${fp}#settings`);
 
 /** Own Slack app ("") or the shared bot of team server `fp`: the backend reconnects the chosen way. */
 export async function chooseBot(fp: string) {

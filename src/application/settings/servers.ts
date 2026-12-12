@@ -112,12 +112,9 @@ export function showServers() {
 }
 
 const TAB_NAMES: Record<OrgTab, Key> = {
-  overview: "srv.tabOverview",
   people: "srv.tabPeople",
   workspaces: "srv.tabWorkspaces",
-  signin: "srv.tabSignin",
-  slack: "srv.tabSlack",
-  server: "srv.tabServer",
+  settings: "srv.tabSettings",
 };
 export const orgTabName = (tab: OrgTab) => t(TAB_NAMES[tab]);
 /** The title bar's crumbs after the page's name: the organisation, its tab and the workspace open there. */
@@ -137,13 +134,15 @@ export function serversCrumb() {
       ? (st().team.overview[team.fp]?.workspaces.find(w => w.id === open)?.name ??
         st().team.me[team.fp]?.workspaces.find(w => w.id === open)?.name)
       : "";
-  return [orgDisplayName(team), orgTabName(tab), name].filter(Boolean).join(" › ");
+  // a member's page has no tabs: only a workspace open on it is named
+  const crumb = team.admin ? orgTabName(tab) : "";
+  return [orgDisplayName(team), crumb, name].filter(Boolean).join(" › ");
 }
 
 export function pickServer(item: string) {
   change(draft => {
     draft.item = item;
-    draft.tab = "overview";
+    draft.tab = "people";
     draft.workspace = "";
     draft.inviting = false;
   });
@@ -232,7 +231,7 @@ export async function connectOrg(line: string, name = "") {
   const team = st().settings.teams?.find(x => x.fp === fp);
   if (team?.admin && name.trim() && name.trim() !== (team.name ?? "")) await setTeamName(fp, name);
   if (st().serversPage.item === "setup") saveDraft(null);
-  openServers(`org:${fp}`, "overview");
+  openServers(`org:${fp}`, "people");
 }
 /** Joins an encrypted workspace with the invite pasted under Join, into the folder picked: its page opens. */
 export async function joinWorkspace(line: string) {

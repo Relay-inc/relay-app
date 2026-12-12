@@ -2947,11 +2947,11 @@ const VIEWS = {
     await page.getByText("not synced here").scrollIntoViewIfNeeded();
     await settle(page);
   },
-  // Organisations and servers (PR servers-page), a page in the main window, fixture team: an organisation admin of
-  // relay.example.com. The Overview: counts, the server, the sign-in link, you, and what is still to set up
+  // Organisations and servers (PR servers-page), fixture team: an organisation admin of relay.example.com. The
+  // organisation's page opens on People, with what still needs doing on top (PR org-settings-redesign)
   "servers-overview": async () => {
     await serversWindow("team");
-    await waitText("Sign-in link");
+    await waitText("Waiting to join");
     await settle(page);
   },
   // the workspace menu grouped by place: On this Mac, then the organisation by its name with who can read on its head
@@ -2973,21 +2973,23 @@ const VIEWS = {
   // one that is connected
   "servers-org-slack": async () => {
     await serversWindow("team");
-    await page.getByRole("tab", { name: "Slack bot" }).click();
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await button("Set up…").click();
     await waitText("Create the app in Slack");
     await settle(page);
   },
   "servers-org-slack-set": async () => {
     await serversWindow("team-slack");
-    await page.getByRole("tab", { name: "Slack bot" }).click();
-    await waitText("Connected over Socket Mode");
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await waitText("Team bot connected");
     await settle(page);
   },
   // an organisation admin's Server tab with the server one release behind: its version and Update to (PR org-update)
   "servers-org-update": async () => {
     await serversWindow("team");
-    await page.getByRole("tab", { name: "Server" }).click();
+    await page.getByRole("radio", { name: "Settings" }).click();
     await waitText("Update to 0.0.4");
+    await intoView("Update to 0.0.4");
     await settle(page);
   },
   // the organisation's name edited in place by an organisation admin (PR org-name)
@@ -3010,10 +3012,9 @@ const VIEWS = {
     await waitText("Add a server…");
     await settle(page);
   },
-  // People: an open invite, the accounts (one turned off) with their workspaces as squares
+  // People: one row per account (one turned off) with Add a device, the open invite under Waiting to join
   "servers-people": async () => {
     await VIEWS["servers-overview"]();
-    await page.getByRole("tab", { name: /^People/ }).click();
     await waitText("kim@example.com");
     await settle(page);
   },
@@ -3021,17 +3022,16 @@ const VIEWS = {
   "servers-people-new-link": async () => {
     await VIEWS["servers-people"]();
     await button("New link").first().click();
-    await waitText("relay://relay.example.com");
+    await button("Copy link").first().waitFor();
     await settle(page);
   },
-  // Link for a new device on an account that is there (PR device-link): its invite on top with the link to copy
+  // Add a device on an account that is there (PR device-link, sheet in org-settings-redesign): the link to send, how
+  // to open it, and that whoever opens it signs in as that person
   "servers-people-device-link": async () => {
     await VIEWS["servers-people"]();
-    const row = page.getByRole("row").filter({ hasText: "sam@example.com" });
-    await row.hover();
-    await row.getByRole("button", { name: "Link for a new device" }).click();
-    await waitText("relay://relay.example.com");
-    await row.hover();
+    const row = page.getByRole("listitem").filter({ hasText: "sam@example.com" });
+    await row.getByRole("button", { name: "Add a device" }).click();
+    await page.getByRole("dialog").getByText("relay://relay.example.com").waitFor();
     await settle(page);
   },
   // Invite people: a new address and an existing account, two workspaces
@@ -3051,10 +3051,17 @@ const VIEWS = {
     await waitText("Existing account: added");
     await settle(page);
   },
-  // Workspaces: every workspace with members, admins, your role and whether it syncs here, New workspace… open
+  // Workspaces: one row per workspace with who is in it, its only admin, your role and whether it syncs here
+  "servers-org-workspaces": async () => {
+    await VIEWS["servers-overview"]();
+    await page.getByRole("radio", { name: "Workspaces" }).click();
+    await waitText("you're not in it");
+    await settle(page);
+  },
+  // and New workspace… open
   "servers-workspaces": async () => {
     await VIEWS["servers-overview"]();
-    await page.getByRole("tab", { name: /^Workspaces/ }).click();
+    await page.getByRole("radio", { name: "Workspaces" }).click();
     await button("New workspace…").click();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill("Proposals");
     await page.getByRole("radio", { name: /Without history/ }).click();
@@ -3063,7 +3070,7 @@ const VIEWS = {
   // a workspace synced here: its page (members, history, sync, leave)
   "servers-workspace": async () => {
     await VIEWS["servers-overview"]();
-    await page.getByRole("tab", { name: /^Workspaces/ }).click();
+    await page.getByRole("radio", { name: "Workspaces" }).click();
     await button("Open Handbook").click();
     await waitText("sam@example.com");
     await settle(page);
@@ -3071,30 +3078,40 @@ const VIEWS = {
   // a workspace the organisation admin is not in: its members, add an address
   "servers-org-workspace": async () => {
     await VIEWS["servers-overview"]();
-    await page.getByRole("tab", { name: /^Workspaces/ }).click();
+    await page.getByRole("radio", { name: "Workspaces" }).click();
     await button("Open Finance").click();
     await waitText("you manage it as organisation admin");
     await settle(page);
   },
-  // Sign-in with Microsoft Entra picked: the steps in the admin center, the fields, what the server needs
+  // Settings: how people add a new device, Slack, the server with its folded rows, signing out (PR org-settings-redesign)
+  "servers-org-settings": async () => {
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await serversWindow("team");
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await waitText("How people add a new device");
+    await settle(page);
+  },
+  // Sign in with Microsoft picked: the steps in the admin center, the fields, what the server needs
   "servers-signin": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await serversWindow("team");
-    await page.getByRole("tab", { name: /^Sign-in/ }).click();
-    await page.getByRole("radio", { name: /Microsoft Entra/ }).click();
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: /Sign in with Microsoft/ }).click();
     await page.getByLabel("Tenant ID").fill("11111111-2222-3333-4444-555555555555");
-    await waitText("Each account is tied to one person");
+    await waitText("the account is tied to that Entra user");
     await settle(page);
   },
-  // Server: what Relay knows, and what whoever runs the box does there (update, move, back up, restore)
+  // Server: the version, then Backups and Technical details folded open (what whoever runs the box does there)
   "servers-server": async () => {
-    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.setViewportSize({ width: 1440, height: 1600 });
     await serversWindow("team");
-    await page.getByRole("tab", { name: /^Server/ }).click();
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await button("How").click();
+    await button("Show").click();
     await waitText("What the server keeps");
     await settle(page);
   },
-  // fixture team-member: a member's Overview, two tabs, their own workspaces and who can read
+  // fixture team-member: a member's page without tabs, this Mac and how to add a device, their workspaces
   "servers-member": async () => {
     await serversWindow("team-member");
     await waitText("Your workspaces");

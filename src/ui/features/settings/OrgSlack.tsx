@@ -18,9 +18,10 @@ import { CopyButton } from "./CopyButton";
 const CARD = "grid min-w-0 gap-1.5 rounded-xl border border-s-border bg-raised px-3.5 py-3";
 const SLACK_APPS = "https://api.slack.com/apps";
 
-/** Slack bot (an organisation admin): the team's one shared Slack bot on this server (relay-server slack.rs), set up
- *  from here as `relay-server slack set` does on the box. Its state, then the steps: the manifest to create the app
- *  from, the two tokens, Save; Remove takes it off. Beside them what the server sees and what members do next. */
+/** Settings › Slack (an organisation admin): the team's one shared Slack bot on this server (relay-server slack.rs), as
+ *  one line with its state and Change… (Set up… without one). Opened: New tokens and Remove, or the steps (the
+ *  manifest to create the app from, the two tokens, Save), as `relay-server slack set` does on the box, and below
+ *  them what the server sees and what each person does next. */
 export function OrgSlack({ team }: { team: TeamServer }) {
   const { t, th } = useT();
   const bot = useSettingsStore(s => s.team.slackBot[team.fp]);
@@ -28,6 +29,7 @@ export function OrgSlack({ team }: { team: TeamServer }) {
   const busy = useSettingsStore(s => !!s.shared.busy[`team:${team.fp}`]);
   const message = useSettingsStore(s => s.shared.messages[`team:${team.fp}`]);
   const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [app, setApp] = useState("");
   const [botToken, setBotToken] = useState("");
   useEffect(() => {
@@ -83,107 +85,105 @@ export function OrgSlack({ team }: { team: TeamServer }) {
     </div>
   );
   const dot = bot.state === "connected" ? "bg-s-ok" : bot.state === "error" ? "bg-s-err" : "bg-s-warn animate-pulse";
+  const shown = open || (editing && bot.set);
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-      <div className="grid min-w-0 gap-5">
-        {bot.set ? (
-          <section className={CARD}>
-            <div className="flex min-w-0 items-start gap-3">
-              <div className="grid min-w-0 flex-1 gap-1">
-                <h2 className="text-[13px] font-semibold text-s-fg">{t("srv.slackBotOf", { team: bot.team ?? "" })}</h2>
-                <span className="inline-flex items-center gap-1.5 text-xs text-s-muted">
-                  <span className={`size-1.5 flex-none rounded-full ${dot}`} />
-                  {bot.state === "connected"
-                    ? t("srv.slackConnected")
-                    : bot.state === "error"
-                      ? t("srv.slackError", { reason: bot.reason ?? "" })
-                      : t("srv.slackConnecting")}
-                </span>
-              </div>
-              {!editing ? (
-                <button className={buttonClass()} onClick={() => setEditing(true)}>
-                  {t("srv.slackNewTokens")}
-                </button>
-              ) : null}
+    <div className="grid min-w-0 gap-3">
+      <div className="flex min-w-0 items-center gap-3 rounded-xl border border-s-border bg-raised px-3.5 py-2.5">
+        <span className={`size-2 flex-none rounded-full ${bot.set ? dot : "bg-s-faint"}`} />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-[13px] font-medium text-s-fg">
+            {!bot.set
+              ? t("srv.slackNone")
+              : bot.state === "connected"
+                ? t("srv.slackOn", { team: bot.team ?? "" })
+                : bot.state === "error"
+                  ? t("srv.slackError", { reason: bot.reason ?? "" })
+                  : t("srv.slackConnecting")}
+          </span>
+          <span className="text-xs text-s-muted">{t("srv.slackShort")}</span>
+        </span>
+        <button className={buttonClass()} aria-expanded={shown} onClick={() => setOpen(!shown)}>
+          {shown ? t("srv.hide") : bot.set ? t("srv.change") : t("srv.setUp")}
+        </button>
+      </div>
+      {!shown && message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
+      {shown ? (
+        <>
+          {bot.set && !editing ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button className={buttonClass()} onClick={() => setEditing(true)}>
+                {t("srv.slackNewTokens")}
+              </button>
               <button className={buttonClass("danger")} disabled={busy} onClick={() => void unsetSlackBot(team.fp)}>
                 {t("srv.slackRemove")}
               </button>
+              {message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
             </div>
-            {!form && message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
-          </section>
-        ) : null}
-        {form ? (
-          <section className={CARD}>
-            <h2 className="text-[13px] font-semibold text-s-fg">
-              {bot.set ? t("srv.slackNewTokens") : t("srv.slackSetUp")}
-            </h2>
-            <ol className="grid">
-              {bot.set
-                ? null
-                : step(
-                    1,
-                    t("srv.slackStep1"),
-                    <>
-                      <Html className={HINT} html={th("srv.slackStep1Help")} />
-                      <pre className="max-h-40 overflow-auto rounded-lg bg-well p-2.5 font-mono text-xs leading-snug text-s-fg">
-                        {manifest}
-                      </pre>
-                      <div className="flex flex-wrap gap-2">
-                        <CopyButton label={t("mn.copy")} text={manifest} />
-                        <button className={buttonClass()} onClick={() => openLink(SLACK_APPS)}>
-                          api.slack.com/apps
-                          <Icon name="out" className={BUTTON_GLYPH} />
-                        </button>
-                      </div>
-                    </>,
-                  )}
-              {step(
-                bot.set ? 1 : 2,
-                t("srv.slackStep2"),
-                <>
-                  <Html className={HINT} html={th("srv.slackStep2Help")} />
-                  {token("team-slack-app", t("mn.appToken"), app, setApp, "xapp-…")}
-                  {token("team-slack-bot", t("mn.botToken"), botToken, setBotToken, "xoxb-…")}
-                </>,
-              )}
-              {step(
-                bot.set ? 2 : 3,
-                t("srv.save"),
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    className={buttonClass("primary")}
-                    disabled={busy || !app.trim() || !botToken.trim()}
-                    onClick={() => void save()}
-                  >
-                    {t("srv.slackSave")}
-                  </button>
-                  {bot.set ? (
-                    <button className={buttonClass("ghost")} onClick={() => setEditing(false)}>
-                      {t("pop.cancel")}
+          ) : null}
+          {form ? (
+            <section className={CARD}>
+              <h2 className="text-[13px] font-semibold text-s-fg">
+                {bot.set ? t("srv.slackNewTokens") : t("srv.slackSetUp")}
+              </h2>
+              <ol className="grid">
+                {bot.set
+                  ? null
+                  : step(
+                      1,
+                      t("srv.slackStep1"),
+                      <>
+                        <Html className={HINT} html={th("srv.slackStep1Help")} />
+                        <pre className="max-h-40 overflow-auto rounded-lg bg-well p-2.5 font-mono text-xs leading-snug text-s-fg">
+                          {manifest}
+                        </pre>
+                        <div className="flex flex-wrap gap-2">
+                          <CopyButton label={t("mn.copy")} text={manifest} />
+                          <button className={buttonClass()} onClick={() => openLink(SLACK_APPS)}>
+                            api.slack.com/apps
+                            <Icon name="out" className={BUTTON_GLYPH} />
+                          </button>
+                        </div>
+                      </>,
+                    )}
+                {step(
+                  bot.set ? 1 : 2,
+                  t("srv.slackStep2"),
+                  <>
+                    <Html className={HINT} html={th("srv.slackStep2Help")} />
+                    {token("team-slack-app", t("mn.appToken"), app, setApp, "xapp-…")}
+                    {token("team-slack-bot", t("mn.botToken"), botToken, setBotToken, "xoxb-…")}
+                  </>,
+                )}
+                {step(
+                  bot.set ? 2 : 3,
+                  t("srv.save"),
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      className={buttonClass("primary")}
+                      disabled={busy || !app.trim() || !botToken.trim()}
+                      onClick={() => void save()}
+                    >
+                      {t("srv.slackSave")}
                     </button>
-                  ) : null}
-                  {busy ? <span className="spinner"></span> : null}
-                  {message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
-                </div>,
-              )}
-            </ol>
-          </section>
-        ) : null}
-      </div>
-      <div className="grid min-w-0 gap-3">
-        <Note title={t("srv.slackHowTitle")}>{t("srv.slackHow")}</Note>
-        <Note title={t("srv.slackSeesTitle")}>{t("srv.slackSees")}</Note>
-        <Note title={t("srv.slackNextTitle")}>{t("srv.slackNext")}</Note>
-      </div>
+                    {bot.set ? (
+                      <button className={buttonClass("ghost")} onClick={() => setEditing(false)}>
+                        {t("pop.cancel")}
+                      </button>
+                    ) : null}
+                    {busy ? <span className="spinner"></span> : null}
+                    {message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
+                  </div>,
+                )}
+              </ol>
+            </section>
+          ) : null}
+          <div className="grid gap-1.5">
+            <p className={HINT}>{t("srv.slackHow")}</p>
+            <p className={HINT}>{t("srv.slackSees")}</p>
+            <p className={HINT}>{t("srv.slackNext")}</p>
+          </div>
+        </>
+      ) : null}
     </div>
-  );
-}
-
-function Note({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={CARD}>
-      <h3 className="text-[13px] font-semibold text-s-fg">{title}</h3>
-      <p className="text-xs leading-relaxed text-s-muted">{children}</p>
-    </section>
   );
 }

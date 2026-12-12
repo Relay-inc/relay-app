@@ -13,6 +13,7 @@ import {
   workspacePlaces,
   orgInstallCommands,
   orgServerCommands,
+  orgHints,
   orgTabs,
   parseServersRoute,
   serversItem,
@@ -169,13 +170,29 @@ test("picked item: kept while there, else the first organisation, else Add a ser
   assert.equal(resolveItem("setup", [], [], false), "add");
 });
 test("an item from another window: the organisation and a tab, when it is one", () => {
-  assert.deepEqual(serversItem("org:ab#slack"), ["org:ab", "slack"]);
+  assert.deepEqual(serversItem("org:ab#people"), ["org:ab", "people"]);
+  // the tabs before the regroup land where they live now
+  assert.deepEqual(serversItem("org:ab#slack"), ["org:ab", "settings"]);
+  assert.deepEqual(serversItem("org:ab#signin"), ["org:ab", "settings"]);
+  assert.deepEqual(serversItem("org:ab#overview"), ["org:ab", "people"]);
   assert.deepEqual(serversItem("org:ab#nope"), ["org:ab", undefined]);
   assert.deepEqual(serversItem("mac"), ["mac", undefined]);
 });
-test("tabs: a member sees Overview and Workspaces", () => {
-  assert.deepEqual(orgTabs(false), ["overview", "workspaces"]);
-  assert.equal(orgTabs(true).length, 6);
+test("tabs: an organisation admin has People, Workspaces and Settings, a member none", () => {
+  assert.deepEqual(orgTabs(true), ["people", "workspaces", "settings"]);
+  assert.deepEqual(orgTabs(false), []);
+});
+test("the hints at the top: what is still open, an invite only in its last day", () => {
+  const now = 1_000_000;
+  const o = overview();
+  o.invites = [
+    { id: "soon", email: "a@x.be", expires: now + 3600 },
+    { id: "later", email: "b@x.be", expires: now + 5 * 86400 },
+  ];
+  const kinds = orgHints(o, now).map(i => (i.kind === "invite" ? `invite:${i.id}` : i.kind));
+  assert.ok(kinds.includes("invite:soon"));
+  assert.ok(!kinds.includes("invite:later"));
+  assert.ok(orgHints(o, now).every(i => !i.done));
 });
 
 test("organisation server: the image tag of this Relay, the cron line as the docs have it", () => {

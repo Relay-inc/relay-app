@@ -25,6 +25,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- **The organisation page is simpler**: three tabs for an admin (People, Workspaces, Settings) instead of six, and
+  none for a member, who sees their devices, their workspaces and Sign out. People lists each account with its
+  devices, Add a device (a sheet with the link) and the role and turn-off actions under ⋯; invites wait under Waiting
+  to join. Settings holds how people add a new device, the Slack bot and the server, with the technical details
+  folded away. Open setup items show as one strip at the top (#754).
 - **`relay-server` commands in a container run the server's updated binary**: `docker compose exec relay-server
   relay-server team …` (or `pair`, `slack`, …) used the image's older binary after an update from Relay, which could
   lack the command (#753).
