@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   addPerson,
   cancelAdding,
+  chooseBot,
   connect,
   disconnect,
   mapChannel,
@@ -33,6 +34,9 @@ const ROW = "flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] t
 export function MentionsPage({ active }: { active: boolean }) {
   const { t } = useT();
   const workspace = useSettingsStore(s => s.settings.slack);
+  const teams = useSettingsStore(s => s.settings.teams) ?? [];
+  const hubFp = useSettingsStore(s => s.settings.slackHub);
+  const hub = teams.find(team => team.fp === hubFp);
   const adding = useMentionsPageStore(s => s.adding);
   useEffect(() => {
     if (active) void showMentionsPage();
@@ -40,9 +44,24 @@ export function MentionsPage({ active }: { active: boolean }) {
   return (
     <>
       <Section title={t("mn.slack")} rows>
-        {workspace && !adding ? <Connected /> : null}
-        {adding ? <AddForm /> : null}
-        {!workspace && !adding ? (
+        {teams.length ? (
+          <Field label={t("mn.bot")} id="slack-bot">
+            <Select
+              id="slack-bot"
+              className={SELECT}
+              options={[
+                { id: "", name: t("mn.ownApp") },
+                ...teams.map(team => ({ id: team.fp, name: t("mn.teamBot", { server: team.name || team.host }) })),
+              ]}
+              value={hub?.fp ?? ""}
+              onChange={fp => void chooseBot(fp)}
+            />
+          </Field>
+        ) : null}
+        {hub ? <TeamBot /> : null}
+        {!hub && workspace && !adding ? <Connected /> : null}
+        {!hub && adding ? <AddForm /> : null}
+        {!hub && !workspace && !adding ? (
           <div className={ROW}>
             <span className={`${HINT_IN_ROW} min-w-0 flex-1`}>{t("mn.hint")}</span>
             <button className={buttonClass("primary")} onClick={() => void startAdding()}>
@@ -51,10 +70,56 @@ export function MentionsPage({ active }: { active: boolean }) {
           </div>
         ) : null}
       </Section>
-      {workspace ? <Channels /> : null}
-      {workspace ? <WhoCanAsk /> : null}
+      {hub || workspace ? <Channels /> : null}
+      {!hub && workspace ? <WhoCanAsk /> : null}
       <Polled />
     </>
+  );
+}
+
+/** The connection's live state; `connected` says how. */
+function State({ connected }: { connected: string }) {
+  const { t } = useT();
+  const status = useMentionsPageStore(s => s.status);
+  const state = status?.state ?? "connecting";
+  return state === "connected" ? (
+    <StatusLine level="ok">{connected}</StatusLine>
+  ) : state === "error" ? (
+    <StatusLine level="bad">{t("mn.error", { reason: status?.reason ?? "" })}</StatusLine>
+  ) : state === "off" ? (
+    <StatusLine level="off">{t("mn.off")}</StatusLine>
+  ) : (
+    <span className={STATUS_TEXT}>
+      <span className="spinner"></span>
+      {t("mn.connecting")}
+    </span>
+  );
+}
+
+/** The last mention, DM or click received. */
+function Last() {
+  const { t } = useT();
+  const last = useMentionsPageStore(s => s.status?.last);
+  const channels = useMentionsPageStore(s => s.channels);
+  if (!last) return null;
+  const lastChannel = channels?.find(c => c.id === last.channel && c.name !== c.id);
+  return (
+    <p className={HINT_IN_ROW}>
+      {t("mn.last", { kind: last.kind, channel: lastChannel ? `#${lastChannel.name}` : last.channel })}
+    </p>
+  );
+}
+
+/** Team bot mode: the team server's shared bot, its live state, and that the server sees what is asked. */
+function TeamBot() {
+  const { t } = useT();
+  const machine = useMentionsPageStore(s => s.status?.machine ?? "");
+  return (
+    <div className="grid gap-1.5">
+      <State connected={t("mn.teamConnectedOn", { machine })} />
+      <Last />
+      <p className={HINT_IN_ROW}>{t("mn.plaintext")}</p>
+    </div>
   );
 }
 
@@ -63,39 +128,20 @@ function Connected() {
   const { t } = useT();
   const workspace = useSettingsStore(s => s.settings.slack)!;
   const status = useMentionsPageStore(s => s.status);
-  const channels = useMentionsPageStore(s => s.channels);
   const message = useMentionsPageStore(s => s.message);
   const firstName = workspace.me.name.split(" ")[0];
-  const state = status?.state ?? "connecting";
-  const last = status?.last;
-  const lastChannel = last && channels?.find(c => c.id === last.channel);
   return (
     <div className="grid gap-1.5">
       <div className={ROW}>
         <div className="grid min-w-0 flex-1 gap-0.5">
           <b className="truncate font-medium">{`${workspace.team.name} · Relay · ${firstName}`}</b>
-          {state === "connected" ? (
-            <StatusLine level="ok">{t("mn.connectedOn", { machine: status?.machine ?? "" })}</StatusLine>
-          ) : state === "error" ? (
-            <StatusLine level="bad">{t("mn.error", { reason: status?.reason ?? "" })}</StatusLine>
-          ) : state === "off" ? (
-            <StatusLine level="off">{t("mn.off")}</StatusLine>
-          ) : (
-            <span className={STATUS_TEXT}>
-              <span className="spinner"></span>
-              {t("mn.connecting")}
-            </span>
-          )}
+          <State connected={t("mn.connectedOn", { machine: status?.machine ?? "" })} />
         </div>
         <button className={buttonClass()} onClick={() => void startAdding()}>
           {t("mn.edit")}
         </button>
       </div>
-      {last ? (
-        <p className={HINT_IN_ROW}>
-          {t("mn.last", { kind: last.kind, channel: lastChannel ? `#${lastChannel.name}` : last.channel })}
-        </p>
-      ) : null}
+      <Last />
       {message ? (
         <div className={FOOTER_IN_ROW}>
           <Footer message={message} />

@@ -8,6 +8,11 @@
 // A mention or a DM from the user or a trusted person starts a conversation for its thread (orch.rs thread_conv) or
 // continues it; anyone else is told who can ask. A guest's permission card goes to the user's DM (approve.rs), whose
 // buttons come back here.
+//
+// Team bot mode (#732): `slackHub` in the settings names a team server (its fp) whose shared bot this Mac listens to
+// instead (packages/relay-server/src/slack.rs). Its events come over `slack_listen` and are claimed first, then take
+// the same path; everything posted goes through the hub (`Via`). The hub routes only this account's own events, so
+// the sender is always the owner there: no trusted people, no guests. The channel map stays this Mac's.
 
 pub mod approve;
 
@@ -15,7 +20,10 @@ use crate::{data_dir, save_settings, sys_name, trc, trc_v, App};
 use crate::orch::{self, Origin, OriginKind};
 use relay_slack::socket::{Client, Event, Incoming, Kind, Status};
 use serde_json::{json, Value};
+use std::io::BufRead;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const SERVICE: &str = "vault-app.slack";
@@ -26,19 +34,123 @@ static STATUS: Mutex<Option<Value>> = Mutex::new(None);
 
 fn tokens() -> Option<(String, String)> { Some((crate::secrets::get(SERVICE, "app")?, crate::secrets::get(SERVICE, "bot")?)) }
 
+/// The team server whose shared bot this Mac uses (team bot mode), by fp; None: the own Slack app.
+fn hub_of(s: &Value) -> Option<String> { s["slackHub"].as_str().filter(|f| !f.is_empty()).map(String::from) }
+/// The hub listener's generation: `stop` bumps it and the running one ends.
+static HUB: AtomicU64 = AtomicU64::new(0);
+/// The hub's hello of the open listen: `bot`, `team` (its name) and `me`, this account's Slack id.
+static HELLO: Mutex<Option<Value>> = Mutex::new(None);
+/// Channels mentions came from over the hub since the start, for the channel map.
+// shortcut: the hub has no op listing the bot's channels; add one (users.conversations) when picking ahead is missed
+static HUB_CHANNELS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Where Slack calls go: the own app's bot token (with the owner's Slack id, for "dm"), or the team server's bot.
+pub(crate) enum Via { Own(String, String), Hub(relay_remote::client::Client) }
+pub(crate) fn via(app: &AppHandle) -> Option<Via> {
+    let st = app.state::<App>();
+    let s = st.settings.lock().unwrap().clone();
+    match hub_of(&s) {
+        Some(fp) => crate::team::client_for(&st, &fp).ok().map(Via::Hub),
+        None => tokens().map(|(_, bot)| Via::Own(bot, s["slack"]["me"]["id"].as_str().unwrap_or("").into())),
+    }
+}
+impl Via {
+    /// chat.postMessage in `channel` ("dm": the owner's DM with the bot), in `thread` ("" none), `blocks` Null none:
+    /// (channel, ts).
+    pub(crate) fn post(&self, channel: &str, thread: &str, text: &str, blocks: &Value) -> Result<(String, String), String> {
+        let (bot, me) = match self { Via::Hub(c) => return c.slack_post(channel, thread, text, blocks), Via::Own(b, m) => (b, m) };
+        let channel = if channel != "dm" { channel.to_string() } else {
+            if me.is_empty() { return Err("no Slack member id".into()); }
+            relay_slack::call(bot, "conversations.open", &[("users", me)])?["channel"]["id"].as_str().ok_or("no channel")?.to_string()
+        };
+        let b = if blocks.is_null() { String::new() } else { blocks.to_string() };
+        let mut p = vec![("channel", channel.as_str()), ("text", text)];
+        if !thread.is_empty() { p.push(("thread_ts", thread)); }
+        if !b.is_empty() { p.push(("blocks", &b)); }
+        let v = relay_slack::call(bot, "chat.postMessage", &p)?;
+        Ok((channel.clone(), v["ts"].as_str().ok_or("no ts")?.to_string()))
+    }
+    /// chat.update of a message posted with `post`.
+    pub(crate) fn update(&self, channel: &str, ts: &str, text: &str, blocks: &Value) -> Result<(), String> {
+        match self {
+            Via::Hub(c) => c.slack_update(channel, ts, text, blocks),
+            Via::Own(bot, _) => relay_slack::call(bot, "chat.update", &[("channel", channel), ("ts", ts), ("text", text), ("blocks", &blocks.to_string())]).map(|_| ()),
+        }
+    }
+}
+/// The owner as Slack knows them, {id, name}: the own app's `me`, or the hub's for this account.
+pub(crate) fn me(app: &AppHandle) -> Value {
+    let s = app.state::<App>().settings.lock().unwrap().clone();
+    if hub_of(&s).is_none() { return s["slack"]["me"].clone(); }
+    json!({"id": HELLO.lock().unwrap().as_ref().map(|h| h["me"].clone()).unwrap_or_default(), "name": first_name()})
+}
+
 /// Connect when the tokens are there and Mentions is on in Labs (at the start, after Add workspace, on the switch),
 /// replacing a client that runs.
 pub fn start(app: &AppHandle) {
     stop();
     // Mentions is beta, behind its switch in Settings › Labs: off, nothing connects
-    if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return set_status(app, json!({"state": "off"})); }
+    let s = app.state::<App>().settings.lock().unwrap().clone();
+    if !crate::mentions_on(&s) { return set_status(app, json!({"state": "off"})); }
+    if let Some(fp) = hub_of(&s) {
+        let (h, gen) = (app.clone(), HUB.load(Ordering::SeqCst));
+        std::thread::spawn(move || hold(&h, &fp, gen));
+        return;
+    }
     let Some((app_token, _)) = tokens() else { return set_status(app, json!({"state": "off"})) };
     let h = app.clone();
     *CLIENT.lock().unwrap() = Some(Client::start(app_token, move |e| on_event(&h, e)));
 }
 
 /// Close the connection (Disconnect, quit).
-pub fn stop() { if let Some(c) = CLIENT.lock().unwrap().take() { c.stop(); } }
+pub fn stop() { HUB.fetch_add(1, Ordering::SeqCst); *HELLO.lock().unwrap() = None; if let Some(c) = CLIENT.lock().unwrap().take() { c.stop(); } }
+
+/// Team bot mode: keep `slack_listen` open on team server `fp` until `stop`, and claim each event before handling it.
+/// Replaced every minute (a link that died quietly says nothing), the new listen open before the old one closes so
+/// no event finds this Mac offline; lost, again with backoff.
+fn hold(app: &AppHandle, fp: &str, gen: u64) {
+    let live = || HUB.load(Ordering::SeqCst) == gen;
+    let (mut failures, mut old) = (0u32, None::<(relay_remote::tls::Writer, std::thread::JoinHandle<()>)>);
+    let close = |o: Option<(relay_remote::tls::Writer, std::thread::JoinHandle<()>)>| if let Some((w, r)) = o { w.shutdown(); r.join().ok(); };
+    while live() {
+        if old.is_none() { on_event(app, Event::Status(Status::Connecting)); }
+        let listened = crate::team::client_for(&app.state::<App>(), fp).and_then(|c| c.slack_listen().map(|l| (c, l)));
+        let (c, (hello, r, w)) = match listened {
+            Ok(x) => x,
+            Err(e) => {
+                close(old.take());
+                failures += 1;
+                on_event(app, Event::Status(Status::Error(e)));
+                let until = Instant::now() + Duration::from_secs((1u64 << failures.min(6)).min(60));
+                while Instant::now() < until && live() { std::thread::sleep(Duration::from_millis(200)); }
+                continue;
+            }
+        };
+        failures = 0;
+        *HELLO.lock().unwrap() = Some(hello);
+        let was = old.is_some();
+        close(old.take());
+        if !was { on_event(app, Event::Status(Status::Connected)); }
+        let h = app.clone();
+        let reader = std::thread::spawn(move || for l in r.lines().map_while(Result::ok) {
+            let Some((id, i)) = hub_event(&l) else { continue };
+            let (h, c) = (h.clone(), c.clone());
+            // off the reader: the claim is a round trip; another Mac of this account may have it
+            std::thread::spawn(move || if c.slack_claim(&id) == Ok(true) { on_event(&h, Event::Incoming(i)); });
+        });
+        let since = Instant::now();
+        while !reader.is_finished() && since.elapsed() < Duration::from_secs(60) && live() { std::thread::sleep(Duration::from_millis(200)); }
+        if reader.is_finished() || !live() { close(Some((w, reader))); } else { old = Some((w, reader)); }
+    }
+    close(old);
+}
+/// One line of `slack_listen`: the event's id to claim it by, and the event.
+fn hub_event(line: &str) -> Option<(String, Incoming)> {
+    let e = serde_json::from_str::<Value>(line).ok()?["event"].take();
+    let kind = match e["kind"].as_str()? { "app_mention" => Kind::Mention, "message.im" => Kind::DirectMessage, "interactive" => Kind::Interactive, _ => return None };
+    let s = |k: &str| e[k].as_str().unwrap_or("").to_string();
+    Some((s("id"), Incoming { kind, channel: s("channel"), user: s("user"), payload: e["payload"].clone() }))
+}
 
 fn on_event(app: &AppHandle, e: Event) {
     match e {
@@ -50,6 +162,10 @@ fn on_event(app: &AppHandle, e: Event) {
         }
         Event::Incoming(i) => {
             log(app, &format!("{} in {}", i.kind.as_str(), i.channel));
+            if HELLO.lock().unwrap().is_some() && i.kind == Kind::Mention {
+                let mut seen = HUB_CHANNELS.lock().unwrap();
+                if !seen.contains(&i.channel) { seen.push(i.channel.clone()); }
+            }
             let mut s = STATUS.lock().unwrap().clone().unwrap_or_else(|| json!({"state": "connected"}));
             s["last"] = json!({"kind": i.kind.as_str(), "channel": i.channel, "at": chrono::Utc::now().timestamp_millis()});
             set_status(app, s);
@@ -61,9 +177,11 @@ fn on_event(app: &AppHandle, e: Event) {
     }
 }
 
-/// Who may ask: the user (`me`) or a trusted person, by name; anyone else None.
-fn asker(s: &Value, user: &str) -> Option<(String, bool)> {
+/// Who may ask: the user (`me`) or a trusted person, by name; anyone else None. Over the team bot only the owner's
+/// own events come, under `name`.
+fn asker(s: &Value, user: &str, hub: Option<&str>) -> Option<(String, bool)> {
     if user.is_empty() { return None; }
+    if let Some(name) = hub { return Some((name.to_string(), true)); }
     if s["slack"]["me"]["id"] == user { return Some((s["slack"]["me"]["name"].as_str().unwrap_or(user).to_string(), true)); }
     s["slackTrusted"].as_array()?.iter().find(|p| p["id"] == user).map(|p| (p["name"].as_str().unwrap_or(user).to_string(), false))
 }
@@ -90,17 +208,19 @@ fn first_time(id: String) -> bool {
 
 /// A mention or a DM: refused, a new conversation for its thread, or the next message of the one that answers it.
 fn asked(app: &AppHandle, i: Incoming) {
-    let Some((_, bot)) = tokens() else { return };
+    let Some(via) = via(app) else { return };
     let e = &i.payload["event"];
     let Some((thread, ts)) = thread_of(e) else { return };
     if i.channel.is_empty() || !first_time(format!("{}:{ts}", i.channel)) { return; }
     let s = app.state::<App>().settings.lock().unwrap().clone();
-    let say = |t: &str| if let Err(e) = relay_slack::call(&bot, "chat.postMessage", &[("channel", &i.channel), ("thread_ts", &thread), ("text", t)]) { log(app, &format!("post failed: {e}")); };
-    let Some((name, me)) = asker(&s, &i.user) else {
+    let hub = matches!(via, Via::Hub(_)).then(|| HELLO.lock().unwrap().clone().unwrap_or_default());
+    let say = |t: &str| if let Err(e) = via.post(&i.channel, &thread, t, &Value::Null) { log(app, &format!("post failed: {e}")); };
+    let Some((name, me)) = asker(&s, &i.user, hub.as_ref().map(|_| first_name()).as_deref()) else {
         log(app, &format!("refused a {} in {}", i.kind.as_str(), i.channel));
         return say(&trc_v("slack.only", s["slack"]["me"]["name"].as_str().unwrap_or("?")));
     };
-    let text = clean(e["text"].as_str().unwrap_or(""), s["slack"]["bot"].as_str().unwrap_or(""));
+    let bot = hub.as_ref().map_or(&s["slack"]["bot"], |h| &h["bot"]).as_str().unwrap_or("");
+    let text = clean(e["text"].as_str().unwrap_or(""), bot);
     if text.is_empty() { return; }
     let all = orch::load(app);
     if let Some(key) = orch::thread_of(&all, "slack", &i.channel, &thread) {
@@ -114,9 +234,10 @@ fn asked(app: &AppHandle, i: Incoming) {
     let channel = &s["slackChannels"][&i.channel];
     let project = channel["project"].as_str().map(String::from);
     say(&trc_v("slack.looking", project.as_deref().unwrap_or(&trc("slack.general"))));
-    let link = relay_slack::call(&bot, "chat.getPermalink", &[("channel", &i.channel), ("message_ts", &thread)]).ok()
+    // the hub has no chat.getPermalink: the channel's app link then, its team id from the event
+    let link = match &via { Via::Own(bot, _) => relay_slack::call(bot, "chat.getPermalink", &[("channel", &i.channel), ("message_ts", &thread)]).ok(), Via::Hub(_) => None }
         .and_then(|v| v["permalink"].as_str().map(String::from))
-        .unwrap_or_else(|| format!("slack://channel?team={}&id={}", s["slack"]["team"]["id"].as_str().unwrap_or(""), i.channel));
+        .unwrap_or_else(|| format!("slack://channel?team={}&id={}", s["slack"]["team"]["id"].as_str().or(i.payload["team_id"].as_str()).unwrap_or(""), i.channel));
     let reference = json!({"channel": i.channel, "channelName": channel["name"], "dm": i.kind == Kind::DirectMessage, "thread": thread,
         "user": i.user, "name": name, "me": me, "link": link, "post": true});
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
@@ -130,9 +251,9 @@ fn asked(app: &AppHandle, i: Incoming) {
 /// mrkdwn, a long one cut. Nothing goes to Slack while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
     if r["post"] == false || !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
-    let (Some((_, bot)), Some(channel), Some(thread)) = (tokens(), r["channel"].as_str(), r["thread"].as_str()) else { return };
+    let (Some(via), Some(channel), Some(thread)) = (via(app), r["channel"].as_str(), r["thread"].as_str()) else { return };
     let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
-    if let Err(e) = relay_slack::call(&bot, "chat.postMessage", &[("channel", channel), ("thread_ts", thread), ("text", &text)]) { log(app, &format!("post failed: {e}")); }
+    if let Err(e) = via.post(channel, thread, &text, &Value::Null) { log(app, &format!("post failed: {e}")); }
 }
 /// Slack shows up to 40,000 characters, but a wall of text in a thread helps nobody: the rest stays in Relay.
 const MAX_POST: usize = 3500;
@@ -200,6 +321,7 @@ pub fn norm(v: &mut Value) {
     let id = |s: &str| (2..=20).contains(&s.len()) && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
     if !v["slackChannels"].is_object() { v["slackChannels"] = json!({}); }
     v["slackChannels"].as_object_mut().unwrap().retain(|k, c| id(k) && c["name"].as_str().is_some_and(|n| n.len() <= 80) && c["project"].as_str().is_some_and(|p| !p.is_empty() && p.len() <= 200));
+    if !v["slackHub"].is_string() { if let Some(o) = v.as_object_mut() { o.remove("slackHub"); } }
     if !v["slackTrusted"].is_array() { v["slackTrusted"] = json!([]); }
     v["slackTrusted"].as_array_mut().unwrap().retain(|p| p["id"].as_str().is_some_and(id) && p["name"].as_str().is_some_and(|n| n.len() <= 100));
 }
@@ -266,7 +388,10 @@ pub fn slack_disconnect(app: AppHandle, state: State<App>) -> Result<Value, Stri
 
 /// The channels the bot is in, public and private, by name: where a mention can come from.
 #[tauri::command]
-pub async fn slack_channels() -> Result<Vec<Value>, String> {
+pub async fn slack_channels(state: State<'_, App>) -> Result<Vec<Value>, String> {
+    let s = state.settings.lock().unwrap().clone();
+    // the team bot: the channels mentions came from, named as mapped (the hub lists no channels)
+    if hub_of(&s).is_some() { return Ok(HUB_CHANNELS.lock().unwrap().iter().map(|c| json!({"id": c, "name": s["slackChannels"][c]["name"].as_str().unwrap_or(c)})).collect()); }
     let (_, bot) = tokens().ok_or_else(|| trc("err.slack_tokens"))?;
     tauri::async_runtime::spawn_blocking(move || {
         let r = relay_slack::call(&bot, "users.conversations", &[("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")]).map_err(|e| trc_v("err.slack", &e))?;
@@ -295,7 +420,7 @@ fn person(bot: &str, id: &str) -> Result<Value, String> {
 /// Start with the app when the tokens are there: on a thread, the keychain may take a moment.
 pub fn boot(app: &AppHandle) {
     let h = app.clone();
-    std::thread::spawn(move || { if tokens().is_some() { start(&h); } });
+    std::thread::spawn(move || { if hub_of(&h.state::<App>().settings.lock().unwrap()).is_some() || tokens().is_some() { start(&h); } });
 }
 
 #[cfg(test)]
@@ -326,11 +451,26 @@ mod tests {
     #[test]
     fn only_the_user_and_trusted_people_may_ask() {
         let s = json!({"slack": {"me": {"id": "U1", "name": "Kristof"}}, "slackTrusted": [{"id": "U2", "name": "Sam"}]});
-        assert_eq!(asker(&s, "U1"), Some(("Kristof".into(), true)));
-        assert_eq!(asker(&s, "U2"), Some(("Sam".into(), false)));
-        assert_eq!(asker(&s, "U3"), None);
-        assert_eq!(asker(&s, ""), None);
-        assert_eq!(asker(&json!({}), "U1"), None, "no workspace: nobody");
+        assert_eq!(asker(&s, "U1", None), Some(("Kristof".into(), true)));
+        assert_eq!(asker(&s, "U2", None), Some(("Sam".into(), false)));
+        assert_eq!(asker(&s, "U3", None), None);
+        assert_eq!(asker(&s, "", None), None);
+        assert_eq!(asker(&json!({}), "U1", None), None, "no workspace: nobody");
+        assert_eq!(asker(&s, "U2", Some("Kristof")), Some(("Kristof".into(), true)), "team bot: always the owner, never a guest");
+    }
+
+    #[test]
+    fn the_team_bot_is_chosen_by_its_server_and_its_events_parse() {
+        assert_eq!(hub_of(&json!({"slackHub": "ab12"})), Some("ab12".into()));
+        assert_eq!(hub_of(&json!({"slackHub": ""})), None, "own app");
+        assert_eq!(hub_of(&json!({})), None);
+        let mut v = json!({"slackHub": 3});
+        norm(&mut v);
+        assert!(v.get("slackHub").is_none());
+        let (id, i) = hub_event(r#"{"event":{"id":"0123456789abcdef","kind":"app_mention","channel":"C1","user":"U1","payload":{"event":{"ts":"1.0"}}}}"#).unwrap();
+        assert_eq!((id.as_str(), i.kind, i.channel.as_str(), i.user.as_str(), &i.payload["event"]["ts"]), ("0123456789abcdef", Kind::Mention, "C1", "U1", &json!("1.0")));
+        assert_eq!(hub_event(r#"{"event":{"kind":"interactive"}}"#).unwrap().1.kind, Kind::Interactive);
+        assert!(hub_event(r#"{"event":{"kind":"reaction_added"}}"#).is_none() && hub_event("{}").is_none() && hub_event("not json").is_none());
     }
 
     #[test]

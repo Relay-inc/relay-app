@@ -25,6 +25,8 @@ fn find(s: &Value, fp: &str) -> Result<Link, String> {
     Ok(Link { host: t["host"].as_str().unwrap_or("").into(), port: t["port"].as_u64().unwrap_or(0) as u16, fp: fp.into(), invite: None })
 }
 fn client(l: &Link, state: &crate::App) -> Client { Client::new(&l.host, l.port, &l.fp, state.machines.id.clone()) }
+/// A client for team server `fp` this Mac is logged in to: the team bot's (slack.rs).
+pub fn client_for(state: &crate::App, fp: &str) -> Result<Client, String> { let l = find(&state.settings.lock().unwrap(), fp)?; Ok(client(&l, state)) }
 /// A call to team server `fp`, off the async worker.
 async fn call(state: &St<'_>, fp: &str, req: Value) -> Result<Value, String> {
     let c = client(&find(&state.settings.lock().unwrap(), fp)?, state);
