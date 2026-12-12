@@ -3834,6 +3834,9 @@ export default {
   "srv.newLinkTip":
     "Zieht diese Einladung zurück und erstellt einen neuen Link für dieselbe Adresse, mit denselben Rollen",
   "srv.newLink": "Neuer Link",
+  "srv.deviceLink": "Link für ein neues Gerät",
+  "srv.deviceLinkTip":
+    "Ein Einladungslink, der ein weiteres Gerät bei diesem Konto anmeldet. Er legt kein neues Konto an und gilt einmal, 7 Tage lang",
   "srv.person": "Person",
   "srv.orgRole": "Rolle in der Organisation",
   "srv.devices": "Geräte",
@@ -3865,7 +3868,8 @@ export default {
   "srv.inviteDone_other": "{n} Einladungslinks bereit, {added} hinzugefügt",
   "srv.inviteDoneHelp":
     "Füge jeden Link in deine eigene Mail oder deinen Chat ein. Ein Link funktioniert einmal, für diese Adresse.",
-  "srv.inviteAdded": "Bestehendes Konto: hinzugefügt",
+  "srv.inviteAdded":
+    "Bestehendes Konto: hinzugefügt. Einen Link für ein neues Gerät gibt es unter Personen, in seiner Zeile",
   "srv.validUntil": "Gültig bis",
   "srv.onTheirMac": "Auf ihrem Mac",
   "srv.onTheirMacHelp":

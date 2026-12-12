@@ -3024,6 +3024,16 @@ const VIEWS = {
     await waitText("relay://relay.example.com");
     await settle(page);
   },
+  // Link for a new device on an account that is there (PR device-link): its invite on top with the link to copy
+  "servers-people-device-link": async () => {
+    await VIEWS["servers-people"]();
+    const row = page.getByRole("row").filter({ hasText: "sam@example.com" });
+    await row.hover();
+    await row.getByRole("button", { name: "Link for a new device" }).click();
+    await waitText("relay://relay.example.com");
+    await row.hover();
+    await settle(page);
+  },
   // Invite people: a new address and an existing account, two workspaces
   "servers-invite": async () => {
     await VIEWS["servers-people"]();

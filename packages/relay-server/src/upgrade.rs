@@ -79,7 +79,22 @@ fn lock_at(file: &Path, wait: std::time::Duration) -> Result<fs::File, String> {
     }
 }
 
-/// At the start of `serve`: go on in the kept binary instead, when it is newer than this one.
+/// Whether command `cmd` (the first argument, None for the usage) goes on in the kept binary. Not `version` (this
+/// binary's own, and what `adopt` asks the kept one), `health` (a container's healthcheck, every few seconds, about the
+/// running server, which `serve` already moved) and `git-credential` (git calls it per fetch, the running server set it
+/// up). On Windows only `serve`: there `exec` starts a new process and exits, which a command's output and exit code
+/// would not survive.
+pub fn follows(cmd: Option<&str>) -> bool {
+    match cmd {
+        Some("serve") => true,
+        _ if cfg!(windows) => false,
+        Some("version" | "health" | "git-credential" | "--broker") => false,
+        _ => true,
+    }
+}
+/// At the start of `serve`, and of every other command except the ones `follows` leaves out: go on in the kept binary
+/// instead, when it is newer than this one. `docker exec … relay-server team …` runs the image's binary, which an
+/// update from Relay leaves as it is: without this, a command the update brought (or a fix to one) is missing there.
 pub fn adopt(data: &Path) {
     if !can() { return; }
     let bin = path(data);
@@ -89,7 +104,8 @@ pub fn adopt(data: &Path) {
     if me.is_some() && me == bin.canonicalize().ok() { return; }
     let Some(v) = version_of(&bin) else { return };
     if !newer(&v, VERSION) { return; }
-    eprintln!("relay-server: {VERSION} goes on in {v} from the last update ({})", bin.display());
+    // only `serve` says so: a command's output is read by people and scripts, and serve's lands in the log
+    if std::env::args().nth(1).as_deref() == Some("serve") { eprintln!("relay-server: {VERSION} goes on in {v} from the last update ({})", bin.display()); }
     eprintln!("relay-server: running {} failed: {}", bin.display(), exec(&bin));
 }
 /// Where an update on Windows moves the running binary: Windows renames a running executable but does not replace it.
@@ -151,6 +167,13 @@ pub fn restart(data: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn commands_follow_the_kept_binary_but_the_frequent_ones() {
+        assert!(follows(Some("serve")));
+        for c in ["version", "health", "git-credential"] { assert!(!follows(Some(c)), "{c}"); }
+        // a command the image's binary does not know yet, and the usage, show the kept binary's
+        for c in [Some("team"), Some("slack"), Some("pair"), None] { assert_eq!(follows(c), !cfg!(windows), "{c:?}"); }
+    }
     #[test]
     fn versions_compare_by_number() {
         assert!(newer("0.0.10", "0.0.9"));
