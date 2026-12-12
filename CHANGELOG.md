@@ -14,6 +14,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Slack mention knows its thread**: tagged in a thread, Relay now reads what was said there before the mention,
+  and on a follow-up what was said since it last posted, so "can you answer this?" under a question works. Own and team
+  bots both; the Slack app needs the new `channels:history` and `groups:history` scopes: update its manifest and
+  reinstall it (until then mentions work as before).
+- **A channel without a project no longer makes Relay ask which project**: it finds the project in the question and
+  the thread, and asks only when nothing names one.
+
 ## [0.0.92] - 2026-12-12
 
 ### Added
