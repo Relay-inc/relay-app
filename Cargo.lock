@@ -4222,6 +4222,7 @@ dependencies = [
  "tauri-plugin-barcode-scanner",
  "tauri-plugin-deep-link",
  "tauri-plugin-opener",
+ "tauri-utils",
 ]
 
 [[package]]

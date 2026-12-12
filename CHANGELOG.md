@@ -19,6 +19,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Update an organisation's server from Relay**: its Server tab shows the server's version and, when Relay is newer,
   Update to <version> for an organisation admin: Relay sends the signed release, as it does for a machine. The
   Overview shows the version too.
+- **Voice input on an iPhone**: the mic in the phone's message field dictates on iOS too, as on Android, in the
+  phone's language and on the phone itself where it can. The first tap asks for speech recognition and the
+  microphone.
 
 ### Changed
 
