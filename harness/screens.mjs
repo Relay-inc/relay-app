@@ -660,7 +660,7 @@ const VIEWS = {
     await button("I have the line").click();
     await page
       .locator("#own-line")
-      .fill(`relay://192.168.1.3:47800#fp=${"7c2e41a09b85d3f6".padEnd(64, "0")}&code=${"c".repeat(32)}`);
+      .fill(`relay://join?server=192.168.1.3:47800&fp=${"7c2e41a09b85d3f6".padEnd(64, "0")}&code=${"c".repeat(32)}`);
     await page.locator("#own-name").fill("Team server");
     await page.getByLabel(/^Only for workspaces/).check();
     await waitText("A pairing line for a machine of your own");
@@ -3033,7 +3033,7 @@ const VIEWS = {
     await VIEWS["servers-people"]();
     const row = page.getByRole("listitem").filter({ hasText: "sam@example.com" });
     await row.getByRole("button", { name: "Add a device" }).click();
-    await page.getByRole("dialog").getByText("relay://relay.example.com").waitFor();
+    await page.getByRole("dialog").getByText("relay://join?server=relay.example.com").waitFor();
     await settle(page);
   },
   // Invite people: a new address and an existing account, two workspaces
@@ -3140,7 +3140,7 @@ const VIEWS = {
     await button("I have the line").click();
     await page
       .locator("#own-line")
-      .fill(`relay://192.168.1.3:47800#fp=${"7c2e41a09b85d3f6".padEnd(64, "0")}&code=${"c".repeat(32)}`);
+      .fill(`relay://join?server=192.168.1.3:47800&fp=${"7c2e41a09b85d3f6".padEnd(64, "0")}&code=${"c".repeat(32)}`);
     await page.locator("#own-name").fill("Office box");
     await waitText("A pairing line for a machine of your own");
     await settle(page);
@@ -3170,7 +3170,7 @@ const VIEWS = {
     await page
       .getByLabel("Link to the team server")
       .fill(
-        `relay://relay.example.com:47800#team&fp=${"7ea3".padEnd(64, "b")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
+        `relay://join?server=relay.example.com:47800&team&fp=${"7ea3".padEnd(64, "b")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
       );
     await page.getByText("When it does not connect").click();
     await waitText("Certificate does not match");
@@ -3184,7 +3184,7 @@ const VIEWS = {
     await page
       .locator("#join-line")
       .fill(
-        `relay://relay.example.com:47800#team&fp=${"7ea3".padEnd(64, "b")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
+        `relay://join?server=relay.example.com:47800&team&fp=${"7ea3".padEnd(64, "b")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
       );
     await waitText("Invite to an organisation");
     await settle(page);
@@ -3204,7 +3204,7 @@ const VIEWS = {
     await page
       .locator("#join-line")
       .fill(
-        `relay://relay.example.net:47800#team&fp=${"9c1d".padEnd(64, "e")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
+        `relay://join?server=relay.example.net:47800&team&fp=${"9c1d".padEnd(64, "e")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
       );
     await button("Check this server").click();
     await waitText("is also called Bluebird Studio");

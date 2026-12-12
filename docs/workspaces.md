@@ -581,7 +581,7 @@ What it does not cover:
 ## Invite link
 
 The pairing line with three more fields, and from member lists on two more:
-`relay://<host>:<port>#fp=<64 hex>&code=<32 hex>&vault=<16 hex>&invite=<16 hex>&secret=<64 hex>&creator=<64 hex>&head=<64 hex>`
+`relay://join?server=<host>:<port>&fp=<64 hex>&code=<32 hex>&vault=<16 hex>&invite=<16 hex>&secret=<64 hex>&creator=<64 hex>&head=<64 hex>`
 (`creator` the identity the member list starts with, `head` the list's last hash when the invite was made).
 `PairLine` parses them as optional `vault`, `invite`, `secret`. A line with all three is an invite.
 A link that opens Relay opens the settings window on Organisations and servers › Add a server › Join with it pasted. That page lists a
