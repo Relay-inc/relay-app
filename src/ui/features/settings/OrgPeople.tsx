@@ -3,7 +3,12 @@ import type { SharedRole, TeamServer } from "../../../domain/settings/types";
 import { orgDisplayName, workspacesOf } from "../../../domain/settings/servers";
 import { showInvite } from "../../../application/settings/servers";
 import { useSettingsStore } from "../../../application/settings/store";
-import { renewTeamInvite, setTeamAccount, withdrawTeamInvite } from "../../../application/settings/teams";
+import {
+  newDeviceLink,
+  renewTeamInvite,
+  setTeamAccount,
+  withdrawTeamInvite,
+} from "../../../application/settings/teams";
 import { sentAt } from "../../../shared/format";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
@@ -35,8 +40,9 @@ export function RoleSquare({ name, role }: { name: string; role: SharedRole | ""
 }
 
 /** People: every account with its organisation role, its devices and its workspaces, the open invites above them, and
- *  the actions the server has: make an organisation admin or not, turn off or on, withdraw an invite or replace it with
- *  a new link (the server never gives an open invite's link again). */
+ *  the actions the server has: a link for one more device of an account (yours too), make an organisation admin or
+ *  not, turn off or on, withdraw an invite or replace it with a new link (the server never gives an open invite's link
+ *  again). Only organisation admins have this tab; the device link checks that once more. */
 export function OrgPeople({ team }: { team: TeamServer }) {
   const { t, tn, locale } = useT();
   const o = useSettingsStore(s => s.team.overview[team.fp]);
@@ -145,27 +151,39 @@ export function OrgPeople({ team }: { team: TeamServer }) {
                 </span>
               </td>
               <td className={`${TD} text-right`}>
-                {a.email === team.email ? null : (
-                  <span className="inline-flex gap-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                    {a.off ? null : (
-                      <button
-                        className={buttonClass("ghost")}
-                        disabled={busy}
-                        onClick={() => void setTeamAccount(team.fp, a.email, { admin: !a.admin })}
-                      >
-                        {t(a.admin ? "set.orgUnmakeAdmin" : "set.orgMakeAdmin")}
-                      </button>
-                    )}
+                <span className="inline-flex gap-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  {team.admin && !a.off ? (
                     <button
-                      className={buttonClass(a.off ? "plain" : "danger")}
+                      className={buttonClass("ghost")}
                       disabled={busy}
-                      title={a.off ? undefined : tn("srv.turnOffTip", a.devices)}
-                      onClick={() => void setTeamAccount(team.fp, a.email, { off: !a.off })}
+                      title={t("srv.deviceLinkTip")}
+                      onClick={() => void newDeviceLink(team.fp, a.email)}
                     >
-                      {t(a.off ? "set.orgTurnOn" : "set.orgTurnOff")}
+                      {t("srv.deviceLink")}
                     </button>
-                  </span>
-                )}
+                  ) : null}
+                  {a.email === team.email ? null : (
+                    <>
+                      {a.off ? null : (
+                        <button
+                          className={buttonClass("ghost")}
+                          disabled={busy}
+                          onClick={() => void setTeamAccount(team.fp, a.email, { admin: !a.admin })}
+                        >
+                          {t(a.admin ? "set.orgUnmakeAdmin" : "set.orgMakeAdmin")}
+                        </button>
+                      )}
+                      <button
+                        className={buttonClass(a.off ? "plain" : "danger")}
+                        disabled={busy}
+                        title={a.off ? undefined : tn("srv.turnOffTip", a.devices)}
+                        onClick={() => void setTeamAccount(team.fp, a.email, { off: !a.off })}
+                      >
+                        {t(a.off ? "set.orgTurnOn" : "set.orgTurnOff")}
+                      </button>
+                    </>
+                  )}
+                </span>
               </td>
             </tr>
           ))}

@@ -195,7 +195,10 @@ Keep the server at the version of the Relay apps that use it, they speak one pro
   organisation's server, its Server tab does, for its organisation admins (the Overview shows the server's version). Relay sends the server the
   Linux binary from its GitHub release, with its signature. From a workspace admin the server takes only an
   official, signed release. The binary stays in the volume (`data/bin/relay-server`) and every start prefers it
-  while it is newer than the image's, so recreating the container keeps the update.
+  while it is newer than the image's, so recreating the container keeps the update. The commands on this page
+  (`docker compose exec relay-server relay-server team …`, `pair`, `slack`, …) run that binary too. An image before
+  0.0.94 does not hand them over yet: there, run `/home/relay/data/bin/relay-server <command>` until the image is
+  0.0.94 or newer.
 - **The image tag.** Set `RELAY_SERVER_IMAGE=ghcr.io/relay-inc/relay-server:<version>` in `.env` (or take the newer
   `compose.yml`), then `docker compose pull && docker compose up -d --wait`.
 

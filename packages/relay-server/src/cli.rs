@@ -40,9 +40,9 @@ fn fail(e: impl std::fmt::Display) -> ! { eprintln!("relay-server: {e}"); exit(1
 /// the Relay app runs as the server (its LaunchAgent). Whoever calls this answers `--broker`.
 pub fn run(a: &[String]) {
     let data = data_dir();
+    if crate::upgrade::follows(a.get(1).map(String::as_str)) { crate::upgrade::adopt(&data); }
     match a.get(1).map(String::as_str) {
         Some("serve") => {
-            crate::upgrade::adopt(&data);
             #[cfg(windows)]
             let _lock = windows_serve(&data);
             // before Server::new starts any thread, see ramdisk::eject_on_stop

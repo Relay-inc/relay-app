@@ -3834,6 +3834,9 @@ export default {
   "srv.name": "Nom de l'organisation",
   "srv.newLinkTip": "Retire cette invitation et crée un nouveau lien pour la même adresse, avec les mêmes rôles",
   "srv.newLink": "Nouveau lien",
+  "srv.deviceLink": "Lien pour un nouvel appareil",
+  "srv.deviceLinkTip":
+    "Un lien d'invitation qui connecte un appareil de plus à ce compte. Il ne crée pas de compte et fonctionne une fois, pendant 7 jours",
   "srv.person": "Personne",
   "srv.orgRole": "Rôle dans l'organisation",
   "srv.devices": "Appareils",
@@ -3867,7 +3870,7 @@ export default {
   "srv.inviteDone_other": "{n} liens d'invitation prêts, {added} ajoutés",
   "srv.inviteDoneHelp":
     "Collez chaque lien dans votre propre mail ou chat. Un lien ne marche qu'une fois, pour cette adresse.",
-  "srv.inviteAdded": "Compte existant : ajouté",
+  "srv.inviteAdded": "Compte existant : ajouté. Un lien pour un nouvel appareil se trouve dans Personnes, sur sa ligne",
   "srv.validUntil": "Valable jusqu'au",
   "srv.onTheirMac": "Sur leur Mac",
   "srv.onTheirMacHelp":

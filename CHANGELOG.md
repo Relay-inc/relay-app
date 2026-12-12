@@ -16,12 +16,18 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Link for a new device** on an organisation's People tab: an organisation admin makes an invite link that logs one
+  more device in to an account that is there, yours too, without a new account. Invite people now says where to find
+  it for an existing account (#753).
 - **Update an organisation's server from Relay**: its Server tab shows the server's version and, when Relay is newer,
   Update to <version> for an organisation admin: Relay sends the signed release, as it does for a machine. The
   Overview shows the version too.
 
 ### Changed
 
+- **`relay-server` commands in a container run the server's updated binary**: `docker compose exec relay-server
+  relay-server team …` (or `pair`, `slack`, …) used the image's older binary after an update from Relay, which could
+  lack the command (#753).
 - **Slack shows Relay as working in a channel's thread too**, not only in the panel: no more "Looking into it in
   General" post (it stays for a Slack app without the agent experience, or a team server before this version).
 - **A Slack question finds its project by name**: without a mapped channel, the one project the question (or the

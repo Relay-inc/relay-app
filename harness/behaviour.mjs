@@ -3980,6 +3980,41 @@ const SCENARIOS = {
     s.check("no second process on the session", (await s.calls("send")).length === 0);
   },
 
+  // People › Link for a new device: an organisation admin gets an invite for an account that is there (theirs too),
+  // which shows on the open invite's row to copy; a member has no People tab and so no such action
+  async orgDeviceLink(s) {
+    await s.load({ path: "/settings.html", fixture: "team" });
+    const { page } = s;
+    await click(visible(button(page, "Servers")).first(), 300);
+    await click(visible(page.getByRole("tab", { name: /^People/ })).first(), 400);
+    const row = email => page.getByRole("row").filter({ hasText: email });
+    const action = email => row(email).getByRole("button", { name: "Link for a new device", exact: true });
+    s.check("an admin has it on an account that is there", (await action("sam@example.com").count()) === 1);
+    s.check("and on their own", (await action("alex@example.com").count()) === 1);
+    s.check("not on an account that is turned off", (await action("kim@example.com").count()) === 0);
+    await click(action("sam@example.com"), 400);
+    const made = (await s.calls("team_call")).filter(c => c.args.req?.op === "team_invite");
+    s.check(
+      "it asks the server for an invite for that address, without a workspace or a role change",
+      made.length === 1 &&
+        made[0].args.req.email === "sam@example.com" &&
+        !made[0].args.req.vault &&
+        !made[0].args.req.admin,
+    );
+    s.check("the link shows to copy", await waitText(page, "relay://relay.example.com", 2000));
+    s.check(
+      "on the open invite's row",
+      (await page.getByText(/Open invite · sam@example\.com/).count()) === 1,
+    );
+    await s.load({ path: "/settings.html", fixture: "team-member" });
+    await click(visible(button(s.page, "Servers")).first(), 300);
+    s.check("a member has no People tab", (await s.page.getByRole("tab", { name: /^People/ }).count()) === 0);
+    s.check(
+      "nor the action",
+      (await s.page.getByRole("button", { name: "Link for a new device", exact: true }).count()) === 0,
+    );
+  },
+
   // Files attached by their path: + picker, Finder drop (Tauri's drag events), chips, the <relay-files> block, auto-allowed reads
   async attachFiles(s) {
     await s.load();

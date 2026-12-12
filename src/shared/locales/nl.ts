@@ -3800,6 +3800,9 @@ export default {
   "srv.name": "Naam van de organisatie",
   "srv.newLinkTip": "Trekt deze uitnodiging in en maakt een nieuwe link voor hetzelfde adres, met dezelfde rollen",
   "srv.newLink": "Nieuwe link",
+  "srv.deviceLink": "Link voor een nieuw toestel",
+  "srv.deviceLinkTip":
+    "Een uitnodigingslink die nog een toestel aanmeldt op dit account. Hij maakt geen nieuw account en werkt één keer, 7 dagen lang",
   "srv.person": "Persoon",
   "srv.orgRole": "Rol in de organisatie",
   "srv.devices": "Toestellen",
@@ -3830,7 +3833,7 @@ export default {
   "srv.inviteDone_one": "{n} uitnodigingslink klaar, {added} toegevoegd",
   "srv.inviteDone_other": "{n} uitnodigingslinks klaar, {added} toegevoegd",
   "srv.inviteDoneHelp": "Plak elke link in je eigen mail of chat. Een link werkt één keer, voor dat adres.",
-  "srv.inviteAdded": "Bestaand account: toegevoegd",
+  "srv.inviteAdded": "Bestaand account: toegevoegd. Een link voor een nieuw toestel staat op Mensen, in zijn rij",
   "srv.validUntil": "Geldig tot",
   "srv.onTheirMac": "Op hun Mac",
   "srv.onTheirMacHelp":

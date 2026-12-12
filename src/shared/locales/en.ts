@@ -3775,6 +3775,9 @@ const en = {
   "srv.name": "Organisation name",
   "srv.newLinkTip": "Withdraws this invite and makes a new link for the same address, with the same roles",
   "srv.newLink": "New link",
+  "srv.deviceLink": "Link for a new device",
+  "srv.deviceLinkTip":
+    "An invite link that logs one more device in to this account. It makes no new account and works once, for 7 days",
   "srv.person": "Person",
   "srv.orgRole": "Organisation role",
   "srv.devices": "Devices",
@@ -3805,7 +3808,7 @@ const en = {
   "srv.inviteDone_one": "{n} invite link ready, {added} added",
   "srv.inviteDone_other": "{n} invite links ready, {added} added",
   "srv.inviteDoneHelp": "Paste each link in your own mail or chat. A link works once, for that address.",
-  "srv.inviteAdded": "Existing account: added",
+  "srv.inviteAdded": "Existing account: added. A link for a new device is on People, in its row",
   "srv.validUntil": "Valid until",
   "srv.onTheirMac": "On their Mac",
   "srv.onTheirMacHelp":
