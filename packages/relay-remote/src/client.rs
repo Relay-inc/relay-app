@@ -407,6 +407,8 @@ impl Client {
     pub fn slack_update(&self, channel: &str, ts: &str, text: &str, blocks: &Value) -> Result<(), String> {
         self.call(json!({"op": "slack_update", "channel": channel, "ts": ts, "text": text, "blocks": blocks})).map(|_| ())
     }
+    /// The public and private channels the team's bot is in, as [{id, name}].
+    pub fn slack_channels(&self) -> Result<Vec<Value>, String> { Ok(self.call(json!({"op": "slack_channels"}))?["channels"].as_array().cloned().unwrap_or_default()) }
     /// This device's fingerprint, as the server sees it in the handshake.
     pub fn me(&self) -> String { self.id.fingerprint() }
     /// The connection for one request of the phone (share::serve): the server passes it through from here.
