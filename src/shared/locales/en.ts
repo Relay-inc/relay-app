@@ -3372,7 +3372,7 @@ const en = {
   "mn.general": "General",
   "mn.projectOf": "Project of #{channel}",
   "mn.otherChannels": "Direct messages, other channels",
-  "mn.otherGo": "General, asks which project",
+  "mn.otherGo": "General, finds the project from the question",
   "mn.noChannels":
     "The bot is in no channel yet: invite it with <code>/invite</code> in a channel to map that channel to a project.",
   "mn.you": "{name} (you)",

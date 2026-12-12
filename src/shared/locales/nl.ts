@@ -3393,7 +3393,7 @@ export default {
   "mn.general": "Algemeen",
   "mn.projectOf": "Project van #{channel}",
   "mn.otherChannels": "Directe berichten, andere kanalen",
-  "mn.otherGo": "Algemeen, vraagt welk project",
+  "mn.otherGo": "Algemeen, haalt het project uit de vraag",
   "mn.noChannels":
     "De bot zit nog in geen enkel kanaal: nodig hem uit met <code>/invite</code> in een kanaal om dat kanaal aan een project te koppelen.",
   "mn.you": "{name} (jij)",

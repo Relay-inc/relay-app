@@ -6,10 +6,12 @@
 //! address. A sender with no account is told so in the thread; an account with no device listening, that it's offline.
 //! A device signed in to the account keeps `slack_listen` open and gets its account's events; with several online,
 //! the first `slack_claim` of an event wins. It answers with `slack_post` / `slack_update`, as the bot, only in a
-//! thread routed to its account or in the account's own DM with the bot.
+//! thread routed to its account or in the account's own DM with the bot. `slack_thread` reads such a thread's earlier
+//! messages (conversations.replies), so the Relay that answers a mention knows what was said before it.
 //!
 //! The tokens are in `slack.json` (0600) in the data folder, next to team.json and the server's key, set with
-//! `relay-server slack set`. Message text passes through in plaintext; the log keeps kinds and channel IDs only.
+//! `relay-server slack set`. Message text passes through in plaintext, a thread's too when its owner reads it; the log
+//! keeps kinds and channel IDs only.
 
 use crate::{now, write_private};
 use relay_remote::proto;
@@ -283,12 +285,18 @@ impl Hub {
         Ok(())
     }
 
-    /// `slack_claim`, `slack_post`, `slack_update` and `slack_channels` from a device of `email`.
+    /// `slack_claim`, `slack_post`, `slack_update`, `slack_channels` and `slack_thread` from a device of `email`.
     pub fn op(&self, email: &str, op: &str, req: &Value) -> Result<Value, String> {
         let s = |k: &str| req[k].as_str().unwrap_or("").to_string();
         if op == "slack_claim" { return Ok(json!({"claimed": self.routes.lock().unwrap().claim(&s("id"), email)})); }
         let t = self.bot().ok_or("no Slack bot on this team server")?;
         if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
+        if op == "slack_thread" {
+            // only a thread routed to this account: one it was tagged in, never any channel's history
+            let (channel, thread) = (s("channel"), s("thread"));
+            if thread.is_empty() || !self.routes.lock().unwrap().owns(email, &channel, &thread) { return Err("not a conversation of this account".into()); }
+            return relay_slack::thread(&t.bot, &channel, &thread, &s("before")).map(|m| json!({"messages": m}));
+        }
         let blocks = if req["blocks"].is_null() { String::new() } else { req["blocks"].to_string() };
         let mut params = vec![("text", s("text"))];
         if !blocks.is_empty() { params.push(("blocks", blocks)); }
@@ -379,8 +387,9 @@ mod tests {
         }
         let scopes = relay_slack::team_manifest("")["oauth_config"]["scopes"]["bot"].clone();
         for (m, scope) in need.iter().filter(|(_, s)| !s.is_empty()) { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{m} needs {scope}"); }
-        // the events: app_mention needs app_mentions:read, message.im im:history
-        for scope in ["app_mentions:read", "im:history"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
+        // the events: app_mention needs app_mentions:read, message.im im:history; slack_thread's conversations.replies
+        // (in relay_slack) channels:history and groups:history
+        for scope in ["app_mentions:read", "im:history", "channels:history", "groups:history"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
     }
 
     #[test]
