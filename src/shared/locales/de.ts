@@ -4029,7 +4029,11 @@ export default {
   "srv.connectHelp":
     "Füge den relay://-Link ein, den der Team-Befehl ausgegeben hat. Er meldet diesen Mac als ersten Organisations-Admin an.",
   "srv.seenTeam": "Der Link einer Organisation unter {host}",
-  "srv.seenNotTeam": "Das ist nicht der Link eines Teamservers. Der Link eines Teamservers enthält #team.",
+  "srv.seenNotTeam": "Das ist nicht der Link eines Teamservers. Der Link eines Teamservers enthält &team.",
+  "srv.refusedNoSignIn":
+    "Diese Organisation hat noch keine Anmeldung eingerichtet, deshalb lässt ihr Server keinen neuen Mac herein. Bitte einen Organisationsadmin um einen Einladungslink oder darum, die Anmeldung mit Google oder Microsoft einzurichten.",
+  "srv.refusedInvite":
+    "Der Server hat diesen Einladungslink abgelehnt: Er wurde schon benutzt oder ist abgelaufen. Bitte einen Organisationsadmin um einen neuen.",
   "srv.afterConnectHelp":
     "Dann öffnet sich die Seite der Organisation mit dem, was noch fehlt: wie sich Leute anmelden, der erste Arbeitsbereich, Leute einladen.",
   "srv.joinHelp": "Füge die Zeile ein, die du bekommen hast. Relay prüft, was es ist, bevor etwas passiert.",
@@ -4131,7 +4135,7 @@ export default {
   "srv.sheetCopy": "Schick {email} diesen Link",
   "srv.sheetCopyYou": "Kopiere diesen Link",
   "srv.sheetOpen":
-    "Öffne ihn auf dem neuen Gerät: klick ihn an oder füge ihn unter Server hinzufügen › Beitreten ein. Relay tritt dann {name} bei.",
+    "Klick ihn auf dem neuen Gerät an: Relay öffnet sich und fragt, ob es {name} beitreten soll. Oder füge ihn unter Hinzufügen oder beitreten ein.",
   "srv.sheetWarn":
     "Wer den Link öffnet, meldet sich als {email} an, also schick ihn nur dieser Person. Er gilt einmal, bis {time}.",
   "srv.sheetWarnYou":

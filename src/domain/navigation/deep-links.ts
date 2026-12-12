@@ -9,7 +9,8 @@ export type DeepLink =
   | { kind: "ask"; text: string }
   | { kind: "open"; query: string }
   | { kind: "meeting"; act: MeetingLinkAct; meeting: Meeting }
-  | { kind: "ticket"; provider: string; id: string; project?: string };
+  | { kind: "ticket"; provider: string; id: string; project?: string }
+  | { kind: "join" };
 const ACTS: MeetingLinkAct[] = ["prep", "record", "note"];
 
 /** relay://ask opens Cmd-K, relay://ask?q=… with the question typed, relay://open?q=… the best matching project. */
@@ -26,6 +27,8 @@ export function parseLink(link: string): DeepLink | null {
   if (url.host === "open") return { kind: "open", query };
   if (url.host === "meeting") return meetingLink(url.searchParams);
   if (url.host === "ticket") return ticketLink(url.searchParams);
+  // relay://join?server=…: a server's invite, sign-in or pairing link, which the backend keeps (lib.rs on_open_url)
+  if (url.host === "join") return { kind: "join" };
   return null;
 }
 

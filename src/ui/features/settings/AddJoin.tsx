@@ -60,7 +60,7 @@ export function JoinBox({ label }: { label?: string }) {
         className={`${FIELD} h-auto w-full py-1.5 font-mono text-xs`}
         rows={2}
         spellCheck={false}
-        placeholder="relay://…"
+        placeholder="relay://join?…"
         value={line}
         onChange={e => editForm({ link: e.target.value })}
       />

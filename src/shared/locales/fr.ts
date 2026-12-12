@@ -4031,7 +4031,11 @@ export default {
   "srv.connectHelp":
     "Collez le lien relay:// affiché par la commande d'équipe. Il connecte ce Mac comme premier admin de l'organisation.",
   "srv.seenTeam": "Un lien d'organisation sur {host}",
-  "srv.seenNotTeam": "Ce n'est pas le lien d'un serveur d'équipe. Celui d'un serveur d'équipe contient #team.",
+  "srv.seenNotTeam": "Ce n'est pas le lien d'un serveur d'équipe. Celui d'un serveur d'équipe contient &team.",
+  "srv.refusedNoSignIn":
+    "Cette organisation n'a pas encore de connexion configurée, son serveur ne laisse donc entrer aucun nouveau Mac. Demandez à un administrateur de l'organisation un lien d'invitation, ou de configurer la connexion avec Google ou Microsoft.",
+  "srv.refusedInvite":
+    "Le serveur a refusé ce lien d'invitation : il a déjà été utilisé ou a expiré. Demandez-en un nouveau à un administrateur de l'organisation.",
   "srv.afterConnectHelp":
     "Puis la page de l'organisation s'ouvre avec ce qu'il reste : comment les gens se connectent, le premier espace, inviter des gens.",
   "srv.joinHelp":
@@ -4132,7 +4136,7 @@ export default {
   "srv.sheetCopy": "Envoyez ce lien à {email}",
   "srv.sheetCopyYou": "Copiez ce lien",
   "srv.sheetOpen":
-    "Ouvrez-le sur le nouvel appareil : cliquez dessus, ou collez-le sous Ajouter un serveur › Rejoindre. Relay rejoint alors {name}.",
+    "Cliquez dessus sur le nouvel appareil : Relay s'ouvre et propose de rejoindre {name}. Ou collez-le sous Ajouter ou rejoindre.",
   "srv.sheetWarn":
     "Qui ouvre le lien se connecte en tant que {email}, alors envoyez-le à cette personne seulement. Il marche une fois, jusqu'à {time}.",
   "srv.sheetWarnYou":

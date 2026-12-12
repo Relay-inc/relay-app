@@ -3957,7 +3957,11 @@ const en = {
   "srv.connectHelp":
     "Paste the relay:// link the team command printed. It logs in this Mac as the first organisation admin.",
   "srv.seenTeam": "An organisation's link at {host}",
-  "srv.seenNotTeam": "This is not a team server's link. A team server's link has #team in it.",
+  "srv.seenNotTeam": "This is not a team server's link. A team server's link has &team in it.",
+  "srv.refusedNoSignIn":
+    "This organisation has no sign-in set up yet, so its server lets no new Mac in. Ask an organisation admin for an invite link, or to set up Google or Microsoft sign-in.",
+  "srv.refusedInvite":
+    "The server refused this invite link: it was used already or has expired. Ask an organisation admin for a new one.",
   "srv.afterConnectHelp":
     "Then the organisation's page opens with what's left: how people sign in, the first workspace, inviting people.",
   "srv.joinHelp": "Paste the line you were sent. Relay checks what it is before anything happens.",
@@ -4055,8 +4059,7 @@ const en = {
   "srv.sheetHelp": "A new Mac or phone joins this account. Nothing else changes: same workspaces, same role.",
   "srv.sheetCopy": "Send {email} this link",
   "srv.sheetCopyYou": "Copy this link",
-  "srv.sheetOpen":
-    "Open it on the new device: click it, or paste it under Add a server › Join. Relay then joins {name}.",
+  "srv.sheetOpen": "Click it on the new device: Relay opens and asks to join {name}. Or paste it under Add or join.",
   "srv.sheetWarn": "Whoever opens the link signs in as {email}, so send it to them only. It works once, until {time}.",
   "srv.sheetWarnYou": "Whoever opens the link signs in as you, so keep it to yourself. It works once, until {time}.",
   "srv.workspacesN_one": "{n} workspace",

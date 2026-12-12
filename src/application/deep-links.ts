@@ -32,6 +32,9 @@ function handleLink(link: string) {
     if (tracker && ref) void openFoundCard(tracker, { id: parsed.id, ref });
     else toast(t("link.noBoard", { tracker: parsed.provider }));
   }
+  // a join link (a server's invite, sign-in or pairing link) is the backend's: it keeps the link and opens
+  // Organisations and servers › Join with it filled in (lib.rs on_open_url, then the `vault-invite` ping, boot.ts).
+  // Nothing connects from the link alone, the user presses the button there.
 }
 
 // a webview reload boots again and the launch links come back: the ones handled in this app launch are remembered

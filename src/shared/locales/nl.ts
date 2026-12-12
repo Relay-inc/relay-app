@@ -3989,7 +3989,11 @@ export default {
   "srv.connectHelp":
     "Plak de relay://-link die het teamcommando afdrukte. Daarmee log je deze Mac in als eerste organisatie-admin.",
   "srv.seenTeam": "De link van een organisatie op {host}",
-  "srv.seenNotTeam": "Dit is niet de link van een teamserver. Die van een teamserver bevat #team.",
+  "srv.seenNotTeam": "Dit is niet de link van een teamserver. Die van een teamserver bevat &team.",
+  "srv.refusedNoSignIn":
+    "Deze organisatie heeft nog geen aanmelding ingesteld, dus de server laat geen nieuwe Mac binnen. Vraag een organisatiebeheerder om een uitnodigingslink, of om aanmelden met Google of Microsoft in te stellen.",
+  "srv.refusedInvite":
+    "De server weigerde deze uitnodigingslink: hij is al gebruikt of verlopen. Vraag een organisatiebeheerder om een nieuwe.",
   "srv.afterConnectHelp":
     "Daarna opent de pagina van de organisatie met wat overblijft: hoe mensen zich aanmelden, de eerste workspace, mensen uitnodigen.",
   "srv.joinHelp": "Plak de regel die je kreeg. Relay controleert wat het is voor er iets gebeurt.",
@@ -4091,7 +4095,7 @@ export default {
   "srv.sheetCopy": "Stuur {email} deze link",
   "srv.sheetCopyYou": "Kopieer deze link",
   "srv.sheetOpen":
-    "Open hem op het nieuwe toestel: klik erop, of plak hem onder Server toevoegen › Deelnemen. Relay komt dan bij {name}.",
+    "Klik erop op het nieuwe toestel: Relay opent en vraagt om bij {name} aan te sluiten. Of plak hem onder Toevoegen of aansluiten.",
   "srv.sheetWarn":
     "Wie de link opent, meldt aan als {email}, dus stuur hem alleen naar die persoon. Hij werkt één keer, tot {time}.",
   "srv.sheetWarnYou": "Wie de link opent, meldt aan als jou, dus hou hem voor jezelf. Hij werkt één keer, tot {time}.",

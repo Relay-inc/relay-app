@@ -36,6 +36,11 @@ test("a meeting link carries the meeting as the calendar feeds would", () => {
   assert.equal(parseLink("relay://meeting?do=prep&start=1"), null);
 });
 
+test("a join link is told apart, whatever it carries", () => {
+  assert.deepEqual(parseLink(`relay://join?server=134.98.141.248:47800&team&fp=${"a".repeat(64)}`), { kind: "join" });
+  assert.deepEqual(parseLink("relay://join?server=[fd00::2]:47800&fp=x&code=y"), { kind: "join" });
+});
+
 test("other links do nothing", () => {
   assert.equal(parseLink("relay://send?q=x"), null);
   assert.equal(parseLink("https://ask?q=x"), null);
