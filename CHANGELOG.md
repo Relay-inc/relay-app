@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.93] - 2026-12-12
+
 ### Added
 
 - **Relay as a Slack agent**: with the updated manifest (reinstall the app), Relay sits in Slack's top bar and opens
