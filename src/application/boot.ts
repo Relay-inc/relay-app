@@ -12,6 +12,7 @@ import { t } from "../shared/i18n";
 import { applyTheme } from "../infrastructure/window";
 import { automationsOn, ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
 import { openInvite, openServers } from "./settings/servers";
+import { serversItem } from "../domain/settings/servers";
 import { MENU_COMMANDS, type CommandId } from "../domain/settings/shortcuts";
 import { noteChanged } from "./navigation/pages";
 import { loadSnapshot, pollSnapshot, project, refreshIcons, reloadIcons, checkFavicons } from "./workspace/vault";
@@ -135,7 +136,8 @@ function listenToBackend() {
   backend.onSettingsChanged(settingsChanged);
   // Settings › Organisations and servers: the page opens here
   // ("join": an invite link that opened Relay, which the backend keeps)
-  backend.onOpenServers(item => (item === "join" ? void openInvite() : openServers(item)));
+  // "org:<fp>#slack": an organisation on one of its tabs (Settings › Mentions sends an admin to the team's Slack bot)
+  backend.onOpenServers(item => (item === "join" ? void openInvite() : openServers(...serversItem(item))));
   backend.onVaultInvite(() => void openInvite());
   backend.onMenu(onMenu);
   watchUpdate();

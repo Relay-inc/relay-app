@@ -127,7 +127,8 @@ team server holds the one connection and hands each event to the right person's 
    wrote.
 2. Install it to the workspace and copy the Bot User OAuth Token (`xoxb-`). Under Basic Information › App-Level Tokens,
    make one with `connections:write` (`xapp-`).
-3. Give both to the server. It asks for them on stdin, so they stay out of the shell's history, and checks them with
+3. Give both to the server. From Relay: Organisations and servers › the organisation › **Slack bot** (organisation
+   admins), which also shows the manifest of step 1. Or on the box, where it asks for them on stdin, so they stay out of the shell's history, and checks them with
    Slack:
 
    ```sh

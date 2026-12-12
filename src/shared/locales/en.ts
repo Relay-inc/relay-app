@@ -3646,6 +3646,36 @@ const en = {
   "srv.tabWorkspaces": "Workspaces",
   "srv.tabSignin": "Sign-in",
   "srv.tabServer": "Server",
+  "srv.tabSlack": "Slack bot",
+  "srv.slackOld":
+    "This server is older than 0.0.92 and can't set its Slack bot from here. Update it, or run relay-server slack set on the box.",
+  "srv.slackBotOf": "Slack bot of {team}",
+  "srv.slackConnected": "Connected over Socket Mode",
+  "srv.slackConnecting": "Connecting…",
+  "srv.slackError": "Not connected: {reason}",
+  "srv.slackNewTokens": "New tokens",
+  "srv.slackRemove": "Remove bot",
+  "srv.slackSetUp": "Set up the team's Slack bot",
+  "srv.slackStep1": "Create the app in Slack",
+  "srv.slackStep1Help":
+    "On api.slack.com/apps: <b>Create New App › From an app manifest</b>, pick the workspace and paste this manifest. Then <b>Install to Workspace</b>.",
+  "srv.slackStep2": "Paste its two tokens",
+  "srv.slackStep2Help":
+    "The app-level token: <b>Basic Information › App-Level Tokens</b>, scope <code>connections:write</code>. The bot token: <b>OAuth &amp; Permissions</b>. They go to the server, which checks them with Slack, and never come back to a Mac.",
+  "srv.slackSave": "Save and connect",
+  "srv.slackHowTitle": "One bot for the team",
+  "srv.slackHow":
+    "The server holds the bot's one connection to Slack. A mention or DM goes to the Relay of whoever wrote it, matched by their Slack email address to an account here, and that person's Relay answers.",
+  "srv.slackSeesTitle": "What the server sees",
+  "srv.slackSees":
+    "The text of each mention and DM and of the answers, in plaintext, as it passes through to Slack. It keeps none of it; its log has the kind of event and the channel only. Shared workspaces stay as they are.",
+  "srv.slackNextTitle": "Then, each person",
+  "srv.slackNext":
+    "Switches on Mentions in Settings › Labs and picks Team bot in Settings › Mentions. Their Slack email must be the address of their account here, and their Relay has to be running to answer.",
+  "mn.teamHint": "{server} has a Slack bot for the whole team: mention it in Slack and your Relay answers.",
+  "mn.useTeamBot": "Use the team bot",
+  "mn.ownInstead": "Own Slack app instead",
+  "mn.setUpTeamBot": "Set up a bot for {server}",
   "srv.countAccounts": "accounts · {active} active, {off} turned off",
   "srv.countInvites": "open invites · first ends {time}",
   "srv.countNoInvites": "open invites",

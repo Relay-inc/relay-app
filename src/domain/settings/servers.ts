@@ -165,10 +165,18 @@ export function resolveItem(
   if (there) return item;
   return teams.length ? `org:${teams[0].fp}` : machines.length ? `machine:${machines[0].id}` : "add";
 }
-/** An organisation's tabs: an organisation admin has all five, a member Overview and Workspaces. */
-export const ORG_TABS = ["overview", "people", "workspaces", "signin", "server"] as const;
+/** An organisation's tabs: an organisation admin has all six, a member Overview and Workspaces. */
+export const ORG_TABS = ["overview", "people", "workspaces", "signin", "slack", "server"] as const;
 export const orgTabs = (admin: boolean): readonly (typeof ORG_TABS)[number][] =>
   admin ? ORG_TABS : ORG_TABS.filter(tab => tab === "overview" || tab === "workspaces");
+
+/** An item for Organisations and servers as another window sends it, `org:<fp>#<tab>`: the item and the tab, when
+ *  it is one. */
+export function serversItem(item: string): [string, OrgTabId?] {
+  const [it, tab] = item.split("#");
+  return [it, (ORG_TABS as readonly string[]).includes(tab) ? (tab as OrgTabId) : undefined];
+}
+type OrgTabId = (typeof ORG_TABS)[number];
 
 /** The folder docs/relay-server.md puts an organisation server in. */
 export const ORG_FOLDER = "/opt/relay-server";

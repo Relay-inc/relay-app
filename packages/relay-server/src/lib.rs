@@ -495,6 +495,8 @@ impl Server {
                 Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, r, w) }
                 res => reply(&mut w, res.and_then(|email| self.slack.op(&email, op, &req))),
             },
+            // the shared bot's setup from Relay (Organisations and servers): its state for anyone, the rest for an organisation admin
+            "slack_bot" | "slack_bot_manifest" | "slack_bot_set" | "slack_bot_unset" => reply(&mut w, slack::bot_op(&self.data, &fp, op, &req)),
             op if team::OPS.contains(&op) => reply(&mut w, team::op(&self.vaults, &self.fp, &fp, op, &req)),
             "vault_invite" => reply(&mut w, self.vaults.invite(&fp, s("vault"), s("role"), s("wrapped"), req["epoch"].as_u64().unwrap_or(0))),
             "vault_invite_revoke" => reply(&mut w, self.vaults.invite_revoke(&fp, s("vault"), s("invite")).map(|_| json!({}))),

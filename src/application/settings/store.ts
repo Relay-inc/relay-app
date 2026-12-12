@@ -23,6 +23,7 @@ import {
   type SharedStatus,
   type TeamMe,
   type TeamOverview,
+  type TeamSlackBot,
   type VaultSync,
 } from "../../domain/settings/types";
 import { SETUP_FOLDERS, type SetupPlatform } from "../../domain/settings/machines";
@@ -152,6 +153,8 @@ export type SettingsState = {
   team: {
     me: Record<string, TeamMe | null>;
     overview: Record<string, TeamOverview | null>;
+    slackBot: Record<string, TeamSlackBot | null>; // per team server, its shared Slack bot (null: an older server)
+    slackManifest: Record<string, string>; // per team server, the bot's manifest, read for an organisation admin
     link: string;
     links: Record<string, string>;
     peek: { link: string; name: string; domain: string } | null;
@@ -268,7 +271,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     open: "",
     form: { mode: "", machine: "", name: "", folder: "", link: "", noHistory: false },
   },
-  team: { me: {}, overview: {}, link: "", links: {}, peek: null },
+  team: { me: {}, overview: {}, slackBot: {}, slackManifest: {}, link: "", links: {}, peek: null },
   serversPage: { item: "", tab: "overview", workspace: "", inviting: false, add: "", step: 1, draft: null },
   pluginsPage: { loaded: false, secrets: {}, imports: [], messages: {}, tests: {} },
   integrations: {

@@ -1,4 +1,4 @@
-import type { SharedRole, TeamOverview, TeamSso } from "../../domain/settings/types";
+import type { SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { reload, run } from "./shared-vaults";
 import { useSettingsStore, type SettingsState } from "./store";
@@ -36,7 +36,35 @@ export async function loadTeam(fp: string) {
     if (me.name !== undefined) keepName(fp, me.name);
     if (me.admin) await loadOverview(fp);
   });
+  void loadSlackBot(fp);
 }
+
+// ---------- the team's shared Slack bot (relay-server slack.rs bot_op): its state for anyone, its setup for an admin
+
+/** Whether team server `fp` has a Slack bot, and its state; null for a server too old to say (it then offers none). */
+export async function loadSlackBot(fp: string) {
+  const bot = await backend.teamCall<TeamSlackBot>(fp, { op: "slack_bot" }).catch(() => null);
+  change(draft => void (draft.slackBot[fp] = bot));
+  return bot;
+}
+/** The manifest to create the team's Slack app from, named after the organisation (an organisation admin). */
+export const loadSlackManifest = (fp: string) =>
+  run(key(fp), async () => {
+    const out = await backend.teamCall<{ manifest: unknown }>(fp, { op: "slack_bot_manifest" });
+    change(draft => void (draft.slackManifest[fp] = JSON.stringify(out.manifest, null, 2)));
+  });
+/** The bot's two tokens to the team server: it checks them with Slack, keeps them and connects within seconds. */
+export const setSlackBot = (fp: string, app: string, bot: string) =>
+  run(key(fp), async () => {
+    const state = await backend.teamCall<TeamSlackBot>(fp, { op: "slack_bot_set", app: app.trim(), bot: bot.trim() });
+    change(draft => void (draft.slackBot[fp] = state));
+  });
+/** The bot removed from the team server: it disconnects, and Team bot is no longer offered in Settings › Mentions. */
+export const unsetSlackBot = (fp: string) =>
+  run(key(fp), async () => {
+    const state = await backend.teamCall<TeamSlackBot>(fp, { op: "slack_bot_unset" });
+    change(draft => void (draft.slackBot[fp] = state));
+  });
 async function loadOverview(fp: string) {
   const overview = await backend.teamCall<TeamOverview>(fp, { op: "team_overview" });
   change(draft => void (draft.overview[fp] = overview));

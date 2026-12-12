@@ -175,6 +175,15 @@ export type SharedInfo = {
  *  admin, `name` the organisation's name as the server last said it ("" or missing: none, or a server from before
  *  names). Only the backend writes the list. */
 export type TeamServer = { host: string; port: number; fp: string; email: string; admin: boolean; name?: string };
+/** A team server's shared Slack bot (`slack_bot`): whether it is set, its Slack workspace and bot user, and the
+ *  connection state its hub last wrote. Never the tokens. */
+export type TeamSlackBot = {
+  set: boolean;
+  team?: string;
+  botUser?: string;
+  state?: "connecting" | "connected" | "error" | "starting";
+  reason?: string | null;
+};
 /** The sign-in a team server takes besides invite links: Google (with its email domains) or one Entra tenant. */
 export type TeamSso = { issuer: string; client: string; domains: string[] };
 /** This Mac's account on a team server (`team_me`) and its workspaces there, `here` the folder one syncs into. */

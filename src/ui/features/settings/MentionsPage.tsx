@@ -9,6 +9,7 @@ import {
   openSlackApps,
   removePerson,
   setPolled,
+  setUpTeamBot,
   showMentionsPage,
   startAdding,
   useMentionsPageStore,
@@ -37,6 +38,11 @@ export function MentionsPage({ active }: { active: boolean }) {
   const teams = useSettingsStore(s => s.settings.teams) ?? [];
   const hubFp = useSettingsStore(s => s.settings.slackHub);
   const hub = teams.find(team => team.fp === hubFp);
+  const bots = useMentionsPageStore(s => s.bots);
+  // Team bot is offered for a server that has one, and for the one already picked whatever its server says now
+  const withBot = teams.filter(team => bots[team.fp]?.set || team.fp === hubFp);
+  // no bot anywhere yet: an organisation admin is pointed to where they set it up
+  const adminOf = teams.find(team => team.admin && bots[team.fp] && !bots[team.fp]!.set);
   const adding = useMentionsPageStore(s => s.adding);
   useEffect(() => {
     if (active) void showMentionsPage();
@@ -44,14 +50,14 @@ export function MentionsPage({ active }: { active: boolean }) {
   return (
     <>
       <Section title={t("mn.slack")} rows>
-        {teams.length ? (
+        {withBot.length ? (
           <Field label={t("mn.bot")} id="slack-bot">
             <Select
               id="slack-bot"
               className={SELECT}
               options={[
                 { id: "", name: t("mn.ownApp") },
-                ...teams.map(team => ({ id: team.fp, name: t("mn.teamBot", { server: team.name || team.host }) })),
+                ...withBot.map(team => ({ id: team.fp, name: t("mn.teamBot", { server: team.name || team.host }) })),
               ]}
               value={hub?.fp ?? ""}
               onChange={fp => void chooseBot(fp)}
@@ -61,9 +67,28 @@ export function MentionsPage({ active }: { active: boolean }) {
         {hub ? <TeamBot /> : null}
         {!hub && workspace && !adding ? <Connected /> : null}
         {!hub && adding ? <AddForm /> : null}
-        {!hub && !workspace && !adding ? (
+        {!hub && !workspace && !adding && withBot.length ? (
+          // a team bot is there: that is the way in, your own Slack app the other
+          <div className={ROW}>
+            <span className={`${HINT_IN_ROW} min-w-0 flex-1`}>
+              {t("mn.teamHint", { server: withBot[0].name || withBot[0].host })}
+            </span>
+            <button className={buttonClass("ghost")} onClick={() => void startAdding()}>
+              {t("mn.ownInstead")}
+            </button>
+            <button className={buttonClass("primary")} onClick={() => void chooseBot(withBot[0].fp)}>
+              {t("mn.useTeamBot")}
+            </button>
+          </div>
+        ) : null}
+        {!hub && !workspace && !adding && !withBot.length ? (
           <div className={ROW}>
             <span className={`${HINT_IN_ROW} min-w-0 flex-1`}>{t("mn.hint")}</span>
+            {adminOf ? (
+              <button className={buttonClass("ghost")} onClick={() => void setUpTeamBot(adminOf.fp)}>
+                {t("mn.setUpTeamBot", { server: adminOf.name || adminOf.host })}
+              </button>
+            ) : null}
             <button className={buttonClass("primary")} onClick={() => void startAdding()}>
               {t("mn.add")}
             </button>

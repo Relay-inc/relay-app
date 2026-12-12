@@ -46,6 +46,33 @@ pub fn unset(data: &Path) -> Result<(), String> {
     Ok(())
 }
 /// What the running server last said about its connection (`slack-status.json`, no secrets in it), for `slack status`.
+/// What Relay's Organisations and servers and Settings › Mentions ask about the shared bot (lib.rs), from device `fp`:
+/// `slack_bot` its state, for any account here (a member's Mentions page offers Team bot only when it is set); the
+/// rest only for an organisation admin, the same as `relay-server slack manifest|set|unset` on the box. The tokens
+/// come in over the pinned channel, are checked with Slack and kept as `set` keeps them; no reply carries them back.
+pub fn bot_op(data: &Path, fp: &str, op: &str, req: &Value) -> Result<Value, String> {
+    let me = crate::team::load(data);
+    let admin = me.admin_of(fp)?;
+    if op != "slack_bot" && !admin { return Err("only an organisation admin sets the team's Slack bot".into()); }
+    match op {
+        "slack_bot_manifest" => {
+            let name = req["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(&me.name);
+            return Ok(json!({"manifest": relay_slack::team_manifest(name)}));
+        }
+        "slack_bot_set" => { set(data, req["app"].as_str().unwrap_or(""), req["bot"].as_str().unwrap_or(""))?; }
+        "slack_bot_unset" => unset(data)?,
+        _ => {}
+    }
+    Ok(bot_state(data))
+}
+/// The shared bot as Relay shows it: whether it is set, its workspace and bot user, the connection state the running
+/// hub last wrote (`slack-status.json`), never the tokens.
+fn bot_state(data: &Path) -> Value {
+    let Some(t) = tokens(data) else { return json!({"set": false}) };
+    let s = status(data);
+    json!({"set": true, "team": t.team, "botUser": t.bot_user, "state": s["state"].as_str().unwrap_or("starting"), "reason": s["reason"]})
+}
+
 pub fn status(data: &Path) -> Value { std::fs::read_to_string(data.join("slack-status.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null) }
 
 /// Where an event goes.
@@ -307,6 +334,35 @@ mod tests {
         Incoming { kind: Kind::Interactive, channel: channel.into(), user: user.into(), payload: json!({"type": "block_actions", "message": {"ts": ts}}) }
     }
     const ON: fn(&str) -> bool = |e| e == "ann@x.be" || e == "bob@x.be";
+
+    /// From Relay: a member reads whether there is a bot, only an organisation admin gets the manifest or sets it, and
+    /// no reply carries the tokens back.
+    #[test]
+    fn only_an_organisation_admin_sets_the_bot_from_relay() {
+        let d = std::env::temp_dir().join(format!("relay-slack-bot-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("team.json"), r#"{"name":"Bluebird","accounts":[{"email":"ann@x.be","admin":true,"added":1},{"email":"bob@x.be","admin":false,"added":1}],
+            "sessions":[{"fp":"A","email":"ann@x.be","added":1},{"fp":"B","email":"bob@x.be","added":1}],"invites":[],"workspaces":{}}"#).unwrap();
+        assert_eq!(bot_op(&d, "B", "slack_bot", &json!({})).unwrap(), json!({"set": false}));
+        for op in ["slack_bot_manifest", "slack_bot_set", "slack_bot_unset"] {
+            assert!(bot_op(&d, "B", op, &json!({"app": "xapp-1", "bot": "xoxb-1"})).is_err(), "{op} by a member");
+        }
+        assert!(bot_op(&d, "nobody", "slack_bot", &json!({})).is_err(), "a device without a session");
+        let m = bot_op(&d, "A", "slack_bot_manifest", &json!({})).unwrap();
+        assert_eq!(m["manifest"]["display_information"]["name"], "Bluebird", "named after the organisation");
+        // tokens are checked before anything is kept: a wrong prefix never reaches Slack or the disk
+        assert!(bot_op(&d, "A", "slack_bot_set", &json!({"app": "xoxb-1", "bot": "xapp-1"})).is_err());
+        assert!(!d.join("slack.json").exists());
+        // set as the CLI sets it: the state shows the workspace, never a token
+        let t = Tokens { app: "xapp-secret".into(), bot: "xoxb-secret".into(), team: "Bluebird".into(), bot_user: "U1".into() };
+        write_private(&file(&d), &serde_json::to_string(&t).unwrap()).unwrap();
+        let state = bot_op(&d, "B", "slack_bot", &json!({})).unwrap();
+        assert_eq!((state["set"].clone(), state["team"].clone()), (json!(true), json!("Bluebird")));
+        assert!(!state.to_string().contains("secret"));
+        assert_eq!(bot_op(&d, "A", "slack_bot_unset", &json!({})).unwrap(), json!({"set": false}));
+        std::fs::remove_dir_all(&d).ok();
+    }
 
     #[test]
     fn the_team_manifest_has_a_scope_for_every_method_the_hub_calls() {

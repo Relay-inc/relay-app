@@ -3704,6 +3704,36 @@ export default {
   "srv.tabWorkspaces": "Workspaces",
   "srv.tabSignin": "Anmeldung",
   "srv.tabServer": "Server",
+  "srv.tabSlack": "Slack-Bot",
+  "srv.slackOld":
+    "Dieser Server ist älter als 0.0.92 und kann seinen Slack-Bot nicht von hier einrichten. Aktualisiere ihn oder führe relay-server slack set auf dem Server aus.",
+  "srv.slackBotOf": "Slack-Bot von {team}",
+  "srv.slackConnected": "Über Socket Mode verbunden",
+  "srv.slackConnecting": "Verbinden…",
+  "srv.slackError": "Nicht verbunden: {reason}",
+  "srv.slackNewTokens": "Neue Tokens",
+  "srv.slackRemove": "Bot entfernen",
+  "srv.slackSetUp": "Den Slack-Bot des Teams einrichten",
+  "srv.slackStep1": "Erstelle die App in Slack",
+  "srv.slackStep1Help":
+    "Auf api.slack.com/apps: <b>Create New App › From an app manifest</b>, wähle den Workspace und füge dieses Manifest ein. Dann <b>Install to Workspace</b>.",
+  "srv.slackStep2": "Füge die beiden Tokens ein",
+  "srv.slackStep2Help":
+    "Das App-Level-Token: <b>Basic Information › App-Level Tokens</b>, Scope <code>connections:write</code>. Das Bot-Token: <b>OAuth &amp; Permissions</b>. Sie gehen an den Server, der sie bei Slack prüft, und kommen nie zu einem Mac zurück.",
+  "srv.slackSave": "Speichern und verbinden",
+  "srv.slackHowTitle": "Ein Bot für das Team",
+  "srv.slackHow":
+    "Der Server hält die einzige Verbindung des Bots zu Slack. Eine Erwähnung oder DM geht an das Relay der Person, die sie geschrieben hat, über ihre Slack-E-Mail-Adresse einem Konto hier zugeordnet, und deren Relay antwortet.",
+  "srv.slackSeesTitle": "Was der Server sieht",
+  "srv.slackSees":
+    "Den Text jeder Erwähnung, DM und Antwort im Klartext, während er an Slack weitergeht. Er speichert nichts davon; sein Log hat nur die Art des Ereignisses und den Kanal. Geteilte Workspaces bleiben, wie sie sind.",
+  "srv.slackNextTitle": "Danach jede Person",
+  "srv.slackNext":
+    "Schaltet Erwähnungen in Einstellungen › Labs ein und wählt den Team-Bot in Einstellungen › Erwähnungen. Ihre Slack-E-Mail muss die Adresse ihres Kontos hier sein, und ihr Relay muss laufen, um zu antworten.",
+  "mn.teamHint": "{server} hat einen Slack-Bot für das ganze Team: Erwähne ihn in Slack, und dein Relay antwortet.",
+  "mn.useTeamBot": "Team-Bot verwenden",
+  "mn.ownInstead": "Lieber eigene Slack-App",
+  "mn.setUpTeamBot": "Einen Bot für {server} einrichten",
   "srv.countAccounts": "Konten · {active} aktiv, {off} ausgeschaltet",
   "srv.countInvites": "offene Einladungen · die erste läuft {time} ab",
   "srv.countNoInvites": "offene Einladungen",
