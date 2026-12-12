@@ -31,6 +31,7 @@ import type {
 } from "../domain/conversations/types";
 import type {
   ActionConfig,
+  OrgConvertCheck,
   VaultSync,
   ActionEntry,
   DeviceCode,
@@ -834,6 +835,11 @@ export const teamLogin = (link: string) =>
   invoke<{ email: string; admin: boolean; name?: string }>("team_login", { link });
 /** What a team server says before this Mac logs in: the organisation's name ("" none) and its sign-in. */
 export const teamPeek = (link: string) => invoke<{ name?: string; sso: TeamSso | null }>("team_peek", { link });
+/** A server of this Mac's made an organisation in place (src-tauri/src/team.rs `team_convert`): what it takes, then the
+ *  change, with every device's address ("" for one that goes). This Mac is then logged in to it as to a team server. */
+export const teamConvertCheck = (fp: string) => invoke<OrgConvertCheck>("team_convert_check", { fp });
+export const teamConvert = (fp: string, name: string, email: string, devices: Record<string, string>) =>
+  invoke<{ email: string; admin: boolean; name?: string }>("team_convert", { fp, name, email, devices });
 export const teamMe = (fp: string) => invoke<TeamMe>("team_me", { fp });
 export const teamOpen = (fp: string, id: string, folder: string) => invoke("team_open", { fp, id, folder });
 export const teamCreate = (fp: string, name: string, folder: string, nohistory: boolean) =>

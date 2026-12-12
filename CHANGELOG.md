@@ -20,6 +20,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   (Organisations and servers): copy the manifest, create the app in Slack, paste its two tokens, and the team server
   checks them with Slack and connects. New tokens and Remove bot are there too; `relay-server slack set` on the box
   still works. Needs the team server on this version.
+- **Make a server an organisation in place**: a workspaces-only server you're admin of every workspace on gets Make it
+  an organisation on its page (Organisations and servers). Give it a name, your address and one per other device
+  (none: it's unpaired); the workspaces stay with their history, their keys go to the server, and every member keeps
+  their workspaces and role as an account. Other Macs follow at their next sync. Needs the server and every Mac on
+  this version.
 
 ### Changed
 
@@ -176,7 +181,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Conversations on a machine switch Claude accounts too**: a machine with several claude.ai logins now runs a conversation on the active account (matched by email), with "Most room" and Switch accounts automatically working as on the Mac, also on a limit hit mid-conversation. Each login's transcripts stay sealed with the mirror. Add a login there with `CLAUDE_CONFIG_DIR=<folder> claude` (relay-server README, Several Claude logins). (#673)
 - **Files Claude sends show in the conversation again**: when Claude Code could not also upload a file to claude.ai ("not on a project thread"), the file stayed hidden in the folded tool steps. Relay now shows it from disk as a thumbnail or file chip.
-- **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder.  (#669)
+- **Conversations that lost their saved record come back under their project**: they used to be rebuilt as General conversations. Relay also logs problems saving its state to `ui-state.log` in its data folder. (#669)
 - **Queue a message from the phone during a running turn**: Send stays while you type and the message waits its turn, as Enter does on the desktop; Stop shows only when the field is empty. (#670)
 
 ## [0.0.83] - 2026-12-06

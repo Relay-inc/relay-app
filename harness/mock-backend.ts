@@ -143,6 +143,9 @@ settings = { ...settings, experimental: { files: fixture !== "files-off", mentio
 // which Members (shared_vault_info) finds: the backend then keeps the server under Machines
 // shared-member-dark: shared-member in the dark theme (the vault check's member view, issue 425)
 const member = fixture === "shared-member" || fixture === "shared-member-dark" || fixture === "shared-keeper";
+// shared-convert: that keeper from the start, admin of the server's one workspace: its server's page offers Make it an
+// organisation (team_convert_check, team_convert)
+const convert = fixture === "shared-convert";
 // shared-rekey: someone left the vault, and the key change waits for a member whose Relay has no public key yet
 // shared-live (-dark): "shared", and a page of the side vault is a shared document two mock peers edit (ticket 9)
 const live = fixture === "shared-live" || fixture === "shared-live-dark";
@@ -153,12 +156,14 @@ const shared =
   fixture === "shared-rekey" ||
   fixture === "shared-unlisted" ||
   fixture === "shared-windows" ||
+  convert ||
   member ||
   live;
 // team: a team server, this account an organisation admin there, Handbook synced here (fixtures/vault.ts team)
 // team-member: the same server, this account a member there and not an organisation admin (no team_overview)
 // team-unnamed: the team fixture on a server whose organisation has no name yet (the host shows)
-const teamFixture = fixture === "team" || fixture === "team-member" || fixture === "team-unnamed" || fixture === "team-slack";
+const teamFixture =
+  fixture === "team" || fixture === "team-member" || fixture === "team-unnamed" || fixture === "team-slack";
 const teamMember = fixture === "team-member";
 const orgName = fixture === "team-unnamed" ? "" : vault.ORG_NAME;
 if (teamFixture)
@@ -176,8 +181,10 @@ if (shared)
   settings = {
     ...settings,
     extraVaults: [vault.TEAM_VAULT],
-    machines: member ? [] : structuredClone(vault.hubMachines),
-    sharedVaults: structuredClone(member ? vault.memberVaults : vault.sharedVaults),
+    machines: convert ? [structuredClone(vault.keeperMachine)] : member ? [] : structuredClone(vault.hubMachines),
+    sharedVaults: convert
+      ? vault.memberVaults.map(v => ({ ...v, role: "admin" }))
+      : structuredClone(member ? vault.memberVaults : vault.sharedVaults),
   };
 // buddy: Buddy switched on, the first project linked to a Buddy project (fixtures/integrations buddy); builds: both
 // Buddy and Cloud Build, for the project panel's Builds tab (builds-running: none failed, one runs)
@@ -914,6 +921,24 @@ function handle(cmd: string, a: Args): unknown {
         me: vault.SHARED_ME,
       };
     }
+    // a server of this Mac's made an organisation (src-tauri/src/team.rs team_convert): its workspace with the three
+    // members, their devices and a phone linked to the Studio Mac
+    case "team_convert_check":
+      return {
+        workspaces: [{ id: vault.SHARED_ID, name: "Northwind", here: true, members: structuredClone(sharedMembers) }],
+        devices: [
+          ...sharedMembers.map(m => ({ fp: m.fp, name: m.name, paired: m.fp === vault.SHARED_ME, phone: false })),
+          { fp: "4d1e".padEnd(64, "d"), name: "Studio iPhone", paired: false, phone: true },
+        ],
+        me: vault.SHARED_ME,
+      };
+    case "team_convert":
+      settings.teams = [
+        { host: "192.168.1.2", port: 47800, fp: vault.HUB_FP, email: a.email, admin: true, name: a.name },
+      ];
+      settings.sharedVaults = (settings.sharedVaults ?? []).map((v: object) => ({ ...v, team: true }));
+      settings.machines = [];
+      return { email: a.email, admin: true, name: a.name };
     // team servers (src-tauri/src/team.rs)
     case "team_login":
       settings.teams = [structuredClone(vault.team)];

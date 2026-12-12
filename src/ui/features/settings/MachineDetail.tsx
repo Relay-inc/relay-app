@@ -8,6 +8,7 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { buttonClass } from "./blocks";
 import { MachineRow } from "./MachineRow";
+import { OrgConvert } from "./OrgConvert";
 import { MachineVaults } from "./SharedVaults";
 import { TrustBadge } from "./TrustBadge";
 
@@ -46,6 +47,8 @@ export function MachineDetail({ machine }: { machine: Machine }) {
         <MachineRow machine={machine} />
       </div>
       <MachineVaults machine={machine} vaults={on} />
+      {/* a workspaces-only server this Mac is a workspace admin of: it can become an organisation in place */}
+      {machine.sharedOnly && on?.some(v => v.role === "admin") ? <OrgConvert machine={machine} /> : null}
     </div>
   );
 }

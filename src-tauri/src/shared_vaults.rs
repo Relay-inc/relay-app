@@ -79,8 +79,8 @@ pub struct Status { pub at: i64, pub pushed: usize, pub pulled: usize, pub confl
     pub names: Vec<String>,
     pub warnings: Vec<String>, pub changed: Vec<Changed>, pub rekeying: bool, pub docs: bool, pub admin: bool, pub admins: Option<Vec<String>>, pub listed: Option<Vec<String>> ,
     /// `reader`: this Mac only reads the workspace (its rounds only pull), `unsent` changes in the folder here a reader's
-    /// round left out
-    pub reader: bool, pub unsent: usize }
+    /// round left out. `team`: the server says it is a team workspace (a server made an organisation: team.rs `adopt`)
+    pub reader: bool, pub unsent: usize, pub team: bool }
 #[derive(Clone, serde::Serialize)]
 pub struct Changed { pub fp: String, pub name: String }
 
@@ -279,7 +279,7 @@ impl Hub {
                         st.errors.extend(k.errors.into_iter().map(|e| format!("key: {e}")));
                         st.warnings = k.warnings;
                         st.rekeying = k.rekeying;
-                        (st.docs, st.admin, st.admins, st.listed, st.reader) = (k.docs, k.admin, k.admins, k.listed, k.reader);
+                        (st.docs, st.admin, st.admins, st.listed, st.reader, st.team) = (k.docs, k.admin, k.admins, k.listed, k.reader, k.team);
                         st.changed = k.changed.into_iter().map(|(fp, name)| Changed { fp, name }).collect();
                     }
                     Err(e) => st.errors.push(format!("key: {e}")),

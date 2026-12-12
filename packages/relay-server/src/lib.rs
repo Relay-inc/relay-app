@@ -110,8 +110,9 @@ const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite
     "doc_push", "doc_pull", "doc_snapshot_put", "doc_list", "doc_bind", "doc_unbind"];
 /// What a vault-only device may ask besides, while it is admin of a vault here: it keeps the server, so it sees what
 /// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs).
-/// Never a conversation, the mirror, a phone, GitHub or a vault of its own.
-const KEEPER_OPS: &[&str] = &["info", "update"];
+/// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
+/// admin of every vault here (team.rs `convert` checks that).
+const KEEPER_OPS: &[&str] = &["info", "update", "team_convert"];
 /// Whether a vault-only device may ask `op`: from its memberships now, so a promotion or a demotion counts at once.
 /// On a team server (team.rs) its accounts' ops too, and the server is kept by its organisation admins.
 pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
@@ -495,6 +496,8 @@ impl Server {
                 Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, r, w) }
                 res => reply(&mut w, res.and_then(|email| self.slack.op(&email, op, &req))),
             },
+            // a server with shared vaults made an organisation in place, from Relay (team.rs `convert`)
+            "team_convert" => reply(&mut w, team::convert(&self.vaults, &fp, &req)),
             // the shared bot's setup from Relay (Organisations and servers): its state for anyone, the rest for an organisation admin
             "slack_bot" | "slack_bot_manifest" | "slack_bot_set" | "slack_bot_unset" => reply(&mut w, slack::bot_op(&self.data, &fp, op, &req)),
             op if team::OPS.contains(&op) => reply(&mut w, team::op(&self.vaults, &self.fp, &fp, op, &req)),

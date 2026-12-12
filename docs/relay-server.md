@@ -54,9 +54,9 @@ ufw allow from 192.168.1.0/24 to any port 47800 proto tcp
 
 At a cloud provider, an ingress rule on the box's network (security list, security group or firewall rule):
 
-| Direction | Protocol | Source | Port |
-|---|---|---|---|
-| Ingress | TCP | `203.0.113.0/24` (your office or VPN range) | 47800 |
+| Direction | Protocol | Source                                      | Port  |
+| --------- | -------- | ------------------------------------------- | ----- |
+| Ingress   | TCP      | `203.0.113.0/24` (your office or VPN range) | 47800 |
 
 Give the box a DNS name (`relay.example.com`) and pair with that name. Moving to another box is then a DNS change,
 not a new pairing for every Mac.
@@ -109,6 +109,28 @@ give its application (client) ID and your tenant ID. Neither needs a client secr
 itself (issuer, audience, expiry, the nonce bound to the device, the tenant or the domain), so it needs outbound HTTPS
 to the provider for its keys.
 
+### An organisation from a server you have
+
+A server that already holds shared workspaces can't run `relay-server team` (it refuses: a team server starts on a
+data folder of its own). Relay makes it one in place instead: Organisations and servers › the server › **Make it an
+organisation…**, offered on a server for workspaces only, to a Mac that is admin of a workspace there. It needs:
+
+- that Mac to be admin of every workspace on the server and to sync each of them: it hands over their keys;
+- an organisation name (optional), your address (the organisation admin), and an address for every other device
+  paired there. Devices with the same address are one account. A device left without one is unpaired, and so is
+  every phone.
+
+The server checks the keys against the workspaces' records before it changes anything. Then each address is an
+account, each device a session of it, and each workspace keeps its members by address with their role (the highest
+of their devices'). Invite links of the workspaces stop working. Every Mac that syncs a workspace there follows at
+its next sync (it asks the server who it is and keeps the server as an organisation); a device that got no address
+stops syncing.
+
+The workspaces are no longer end-to-end encrypted against the server from then on: the server keeps their keys, as
+on any team server, and gives them to whoever an admin lets in. History, documents and files stay as they are. The
+server and every Mac need 0.0.92 or later; an older Mac can't read a key set from a workspace whose key changed
+before.
+
 ## Shared Slack bot
 
 A team server can hold one Relay bot for the whole Slack workspace: anyone mentions it in a channel or sends it a DM,
@@ -125,6 +147,7 @@ team server holds the one connection and hands each event to the right person's 
    New App › From an app manifest, pick the workspace, paste the JSON. It has Socket Mode and interactivity on, the
    events `app_mention` and `message.im`, and the bot scopes the server calls, with `users:read.email` to know who
    wrote.
+
 2. Install it to the workspace and copy the Bot User OAuth Token (`xoxb-`). Under Basic Information › App-Level Tokens,
    make one with `connections:write` (`xapp-`).
 3. Give both to the server. From Relay: Organisations and servers › the organisation › **Slack bot** (organisation
@@ -137,6 +160,7 @@ team server holds the one connection and hands each event to the right person's 
 
    A running server connects within seconds. `relay-server slack status` shows the workspace, the bot user and
    whether it is connected; `relay-server slack unset` removes the tokens and disconnects.
+
 4. Each person picks Team bot in Relay › Settings › Mentions.
 
 The server matches the sender's Slack email to a team account. Someone with no account (or one that is turned off)
@@ -165,19 +189,19 @@ Make a backup before either.
 
 Everything is in the one volume `relay`, mounted at `/home/relay`:
 
-| Path | Content |
-|---|---|
-| `data/identity.crt.der`, `data/identity.key.der` | The server's certificate and private key. Every paired Mac pins this certificate. |
-| `data/clients.json` | The paired devices: name, certificate fingerprint, date, whether it came in through an invite |
-| `data/team.json` | A team server's accounts, sessions (device to account), invites, the sign-in setting, and per workspace its key, members and roles |
-| `data/vaults/<id>/` | A workspace: `vault.json` (members, roles, open invites and the signed member list), `blobs/` (one sealed record per file), `docs/` (sealed document updates) |
-| `data/mirror/<device>/` | A laptop's sealed mirror and GitHub token, when it uses the machine for conversations |
-| `data/pending/`, `data/profiles/`, `data/sids.json` | Open permission cards, each laptop's agent settings, which conversation runs which Claude session |
-| `data/slack.json`, `data/slack-status.json` | A team server's Slack bot tokens (0600) and its connection state, see [Shared Slack bot](#shared-slack-bot) |
-| `data/serve.json`, `data/pairing.json` | The port it listens on, an open pairing code |
-| `data/bin/relay-server` | The binary of the last update from Relay |
-| `.claude/` | Claude Code's login and transcripts |
-| `repos/` | The repos conversations work in |
+| Path                                                | Content                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data/identity.crt.der`, `data/identity.key.der`    | The server's certificate and private key. Every paired Mac pins this certificate.                                                                             |
+| `data/clients.json`                                 | The paired devices: name, certificate fingerprint, date, whether it came in through an invite                                                                 |
+| `data/team.json`                                    | A team server's accounts, sessions (device to account), invites, the sign-in setting, and per workspace its key, members and roles                            |
+| `data/vaults/<id>/`                                 | A workspace: `vault.json` (members, roles, open invites and the signed member list), `blobs/` (one sealed record per file), `docs/` (sealed document updates) |
+| `data/mirror/<device>/`                             | A laptop's sealed mirror and GitHub token, when it uses the machine for conversations                                                                         |
+| `data/pending/`, `data/profiles/`, `data/sids.json` | Open permission cards, each laptop's agent settings, which conversation runs which Claude session                                                             |
+| `data/slack.json`, `data/slack-status.json`         | A team server's Slack bot tokens (0600) and its connection state, see [Shared Slack bot](#shared-slack-bot)                                                   |
+| `data/serve.json`, `data/pairing.json`              | The port it listens on, an open pairing code                                                                                                                  |
+| `data/bin/relay-server`                             | The binary of the last update from Relay                                                                                                                      |
+| `.claude/`                                          | Claude Code's login and transcripts                                                                                                                           |
+| `repos/`                                            | The repos conversations work in                                                                                                                               |
 
 What a personal server does not keep: the workspace keys, file names or paths, or a readable byte of a workspace. Records are sealed
 on the Macs. The server sees how many files there are, their sizes, when they change and who the members are

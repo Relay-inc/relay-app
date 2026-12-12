@@ -3672,6 +3672,28 @@ const en = {
   "srv.slackNextTitle": "Then, each person",
   "srv.slackNext":
     "Switches on Mentions in Settings › Labs and picks Team bot in Settings › Mentions. Their Slack email must be the address of their account here, and their Relay has to be running to answer.",
+  "srv.convertTitle": "Make it an organisation",
+  "srv.convertLead":
+    "Accounts by email address, the People and Workspaces tabs, sign-in with Google or Microsoft, and the team's Slack bot. The workspaces stay on this server as they are, with their history, and nobody joins again.",
+  "srv.convertStart": "Make it an organisation…",
+  "srv.convertKeys":
+    "From then on the server keeps the workspaces' keys, as every organisation server does: it hands them to whoever an admin lets in. The workspaces are then no longer end-to-end encrypted against the server.",
+  "srv.convertName": "Organisation name",
+  "srv.convertEmail": "Your email address (organisation admin)",
+  "srv.convertDevices": "The other devices on this server",
+  "srv.convertDevicesHelp":
+    "Each one becomes a device of the account with this address and keeps its workspaces and roles. Several devices can share one address. A device without an address is unpaired.",
+  "srv.convertNoDevices": "No other devices.",
+  "srv.convertNoWorkspace": "In no workspace",
+  "srv.convertAddressOf": "Email address for {name}",
+  "srv.convertPhone": "A phone: unpaired",
+  "srv.convertGoes": "Unpaired",
+  "srv.convertNotHere":
+    "This Mac hands over the keys, so it must sync every workspace on the server. Not on this Mac: {names}",
+  "srv.convertMacs":
+    "Every Mac needs Relay 0.0.92 or later. One that syncs a workspace here becomes part of the organisation by itself at its next sync.",
+  "srv.convertConfirm": "The server keeps the workspaces' keys from now on",
+  "srv.convertGo": "Make it an organisation",
   "mn.teamHint": "{server} has a Slack bot for the whole team: mention it in Slack and your Relay answers.",
   "mn.useTeamBot": "Use the team bot",
   "mn.ownInstead": "Own Slack app instead",

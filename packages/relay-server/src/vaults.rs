@@ -170,6 +170,27 @@ impl Vaults {
             Ok(gone)
         })
     }
+    /// For a server made an organisation (team.rs `convert`): whether `keys` are vault `id`'s, before the server keeps
+    /// them and hands them to every member. They must hold the key of the vault's epoch now, and open the meta of one
+    /// record of every epoch its records are under (an empty vault has nothing to check them against).
+    pub(crate) fn check_keys(&self, id: &str, keys: &relay_remote::vault::Keys) -> Result<(), String> {
+        self.locked(id, |v| {
+            if keys.get(v.epoch).is_none() { return Err(format!("{}: the keys end before the workspace's key {}", v.name, v.epoch)); }
+            let mut seen = std::collections::BTreeSet::new();
+            for e in fs::read_dir(self.blobs(id)).into_iter().flatten().flatten() {
+                let Some(name) = e.file_name().to_str().filter(|n| hex(n, 64)).map(String::from) else { continue };
+                let Ok(rec) = fs::read(e.path()) else { continue };
+                let (Some(at), Some((meta, _))) = (epoch(&rec), split(&rec)) else { continue };
+                if !seen.insert(at) { continue; }
+                keys.open_meta(at, &name, meta).map_err(|_| format!("{}: these are not the workspace's keys", v.name))?;
+            }
+            Ok(())
+        })
+    }
+    /// Vault `id`'s invite links gone (a server made an organisation takes no `vault_join`).
+    pub(crate) fn drop_invites(&self, id: &str) -> Result<(), String> {
+        self.locked(id, |v| if v.invites.is_empty() { Ok(()) } else { v.invites.clear(); save(&self.data, v) })
+    }
     /// A read: the caller must be a member now, the blobs it reads are each written whole (temp file and rename).
     pub(crate) fn member(&self, id: &str, fp: &str) -> Result<Vault, String> {
         let v = if hex(id, 16) { load(&self.data, id) } else { None };

@@ -3730,6 +3730,28 @@ export default {
   "srv.slackNextTitle": "Danach jede Person",
   "srv.slackNext":
     "Schaltet Erwähnungen in Einstellungen › Labs ein und wählt den Team-Bot in Einstellungen › Erwähnungen. Ihre Slack-E-Mail muss die Adresse ihres Kontos hier sein, und ihr Relay muss laufen, um zu antworten.",
+  "srv.convertTitle": "Zur Organisation machen",
+  "srv.convertLead":
+    "Konten pro E-Mail-Adresse, die Tabs Personen und Workspaces, Anmeldung mit Google oder Microsoft und der Slack-Bot des Teams. Die Workspaces bleiben, wie sie sind, auf diesem Server, mit ihrem Verlauf, und niemand muss erneut beitreten.",
+  "srv.convertStart": "Zur Organisation machen…",
+  "srv.convertKeys":
+    "Ab dann verwahrt der Server die Schlüssel der Workspaces, wie jeder Organisationsserver: Er gibt sie an alle, die ein Admin hereinlässt. Die Workspaces sind dann gegenüber dem Server nicht mehr Ende-zu-Ende-verschlüsselt.",
+  "srv.convertName": "Name der Organisation",
+  "srv.convertEmail": "Deine E-Mail-Adresse (Admin der Organisation)",
+  "srv.convertDevices": "Die anderen Geräte auf diesem Server",
+  "srv.convertDevicesHelp":
+    "Jedes wird ein Gerät des Kontos mit dieser Adresse und behält seine Workspaces und Rollen. Mehrere Geräte können eine Adresse teilen. Ein Gerät ohne Adresse wird entkoppelt.",
+  "srv.convertNoDevices": "Keine anderen Geräte.",
+  "srv.convertNoWorkspace": "In keinem Workspace",
+  "srv.convertAddressOf": "E-Mail-Adresse für {name}",
+  "srv.convertPhone": "Ein Telefon: wird entkoppelt",
+  "srv.convertGoes": "Entkoppelt",
+  "srv.convertNotHere":
+    "Dieser Mac übergibt die Schlüssel, er muss also jeden Workspace auf dem Server synchronisieren. Nicht auf diesem Mac: {names}",
+  "srv.convertMacs":
+    "Jeder Mac braucht Relay 0.0.92 oder neuer. Ein Mac, der hier einen Workspace synchronisiert, wird bei seiner nächsten Synchronisierung von selbst Teil der Organisation.",
+  "srv.convertConfirm": "Der Server verwahrt ab jetzt die Schlüssel der Workspaces",
+  "srv.convertGo": "Zur Organisation machen",
   "mn.teamHint": "{server} hat einen Slack-Bot für das ganze Team: Erwähne ihn in Slack, und dein Relay antwortet.",
   "mn.useTeamBot": "Team-Bot verwenden",
   "mn.ownInstead": "Lieber eigene Slack-App",
