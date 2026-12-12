@@ -11,6 +11,11 @@
 // A mention inside a thread brings the thread with it (`earlier`): a new conversation gets what was said before the
 // mention, a follow-up what was said since the bot last posted there. Read only when tagged (channels:history,
 // groups:history); an app installed before those scopes goes on without it until it is reinstalled.
+// The agent panel (Slack's agent experience, `agent_view` in the manifest): its conversations are DM threads. While a
+// turn runs, the panel shows the conversation as processing instead of a "Looking into it" post, until the answer is
+// posted (`post_answer` sets it active again); a new one is titled after its first message and gets the project of
+// the channel the person is viewing, by the channel map. Opening the panel (`opened`) sets suggested prompts for that
+// project. An app without the agent experience gets the post, as before.
 //
 // Team bot mode (#732): `slackHub` in the settings names a team server (its fp) whose shared bot this Mac listens to
 // instead (packages/relay-server/src/slack.rs). Its events come over `slack_listen` and are claimed first, then take
@@ -77,6 +82,18 @@ impl Via {
             Via::Hub(c) => c.slack_thread(channel, thread, before),
             Via::Own(bot, _) => relay_slack::thread(bot, channel, thread, before),
         }
+    }
+    /// The agent panel's conversation `thread` in DM `channel`: "processing" while a turn runs, "active" after.
+    pub(crate) fn status(&self, channel: &str, thread: &str, status: &str) -> Result<(), String> {
+        match self { Via::Hub(c) => c.slack_status(channel, thread, status), Via::Own(bot, _) => relay_slack::session_status(bot, channel, thread, status) }
+    }
+    /// A panel conversation's title.
+    pub(crate) fn title(&self, channel: &str, thread: &str, title: &str) -> Result<(), String> {
+        match self { Via::Hub(c) => c.slack_title(channel, thread, title), Via::Own(bot, _) => relay_slack::session_title(bot, channel, thread, title) }
+    }
+    /// The panel's suggested prompts in DM `channel`.
+    pub(crate) fn prompts(&self, channel: &str, title: &str, prompts: &[Value]) -> Result<(), String> {
+        match self { Via::Hub(c) => c.slack_prompts(channel, title, prompts), Via::Own(bot, _) => relay_slack::suggest(bot, channel, title, prompts) }
     }
     /// chat.update of a message posted with `post`.
     pub(crate) fn update(&self, channel: &str, ts: &str, text: &str, blocks: &Value) -> Result<(), String> {
@@ -155,7 +172,7 @@ fn hold(app: &AppHandle, fp: &str, gen: u64) {
 /// One line of `slack_listen`: the event's id to claim it by, and the event.
 fn hub_event(line: &str) -> Option<(String, Incoming)> {
     let e = serde_json::from_str::<Value>(line).ok()?["event"].take();
-    let kind = match e["kind"].as_str()? { "app_mention" => Kind::Mention, "message.im" => Kind::DirectMessage, "interactive" => Kind::Interactive, _ => return None };
+    let kind = match e["kind"].as_str()? { "app_mention" => Kind::Mention, "message.im" => Kind::DirectMessage, "interactive" => Kind::Interactive, "app_home_opened" => Kind::Opened, _ => return None };
     let s = |k: &str| e[k].as_str().unwrap_or("").to_string();
     Some((s("id"), Incoming { kind, channel: s("channel"), user: s("user"), payload: e["payload"].clone() }))
 }
@@ -175,8 +192,11 @@ fn on_event(app: &AppHandle, e: Event) {
             set_status(app, s);
             // off the socket's thread: the Web API calls and the start take seconds, the socket must keep reading
             let h = app.clone();
-            if i.kind == Kind::Interactive { std::thread::spawn(move || approve::clicked(&h, &i.payload, &i.user)); }
-            else { std::thread::spawn(move || asked(&h, i)); }
+            match i.kind {
+                Kind::Interactive => { std::thread::spawn(move || approve::clicked(&h, &i.payload, &i.user)); }
+                Kind::Opened => { std::thread::spawn(move || opened(&h, i)); }
+                _ => { std::thread::spawn(move || asked(&h, i)); }
+            }
         }
     }
 }
@@ -234,6 +254,8 @@ fn asked(app: &AppHandle, i: Incoming) {
             Err(e) => { log(app, &format!("thread of {} not read: {e}{}", i.channel, if e == "missing_scope" { " (update the Slack app's manifest and reinstall it)" } else { "" })); String::new() }
         }
     };
+    // the panel shows it as processing (until post_answer); false when that isn't the panel or the app is no agent
+    let busy = || i.kind == Kind::DirectMessage && via.status(&i.channel, &thread, "processing").map_err(|e| log(app, &format!("panel status in {}: {e}", i.channel))).is_ok();
     let all = orch::load(app);
     if let Some(key) = orch::thread_of(&all, "slack", &i.channel, &thread) {
         if !orch::may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), me) {
@@ -242,11 +264,16 @@ fn asked(app: &AppHandle, i: Incoming) {
         }
         let text = with_context(&context(true), &name, &text);
         if let Err(e) = orch::thread_say(app, &key, &text) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
+        else { busy(); }
         return;
     }
     let channel = &s["slackChannels"][&i.channel];
-    let project = channel["project"].as_str().map(String::from);
-    say(&trc_v("slack.looking", project.as_deref().unwrap_or(&trc("slack.general"))));
+    // in the panel: the project of the channel the person is looking at, when the channel map has it
+    let project = channel["project"].as_str().map(String::from).or_else(|| {
+        if i.kind != Kind::DirectMessage { return None; }
+        relay_slack::viewed(e).and_then(|c| s["slackChannels"][&c]["project"].as_str().map(String::from))
+    });
+    if !busy() { say(&trc_v("slack.looking", project.as_deref().unwrap_or(&trc("slack.general")))); }
     // the hub has no chat.getPermalink: the channel's app link then, its team id from the event
     let link = match &via { Via::Own(bot, _) => relay_slack::call(bot, "chat.getPermalink", &[("channel", &i.channel), ("message_ts", &thread)]).ok(), Via::Hub(_) => None }
         .and_then(|v| v["permalink"].as_str().map(String::from))
@@ -255,8 +282,10 @@ fn asked(app: &AppHandle, i: Incoming) {
         "user": i.user, "name": name, "me": me, "link": link, "post": true});
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
     let text = with_context(&context(false), &name, &text);
+    if i.kind == Kind::DirectMessage { if let Err(e) = via.title(&i.channel, &thread, &title) { log(app, &format!("panel title in {}: {e}", i.channel)); } }
     if let Err(e) = orch::start_thread(app, title, text, project, Origin { kind: OriginKind::Thread, reference }) {
         log(app, &format!("start failed: {e}"));
+        idle(app, &via, &json!({"dm": i.kind == Kind::DirectMessage, "channel": i.channel, "thread": thread}));
         say(&trc_v("slack.failed", &e));
     }
 }
@@ -286,10 +315,45 @@ fn with_context(earlier: &str, name: &str, text: &str) -> String {
 /// A turn's end in its Slack thread, unless the conversation's "Post answer to thread" is off: Markdown made Slack's
 /// mrkdwn, a long one cut. Nothing goes to Slack while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
-    if r["post"] == false || !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
+    if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
     let (Some(via), Some(channel), Some(thread)) = (via(app), r["channel"].as_str(), r["thread"].as_str()) else { return };
-    let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
-    if let Err(e) = via.post(channel, thread, &text, &Value::Null) { log(app, &format!("post failed: {e}")); }
+    if r["post"] != false {
+        let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
+        if let Err(e) = via.post(channel, thread, &text, &Value::Null) { log(app, &format!("post failed: {e}")); }
+    }
+    // the turn is over: the panel stops showing it as processing, posted or not
+    idle(app, &via, r);
+}
+/// A turn of a Slack conversation ended without a post: the panel shows it as active again.
+pub fn turn_over(app: &AppHandle, r: &Value) {
+    if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
+    if let Some(via) = via(app) { idle(app, &via, r); }
+}
+/// A panel conversation (a DM thread) back to active. Slack doesn't do it on a reply, and after an hour it gives up.
+fn idle(app: &AppHandle, via: &Via, r: &Value) {
+    if r["dm"] != true { return; }
+    let (Some(channel), Some(thread)) = (r["channel"].as_str(), r["thread"].as_str()) else { return };
+    if let Err(e) = via.status(channel, thread, "active") { if e != "not_agent_app" { log(app, &format!("panel status in {channel}: {e}")); } }
+}
+
+/// The panel opened (the DM's Messages tab): suggested prompts for the project of the channel the person is looking
+/// at, or general ones. Only for whoever may ask; a failure (an app without the agent experience) is only logged.
+fn opened(app: &AppHandle, i: Incoming) {
+    let Some(via) = via(app) else { return };
+    let s = app.state::<App>().settings.lock().unwrap().clone();
+    let hub = matches!(via, Via::Hub(_)).then(first_name);
+    if i.channel.is_empty() || asker(&s, &i.user, hub.as_deref()).is_none() { return; }
+    let project = relay_slack::viewed(&i.payload["event"]).and_then(|c| s["slackChannels"][&c]["project"].as_str().map(String::from));
+    let (title, prompts) = suggestions(project.as_deref());
+    if let Err(e) = via.prompts(&i.channel, &title, &prompts) { log(app, &format!("panel prompts in {}: {e}", i.channel)); }
+}
+/// The panel's heading and prompts, in the app's language: about `project`, or the day and week in general.
+fn suggestions(project: Option<&str>) -> (String, Vec<Value>) {
+    let p = |key: &str, v: &str| { let t = trc_v(key, v); json!({"title": t, "message": t}) };
+    match project {
+        Some(name) => (trc_v("slack.p.title", name), ["slack.p.open", "slack.p.week", "slack.p.next"].iter().map(|k| p(k, name)).collect()),
+        None => (trc("slack.p.titleAll"), ["slack.p.today", "slack.p.waiting", "slack.p.weekAll"].iter().map(|k| p(k, "")).collect()),
+    }
 }
 /// Slack shows up to 40,000 characters, but a wall of text in a thread helps nobody: the rest stays in Relay.
 const MAX_POST: usize = 3500;
@@ -511,6 +575,7 @@ mod tests {
         let (id, i) = hub_event(r#"{"event":{"id":"0123456789abcdef","kind":"app_mention","channel":"C1","user":"U1","payload":{"event":{"ts":"1.0"}}}}"#).unwrap();
         assert_eq!((id.as_str(), i.kind, i.channel.as_str(), i.user.as_str(), &i.payload["event"]["ts"]), ("0123456789abcdef", Kind::Mention, "C1", "U1", &json!("1.0")));
         assert_eq!(hub_event(r#"{"event":{"kind":"interactive"}}"#).unwrap().1.kind, Kind::Interactive);
+        assert_eq!(hub_event(r#"{"event":{"kind":"app_home_opened","channel":"D1"}}"#).unwrap().1.kind, Kind::Opened);
         assert!(hub_event(r#"{"event":{"kind":"reaction_added"}}"#).is_none() && hub_event("{}").is_none() && hub_event("not json").is_none());
     }
 
@@ -535,6 +600,15 @@ mod tests {
         assert_eq!(with_context("", "Kristof", "can you answer?"), "can you answer?");
         assert_eq!(with_context("Kristof: Which Node?", "Kristof", "can you answer?"),
             "Earlier in this Slack thread, oldest first:\nKristof: Which Node?\n\nKristof tagged you with:\ncan you answer?");
+    }
+
+    #[test]
+    fn the_panel_suggests_prompts_for_the_viewed_project() {
+        let (title, prompts) = suggestions(Some("Spardex"));
+        assert!(title.contains("Spardex") && prompts.len() == 3);
+        assert!(prompts.iter().all(|p| p["title"] == p["message"] && p["message"].as_str().unwrap().contains("Spardex")));
+        let (title, prompts) = suggestions(None);
+        assert!(!title.is_empty() && prompts.len() == 3 && prompts.iter().all(|p| !p["message"].as_str().unwrap().contains("{v}")));
     }
 
     #[test]
