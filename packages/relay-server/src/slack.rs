@@ -272,6 +272,24 @@ mod tests {
     const ON: fn(&str) -> bool = |e| e == "ann@x.be" || e == "bob@x.be";
 
     #[test]
+    fn the_team_manifest_has_a_scope_for_every_method_the_hub_calls() {
+        // the bot-token methods with the scope each needs; auth.test needs none, apps.connections.open is the app-level token's
+        let need = [("auth.test", ""), ("apps.connections.open", ""), ("chat.postMessage", "chat:write"), ("chat.update", "chat:write"),
+            ("users.info", "users:read"), ("users.lookupByEmail", "users:read.email"), ("conversations.open", "im:write")];
+        let src = include_str!("slack.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        // every "word.word" literal outside the tests that isn't a file name is a method the hub calls
+        for lit in src.split('"').skip(1).step_by(2) {
+            let method = lit.split('.').count() > 1 && !lit.ends_with(".json") && lit.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphabetic()));
+            if method { assert!(need.iter().any(|(m, _)| *m == lit), "{lit} is called but not listed here with its scope"); }
+        }
+        let scopes = relay_slack::team_manifest("")["oauth_config"]["scopes"]["bot"].clone();
+        for (m, scope) in need.iter().filter(|(_, s)| !s.is_empty()) { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{m} needs {scope}"); }
+        // the events: app_mention needs app_mentions:read, message.im im:history
+        for scope in ["app_mentions:read", "im:history"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
+    }
+
+    #[test]
     fn a_mention_goes_to_the_senders_account_and_makes_the_thread_theirs() {
         let mut r = Routes::default();
         assert_eq!(r.route(&mention("U1", "C1", "1.0", None), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()));
