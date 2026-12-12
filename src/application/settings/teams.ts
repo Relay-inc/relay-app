@@ -66,6 +66,11 @@ export async function loadSlackBot(fp: string) {
   change(draft => void (draft.slackBot[fp] = bot));
   return bot;
 }
+/** The bot's state read again while it is not connected yet (its tab polls): a failed read keeps what shows. */
+export async function pollSlackBot(fp: string) {
+  const bot = await backend.teamCall<TeamSlackBot>(fp, { op: "slack_bot" }).catch(() => undefined);
+  if (bot) change(draft => void (draft.slackBot[fp] = bot));
+}
 /** The manifest to create the team's Slack app from, named after the organisation (an organisation admin). */
 export const loadSlackManifest = (fp: string) =>
   run(key(fp), async () => {

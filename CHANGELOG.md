@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Slack bot tab stuck on Connecting…**: after saving the tokens the tab now asks the team server again every few
+  seconds until the bot is connected or failed, instead of showing the state from the moment you saved.
+
 ## [0.0.92] - 2026-12-12
 
 ### Added
