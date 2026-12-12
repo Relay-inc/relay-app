@@ -11,10 +11,11 @@
 // A mention inside a thread brings the thread with it (`earlier`): a new conversation gets what was said before the
 // mention, a follow-up what was said since the bot last posted there. Read only when tagged (channels:history,
 // groups:history); an app installed before those scopes goes on without it until it is reinstalled.
-// The agent panel (Slack's agent experience, `agent_view` in the manifest): its conversations are DM threads. While a
-// turn runs, the panel shows the conversation as processing instead of a "Looking into it" post, until the answer is
-// posted (`post_answer` sets it active again); a new one is titled after its first message and gets the project of
-// the channel the person is viewing, by the channel map. Opening the panel (`opened`) sets suggested prompts for that
+// The agent experience (`agent_view` in the manifest): while a turn runs, Slack shows the conversation as working, in
+// the panel (DM threads) and in a channel's thread, instead of a "Looking into it" post, until the answer is posted
+// (`post_answer` sets it active again). A panel conversation is titled after its first message and gets the project of
+// the channel the person is viewing, by the channel map. Without a mapped channel, a project the question (or the
+// thread before it) names is taken. Opening the panel (`opened`) sets suggested prompts for that
 // project. An app without the agent experience gets the post, as before.
 //
 // Team bot mode (#732): `slackHub` in the settings names a team server (its fp) whose shared bot this Mac listens to
@@ -254,8 +255,9 @@ fn asked(app: &AppHandle, i: Incoming) {
             Err(e) => { log(app, &format!("thread of {} not read: {e}{}", i.channel, if e == "missing_scope" { " (update the Slack app's manifest and reinstall it)" } else { "" })); String::new() }
         }
     };
-    // the panel shows it as processing (until post_answer); false when that isn't the panel or the app is no agent
-    let busy = || i.kind == Kind::DirectMessage && via.status(&i.channel, &thread, "processing").map_err(|e| log(app, &format!("panel status in {}: {e}", i.channel))).is_ok();
+    // Slack shows the conversation as working (until post_answer), in the panel and in a channel's thread; false when
+    // the app is no agent (or the team server too old), and then a post says it instead
+    let busy = || via.status(&i.channel, &thread, "processing").map_err(|e| log(app, &format!("working status in {}: {e}", i.channel))).is_ok();
     let all = orch::load(app);
     if let Some(key) = orch::thread_of(&all, "slack", &i.channel, &thread) {
         if !orch::may_follow(all.iter().find(|w| w.key == key).map(|w| w.origin()).unwrap_or_default(), me) {
@@ -268,11 +270,15 @@ fn asked(app: &AppHandle, i: Incoming) {
         return;
     }
     let channel = &s["slackChannels"][&i.channel];
-    // in the panel: the project of the channel the person is looking at, when the channel map has it
-    let project = channel["project"].as_str().map(String::from).or_else(|| {
-        if i.kind != Kind::DirectMessage { return None; }
-        relay_slack::viewed(e).and_then(|c| s["slackChannels"][&c]["project"].as_str().map(String::from))
-    });
+    let earlier = context(false);
+    // the project: the channel's in the channel map; in the panel the one of the channel the person is looking at;
+    // else the one project the question names, or the thread before it (two or more: the agent works it out)
+    let project = channel["project"].as_str().map(String::from)
+        .or_else(|| (i.kind == Kind::DirectMessage).then(|| relay_slack::viewed(e).and_then(|c| s["slackChannels"][&c]["project"].as_str().map(String::from))).flatten())
+        .or_else(|| {
+            let state = app.state::<App>();
+            [text.as_str(), earlier.as_str()].into_iter().find_map(|t| Some(crate::projects_named(&state, t)).filter(|n| n.len() == 1).map(|mut n| n.remove(0)))
+        });
     if !busy() { say(&trc_v("slack.looking", project.as_deref().unwrap_or(&trc("slack.general")))); }
     // the hub has no chat.getPermalink: the channel's app link then, its team id from the event
     let link = match &via { Via::Own(bot, _) => relay_slack::call(bot, "chat.getPermalink", &[("channel", &i.channel), ("message_ts", &thread)]).ok(), Via::Hub(_) => None }
@@ -281,7 +287,7 @@ fn asked(app: &AppHandle, i: Incoming) {
     let reference = json!({"channel": i.channel, "channelName": channel["name"], "dm": i.kind == Kind::DirectMessage, "thread": thread,
         "user": i.user, "name": name, "me": me, "link": link, "post": true});
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    let text = with_context(&context(false), &name, &text);
+    let text = with_context(&earlier, &name, &text);
     if i.kind == Kind::DirectMessage { if let Err(e) = via.title(&i.channel, &thread, &title) { log(app, &format!("panel title in {}: {e}", i.channel)); } }
     if let Err(e) = orch::start_thread(app, title, text, project, Origin { kind: OriginKind::Thread, reference }) {
         log(app, &format!("start failed: {e}"));
@@ -329,11 +335,11 @@ pub fn turn_over(app: &AppHandle, r: &Value) {
     if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
     if let Some(via) = via(app) { idle(app, &via, r); }
 }
-/// A panel conversation (a DM thread) back to active. Slack doesn't do it on a reply, and after an hour it gives up.
+/// A conversation (a panel's DM thread, a channel's thread) no longer shown as working. Slack doesn't do it on a reply,
+/// and only gives up after an hour.
 fn idle(app: &AppHandle, via: &Via, r: &Value) {
-    if r["dm"] != true { return; }
     let (Some(channel), Some(thread)) = (r["channel"].as_str(), r["thread"].as_str()) else { return };
-    if let Err(e) = via.status(channel, thread, "active") { if e != "not_agent_app" { log(app, &format!("panel status in {channel}: {e}")); } }
+    if let Err(e) = via.status(channel, thread, "active") { if e != "not_agent_app" { log(app, &format!("working status in {channel}: {e}")); } }
 }
 
 /// The panel opened (the DM's Messages tab): suggested prompts for the project of the channel the person is looking

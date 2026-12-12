@@ -179,9 +179,9 @@ fn sessions(raw: Option<String>) -> Value {
 }
 
 /// The names (project or alias, 3+ chars) a text mentions, as whole words, case-insensitive.
-struct Matcher(Vec<(Regex, String)>);
+pub(crate) struct Matcher(Vec<(Regex, String)>);
 impl Matcher {
-    fn new(projs: &[Value]) -> Self {
+    pub(crate) fn new(projs: &[Value]) -> Self {
         let mut v = vec![];
         for p in projs {
             let name = p["name"].as_str().unwrap_or("");
@@ -191,7 +191,7 @@ impl Matcher {
         }
         Matcher(v)
     }
-    fn find(&self, text: &str) -> Vec<String> {
+    pub(crate) fn find(&self, text: &str) -> Vec<String> {
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let mut out: Vec<String> = vec![];
         for (r, n) in &self.0 {

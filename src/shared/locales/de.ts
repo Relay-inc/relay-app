@@ -3968,6 +3968,14 @@ export default {
   "srv.thisApp": "Diese App",
   "srv.versionHelp":
     "Relay kann die Version des Servers nicht sehen. Halte sie auf derselben Version wie die Relay-Apps: Ein Server, der älter oder neuer als diese App ist, verweigert die Verbindung und sagt, welche Seite aktualisiert werden muss.",
+  "srv.serverVersion": "Server",
+  "srv.updateFromHere": "Relay schickt das signierte Release; der Server startet in wenigen Sekunden neu.",
+  "srv.versionHelpAdmin":
+    "Halte den Server auf derselben Version wie die Relay-Apps: Ein Server, der älter oder neuer als diese App ist, verweigert die Verbindung und sagt, welche Seite aktualisiert werden muss.",
+  "srv.updateHelpBox":
+    "Relay aktualisiert den Server von diesem Tab aus. Auf dem Server legt das Image-Tag fest, mit welcher Version der Container startet:",
+  "srv.versionBehind": "relay-server {version} · auf {latest} aktualisieren",
+  "srv.versionCurrent": "relay-server {version}",
   "srv.update": "Den Server aktualisieren",
   "srv.updateHelp":
     "Relay aktualisiert keinen Organisationsserver. Wer den Server betreibt, setzt die Version und zieht dann das Image.",

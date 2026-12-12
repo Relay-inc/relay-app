@@ -177,6 +177,9 @@ export type SharedInfo = {
 export type TeamServer = { host: string; port: number; fp: string; email: string; admin: boolean; name?: string };
 /** A team server's shared Slack bot (`slack_bot`): whether it is set, its Slack workspace and bot user, and the
  *  connection state its hub last wrote. Never the tokens. */
+/** An organisation's server as its admin's Relay sees it: its relay-server version, and whether it takes an update
+ *  from here (a Linux server, not Relay on a Mac). */
+export type TeamServerInfo = { version: string; update: boolean };
 export type TeamSlackBot = {
   set: boolean;
   team?: string;
