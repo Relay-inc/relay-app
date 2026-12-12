@@ -40,9 +40,6 @@ fn hub_of(s: &Value) -> Option<String> { s["slackHub"].as_str().filter(|f| !f.is
 static HUB: AtomicU64 = AtomicU64::new(0);
 /// The hub's hello of the open listen: `bot`, `team` (its name) and `me`, this account's Slack id.
 static HELLO: Mutex<Option<Value>> = Mutex::new(None);
-/// Channels mentions came from over the hub since the start, for the channel map.
-// shortcut: the hub has no op listing the bot's channels; add one (users.conversations) when picking ahead is missed
-static HUB_CHANNELS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Where Slack calls go: the own app's bot token (with the owner's Slack id, for "dm"), or the team server's bot.
 pub(crate) enum Via { Own(String, String), Hub(relay_remote::client::Client) }
@@ -162,10 +159,6 @@ fn on_event(app: &AppHandle, e: Event) {
         }
         Event::Incoming(i) => {
             log(app, &format!("{} in {}", i.kind.as_str(), i.channel));
-            if HELLO.lock().unwrap().is_some() && i.kind == Kind::Mention {
-                let mut seen = HUB_CHANNELS.lock().unwrap();
-                if !seen.contains(&i.channel) { seen.push(i.channel.clone()); }
-            }
             let mut s = STATUS.lock().unwrap().clone().unwrap_or_else(|| json!({"state": "connected"}));
             s["last"] = json!({"kind": i.kind.as_str(), "channel": i.channel, "at": chrono::Utc::now().timestamp_millis()});
             set_status(app, s);
@@ -390,12 +383,17 @@ pub fn slack_disconnect(app: AppHandle, state: State<App>) -> Result<Value, Stri
 #[tauri::command]
 pub async fn slack_channels(state: State<'_, App>) -> Result<Vec<Value>, String> {
     let s = state.settings.lock().unwrap().clone();
-    // the team bot: the channels mentions came from, named as mapped (the hub lists no channels)
-    if hub_of(&s).is_some() { return Ok(HUB_CHANNELS.lock().unwrap().iter().map(|c| json!({"id": c, "name": s["slackChannels"][c]["name"].as_str().unwrap_or(c)})).collect()); }
-    let (_, bot) = tokens().ok_or_else(|| trc("err.slack_tokens"))?;
+    // the team bot: the team server asks Slack with its bot's token
+    let hub = match hub_of(&s) { Some(fp) => Some(crate::team::client_for(&state, &fp)?), None => None };
+    let bot = if hub.is_some() { String::new() } else { tokens().ok_or_else(|| trc("err.slack_tokens"))?.1 };
     tauri::async_runtime::spawn_blocking(move || {
-        let r = relay_slack::call(&bot, "users.conversations", &[("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")]).map_err(|e| trc_v("err.slack", &e))?;
-        let mut list: Vec<Value> = r["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})).collect();
+        let mut list = match hub {
+            Some(c) => c.slack_channels().map_err(|e| trc_v("err.slack", &e))?,
+            None => {
+                let r = relay_slack::call(&bot, "users.conversations", &[("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")]).map_err(|e| trc_v("err.slack", &e))?;
+                r["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})).collect()
+            }
+        };
         list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         Ok(list)
     }).await.map_err(|e| e.to_string())?
