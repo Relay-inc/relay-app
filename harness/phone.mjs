@@ -182,7 +182,10 @@ const SCREENS = {
     await tap("Today");
     await page.getByText("note ready · 3 next steps").first().click();
     await page.getByText("Your next steps").waitFor();
-    await page.getByRole("button", { name: /^Reminder/ }).first().click();
+    await page
+      .getByRole("button", { name: /^Reminder/ })
+      .first()
+      .click();
     await page.getByRole("button", { name: "Ticket" }).nth(1).click();
     await page.getByRole("switch").click();
     await page.getByRole("button", { name: "Do 3 actions" }).waitFor();

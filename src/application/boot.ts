@@ -2,7 +2,7 @@ import { reloadChanges } from "./navigation/changes";
 import { inboxChanged } from "./inbox/inbox";
 import { opened, chatTime, isLegacyGeneral, LEGACY_BOARD, isTerminal, boardKey } from "../domain/navigation/keys";
 import { finishPendingPreps } from "./calendar/prep";
-import { WAIT, PRS, MAIL, AUTO, isView, pluginIdOf } from "../domain/navigation/views";
+import { WAIT, PRS, MAIL, AUTO, SERVERS, isView, pluginIdOf } from "../domain/navigation/views";
 import { shownPlugins } from "../domain/plugins/rules";
 import type { Settings } from "../domain/settings/types";
 import * as backend from "../infrastructure/backend";
@@ -11,8 +11,7 @@ import { storage } from "../infrastructure/storage";
 import { t } from "../shared/i18n";
 import { applyTheme } from "../infrastructure/window";
 import { automationsOn, ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
-import { openInvite, openServers } from "./settings/servers";
-import { serversItem } from "../domain/settings/servers";
+import { openInvite } from "./settings/servers";
 import { MENU_COMMANDS, type CommandId } from "../domain/settings/shortcuts";
 import { noteChanged } from "./navigation/pages";
 import { loadSnapshot, pollSnapshot, project, refreshIcons, reloadIcons, checkFavicons } from "./workspace/vault";
@@ -134,10 +133,7 @@ function listenToBackend() {
   backend.onOpenChat(select);
   backend.onMailLink(mailLinkClicked);
   backend.onSettingsChanged(settingsChanged);
-  // Settings › Organisations and servers: the page opens here
-  // ("join": an invite link that opened Relay, which the backend keeps)
-  // "org:<fp>#slack": an organisation on one of its tabs (Settings › Mentions sends an admin to the team's Slack bot)
-  backend.onOpenServers(item => (item === "join" ? void openInvite() : openServers(...serversItem(item))));
+  // an invite link that opened Relay while it runs: Organisations and servers › Join, in the settings window
   backend.onVaultInvite(() => void openInvite());
   backend.onMenu(onMenu);
   watchUpdate();
@@ -287,7 +283,8 @@ async function pickStartView() {
     useNavigationStore.setState(draft => {
       draft.selected = boardKey("productive");
     });
-  if (selectedIsGone())
+  // Organisations and servers moved to the settings window: a main window left on it starts on Today
+  if (selectedIsGone() || selected() === SERVERS)
     useNavigationStore.setState(draft => {
       draft.selected = WAIT;
     });

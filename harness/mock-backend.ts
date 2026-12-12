@@ -60,6 +60,9 @@ const pipeWorkers = fixture.startsWith("pipeline-strip")
     : orch.pipeStripWorkers
   : orch.pipeOrchWorkers;
 const isSettingsWindow = location.pathname.endsWith("settings.html");
+// ?tab=: the page the backend opens the settings window on (lib.rs open_settings), e.g. servers:join
+if (isSettingsWindow && new URLSearchParams(location.search).get("tab"))
+  (window as { __relayTab?: string }).__relayTab = new URLSearchParams(location.search).get("tab")!;
 
 // ---------- the persisted state a returning user has: the conversation list, the open view, the board picked
 // (localStorage is the app's own store; it is reset on every load so each run starts the same)
@@ -852,7 +855,8 @@ function handle(cmd: string, a: Args): unknown {
       return structuredClone(sharedStatus);
     case "shared_vault_pending_invite": {
       const link = pendingInvite;
-      pendingInvite = null;
+      // peek: the main window only looks, the settings window takes it
+      if (!a.peek) pendingInvite = null;
       return link;
     }
     case "shared_vault_create": {

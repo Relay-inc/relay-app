@@ -4,7 +4,8 @@ import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { makeStore } from "../make-store";
 import { useSettingsStore } from "./store";
-import { commit, openLink, openServersPage, save } from "./window";
+import { openRoute } from "./servers";
+import { commit, openLink, save } from "./window";
 
 // Settings › Mentions: the Slack workspace (connected over Socket Mode by the backend, src-tauri/src/slack.rs), which
 // vault project each Slack channel belongs to, and who may ask (domain/settings/mentions). The tokens go straight to
@@ -73,7 +74,7 @@ async function loadBots() {
   set(draft => void (draft.bots = Object.fromEntries(bots)));
 }
 /** An organisation admin without a bot yet: Organisations and servers on that organisation's Slack bot tab. */
-export const setUpTeamBot = (fp: string) => openServersPage(`org:${fp}#slack`);
+export const setUpTeamBot = (fp: string) => openRoute(`org:${fp}#slack`);
 
 /** Own Slack app ("") or the shared bot of team server `fp`: the backend reconnects the chosen way. */
 export async function chooseBot(fp: string) {
