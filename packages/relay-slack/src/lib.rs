@@ -19,7 +19,7 @@ pub const EVENTS: &[&str] = &["app_mention", "message.im"];
 
 /// The team bot's scopes (relay-server's hub, one bot for the workspace): mentions and DMs read, replies written, its
 /// DM with a person opened, and who someone is by email (users.info, users.lookupByEmail) to find their team account.
-pub const TEAM_SCOPES: &[&str] = &["app_mentions:read", "chat:write", "im:history", "im:write", "users:read", "users:read.email"];
+pub const TEAM_SCOPES: &[&str] = &["app_mentions:read", "channels:read", "chat:write", "groups:read", "im:history", "im:write", "users:read", "users:read.email"];
 
 /// The app manifest for `name` (the user's name), as JSON for Slack's "From an app manifest". Socket Mode and
 /// interactivity on, so the buttons of #712 come over the same socket; the Messages tab on, or nobody can DM the bot.

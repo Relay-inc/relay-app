@@ -312,7 +312,8 @@ mod tests {
     fn the_team_manifest_has_a_scope_for_every_method_the_hub_calls() {
         // the bot-token methods with the scope each needs; auth.test needs none, apps.connections.open is the app-level token's
         let need = [("auth.test", ""), ("apps.connections.open", ""), ("chat.postMessage", "chat:write"), ("chat.update", "chat:write"),
-            ("users.info", "users:read"), ("users.lookupByEmail", "users:read.email"), ("conversations.open", "im:write")];
+            ("users.info", "users:read"), ("users.lookupByEmail", "users:read.email"), ("conversations.open", "im:write"),
+            ("users.conversations", "channels:read"), ("users.conversations", "groups:read")];
         let src = include_str!("slack.rs");
         let src = &src[..src.find("#[cfg(test)]").unwrap()];
         // every "word.word" literal outside the tests that isn't a file name is a method the hub calls
