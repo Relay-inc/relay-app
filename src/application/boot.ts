@@ -2,7 +2,7 @@ import { reloadChanges } from "./navigation/changes";
 import { inboxChanged } from "./inbox/inbox";
 import { opened, chatTime, isLegacyGeneral, LEGACY_BOARD, isTerminal, boardKey } from "../domain/navigation/keys";
 import { finishPendingPreps } from "./calendar/prep";
-import { WAIT, PRS, MAIL, isView, pluginIdOf } from "../domain/navigation/views";
+import { WAIT, PRS, MAIL, AUTO, isView, pluginIdOf } from "../domain/navigation/views";
 import { shownPlugins } from "../domain/plugins/rules";
 import type { Settings } from "../domain/settings/types";
 import * as backend from "../infrastructure/backend";
@@ -10,7 +10,7 @@ import { adoptedProject } from "../domain/conversations/adopt";
 import { storage } from "../infrastructure/storage";
 import { t } from "../shared/i18n";
 import { applyTheme } from "../infrastructure/window";
-import { ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
+import { automationsOn, ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
 import { openInvite, openServers } from "./settings/servers";
 import { MENU_COMMANDS, type CommandId } from "../domain/settings/shortcuts";
 import { noteChanged } from "./navigation/pages";
@@ -45,6 +45,7 @@ import { listenToFileDrops } from "./conversations/attachments";
 import { keepWorkspacesApart, watchLive } from "./navigation/workspaces";
 import { loadPhoneShared } from "./conversations/phoneShare";
 import { loadWorkers, onOrchEvent } from "./orchestrator/orchestrator";
+import { loadAutomations, watchAutomations } from "./automations/automations";
 import { onPipelineWorker, runPipelines } from "./pipeline/runner";
 import { onPipeTool } from "./pipeline/tools";
 import { startPhoneWork } from "./pipeline/phone-work";
@@ -96,6 +97,7 @@ async function settingsChanged(next: Settings) {
   // every pipeline going on again from Settings › Projects: a pass now, not in five minutes
   if (was.pipelinesPaused && !next.pipelinesPaused) runPipelines();
   if (pluginDown(selected())) select(WAIT);
+  if (!automationsOn() && selected() === AUTO) select(WAIT); // Automations switched off in Labs
   checkBoards().then(() => {
     if (boardDown(selected())) select(WAIT);
     loadSnapshot();
@@ -111,6 +113,7 @@ export async function boot() {
   await adoptEarlierConversations();
   finishPendingPreps(); // a prep the app was closed on: its snapshot goes back into the briefing
   await loadWorkers();
+  watchAutomations(); // the Automations view and its sidebar badge
   await loadRetries();
   loadPhoneShared();
   await pickStartView();
@@ -141,6 +144,7 @@ function listenToBackend() {
   backend.onOrch(event => {
     onOrchEvent(event);
     if (event.type === "worker") onPipelineWorker(event.worker);
+    if (event.type === "worker" && event.worker.origin?.kind === "schedule") void loadAutomations(); // a run's result
   });
   backend.onRetry(onRetryEvent);
   backend.onVaultPulled(loadSnapshot); // the team's changes came into a shared vault
@@ -270,7 +274,8 @@ const selectedIsGone = () => {
     boardDown(key) ||
     pluginDown(key) ||
     (key === PRS && !ghOn()) ||
-    (key === MAIL && !mailOn())
+    (key === MAIL && !mailOn()) ||
+    (key === AUTO && !automationsOn())
   );
 };
 

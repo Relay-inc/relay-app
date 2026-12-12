@@ -12,6 +12,7 @@ export const {
   collection: COLLECTION_VIEW,
   servers: SERVERS,
   archive: ARCHIVE,
+  automations: AUTO,
 } = VIEW;
 
 /** The id of the provider whose board a selection key opens (application/navigation's `boardOf` gives the provider). */

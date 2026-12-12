@@ -12,6 +12,7 @@ export const VIEW = {
   inbox: "__inbox", // the Pages tab's Inbox: notes dropped in without a place, filed from there
   collection: "__coll", // a collection of notes as a table or a board (the view itself is in the collections store)
   servers: "__servers",
+  automations: "__auto", // the vault projects' automations: their schedules and runs
   archive: "__archive", // every closed conversation: search, reopen, delete // Organisations and servers: this Mac, the machines, the team servers (the item in the settings store)
 } as const;
 type ViewKey = (typeof VIEW)[keyof typeof VIEW];

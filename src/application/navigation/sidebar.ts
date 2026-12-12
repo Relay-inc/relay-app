@@ -25,7 +25,9 @@ import { byFolder, newFolderId } from "../../domain/navigation/sidebar-folders";
 import type { SidebarCfg } from "../../domain/settings/types";
 import { viewItems } from "../../domain/navigation/sidebar-views";
 import { shownPlugins } from "../../domain/plugins/rules";
-import { WAIT, REM, PRS, MAIL } from "../../domain/navigation/views";
+import { WAIT, REM, PRS, MAIL, AUTO } from "../../domain/navigation/views";
+import { useAutomationsStore } from "../automations/automations";
+import { counts as automationCounts } from "../../domain/automations/rules";
 import type { Chat, TerminalSession } from "../../domain/conversations/types";
 import type { Project } from "../../domain/workspace/types";
 import { unread } from "../../domain/mail/rules";
@@ -49,7 +51,7 @@ import { useWorkspaceStore } from "../workspace/store";
 import { contexts, projectLabel, projectName, shownName, vaultName } from "../workspace/vault";
 import { chatVault, inWorkspace, vaultChoices } from "../../domain/conversations/rules";
 import { activeFolder } from "./workspaces";
-import { ghOn, mailOn, saveMainSettings, setSettingsState, settings } from "../settings/settings";
+import { automationsOn, ghOn, mailOn, saveMainSettings, setSettingsState, settings } from "../settings/settings";
 import { readyBoards } from "../board/board";
 import { useMailStore } from "../mail/store";
 import { usePullRequestsStore } from "../pull-requests/store";
@@ -372,7 +374,13 @@ const orchMeta = (): Meta | undefined => {
   const running = runningWorkers();
   return running ? { kind: "count", n: running, title: tn("nav.orchRunning", running) } : undefined;
 };
+// automations: a badge for the ones whose last run needs you
+const automationsMeta = (): Meta | undefined => {
+  const { need } = automationCounts(useAutomationsStore.getState().list);
+  return need ? { kind: "badge", n: need } : undefined;
+};
 const META: Record<string, () => Meta | undefined> = {
+  [AUTO]: automationsMeta,
   [ORCH]: orchMeta,
   [WAIT]: waitingMeta,
   [REM]: remindersMeta,
@@ -385,7 +393,10 @@ export const viewsLayout = () => sidebarCfg().layout ?? "icons";
 export const moreOn = () => sidebarCfg().more !== false;
 /** Every view there is now, in the user's order, the switched-off ones included. */
 const allViews = () =>
-  arranged(viewItems(readyBoards(), ghOn(), mailOn(), t, shownPlugins(settings().plugins)), sidebarCfg());
+  arranged(
+    viewItems(readyBoards(), ghOn(), mailOn(), t, shownPlugins(settings().plugins), automationsOn()),
+    sidebarCfg(),
+  );
 export const hiddenViews = () => allViews().filter(view => isHidden(view.key, sidebarCfg()));
 const viewRows = (): ViewRow[] =>
   allViews()

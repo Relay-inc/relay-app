@@ -14,11 +14,14 @@ import {
   COLLECTION_VIEW,
   SERVERS,
   ARCHIVE,
+  AUTO,
   isView,
   pluginIdOf,
   reviewOf,
 } from "../../domain/navigation/views";
 import { useWorkspaceStore } from "../workspace/store";
+import { useAutomationsStore } from "../automations/automations";
+import { counts as automationCounts } from "../../domain/automations/rules";
 import { useNavigationStore } from "../navigation/store";
 import { settings } from "../settings/settings";
 import { usePullRequestsStore } from "../pull-requests/store";
@@ -115,6 +118,7 @@ const VIEW_ICONS: Record<string, string> = {
   [COLLECTION_VIEW]: "rows",
   [ORCH]: "agent",
   [SERVERS]: "server",
+  [AUTO]: "clock",
 };
 
 // the phrase after the view's name in the title bar: what needs you now
@@ -151,6 +155,10 @@ function viewSummary(key: string) {
     return name ? t("coll.viewOf", { name }) : "";
   }
   if (key === SERVERS) return serversCrumb();
+  if (key === AUTO) {
+    const { need, on } = automationCounts(useAutomationsStore.getState().list);
+    return need ? t("auto.summaryNeed", { need, on }) : t("auto.summary", { on });
+  }
   if (key === ORCH) {
     const counts = workerCounts();
     return counts.running + counts.need + counts.done ? t("orch.counts", counts) : t("bar.orchIdle");
@@ -184,6 +192,7 @@ export function chatBar(key: string) {
     [ORCH]: "nav.orch",
     [SERVERS]: "nav.servers",
     [ARCHIVE]: "nav.archive",
+    [AUTO]: "nav.automations",
   };
   // a review of Today's work in progress: named by its PR, under its project
   const review = reviewOf(key) ? useReviewStore.getState().reviews[reviewOf(key)] : undefined;

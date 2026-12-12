@@ -114,12 +114,15 @@ pub struct Grants {
     pub orch: Option<String>,
     /// Appended to the system prompt (after [`envelope::HINT`]).
     pub system: Option<String>,
+    /// A permission mode the app sets for this conversation (an automation's run: "default", "acceptEdits" or
+    /// "bypassPermissions"), over the user's own; not in a fenced vault or on a work machine, and never for a guest.
+    pub mode: Option<String>,
     /// Someone else's request runs on the user's account (a trusted asker in Slack): it asks before anything but
     /// reading, whatever the user's mode, and gets no mail, no `relay` actions and no secrets.
     pub guest: bool,
 }
 /// No grants, for a call that is not a conversation (and for tests).
-pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, machine: false, orch: None, system: None, guest: false };
+pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, machine: false, orch: None, system: None, mode: None, guest: false };
 
 /// Installed, which version, logged in. `None` where the provider cannot tell.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

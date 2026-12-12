@@ -821,7 +821,7 @@ fn tail(s: &str, n: usize) -> String {
 }
 /// The pipeline's check command in the worktree, with the login PATH, output to a file (no pipe to fill up), killed
 /// after CHECKS_TIMEOUT. Err: the end of its output.
-fn checks(path: &str, dir: &str, cmd: &str, timeout: std::time::Duration) -> Result<(), String> {
+pub(crate) fn checks(path: &str, dir: &str, cmd: &str, timeout: std::time::Duration) -> Result<(), String> {
     let out = std::env::temp_dir().join(format!("relay-checks-{}.log", radix36(now())));
     let file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
     let mut child = Command::new("/bin/sh").arg("-c").arg(cmd).current_dir(dir).env("PATH", path)
@@ -1144,6 +1144,13 @@ fn dispatch(app: &AppHandle, title: Option<String>, task: Option<String>, projec
 /// `skill`: a Claude Code skill the worker follows for the ticket, within these rules; empty: none.
 pub struct Pipe { pub repos: Vec<RepoIn>, pub base: Option<String>, pub into: Option<String>, pub ticket: Value, pub validate: Validate, pub plan: bool, pub skill: String }
 
+/// A worker that starts from somewhere else than the coordinator or the board (an automation, a mention), with where
+/// it came from and where its end goes.
+#[allow(clippy::too_many_arguments)]
+pub fn start_routed(app: &AppHandle, title: String, task: String, project: String, repo: Option<String>, model: Option<String>, origin: Origin, destination: Destination) -> Result<Worker, String> {
+    start(app, Some(title), Some(task), Some(project), repo, model, None, Some((origin, destination)))
+}
+
 /// A worker from the board pipeline: the ticket text as the brief, a worktree of each repo on one fresh branch from
 /// `base`. The agent changes the repos the ticket needs, Relay opens a PR in each one it committed in.
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> {
@@ -1179,6 +1186,7 @@ fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: 
     let vault = need_vault(&st)?;
     let (Some(title), Some(task)) = (title, task) else { return Err("title and task are required".into()) };
     let (origin, destination) = route_of(pipe.as_ref(), route)?;
+    let scheduled = origin.kind == OriginKind::Schedule;
     let max = st.settings.lock().unwrap()["orch"]["max"].as_u64().map(|m| m as usize).unwrap_or(MAX_DEFAULT);
     let n = running(app);
     if n >= max { return Err(format!("{n} workers are running, the limit is {max}: wait for a report or stop one")); }
@@ -1230,6 +1238,7 @@ fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: 
     let o = w.origin();
     let brief = if asks { thread_brief(&o.reference, project.as_deref(), &task) } else {
         let from = if pipe.is_some() { "A ticket from the project's board, picked up by Relay's board pipeline." }
+            else if scheduled { "A scheduled run of an automation, nobody watches it run. Report nothing when there is nothing the user needs to see or decide." }
             else if o.kind == OriginKind::Thread { "Task from the conversation that answers a thread (Slack, a GitHub issue or a Linear issue): your report is posted in that thread." }
             else { "Task from the coordinator." };
         let mut brief = format!("{PREFIX}{from}\n\n");
@@ -1367,9 +1376,15 @@ fn message(app: &AppHandle, worker: &str, t: &str) -> Result<Value, String> {
     send_to(app, worker, &format!("{PREFIX}Message from the coordinator:\n\n{t}"), t)?;
     Ok(text(format!("Sent to {worker}")))
 }
-/// The user's answer to a blocked worker, kept on it so the question shows as answered (the answer itself goes to
-/// the coordinator as the user's own message).
-pub fn set_answer(app: &AppHandle, key: &str, answer: String) -> Option<Worker> { update(app, key, |w| w.answer = Some(answer)) }
+/// The user's answer to a blocked worker, kept on it so the question shows as answered. The coordinator's worker
+/// gets it through the coordinator (the webview sends it there as the user's own message); a kept one (waiting for you)
+/// has nobody in between, so it goes to the worker itself.
+pub fn set_answer(app: &AppHandle, key: &str, answer: String) -> Result<Option<Worker>, String> {
+    let Some(w) = update(app, key, |w| w.answer = Some(answer.clone())) else { return Ok(None) };
+    if w.destination() != Destination::Waiting { return Ok(Some(w)); }
+    send_to(app, key, &format!("{PREFIX}The user's answer:\n\n{answer}"), &answer)?;
+    Ok(load(app).into_iter().find(|w| w.key == key))
+}
 /// A worker that ended without a report: asked to report what it has.
 pub fn ask_report(app: &AppHandle, worker: &str) -> Result<(), String> {
     send_to(app, worker, &format!("{PREFIX}From Relay:\n\nYour turn ended without a report. Call report now with what you have: done, blocked with your questions, or failed."), "report")

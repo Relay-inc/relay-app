@@ -2395,6 +2395,37 @@ const VIEWS = {
     await waitText(`Archived: ${titles.switchTo}`, 10000).catch(() => waitText("Archived:", 1000));
     await settle(page);
   },
+  // Automations (PR #714): the list per project, Triage new issues opened with its runs
+  automations: async () => {
+    await open(page, server.url, { fixture: "automations" });
+    await click("Automations");
+    await page.getByRole("button", { name: "Triage new issues" }).first().click();
+    await waitText("Precheck: no new issues.");
+    await settle(page);
+  },
+  "automations-dark": async () => {
+    await open(page, server.url, { fixture: "automations-dark" });
+    await click("Automations");
+    await page.getByRole("button", { name: "Triage new issues" }).first().click();
+    await waitText("Precheck: no new issues.");
+    await settle(page);
+  },
+  // the new/edit sheet: Triage new issues opened with Edit (its precheck, Weekdays at 09:00, Ask)
+  "automations-sheet": async () => {
+    await VIEWS.automations();
+    await button("Edit").click();
+    await waitText("Exit 0 runs the agent");
+    await settle(page);
+  },
+  // the sheet for a new automation: weekly, so the day pick shows; nothing filled in yet
+  "automations-new": async () => {
+    await open(page, server.url, { fixture: "automations" });
+    await click("Automations");
+    await button("New automation").click();
+    await page.getByRole("radio", { name: "Weekly" }).click();
+    await waitText("Next:");
+    await settle(page);
+  },
   // the conversation menu, grouped: header, pin and unread, project and workspace, phone and ID, Archive and Delete;
   // its Phone submenu open (PR: grouped conversation menu)
   "conversation-menu": async () => {

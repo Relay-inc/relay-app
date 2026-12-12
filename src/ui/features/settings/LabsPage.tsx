@@ -1,6 +1,6 @@
-import { filesOn, mentionsOn } from "../../../domain/settings/types";
+import { automationsOn, filesOn, mentionsOn } from "../../../domain/settings/types";
 import { useSettingsStore } from "../../../application/settings/store";
-import { saveFiles, saveMentions } from "../../../application/settings/general-page";
+import { saveAutomations, saveFiles, saveMentions } from "../../../application/settings/general-page";
 import { go } from "../../../application/settings/window";
 import { saveMailExperimental } from "../../../application/settings/integrations";
 import { useT } from "../../hooks/useT";
@@ -14,6 +14,7 @@ export function LabsPage() {
   const files = useSettingsStore(s => filesOn(s.settings));
   const mail = useSettingsStore(s => !!s.settings.mail?.experimental);
   const mentions = useSettingsStore(s => mentionsOn(s.settings));
+  const automations = useSettingsStore(s => automationsOn(s.settings));
   const chips = (names: string[]) => (
     <div className="flex flex-wrap gap-1.5">
       {names.map(name => (
@@ -60,6 +61,18 @@ export function LabsPage() {
             {t("labs.mentions.open")}
           </button>
         )}
+      </Section>
+      <Section
+        title={
+          <span className="inline-flex items-center gap-2">
+            {t("labs.automations")}
+            <span className={BETA_PILL}>{t("set.beta")}</span>
+          </span>
+        }
+        desc={t("labs.automationsHelp")}
+        action={<Switch id="automations" on={automations} label={t("labs.automations")} onToggle={saveAutomations} />}
+      >
+        {chips([t("labs.automations.sidebar"), t("labs.automations.runs")])}
       </Section>
     </>
   );

@@ -10,6 +10,7 @@ const WHY: Partial<Record<WorkerState, Key>> = {
   blocked: "orch.state.blocked",
   failed: "orch.state.failed",
   silent: "orch.state.silent",
+  done: "auto.result.found",
 };
 
 /** A run nobody else answers for (an automation's, a mention's until it replies in its thread) ended and needs the
@@ -28,7 +29,7 @@ export const worker: SubjectDef<"worker", WorkerAct> = {
         title: worker.title,
         where: snap.chats[worker.key]?.projectLabel || workerName(worker.key),
         why: w.t(WHY[worker.state] ?? "orch.state.blocked"),
-        tone: worker.state === "blocked" ? "soon" : "late",
+        tone: worker.state === "blocked" || worker.state === "done" ? "soon" : "late",
         project: worker.project,
         subject: { type: "worker", worker },
       };

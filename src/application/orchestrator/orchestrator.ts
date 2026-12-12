@@ -1,4 +1,4 @@
-import { ORCH, boardCounts, boardOrder, runningCount, splitRuns } from "../../domain/orchestrator/rules";
+import { ORCH, boardCounts, destinationOf, boardOrder, runningCount, splitRuns } from "../../domain/orchestrator/rules";
 import type { OrchEvent, Worker } from "../../domain/orchestrator/types";
 import * as backend from "../../infrastructure/backend";
 import { adoptWorkers, ensureCoordinatorChat } from "../conversations/chats";
@@ -44,13 +44,15 @@ export const workerCounts = () => boardCounts(shown());
 export const workerOf = (key: string) => useOrchestratorStore.getState().workers[key];
 
 /** The user's answer to a blocked worker: kept on the worker (its question shows as answered) and sent to the
- *  coordinator as the user's own message, which steers the worker. */
+ *  coordinator as the user's own message, which steers the worker. A kept run (an automation's) has no coordinator:
+ *  the backend gives the answer to the worker itself. */
 export async function answerWorker(key: string, answer: string) {
   const worker = workerOf(key);
   const text = answer.trim();
   if (!worker || !text) return;
   const saved = await backend.orchAnswer(key, text).catch(() => null);
   if (saved) adopt([saved]);
+  if (destinationOf(worker) === "waiting") return;
   await sendMsg(`${projectLabel(worker.project)}, "${worker.title}": ${text}`, ORCH);
 }
 /** A Slack thread's conversation: "Post answer to thread" on or off. */

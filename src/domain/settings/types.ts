@@ -1,3 +1,4 @@
+import type { Automation } from "../automations/types";
 import type { BoardRef } from "../board/types";
 import type { BuddyRef } from "../buddy/rules";
 import type { NotionRef } from "../notion/rules";
@@ -205,6 +206,7 @@ export type Settings = {
   boards: Record<string, BoardRef>; // the board linked to a vault project
   pipelines?: Record<string, Pipeline>; // the board pipeline of a vault project (domain/pipeline)
   pipelinesPaused?: boolean; // every board pipeline paused at once, whatever its own pause (Pipeline.paused)
+  automations?: Record<string, Automation[]>; // a vault project's automations (domain/automations), run by the backend's scheduler
   buddy?: Record<string, BuddyRef>; // the Buddy project linked to a vault project (domain/buddy)
   notion?: Record<string, NotionRef>; // the Notion page or database linked to a vault project (domain/notion)
   cloudbuild?: Record<string, CloudRef[] | CloudRef>; // the GCP projects linked to a vault project, read with refsOf (domain/cloudbuild)
@@ -229,7 +231,7 @@ export type Settings = {
   plugins?: Plugin[]; // the MCP servers (domain/plugins), their secrets are in the keychain
   sidebar?: SidebarCfg;
   machines?: Machine[];
-  experimental?: { files?: boolean; mentions?: boolean }; // features to try first, off by default (Settings › Labs)
+  experimental?: { files?: boolean; mentions?: boolean; automations?: boolean }; // features to try first, off by default (Settings › Labs)
   machines_default?: string; // where new conversations run without a pick: "" this Mac, or a machine id
   slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
   slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
@@ -267,6 +269,8 @@ export const mailExperimental = (settings: Settings) => mailOn(settings) && !!se
 export const filesOn = (settings: Settings) => !!settings.experimental?.files;
 /** Mentions (beta): Settings › Mentions and the Slack connection behind it (Settings › Labs), off until switched on. */
 export const mentionsOn = (settings: Settings) => !!settings.experimental?.mentions;
+/** Automations (beta): the Automations view and the scheduler behind it (Settings › Labs), off until switched on. */
+export const automationsOn = (settings: Settings) => !!settings.experimental?.automations;
 export const calendarOn = (settings: Settings) => !!settings.calendar?.on && !!settings.calendar.feeds?.length;
 /** A message under a settings section: what the last action said, and whether it worked. */
 export type Message = { text: string; ok: boolean };

@@ -39,6 +39,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   teams mapped to a project. It answers with a comment as you, ending with "via Relay"; a later mention on the same
   issue continues the conversation, and each mention runs once. Only you and the usernames you list as trusted can ask;
   anyone else is ignored without a reply. Like Slack, it only runs with Mentions (beta) on in Settings › Labs (#726).
+- Automations: a project runs a prompt on its own, hourly, daily, on weekdays, weekly or by cron, and only tells you under Waiting for you when it found something or needs you. An optional check skips a run without a turn, a run missed while the Mac slept runs once on wake within its grace, and each automation keeps its run history (sidebar › Automations). Automations is in beta: switch it on in Settings › Labs first; off, the view is hidden and nothing runs on a schedule (#724).
 
 ### Changed
 
