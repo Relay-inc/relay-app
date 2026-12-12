@@ -1,6 +1,6 @@
-// Voice in the phone's text fields: Android's SpeechRecognizer (mobile/src-tauri/src/speech.rs) listens, and what it
-// heard so far goes into the field after what was typed before the mic, as it is said. The open conversation's
-// composer by default, or any field given as a `Sink` (the Capture sheet's).
+// Voice in the phone's text fields: the phone's own recognizer (Android and iOS, mobile/src-tauri/src/speech.rs)
+// listens, and what it heard so far goes into the field after what was typed before the mic, as it is said. The open
+// conversation's composer by default, or any field given as a `Sink` (the Capture sheet's).
 import { withHeard } from "../../domain/mobile/rules";
 import { speechCancel, speechStart, speechState, speechStop } from "../../infrastructure/mobile";
 import { useDraftsStore } from "../conversations/drafts";

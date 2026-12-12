@@ -58,6 +58,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.0.14
         CFBundleVersion: "0.0.14"
+        NSMicrophoneUsageDescription: Relay listens while you dictate a message.
+        NSSpeechRecognitionUsageDescription: Relay turns what you say into text in the message field.
     entitlements:
       path: relay-mobile_iOS/relay-mobile_iOS.entitlements
     scheme:
