@@ -17,23 +17,41 @@ pub const SCOPES: &[&str] = &["app_mentions:read", "chat:write", "im:history", "
 /// The events the app subscribes to: a mention in a channel, a message in its DM.
 pub const EVENTS: &[&str] = &["app_mention", "message.im"];
 
+/// The team bot's scopes (relay-server's hub, one bot for the workspace): mentions and DMs read, replies written, its
+/// DM with a person opened, and who someone is by email (users.info, users.lookupByEmail) to find their team account.
+pub const TEAM_SCOPES: &[&str] = &["app_mentions:read", "channels:read", "chat:write", "groups:read", "im:history", "im:write", "users:read", "users:read.email"];
+
 /// The app manifest for `name` (the user's name), as JSON for Slack's "From an app manifest". Socket Mode and
 /// interactivity on, so the buttons of #712 come over the same socket; the Messages tab on, or nobody can DM the bot.
 pub fn manifest(name: &str) -> Value {
-    let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = words(name);
+    let title = if name.is_empty() { "Relay".into() } else { format!("Relay · {name}") };
+    app(&title, &format!("relay-{name}"), "Your Relay: mention it in a channel or send it a message.", SCOPES)
+}
+
+/// The manifest of the team's shared bot (`relay-server slack manifest`): one app for the workspace, named `name`
+/// ("Relay" when empty), with the scopes the hub calls.
+pub fn team_manifest(name: &str) -> Value {
+    let name = Some(words(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Relay".into());
+    app(&name, &name, "Relay for the team: mention it in a channel or send it a message, and your own Relay answers.", TEAM_SCOPES)
+}
+
+fn words(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
+
+fn app(title: &str, handle: &str, description: &str, scopes: &[&str]) -> Value {
     // Slack caps an app's name at 35 characters
-    let title: String = if name.is_empty() { "Relay".into() } else { format!("Relay · {name}") }.chars().take(35).collect();
+    let title: String = title.chars().take(35).collect();
     // the bot's handle: lowercase letters, digits, - _ and . only
-    let handle: String = format!("relay-{name}").to_lowercase().chars()
+    let handle: String = handle.to_lowercase().chars()
         .map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).collect::<String>()
         .split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(80).collect();
     json!({
-        "display_information": { "name": title, "description": "Your Relay: mention it in a channel or send it a message." },
+        "display_information": { "name": title, "description": description },
         "features": {
             "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
             "bot_user": { "display_name": handle, "always_online": true }
         },
-        "oauth_config": { "scopes": { "bot": SCOPES } },
+        "oauth_config": { "scopes": { "bot": scopes } },
         "settings": {
             "event_subscriptions": { "bot_events": EVENTS },
             "interactivity": { "is_enabled": true },
@@ -99,6 +117,16 @@ mod tests {
         assert!(handle.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c)), "{handle}");
         assert_eq!(manifest("")["display_information"]["name"], "Relay");
         assert_eq!(manifest("")["features"]["bot_user"]["display_name"], "relay");
+    }
+
+    #[test]
+    fn the_team_manifest_is_the_same_app_with_the_team_scopes() {
+        let m = team_manifest("  ");
+        assert_eq!(m["display_information"]["name"], "Relay");
+        assert_eq!(m["features"]["bot_user"]["display_name"], "relay");
+        assert_eq!(m["oauth_config"]["scopes"]["bot"], json!(TEAM_SCOPES));
+        assert_eq!(m["settings"], manifest("x")["settings"]);
+        assert_eq!(team_manifest("Acme Relay")["features"]["bot_user"]["display_name"], "acme-relay");
     }
 
     #[test]

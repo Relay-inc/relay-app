@@ -109,6 +109,44 @@ give its application (client) ID and your tenant ID. Neither needs a client secr
 itself (issuer, audience, expiry, the nonce bound to the device, the tenant or the domain), so it needs outbound HTTPS
 to the provider for its keys.
 
+## Shared Slack bot
+
+A team server can hold one Relay bot for the whole Slack workspace: anyone mentions it in a channel or sends it a DM,
+and their own Relay answers in the thread. Slack spreads a Socket Mode app's events over all its connections, so the
+team server holds the one connection and hands each event to the right person's Relay.
+
+1. Print the app's manifest on the box:
+
+   ```sh
+   docker compose exec relay-server relay-server slack manifest --name "Relay"
+   ```
+
+   `--name` is the app's name in Slack (Relay without it). On [api.slack.com/apps](https://api.slack.com/apps): Create
+   New App › From an app manifest, pick the workspace, paste the JSON. It has Socket Mode and interactivity on, the
+   events `app_mention` and `message.im`, and the bot scopes the server calls, with `users:read.email` to know who
+   wrote.
+2. Install it to the workspace and copy the Bot User OAuth Token (`xoxb-`). Under Basic Information › App-Level Tokens,
+   make one with `connections:write` (`xapp-`).
+3. Give both to the server. It asks for them on stdin, so they stay out of the shell's history, and checks them with
+   Slack:
+
+   ```sh
+   docker compose exec relay-server relay-server slack set
+   ```
+
+   A running server connects within seconds. `relay-server slack status` shows the workspace, the bot user and
+   whether it is connected; `relay-server slack unset` removes the tokens and disconnects.
+4. Each person picks Team bot in Relay › Settings › Mentions.
+
+The server matches the sender's Slack email to a team account. Someone with no account (or one that is turned off)
+gets a reply in the thread that they're not linked to Relay; someone whose Relay isn't running gets "<name>'s Relay is
+offline". Nothing is queued: they ask again once it's on. With several Macs of one account online, the first to take
+the event answers.
+
+What the team server sees: the text of each mention and DM and the answers, in plaintext, as they pass through to
+Slack. It keeps none of it. The log has the event's kind, channel ID and route only, and shared vaults stay end-to-end
+as before. The tokens are in `data/slack.json` (0600).
+
 ## Update
 
 Keep the server at the version of the Relay apps that use it, they speak one protocol. Two ways:
@@ -134,6 +172,7 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `data/vaults/<id>/` | A workspace: `vault.json` (members, roles, open invites and the signed member list), `blobs/` (one sealed record per file), `docs/` (sealed document updates) |
 | `data/mirror/<device>/` | A laptop's sealed mirror and GitHub token, when it uses the machine for conversations |
 | `data/pending/`, `data/profiles/`, `data/sids.json` | Open permission cards, each laptop's agent settings, which conversation runs which Claude session |
+| `data/slack.json`, `data/slack-status.json` | A team server's Slack bot tokens (0600) and its connection state, see [Shared Slack bot](#shared-slack-bot) |
 | `data/serve.json`, `data/pairing.json` | The port it listens on, an open pairing code |
 | `data/bin/relay-server` | The binary of the last update from Relay |
 | `.claude/` | Claude Code's login and transcripts |

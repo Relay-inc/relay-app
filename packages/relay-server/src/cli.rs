@@ -16,6 +16,8 @@ const USAGE: &str = "relay-server: runs Relay conversations on this machine
                                                         names the organisation, as Relay shows it
   relay-server slack set|status|unset                  the team's shared Slack bot (a team server): set asks for
                                                         its app-level (xapp-) and bot (xoxb-) tokens on stdin
+  relay-server slack manifest [--name <name>]          the bot's Slack app manifest, for api.slack.com/apps ›
+                                                        Create New App › From an app manifest
   relay-server clients                                  the paired devices
   relay-server revoke <name | fingerprint>              unpair a device, at once (and take it out of its shared vaults)
   relay-server vaults                                   the shared vaults: members and open invites
@@ -80,8 +82,9 @@ pub fn run(a: &[String]) {
                         s["reason"].as_str().map(|r| format!(", {r}")).unwrap_or_default());
                 }
             },
+            Some("manifest") => println!("{}", serde_json::to_string_pretty(&relay_slack::team_manifest(&flag(a, "--name").unwrap_or_default())).unwrap()),
             Some("unset") => { crate::slack::unset(&data).unwrap_or_else(|e| fail(e)); println!("The Slack bot is unset. A running server disconnects within seconds."); }
-            _ => fail("slack set|status|unset"),
+            _ => fail("slack set|status|unset|manifest [--name <name>]"),
         },
         Some("clients") => {
             let list = clients(&data);
