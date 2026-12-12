@@ -53,14 +53,16 @@ pub fn status(data: &Path) -> Value { std::fs::read_to_string(data.join("slack-s
 pub(crate) enum Route { NotLinked, Offline, To(String), Drop }
 
 /// The routing state, kept apart from Slack and the sockets so it's testable: who owns which thread and DM, what each
-/// account posted, the events seen, and the claims open. In memory: after a restart a thread is the account's again
-/// at its next message.
-// shortcut: threads, dms and posts grow for the server's uptime (a few MB a year at agency size); prune by age if that changes
+/// account posted, the events seen, and the claims open. Threads, DMs and posts are kept in `slack-routes.json`, so an
+/// answer still lands in its thread after a restart; the events seen and the claims open are in memory only.
 #[derive(Default)]
 pub(crate) struct Routes { threads: HashMap<(String, String), Vec<String>>, dms: HashMap<String, String>, posts: HashMap<(String, String), String>,
     seen: VecDeque<String>, claims: HashMap<String, (String, bool)> }
 const SEEN: usize = 1000;
 const CLAIMS: usize = 1000;
+/// How long a thread stays routed and a post updatable, by its Slack ts.
+const KEEP_SECS: u64 = 30 * 24 * 3600;
+fn routes_file(data: &Path) -> PathBuf { data.join("slack-routes.json") }
 
 /// The thread a message is in: its thread_ts, or its own ts when it starts one.
 fn thread_of(m: &Value) -> String { m["thread_ts"].as_str().filter(|t| !t.is_empty()).or(m["ts"].as_str()).unwrap_or("").into() }
@@ -105,6 +107,35 @@ impl Routes {
     fn claim(&mut self, id: &str, email: &str) -> bool {
         match self.claims.get_mut(id) { Some((e, taken)) if e == email && !*taken => { *taken = true; true } _ => false }
     }
+    /// Threads and posts older than KEEP_SECS dropped (a ts is Slack's seconds.micros), then kept in the data folder.
+    /// DMs stay: one per person.
+    fn save(&mut self, data: &Path, now: u64) {
+        let fresh = |ts: &str| ts.split('.').next().and_then(|s| s.parse::<u64>().ok()).is_some_and(|t| t + KEEP_SECS >= now);
+        self.threads.retain(|(_, t), _| fresh(t));
+        self.posts.retain(|(_, t), _| fresh(t));
+        let threads: Vec<_> = self.threads.iter().map(|((c, t), o)| (c, t, o)).collect();
+        let posts: Vec<_> = self.posts.iter().map(|((c, t), e)| (c, t, e)).collect();
+        if let Err(e) = write_private(&routes_file(data), &json!({"threads": threads, "dms": self.dms, "posts": posts}).to_string()) { eprintln!("relay-server: slack routes: {e}"); }
+    }
+    fn load(data: &Path) -> Routes {
+        #[derive(serde::Deserialize, Default)]
+        struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)> }
+        let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(), ..Default::default() }
+    }
+}
+
+/// The public and private channels the bot is in, as [{id, name}], every page of users.conversations.
+fn channels(bot: &str) -> Result<Vec<Value>, String> {
+    let (mut list, mut cursor) = (Vec::new(), String::new());
+    loop {
+        let mut p = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")];
+        if !cursor.is_empty() { p.push(("cursor", &cursor)); }
+        let v = relay_slack::call(bot, "users.conversations", &p)?;
+        list.extend(v["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})));
+        cursor = v["response_metadata"]["next_cursor"].as_str().unwrap_or("").to_string();
+        if cursor.is_empty() { return Ok(list); }
+    }
 }
 
 /// A device's open `slack_listen`; `gen` tells two apart.
@@ -117,7 +148,7 @@ pub struct Hub { data: PathBuf, running: Mutex<Option<(Tokens, Client)>>, routes
 
 impl Hub {
     pub fn new(data: &Path) -> Arc<Hub> {
-        Arc::new(Hub { data: data.into(), running: Mutex::default(), routes: Mutex::default(), listeners: Mutex::default(), people: Mutex::default(), gen: Mutex::default() })
+        Arc::new(Hub { data: data.into(), running: Mutex::default(), routes: Mutex::new(Routes::load(data)), listeners: Mutex::default(), people: Mutex::default(), gen: Mutex::default() })
     }
     fn bot(&self) -> Option<Tokens> { self.running.lock().unwrap().as_ref().map(|(t, _)| t.clone()) }
 
@@ -153,7 +184,10 @@ impl Hub {
         let email = person.as_ref().map(|p| p.0.clone());
         let route = {
             let listeners = self.listeners.lock().unwrap();
-            self.routes.lock().unwrap().route(&i, email.as_deref(), |e| crate::team::is_on(&self.data, e), |e| listeners.iter().any(|l| l.email == e))
+            let mut routes = self.routes.lock().unwrap();
+            let route = routes.route(&i, email.as_deref(), |e| crate::team::is_on(&self.data, e), |e| listeners.iter().any(|l| l.email == e));
+            routes.save(&self.data, now());
+            route
         };
         eprintln!("relay-server: slack {} in {}: {route:?}", i.kind.as_str(), i.channel);
         let name = person.map(|p| p.1).unwrap_or_default();
@@ -222,11 +256,12 @@ impl Hub {
         Ok(())
     }
 
-    /// `slack_claim`, `slack_post` and `slack_update` from a device of `email`.
+    /// `slack_claim`, `slack_post`, `slack_update` and `slack_channels` from a device of `email`.
     pub fn op(&self, email: &str, op: &str, req: &Value) -> Result<Value, String> {
         let s = |k: &str| req[k].as_str().unwrap_or("").to_string();
         if op == "slack_claim" { return Ok(json!({"claimed": self.routes.lock().unwrap().claim(&s("id"), email)})); }
         let t = self.bot().ok_or("no Slack bot on this team server")?;
+        if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
         let blocks = if req["blocks"].is_null() { String::new() } else { req["blocks"].to_string() };
         let mut params = vec![("text", s("text"))];
         if !blocks.is_empty() { params.push(("blocks", blocks)); }
@@ -254,7 +289,9 @@ impl Hub {
         let p: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let v = relay_slack::call(&t.bot, at, &p)?;
         let ts = v["ts"].as_str().unwrap_or("").to_string();
-        self.routes.lock().unwrap().posts.insert((channel.clone(), ts.clone()), email.into());
+        let mut routes = self.routes.lock().unwrap();
+        routes.posts.insert((channel.clone(), ts.clone()), email.into());
+        routes.save(&self.data, now());
         Ok(json!({"channel": channel, "ts": ts}))
     }
 }
@@ -344,5 +381,22 @@ mod tests {
     fn an_event_sent_again_is_routed_once() {
         let mut r = Routes::default();
         assert!(r.first("C1:1.0") && !r.first("C1:1.0") && r.first("C1:2.0"));
+    }
+
+    #[test]
+    fn routes_survive_a_restart_and_old_ones_are_dropped() {
+        let data = std::env::temp_dir().join(format!("relay-slack-routes-{}", std::process::id()));
+        let now = 1_800_000_000;
+        let mut r = Routes::default();
+        r.route(&mention("U1", "C1", &format!("{now}.000100"), None), Some("ann@x.be"), ON, |_| true);
+        r.route(&mention("U1", "C1", "1700000000.000100", None), Some("ann@x.be"), ON, |_| true);
+        r.dms.insert("D1".into(), "ann@x.be".into());
+        r.posts.insert(("C1".into(), format!("{now}.000200")), "ann@x.be".into());
+        r.posts.insert(("C1".into(), "1700000000.000200".into()), "ann@x.be".into());
+        r.save(&data, now);
+        let r = Routes::load(&data);
+        std::fs::remove_dir_all(&data).ok();
+        assert!(r.owns("ann@x.be", "C1", &format!("{now}.000100")) && r.owns("ann@x.be", "D1", "") && r.posted("ann@x.be", "C1", &format!("{now}.000200")));
+        assert!(!r.owns("ann@x.be", "C1", "1700000000.000100") && !r.posted("ann@x.be", "C1", "1700000000.000200"), "older than 30 days");
     }
 }

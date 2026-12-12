@@ -29,7 +29,7 @@ const INVITE_TRIES: u32 = 5;
 const ROLES: [&str; 3] = ["admin", "member", "reader"];
 /// What a device with an account may ask besides a shared vault's ops (lib.rs VAULT_OPS).
 pub const OPS: &[&str] = &["team_me", "team_name", "team_create", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso", "team_logout",
-    "slack_listen", "slack_claim", "slack_post", "slack_update"];
+    "slack_listen", "slack_claim", "slack_post", "slack_update", "slack_channels"];
 /// What a device without a session may ask a team server.
 pub const OPEN_OPS: &[&str] = &["team_info", "team_login"];
 /// The end-to-end ops of shared vaults on a personal server: a team server answers none of them.
