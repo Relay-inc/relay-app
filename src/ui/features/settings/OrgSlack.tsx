@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { TeamServer } from "../../../domain/settings/types";
 import { useSettingsStore } from "../../../application/settings/store";
-import { loadSlackBot, loadSlackManifest, setSlackBot, unsetSlackBot } from "../../../application/settings/teams";
+import {
+  loadSlackBot,
+  loadSlackManifest,
+  pollSlackBot,
+  setSlackBot,
+  unsetSlackBot,
+} from "../../../application/settings/teams";
 import { openLink } from "../../../application/settings/window";
 import { Html } from "../../components/Html";
 import { Icon } from "../../components/Icon";
@@ -28,6 +34,14 @@ export function OrgSlack({ team }: { team: TeamServer }) {
     void loadSlackBot(team.fp);
     void loadSlackManifest(team.fp);
   }, [team.fp]);
+  // the server connects within seconds of new tokens and says so in its status: asked again every 3 s until the bot
+  // is connected or failed, so the card follows without reopening the tab
+  const waiting = !!bot?.set && bot.state !== "connected" && bot.state !== "error";
+  useEffect(() => {
+    if (!waiting) return;
+    const every = setInterval(() => void pollSlackBot(team.fp), 3000);
+    return () => clearInterval(every);
+  }, [waiting, team.fp]);
   if (bot === undefined) return <span className="text-xs text-s-muted">{t("set.sharedAsking")}</span>;
   // a server from before 0.0.92 answers no slack_bot: the box's CLI is the way there
   if (bot === null) return <span className="text-xs text-s-muted">{t("srv.slackOld")}</span>;

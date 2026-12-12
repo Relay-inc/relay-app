@@ -16,6 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Slack bot tab stuck on Connecting…**: after saving the tokens the tab now asks the team server again every few
+  seconds until the bot is connected or failed, instead of showing the state from the moment you saved.
 - **A Slack mention knows its thread**: tagged in a thread, Relay now reads what was said there before the mention,
   and on a follow-up what was said since it last posted, so "can you answer this?" under a question works. Own and team
   bots both; the Slack app needs the new `channels:history` and `groups:history` scopes: update its manifest and
