@@ -275,7 +275,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     form: { mode: "", machine: "", name: "", folder: "", link: "", noHistory: false },
   },
   team: { me: {}, overview: {}, slackBot: {}, server: {}, slackManifest: {}, link: "", links: {}, peek: null },
-  serversPage: { item: "", tab: "overview", workspace: "", inviting: false, add: "", step: 1, draft: null },
+  serversPage: { item: "", tab: "people", workspace: "", inviting: false, add: "", step: 1, draft: null },
   pluginsPage: { loaded: false, secrets: {}, imports: [], messages: {}, tests: {} },
   integrations: {
     loaded: false,

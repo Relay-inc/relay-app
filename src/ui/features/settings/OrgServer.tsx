@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { TeamServer } from "../../../domain/settings/types";
 import { orgServerCommands } from "../../../domain/settings/servers";
 import { newerVersion } from "../../../domain/settings/machines";
@@ -9,17 +9,27 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
-import { ServerStatus } from "./OrgOverview";
-import { OrgSignOut } from "./OrgSignOut";
-import { WhereTag } from "./WhereTag";
+import { StatusLine } from "./StatusLine";
 
-const ROW = "grid min-w-0 grid-cols-[8rem_1fr] items-center gap-3 border-t border-s-border py-2 first:border-t-0";
+const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
+const KV = "grid min-w-0 grid-cols-[8rem_1fr] items-center gap-3";
 const KEY = "text-xs text-s-muted";
+const SUB = "text-xs font-semibold text-s-fg";
 
-/** Server: what Relay knows (address, the server's version for an organisation admin, this app's) and what whoever
- *  runs the box does there, each block saying where it happens: update, move, back up, restore. An admin updates the
- *  server to this app's version from here (a signed release, as a machine); the commands stay for a box without that.
- *  Relay cannot see whether a backup runs: the page says so. */
+/** The server as this Mac sees it: reached or not. */
+export function ServerStatus({ team }: { team: TeamServer }) {
+  const { t } = useT();
+  const me = useSettingsStore(s => s.team.me[team.fp]);
+  const busy = useSettingsStore(s => !!s.shared.busy[`team:${team.fp}`]);
+  const message = useSettingsStore(s => s.shared.messages[`team:${team.fp}`]);
+  if (message && !message.ok) return <StatusLine level="warn">{t("srv.unreachable")}</StatusLine>;
+  if (!me || busy) return <StatusLine level="off">{t("srv.checking")}</StatusLine>;
+  return <StatusLine level="ok">{t("srv.connected")}</StatusLine>;
+}
+
+/** Settings › Server: the version with Update (a signed release, as a machine) when this app is newer, then two folded
+ *  rows for whoever runs the box: Backups (the commands and what the file holds; Relay cannot see whether one runs)
+ *  and Technical details (address, fingerprint, the update commands, moving, what the server keeps). */
 export function OrgServer({ team }: { team: TeamServer }) {
   const { t, th } = useT();
   const setup = useSettingsStore(s => s.machinesPage.setup);
@@ -30,107 +40,136 @@ export function OrgServer({ team }: { team: TeamServer }) {
   // a release of Relay brings the server to its own version, never back to an older one
   const behind = !!info && !!setup && !setup.dev && newerVersion(setup.version, info.version);
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2">
-      <div className="grid min-w-0 gap-5">
-        <Block title={t("srv.addressVersion")} where="relay">
-          <div className={ROW}>
-            <span className={KEY}>{t("srv.address")}</span>
-            <span className="text-xs text-s-fg">
-              <span className="font-mono">{team.host}</span>
-              <span className="text-s-muted"> {t("srv.port", { port: team.port })}</span>
+    <div className="grid min-w-0 rounded-xl border border-s-border bg-raised">
+      <div className={ROW}>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="text-[13px] font-medium text-s-fg">
+              {info
+                ? behind
+                  ? t("srv.versionNewer", { version: info.version })
+                  : t("srv.versionUpToDate", { version: info.version })
+                : t("srv.versionUnknown")}
             </span>
-          </div>
-          <div className={ROW}>
-            <span className={KEY}>{t("srv.status")}</span>
-            <ServerStatus team={team} />
-          </div>
-          {info ? (
-            <div className={ROW}>
-              <span className={KEY}>{t("srv.serverVersion")}</span>
-              <span className="text-xs text-s-fg">relay-server {info.version}</span>
-            </div>
-          ) : null}
-          {setup ? (
-            <div className={ROW}>
-              <span className={KEY}>{t("srv.thisApp")}</span>
-              <span className="text-xs text-s-fg">Relay {setup.version}</span>
-            </div>
-          ) : null}
+            <span className="text-xs text-s-muted">
+              {(behind && info?.update) || updating
+                ? t("srv.updateFromHere")
+                : info
+                  ? t("srv.versionHelpAdmin")
+                  : t("srv.versionHelp")}
+            </span>
+          </span>
           {(behind && info?.update) || updating ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                className={buttonClass("primary")}
-                disabled={updating}
-                onClick={() => void updateTeamServer(team.fp)}
-              >
-                {updating ? t("mc.updating") : t("mc.update", { version: setup!.version })}
-              </button>
-              <span className={HINT}>{t("srv.updateFromHere")}</span>
-            </div>
+            <button
+              className={buttonClass("primary")}
+              disabled={updating}
+              onClick={() => void updateTeamServer(team.fp)}
+            >
+              {updating ? t("mc.updating") : t("mc.update", { version: setup!.version })}
+            </button>
           ) : null}
-          {message ? <span className={message.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{message.text}</span> : null}
-          <span className={HINT}>{info ? t("srv.versionHelpAdmin") : t("srv.versionHelp")}</span>
-        </Block>
-        {c ? (
-          <Block title={t("srv.update")} where="box">
-            <span className={HINT}>{t(info?.update ? "srv.updateHelpBox" : "srv.updateHelp")}</span>
-            <CommandBlock hint={t("srv.updateEnv")} command={c.env} wrap />
-            <CommandBlock hint={t("srv.updateThen")} command={c.update} />
-            <Html className={HINT} html={th("srv.updateDone")} />
-          </Block>
-        ) : null}
-        <Block title={t("srv.move")} where="box">
-          <span className="text-xs text-s-muted">{t("srv.moveHelp", { host: team.host })}</span>
-        </Block>
-        <Block title={t("srv.keeps")}>
-          <div className={ROW}>
-            <code className="font-mono text-xs text-s-fg">team.json</code>
-            <span className={KEY}>{t("srv.keepsTeam")}</span>
-          </div>
-          <div className={ROW}>
-            <code className="font-mono text-xs text-s-fg">vaults/&lt;id&gt;/</code>
-            <span className={KEY}>{t("srv.keepsVaults")}</span>
-          </div>
-          <div className={ROW}>
-            <code className="font-mono text-xs text-s-fg">identity.crt.der</code>
-            <span className={KEY}>{t("srv.keepsIdentity")}</span>
-          </div>
-        </Block>
+        </div>
+        {message ? <span className={message.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{message.text}</span> : null}
       </div>
-      <div className="grid min-w-0 gap-5">
+      <Folded title={t("srv.backups")} help={t("srv.backupsHelp")} more={t("srv.how")}>
         {c ? (
-          <Block title={t("srv.backup")} where="box">
+          <>
             <CommandBlock hint={t("srv.backupNow")} command={c.backup} />
             <CommandBlock hint={t("srv.backupNightly")} command={c.cron} wrap />
-            <span className="flex items-start gap-2 rounded-lg bg-s-warn/10 px-3 py-2 text-xs text-s-fg">
-              <Icon name="alert" className="glyph mt-px size-3.5 flex-none stroke-2 text-s-warn" />
-              {t("srv.backupKey", { host: team.host })}
-            </span>
-            <span className={HINT}>{t("srv.backupUnseen")}</span>
-          </Block>
+          </>
         ) : null}
+        <span className="flex items-start gap-2 rounded-lg bg-s-warn/10 px-3 py-2 text-xs text-s-fg">
+          <Icon name="alert" className="glyph mt-px size-3.5 flex-none stroke-2 text-s-warn" />
+          {t("srv.backupKey", { host: team.host })}
+        </span>
         {c ? (
-          <Block title={t("srv.restore")} where="box">
+          <>
+            <span className={SUB}>{t("srv.restore")}</span>
             <CommandBlock hint={t("srv.restoreHelp")} command={c.restore} />
             <span className="text-xs text-s-muted">
               {t("srv.restoreDns")} <b className="font-medium text-s-fg">{t("srv.restoreNoWayBack")}</b>
             </span>
-          </Block>
+          </>
         ) : null}
-        <OrgSignOut team={team} />
-      </div>
+      </Folded>
+      <Folded title={t("srv.technical")} help={t("srv.technicalHelp")} more={t("srv.show")}>
+        <div className={KV}>
+          <span className={KEY}>{t("srv.address")}</span>
+          <span className="min-w-0 truncate text-xs text-s-fg">
+            <span className="font-mono">{team.host}</span>
+            <span className="text-s-muted"> {t("srv.port", { port: team.port })}</span>
+          </span>
+        </div>
+        <div className={KV}>
+          <span className={KEY}>{t("srv.fingerprint")}</span>
+          <span className="min-w-0 font-mono text-[11px] break-all text-s-fg">{team.fp}</span>
+        </div>
+        <div className={KV}>
+          <span className={KEY}>{t("srv.status")}</span>
+          <ServerStatus team={team} />
+        </div>
+        {info ? (
+          <div className={KV}>
+            <span className={KEY}>{t("srv.serverVersion")}</span>
+            <span className="text-xs text-s-fg">relay-server {info.version}</span>
+          </div>
+        ) : null}
+        {setup ? (
+          <div className={KV}>
+            <span className={KEY}>{t("srv.thisApp")}</span>
+            <span className="text-xs text-s-fg">Relay {setup.version}</span>
+          </div>
+        ) : null}
+        {c ? (
+          <>
+            <span className={SUB}>{t("srv.update")}</span>
+            <span className={HINT}>{t(info?.update ? "srv.updateHelpBox" : "srv.updateHelp")}</span>
+            <CommandBlock hint={t("srv.updateEnv")} command={c.env} wrap />
+            <CommandBlock hint={t("srv.updateThen")} command={c.update} />
+            <Html className={HINT} html={th("srv.updateDone")} />
+          </>
+        ) : null}
+        <span className={SUB}>{t("srv.move")}</span>
+        <span className="text-xs text-s-muted">{t("srv.moveHelp", { host: team.host })}</span>
+        <span className={SUB}>{t("srv.keeps")}</span>
+        <div className={KV}>
+          <code className="font-mono text-xs text-s-fg">team.json</code>
+          <span className={KEY}>{t("srv.keepsTeam")}</span>
+        </div>
+        <div className={KV}>
+          <code className="font-mono text-xs text-s-fg">vaults/&lt;id&gt;/</code>
+          <span className={KEY}>{t("srv.keepsVaults")}</span>
+        </div>
+        <div className={KV}>
+          <code className="font-mono text-xs text-s-fg">identity.crt.der</code>
+          <span className={KEY}>{t("srv.keepsIdentity")}</span>
+        </div>
+      </Folded>
     </div>
   );
 }
 
-function Block({ title, where, children }: { title: string; where?: "relay" | "box"; children: ReactNode }) {
+/** A row of the server card whose content is for whoever runs the box: its title and one line, folded open by `more`. */
+function Folded({ title, help, more, children }: { title: string; help: string; more: string; children: ReactNode }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
   return (
-    <section className="grid min-w-0 gap-3 rounded-xl border border-s-border bg-raised px-3.5 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[13px] font-semibold text-s-fg">{title}</h2>
-        {where ? <WhereTag where={where} /> : null}
+    <div className={ROW}>
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-[13px] font-medium text-s-fg">{title}</span>
+          <span className="text-xs text-s-muted">{help}</span>
+        </span>
+        <button
+          className="inline-flex items-center gap-1 text-[13px] whitespace-nowrap text-accent-text hover:underline"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? t("srv.hide") : more}
+          <Icon name={open ? "down" : "right"} className="glyph size-3 stroke-2" />
+        </button>
       </div>
-      {children}
-    </section>
+      {open ? <div className="grid min-w-0 gap-2.5">{children}</div> : null}
+    </div>
   );
 }

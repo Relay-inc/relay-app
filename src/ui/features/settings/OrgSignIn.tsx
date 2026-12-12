@@ -13,14 +13,16 @@ import { CommandBlock } from "./MachineSetup";
 type Provider = "" | "google" | "entra";
 const providerOf = (sso: TeamSso | null | undefined): Provider =>
   !sso ? "" : sso.issuer.startsWith(ENTRA) ? "entra" : "google";
-const NAMES: Record<Provider, string> = { "": "", google: "Google", entra: "Microsoft Entra" };
+const NAMES: Record<Provider, string> = { "": "", google: "Google", entra: "Microsoft" };
 const GOOGLE_CONSOLE = "https://console.cloud.google.com/apis/credentials";
 const ENTRA_CENTER = "https://entra.microsoft.com/";
 const CARD = "grid min-w-0 gap-1.5 rounded-xl border border-s-border bg-raised px-3.5 py-3";
+const LIST = "grid min-w-0 rounded-xl border border-s-border bg-raised";
 
-/** Sign-in: invite links only, Google or one Microsoft Entra tenant, as a choice of three. Under the one picked the
- *  steps in the provider's console, each field where its value is found, then Save. Beside them who does this, what
- *  the server needs and what changes for people. One sign-in at a time: saving another turns the current one off. */
+/** How people add a new device, on Settings: a link from an admin (invite links only), Google or one Microsoft Entra
+ *  tenant, as a choice of three in one list. Picking another than the one that is on opens the steps in the provider's
+ *  console under it, each field where its value is found, then Save, with what to know as a few lines below; the one
+ *  that is on opens them with Change. One sign-in at a time: saving another turns the current one off. */
 export function OrgSignIn({ team }: { team: TeamServer }) {
   const { t, th } = useT();
   const o = useSettingsStore(s => s.team.overview[team.fp]);
@@ -32,15 +34,17 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
   const [client, setClient] = useState(sso?.client ?? "");
   const [tenant, setTenant] = useState(current === "entra" ? sso!.issuer.slice(ENTRA.length, -5) : "");
   const [domains, setDomains] = useState(sso?.domains.join(", ") ?? "");
+  const [changing, setChanging] = useState(false);
   if (!o) return <span className="text-xs text-s-muted">{t("set.sharedAsking")}</span>;
   const pick = (next: Provider) => {
     setProvider(next);
+    setChanging(false);
     // another provider's client id is no use here
     if (next !== current) setClient("");
     else setClient(sso?.client ?? "");
   };
   const save = () =>
-    setTeamSso(
+    void setTeamSso(
       team.fp,
       provider === ""
         ? null
@@ -54,7 +58,7 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
                 .map(d => d.trim().toLowerCase())
                 .filter(Boolean),
             },
-    );
+    ).then(() => setChanging(false));
   const ready =
     provider === ""
       ? current !== ""
@@ -62,11 +66,9 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
         ? !!client.trim() && !!tenant.trim()
         : !!client.trim() && !!domains.trim();
   const option = (id: Provider, title: string, help: string) => (
-    <label
-      className={`flex cursor-default items-start gap-2.5 rounded-xl border p-3 ${provider === id ? "border-s-primary ring-1 ring-s-primary" : "border-s-border"}`}
-    >
+    <label className="flex cursor-default items-start gap-3 border-t border-s-border px-3.5 py-3 first:border-t-0">
       <input type="radio" name="signin" className="mt-0.5" checked={provider === id} onChange={() => pick(id)} />
-      <span className="grid gap-1">
+      <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="text-[13px] font-medium text-s-fg">{title}</span>
         <span className="text-xs text-s-muted">{help}</span>
         {current === id ? (
@@ -78,10 +80,15 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
           </span>
         ) : provider === id && current ? (
           <span className="text-xs text-s-warn">
-            {t("srv.turnsOff", { provider: NAMES[current] || t("set.orgSsoNone") })}
+            {t("srv.turnsOff", { provider: NAMES[current] || t("srv.signinLink") })}
           </span>
         ) : null}
       </span>
+      {current === id && id !== "" && provider === id && !changing ? (
+        <button className={buttonClass()} onClick={() => setChanging(true)}>
+          {t("srv.changeSetup")}
+        </button>
+      ) : null}
     </label>
   );
   const step = (n: number, title: string, body: ReactNode) => (
@@ -112,7 +119,7 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
   );
   const saveRow = (
     <div className="flex flex-wrap items-center gap-3">
-      <button className={buttonClass("primary")} disabled={busy || !ready} onClick={() => void save()}>
+      <button className={buttonClass("primary")} disabled={busy || !ready} onClick={save}>
         {provider === ""
           ? t("srv.saveInviteOnly")
           : current && current !== provider
@@ -123,19 +130,21 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
       {message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
     </div>
   );
+  // the steps show for a choice that is not on yet, or for the one that is on after Change
+  const open = provider !== current || changing;
   return (
-    <div className="grid min-w-0 gap-5">
-      <div className="grid gap-3 md:grid-cols-3">
-        {option("", t("set.orgSsoNone"), t("srv.inviteOnlyHelp"))}
-        {option("google", "Google", t("srv.googleHelp"))}
-        {option("entra", "Microsoft Entra", t("srv.entraHelp"))}
+    <div className="grid min-w-0 gap-3">
+      <div className={LIST}>
+        {option("", t("srv.signinLink"), t("srv.signinLinkHelp"))}
+        {option("google", t("srv.signinGoogle"), t("srv.signinGoogleHelp"))}
+        {option("entra", t("srv.signinMicrosoft"), t("srv.signinMicrosoftHelp"))}
       </div>
-      <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+      {open ? (
         <section className={CARD}>
           {provider === "" ? (
             <>
-              <h2 className="text-[13px] font-semibold text-s-fg">{t("set.orgSsoNone")}</h2>
-              <span className="text-xs text-s-muted">{t("srv.inviteOnlyMore")}</span>
+              <h2 className="text-[13px] font-semibold text-s-fg">{t("srv.signinLink")}</h2>
+              <span className="text-xs text-s-muted">{t("srv.inviteOnlyChanges")}</span>
               {current ? saveRow : null}
             </>
           ) : provider === "google" ? (
@@ -224,38 +233,18 @@ export function OrgSignIn({ team }: { team: TeamServer }) {
             </>
           )}
         </section>
-        <div className="grid min-w-0 gap-3">
-          {provider ? (
-            <>
-              <Note title={t("srv.whoDoesThis")}>{t("srv.whoDoesThisHelp", { provider: NAMES[provider] })}</Note>
-              <Note title={t("srv.serverNeeds")}>
-                {t("srv.serverNeedsHelp", { host: team.host, provider: NAMES[provider] })}
-              </Note>
-              <Note title={t("srv.whatChanges")}>
-                {t("srv.whatChangesHelp", { provider: NAMES[provider] })}{" "}
-                <b className="font-medium">{t("srv.newNeedInvite")}</b>
-              </Note>
-              {provider === "entra" ? <Note title={t("srv.tiedTitle")}>{t("srv.tiedHelp")}</Note> : null}
-              {current && current !== provider ? (
-                <Note title={t("srv.oneAtATime")}>
-                  {t("srv.oneAtATimeHelp", { from: NAMES[current], to: NAMES[provider] })}
-                </Note>
-              ) : null}
-            </>
-          ) : (
-            <Note title={t("srv.whatChanges")}>{t("srv.inviteOnlyChanges")}</Note>
-          )}
+      ) : null}
+      {open && provider ? (
+        <div className="grid gap-1.5">
+          <p className={HINT}>{t("srv.whoDoesThisHelp", { provider: NAMES[provider] })}</p>
+          <p className={HINT}>{t("srv.serverNeedsHelp", { host: team.host, provider: NAMES[provider] })}</p>
+          {provider === "entra" ? <p className={HINT}>{t("srv.tiedHelp")}</p> : null}
+          {current && current !== provider ? (
+            <p className={HINT}>{t("srv.oneAtATimeHelp", { from: NAMES[current], to: NAMES[provider] })}</p>
+          ) : null}
         </div>
-      </div>
+      ) : null}
+      <p className={HINT}>{t("srv.newNeedsInvite")}</p>
     </div>
-  );
-}
-
-function Note({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={CARD}>
-      <h3 className="text-[13px] font-semibold text-s-fg">{title}</h3>
-      <p className="text-xs leading-relaxed text-s-muted">{children}</p>
-    </section>
   );
 }

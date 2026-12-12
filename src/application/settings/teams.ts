@@ -184,15 +184,21 @@ export const renewTeamInvite = (fp: string, invite: { id: string; email: string 
     await backend.teamCall(fp, { op: "team_invite_revoke", invite: invite.id });
     await loadOverview(fp);
   });
-/** A link for one more device of an account that is there (an organisation admin's action on People): the server's
- *  invite for that address, which logs a device in to the same account and makes none. The link shows on the open
- *  invite's row, like New link's. */
-export const newDeviceLink = (fp: string, email: string) =>
-  run(key(fp), async () => {
-    const made = await backend.teamCall<{ invite?: string; link?: string }>(fp, { op: "team_invite", email });
+/** A link for one more device of an account that is there (an organisation admin's Add a device on People): the
+ *  server's invite for that address, which logs a device in to the same account and makes none. The link also shows on
+ *  the open invite's row, like New link's. Returns it with its end (unix seconds) for the sheet, null when it failed. */
+export async function newDeviceLink(fp: string, email: string) {
+  let made: { invite?: string; link?: string; expires?: number } = {};
+  const ok = await run(key(fp), async () => {
+    made = await backend.teamCall<{ invite?: string; link?: string; expires?: number }>(fp, {
+      op: "team_invite",
+      email,
+    });
     if (made.invite && made.link) change(draft => void (draft.links[made.invite!] = made.link!));
     await loadOverview(fp);
   });
+  return ok && made.link ? { link: made.link, expires: made.expires ?? 0 } : null;
+}
 export const withdrawTeamInvite = (fp: string, invite: string) =>
   run(key(fp), async () => {
     await backend.teamCall(fp, { op: "team_invite_revoke", invite });

@@ -94,6 +94,12 @@ export function setupChecklist(o: TeamOverview): SetupItem[] {
   return items;
 }
 
+/** What the strip at the top of an organisation's page names while it is open: the setup list's open items, but an
+ *  invite only once it runs out within a day (People lists every open invite under Waiting to join). */
+export const INVITE_SOON_SECS = 24 * 3600;
+export const orgHints = (o: TeamOverview, now: number) =>
+  setupChecklist(o).filter(i => !i.done && (i.kind !== "invite" || i.expires - now <= INVITE_SOON_SECS));
+
 /** An account's workspaces with its role in each, in the overview's order. */
 export const workspacesOf = (o: TeamOverview, email: string) =>
   o.workspaces.flatMap(w => (w.members[email] ? [{ id: w.id, name: w.name, role: w.members[email] }] : []));
@@ -165,16 +171,24 @@ export function resolveItem(
   if (there) return item;
   return teams.length ? `org:${teams[0].fp}` : machines.length ? `machine:${machines[0].id}` : "add";
 }
-/** An organisation's tabs: an organisation admin has all six, a member Overview and Workspaces. */
-export const ORG_TABS = ["overview", "people", "workspaces", "signin", "slack", "server"] as const;
-export const orgTabs = (admin: boolean): readonly (typeof ORG_TABS)[number][] =>
-  admin ? ORG_TABS : ORG_TABS.filter(tab => tab === "overview" || tab === "workspaces");
+/** An organisation's tabs: an organisation admin has People, Workspaces and Settings, a member none (one page of
+ *  their own; a workspace opened there still uses "workspaces"). */
+export const ORG_TABS = ["people", "workspaces", "settings"] as const;
+export const orgTabs = (admin: boolean): readonly (typeof ORG_TABS)[number][] => (admin ? ORG_TABS : []);
+/** The tabs before the regroup, still in routes sent from elsewhere (Mentions' Set up team bot, an older window): the
+ *  tab that holds them now. */
+const MOVED: Record<string, OrgTabId> = {
+  overview: "people",
+  signin: "settings",
+  slack: "settings",
+  server: "settings",
+};
 
 /** An item for Organisations and servers as another window sends it, `org:<fp>#<tab>`: the item and the tab, when
  *  it is one. */
 export function serversItem(item: string): [string, OrgTabId?] {
   const [it, tab] = item.split("#");
-  return [it, (ORG_TABS as readonly string[]).includes(tab) ? (tab as OrgTabId) : undefined];
+  return [it, (ORG_TABS as readonly string[]).includes(tab) ? (tab as OrgTabId) : MOVED[tab]];
 }
 type OrgTabId = (typeof ORG_TABS)[number];
 /** A place on Organisations and servers as the main window asks the settings window for it (`servers:<route>`): an

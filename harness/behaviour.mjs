@@ -3980,18 +3980,19 @@ const SCENARIOS = {
     s.check("no second process on the session", (await s.calls("send")).length === 0);
   },
 
-  // People › Link for a new device: an organisation admin gets an invite for an account that is there (theirs too),
-  // which shows on the open invite's row to copy; a member has no People tab and so no such action
+  // People › Add a device: an organisation admin gets an invite for an account that is there (theirs too), shown in a
+  // sheet to copy and on the account's row under Waiting to join; a member's page has no People and so no such action
   async orgDeviceLink(s) {
     await s.load({ path: "/settings.html", fixture: "team" });
     const { page } = s;
     await click(visible(button(page, "Servers")).first(), 300);
-    await click(visible(page.getByRole("tab", { name: /^People/ })).first(), 400);
-    const row = email => page.getByRole("row").filter({ hasText: email });
-    const action = email => row(email).getByRole("button", { name: "Link for a new device", exact: true });
+    s.check("an admin's page opens on People", (await page.getByRole("radio", { name: "People", checked: true }).count()) === 1);
+    const row = email => page.getByRole("listitem").filter({ hasText: email });
+    const action = email => row(email).getByRole("button", { name: "Add a device", exact: true });
     s.check("an admin has it on an account that is there", (await action("sam@example.com").count()) === 1);
     s.check("and on their own", (await action("alex@example.com").count()) === 1);
     s.check("not on an account that is turned off", (await action("kim@example.com").count()) === 0);
+    s.check("which offers Turn on instead", (await row("kim@example.com").getByRole("button", { name: "Turn on" }).count()) === 1);
     await click(action("sam@example.com"), 400);
     const made = (await s.calls("team_call")).filter(c => c.args.req?.op === "team_invite");
     s.check(
@@ -4001,18 +4002,32 @@ const SCENARIOS = {
         !made[0].args.req.vault &&
         !made[0].args.req.admin,
     );
-    s.check("the link shows to copy", await waitText(page, "relay://relay.example.com", 2000));
+    const sheet = page.getByRole("dialog");
     s.check(
-      "on the open invite's row",
-      (await page.getByText(/Open invite · sam@example\.com/).count()) === 1,
+      "the sheet shows the link to copy",
+      await sheet
+        .getByText(/relay:\/\/relay\.example\.com/)
+        .first()
+        .waitFor({ timeout: 2000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+    );
+    s.check("and says who it signs in as", (await sheet.getByText(/signs in as sam@example\.com/).count()) === 1);
+    await click(sheet.getByRole("button", { name: "Done" }), 300);
+    s.check(
+      "the invite waits to join as a new device",
+      (await row("sam@example.com").filter({ hasText: "New device" }).count()) === 1,
     );
     await s.load({ path: "/settings.html", fixture: "team-member" });
     await click(visible(button(s.page, "Servers")).first(), 300);
-    s.check("a member has no People tab", (await s.page.getByRole("tab", { name: /^People/ }).count()) === 0);
+    s.check("a member has no tabs", (await s.page.getByRole("radio", { name: "People" }).count()) === 0);
     s.check(
       "nor the action",
-      (await s.page.getByRole("button", { name: "Link for a new device", exact: true }).count()) === 0,
+      (await s.page.getByRole("button", { name: "Add a device", exact: true }).count()) === 0,
     );
+    s.check("a member sees their devices", await waitText(s.page, "Your devices", 2000));
   },
 
   // Files attached by their path: + picker, Finder drop (Tauri's drag events), chips, the <relay-files> block, auto-allowed reads

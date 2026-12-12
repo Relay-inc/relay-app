@@ -13,9 +13,9 @@ export function OrgSignOut({ team }: { team: TeamServer }) {
   const busy = useSettingsStore(s => !!s.shared.busy[`team:${team.fp}`]);
   const [sure, setSure] = useState(false);
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-s-border bg-raised px-3.5 py-3">
+    <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-s-border pt-4">
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-xs font-medium text-s-fg">{t("srv.signOut", { name: orgDisplayName(team) })}</span>
+        <span className="text-[13px] font-medium text-s-fg">{t("srv.signOut", { name: orgDisplayName(team) })}</span>
         <span className="text-xs text-s-muted">{t("srv.signOutHelp")}</span>
       </span>
       {sure ? (
