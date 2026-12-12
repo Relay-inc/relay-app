@@ -3475,6 +3475,11 @@ export default {
   "labs.mentions.page": "Réglages › Mentions",
   "labs.mentions.slack": "Slack via Socket Mode",
   "labs.mentions.open": "Ouvrir Mentions →",
+  "labs.automations": "Automatisations : prompts planifiés",
+  "labs.automationsHelp":
+    "Un projet lance un prompt tout seul, selon un horaire, et ne vous prévient que s'il a trouvé quelque chose. Désactivé, rien ne tourne selon un horaire.",
+  "labs.automations.sidebar": "Barre latérale : Automatisations",
+  "labs.automations.runs": "En attente de vous : ce qu'une exécution a trouvé",
   "mail.labsOpen": "Activer dans Labs →",
   "set.gitDrawerInfo":
     "Un bouton <b>Git</b> dans la barre de titre d'une conversation de projet : les dépôts du projet sur ce Mac et les worktrees créés par la conversation, avec leurs fichiers modifiés à indexer, annuler, committer et pousser. Jamais le coffre, sa propre sauvegarde y committe.",

@@ -51,7 +51,7 @@ import { useWorkspaceStore } from "../workspace/store";
 import { contexts, projectLabel, projectName, shownName, vaultName } from "../workspace/vault";
 import { chatVault, inWorkspace, vaultChoices } from "../../domain/conversations/rules";
 import { activeFolder } from "./workspaces";
-import { ghOn, mailOn, saveMainSettings, setSettingsState, settings } from "../settings/settings";
+import { automationsOn, ghOn, mailOn, saveMainSettings, setSettingsState, settings } from "../settings/settings";
 import { readyBoards } from "../board/board";
 import { useMailStore } from "../mail/store";
 import { usePullRequestsStore } from "../pull-requests/store";
@@ -393,7 +393,10 @@ export const viewsLayout = () => sidebarCfg().layout ?? "icons";
 export const moreOn = () => sidebarCfg().more !== false;
 /** Every view there is now, in the user's order, the switched-off ones included. */
 const allViews = () =>
-  arranged(viewItems(readyBoards(), ghOn(), mailOn(), t, shownPlugins(settings().plugins)), sidebarCfg());
+  arranged(
+    viewItems(readyBoards(), ghOn(), mailOn(), t, shownPlugins(settings().plugins), automationsOn()),
+    sidebarCfg(),
+  );
 export const hiddenViews = () => allViews().filter(view => isHidden(view.key, sidebarCfg()));
 const viewRows = (): ViewRow[] =>
   allViews()

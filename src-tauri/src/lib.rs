@@ -167,6 +167,8 @@ fn norm(mut v: Value) -> Value {
     if !v["experimental"]["files"].is_boolean() { v["experimental"]["files"] = json!(false); }
     // Mentions (Slack, beta) is off until switched on in Settings › Labs: off, the Slack client does not run
     if !v["experimental"]["mentions"].is_boolean() { v["experimental"]["mentions"] = json!(false); }
+    // Automations (beta) likewise: off, the scheduler fires nothing and Run now is refused
+    if !v["experimental"]["automations"].is_boolean() { v["experimental"]["automations"] = json!(false); }
     // the old himalaya account names are no emails: those fall back to the first account
     let known = v["mail"]["accounts"].as_array().unwrap().iter().any(|a| a["email"] == v["mail"]["account"]);
     if !known { v["mail"]["account"] = json!(""); }
@@ -1913,6 +1915,8 @@ fn env_of(app: &AppHandle, st: &App, p: &dyn AgentProvider) -> EnvBuf {
 }
 /// Mentions (beta) is on: Settings › Mentions shows and the Slack client may run (Settings › Labs).
 pub(crate) fn mentions_on(s: &Value) -> bool { s["experimental"]["mentions"] == true }
+/// Automations (beta) is on: the Automations view shows and the scheduler fires (Settings › Labs).
+pub(crate) fn automations_on(s: &Value) -> bool { s["experimental"]["automations"] == true }
 /// Files is on: the Pages tab, a note as a page and what builds on it (Settings › General › Experimental). Team documents
 /// keep syncing without it, so a Mac with it off never lets a workspace's notes go stale.
 pub(crate) fn files_on(s: &Value) -> bool { s["experimental"]["files"] == true }
@@ -4068,6 +4072,8 @@ mod lang_tests {
         assert!(files_on(&norm(json!({"experimental": {"files": true}}))));
         assert!(!mentions_on(&norm(json!({}))), "mentions (beta) is off until switched on in Labs");
         assert!(mentions_on(&norm(json!({"experimental": {"mentions": true}}))));
+        assert!(!automations_on(&norm(json!({}))), "automations (beta) is off until switched on in Labs");
+        assert!(automations_on(&norm(json!({"experimental": {"automations": true}}))));
     }
     #[test]
     fn language_from_settings_or_system() {

@@ -3441,6 +3441,11 @@ export default {
   "labs.mentions.page": "Instellingen › Vermeldingen",
   "labs.mentions.slack": "Slack via Socket Mode",
   "labs.mentions.open": "Vermeldingen openen →",
+  "labs.automations": "Automatiseringen: geplande prompts",
+  "labs.automationsHelp":
+    "Een project voert zelf een prompt uit volgens een schema en meldt het je alleen als het iets vond. Uit: er draait niets volgens schema.",
+  "labs.automations.sidebar": "Zijbalk: Automatiseringen",
+  "labs.automations.runs": "Wacht op jou: wat een run vond",
   "mail.labsOpen": "Aanzetten in Labs →",
   "set.gitDrawerInfo":
     "Een knop <b>Git</b> in de titelbalk van een gesprek in een project: de repo's van het project op deze Mac en de worktrees die het gesprek maakte, met hun gewijzigde bestanden om te stagen, weg te gooien, te committen en te pushen. Nooit de vault, daar commit zijn eigen backup.",

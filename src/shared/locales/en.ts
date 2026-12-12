@@ -3419,6 +3419,11 @@ const en = {
   "labs.mentions.page": "Settings › Mentions",
   "labs.mentions.slack": "Slack over Socket Mode",
   "labs.mentions.open": "Open Mentions →",
+  "labs.automations": "Automations: scheduled prompts",
+  "labs.automationsHelp":
+    "A project runs a prompt on its own, on a schedule, and only tells you when it found something. Off, nothing runs on a schedule.",
+  "labs.automations.sidebar": "Sidebar: Automations",
+  "labs.automations.runs": "Waiting for you: what a run found",
   "mail.labsOpen": "Switch on in Labs →",
   "set.gitDrawerInfo":
     "A <b>Git</b> button in the title bar of a project's conversation: the project's repos on this Mac and the worktrees the conversation made, with their changed files to stage, discard, commit and push. Never the vault, its own backup commits there.",

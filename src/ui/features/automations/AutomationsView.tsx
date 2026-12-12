@@ -12,6 +12,7 @@ import { projectLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { Switch } from "../settings/Switch";
+import { BETA_PILL } from "../settings/blocks";
 import { AutomationSheet } from "./AutomationSheet";
 
 /** A result's dot: filled for what has something (found, needs you, failed), a ring for nothing and skipped, a
@@ -54,7 +55,10 @@ export function AutomationsView() {
   };
   return (
     <div className="flex flex-col gap-3 pt-2">
-      <div className="flex">
+      <div className="flex items-center">
+        <span className={BETA_PILL} title={t("labs.automationsHelp")}>
+          {t("set.beta")}
+        </span>
         <button className="btn btn-primary ml-auto" onClick={() => editAutomation(newAutomation(Date.now()), "", true)}>
           {t("auto.new")}
         </button>

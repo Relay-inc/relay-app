@@ -2,7 +2,7 @@ import { reloadChanges } from "./navigation/changes";
 import { inboxChanged } from "./inbox/inbox";
 import { opened, chatTime, isLegacyGeneral, LEGACY_BOARD, isTerminal, boardKey } from "../domain/navigation/keys";
 import { finishPendingPreps } from "./calendar/prep";
-import { WAIT, PRS, MAIL, isView, pluginIdOf } from "../domain/navigation/views";
+import { WAIT, PRS, MAIL, AUTO, isView, pluginIdOf } from "../domain/navigation/views";
 import { shownPlugins } from "../domain/plugins/rules";
 import type { Settings } from "../domain/settings/types";
 import * as backend from "../infrastructure/backend";
@@ -10,7 +10,7 @@ import { adoptedProject } from "../domain/conversations/adopt";
 import { storage } from "../infrastructure/storage";
 import { t } from "../shared/i18n";
 import { applyTheme } from "../infrastructure/window";
-import { ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
+import { automationsOn, ghOn, initLanguage, isKey, mailOn, setSettingsState, settings } from "./settings/settings";
 import { openInvite, openServers } from "./settings/servers";
 import { MENU_COMMANDS, type CommandId } from "../domain/settings/shortcuts";
 import { noteChanged } from "./navigation/pages";
@@ -97,6 +97,7 @@ async function settingsChanged(next: Settings) {
   // every pipeline going on again from Settings › Projects: a pass now, not in five minutes
   if (was.pipelinesPaused && !next.pipelinesPaused) runPipelines();
   if (pluginDown(selected())) select(WAIT);
+  if (!automationsOn() && selected() === AUTO) select(WAIT); // Automations switched off in Labs
   checkBoards().then(() => {
     if (boardDown(selected())) select(WAIT);
     loadSnapshot();
@@ -273,7 +274,8 @@ const selectedIsGone = () => {
     boardDown(key) ||
     pluginDown(key) ||
     (key === PRS && !ghOn()) ||
-    (key === MAIL && !mailOn())
+    (key === MAIL && !mailOn()) ||
+    (key === AUTO && !automationsOn())
   );
 };
 

@@ -3473,6 +3473,11 @@ export default {
   "labs.mentions.page": "Einstellungen › Erwähnungen",
   "labs.mentions.slack": "Slack über Socket Mode",
   "labs.mentions.open": "Erwähnungen öffnen →",
+  "labs.automations": "Automatisierungen: geplante Prompts",
+  "labs.automationsHelp":
+    "Ein Projekt führt einen Prompt selbst nach Zeitplan aus und meldet sich nur, wenn es etwas gefunden hat. Aus: Nichts läuft nach Zeitplan.",
+  "labs.automations.sidebar": "Seitenleiste: Automatisierungen",
+  "labs.automations.runs": "Wartet auf dich: was ein Lauf gefunden hat",
   "mail.labsOpen": "In Labs einschalten →",
   "set.gitDrawerInfo":
     "Ein <b>Git</b>-Knopf in der Titelleiste eines Projektgesprächs: die Repos des Projekts auf diesem Mac und die Worktrees, die das Gespräch angelegt hat, mit ihren geänderten Dateien zum Stagen, Verwerfen, Committen und Pushen. Nie der Vault, dort committet sein eigenes Backup.",

@@ -231,7 +231,7 @@ export type Settings = {
   plugins?: Plugin[]; // the MCP servers (domain/plugins), their secrets are in the keychain
   sidebar?: SidebarCfg;
   machines?: Machine[];
-  experimental?: { files?: boolean; mentions?: boolean }; // features to try first, off by default (Settings › Labs)
+  experimental?: { files?: boolean; mentions?: boolean; automations?: boolean }; // features to try first, off by default (Settings › Labs)
   machines_default?: string; // where new conversations run without a pick: "" this Mac, or a machine id
   slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
   slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
@@ -269,6 +269,8 @@ export const mailExperimental = (settings: Settings) => mailOn(settings) && !!se
 export const filesOn = (settings: Settings) => !!settings.experimental?.files;
 /** Mentions (beta): Settings › Mentions and the Slack connection behind it (Settings › Labs), off until switched on. */
 export const mentionsOn = (settings: Settings) => !!settings.experimental?.mentions;
+/** Automations (beta): the Automations view and the scheduler behind it (Settings › Labs), off until switched on. */
+export const automationsOn = (settings: Settings) => !!settings.experimental?.automations;
 export const calendarOn = (settings: Settings) => !!settings.calendar?.on && !!settings.calendar.feeds?.length;
 /** A message under a settings section: what the last action said, and whether it worked. */
 export type Message = { text: string; ok: boolean };

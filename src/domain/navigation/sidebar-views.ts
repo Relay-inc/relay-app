@@ -8,18 +8,19 @@ import { ORCH } from "../orchestrator/rules.ts";
 /** A view: a named app icon, or a board's monochrome 24×24 mark. */
 export type ViewItem = { key: string; icon?: string; mark?: string; name: string };
 
-/** The views there are, in their own order: the orchestrator's coordinator (a conversation), the boards that are set up, pull requests and mail when they are on, then the plugins that bring a view. */
+/** The views there are, in their own order: the orchestrator's coordinator (a conversation), the boards that are set up, pull requests and mail when they are on, then the plugins that bring a view. Automations only with its Labs switch on (beta). */
 export const viewItems = (
   boards: { id: string; mark: string; name: string }[],
   github: boolean,
   mail: boolean,
   t: Translate,
   plugins: { id: string; name: string }[] = [],
+  automations = false,
 ): ViewItem[] => [
   { key: ORCH, icon: "agent", name: t("nav.orch") },
   { key: VIEW.wait, icon: "sun", name: t("nav.today") },
   { key: VIEW.reminders, icon: "list", name: t("nav.reminders") },
-  { key: VIEW.automations, icon: "clock", name: t("nav.automations") },
+  ...(automations ? [{ key: VIEW.automations, icon: "clock", name: t("nav.automations") }] : []),
   ...boards.map(board => ({ key: boardKey(board.id), mark: board.mark, name: board.name })),
   ...(github ? [{ key: VIEW.prs, icon: "pr", name: t("nav.prs") }] : []),
   ...(mail ? [{ key: VIEW.mail, icon: "mail", name: t("nav.mail") }] : []),

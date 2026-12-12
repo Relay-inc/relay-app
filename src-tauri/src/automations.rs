@@ -9,6 +9,7 @@
 // precheck (a shell command in the repo, else the vault) must exit 0 within 60 s, or the run is skipped without a turn.
 // `@last` in the prompt and the precheck is the start of the previous run.
 //
+// Automations is beta, behind a switch in Settings › Labs: off, the scheduler fires nothing and Run now is refused.
 // The scheduler ticks every 30 s while the app runs. A fire time missed while the Mac slept or the app was closed runs
 // once at the next tick if it is at most `grace` minutes old, else it is recorded as missed. The pure part (cron,
 // next fire, the missed-run decision, @last) knows nothing of Tauri, so relay-server can run it too (#715).
@@ -232,13 +233,16 @@ pub fn start(app: &AppHandle) {
 
 fn tick(app: &AppHandle) {
     let t = now();
+    // Automations (beta) off in Labs counts as every automation off: nothing fires, and switching it on again starts
+    // from then instead of catching up on what was due meanwhile
+    let beta = crate::automations_on(&app.state::<App>().settings.lock().unwrap());
     for (project, a) in all(app) {
         let id = a["id"].as_str().unwrap_or_default().to_string();
         let Ok(cron) = cron_of(&a["trigger"]) else { continue };
         let mut fire = None;
         change(app, &id, |k| {
             // off, new or with another trigger: nothing from before counts
-            if a["on"] != true || k.handled == 0 || k.trigger != a["trigger"] { k.handled = t; k.trigger = a["trigger"].clone(); return; }
+            if !beta || a["on"] != true || k.handled == 0 || k.trigger != a["trigger"] { k.handled = t; k.trigger = a["trigger"].clone(); return; }
             let grace = a["grace"].as_i64().unwrap_or(GRACE_MIN);
             let (d, handled) = due(&cron, local(k.handled), local(t), grace);
             k.handled = epoch(handled).max(k.handled);
@@ -329,6 +333,7 @@ pub fn automations(app: AppHandle) -> Vec<Value> {
 /// Run now: at once, without the precheck.
 #[tauri::command]
 pub async fn automation_run(app: AppHandle, id: String) -> Result<(), String> {
+    if !crate::automations_on(&app.state::<App>().settings.lock().unwrap()) { return Err("Automations is off: switch it on in Settings › Labs".into()); }
     let (project, a) = find(&app, &id).ok_or("no such automation")?;
     tauri::async_runtime::spawn_blocking(move || run(&app, &project, &a, false, now())).await.map_err(|e| e.to_string())
 }

@@ -1,6 +1,6 @@
 import { t } from "../../shared/i18n";
 import { PROVIDERS } from "../../shared/plugins";
-import type { Accent, SidebarCfg, TerminalApp, Theme } from "../../domain/settings/types";
+import { automationsOn, type Accent, type SidebarCfg, type TerminalApp, type Theme } from "../../domain/settings/types";
 import type { MapKey, VaultMap, VaultStatus } from "../../domain/workspace/types";
 import { arranged, isHidden, withHidden } from "../../domain/navigation/sidebar-order";
 import { viewItems } from "../../domain/navigation/sidebar-views";
@@ -74,6 +74,9 @@ export const saveWorkerCrabs = (workerCrabs: boolean) => save({ ...current(), wo
 export const saveCaptureOnClose = (captureOnClose: boolean) => save({ ...current(), captureOnClose });
 export const saveFiles = (files: boolean) => save({ ...current(), experimental: { ...current().experimental, files } });
 /** Mentions (beta) switched in Labs: Settings › Mentions shows, and the backend starts or stops the Slack client. */
+/** Automations (beta) switched in Labs: the view shows, and the backend's scheduler fires (or holds) the schedules. */
+export const saveAutomations = (automations: boolean) =>
+  save({ ...current(), experimental: { ...current().experimental, automations } });
 export const saveMentions = (mentions: boolean) =>
   save({ ...current(), experimental: { ...current().experimental, mentions } });
 /** The sidebar's views: the layout, the order, the ones switched off (each patch keeps the rest). */
@@ -87,7 +90,10 @@ export function sidebarViews() {
   const cfg = settings.sidebar ?? {};
   const boards = PROVIDERS.filter(board => settings.integrations[board.id]?.on);
   const plugins = shownPlugins(settings.plugins);
-  return arranged(viewItems(boards, !!settings.github?.on, !!settings.mail?.on, t, plugins), cfg).map(item => ({
+  return arranged(
+    viewItems(boards, !!settings.github?.on, !!settings.mail?.on, t, plugins, automationsOn(settings)),
+    cfg,
+  ).map(item => ({
     ...item,
     shown: !isHidden(item.key, cfg),
   }));

@@ -137,7 +137,7 @@ if (voiceLib) {
   Object.defineProperty(navigator, "language", { get: () => "nl-BE" });
 }
 // Files is experimental and off in the app until switched on; the harness shows it on, except for `files-off`
-settings = { ...settings, experimental: { files: fixture !== "files-off", mentions: true } };
+settings = { ...settings, experimental: { files: fixture !== "files-off", mentions: true, automations: true } };
 // shared-invite: the same, opened by an invite link (shared_vault_pending_invite); shared-member: a Mac that joined
 // the vault with a link, its server not one of its machines; shared-keeper: that member, made admin on the server,
 // which Members (shared_vault_info) finds: the backend then keeps the server under Machines
