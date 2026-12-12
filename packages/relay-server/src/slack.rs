@@ -305,10 +305,12 @@ impl Hub {
             if thread.is_empty() || !self.routes.lock().unwrap().owns(email, &channel, &thread) { return Err("not a conversation of this account".into()); }
             return relay_slack::thread(&t.bot, &channel, &thread, &s("before")).map(|m| json!({"messages": m}));
         }
-        // the agent panel: only in the account's own DM with the bot
+        // the agent experience: the working status in a conversation of the account (its DM, a thread routed to it); the
+        // panel's title and prompts in its DM only
         if matches!(op, "slack_status" | "slack_title" | "slack_prompts") {
             let channel = s("channel");
-            if !self.routes.lock().unwrap().dms.get(&channel).is_some_and(|e| e == email) { return Err("not this account's DM with the bot".into()); }
+            let mine = { let r = self.routes.lock().unwrap(); if op == "slack_status" { r.owns(email, &channel, &s("thread")) } else { r.dms.get(&channel).is_some_and(|e| e == email) } };
+            if !mine { return Err("not a conversation of this account".into()); }
             return match op {
                 "slack_status" => relay_slack::session_status(&t.bot, &channel, &s("thread"), &s("status")),
                 "slack_title" => relay_slack::session_title(&t.bot, &channel, &s("thread"), &s("title")),

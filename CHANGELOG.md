@@ -14,6 +14,19 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Update an organisation's server from Relay**: its Server tab shows the server's version and, when Relay is newer,
+  Update to <version> for an organisation admin: Relay sends the signed release, as it does for a machine. The
+  Overview shows the version too.
+
+### Changed
+
+- **Slack shows Relay as working in a channel's thread too**, not only in the panel: no more "Looking into it in
+  General" post (it stays for a Slack app without the agent experience, or a team server before this version).
+- **A Slack question finds its project by name**: without a mapped channel, the one project the question (or the
+  thread before it) names, by its name or an alias, is the conversation's project.
+
 ## [0.0.93] - 2026-12-12
 
 ### Added

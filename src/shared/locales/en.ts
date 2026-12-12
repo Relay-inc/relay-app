@@ -3905,6 +3905,14 @@ const en = {
   "srv.thisApp": "This app",
   "srv.versionHelp":
     "Relay cannot see the server's version. Keep it on the same version as the Relay apps: a server that is older or newer than this app refuses to connect and says which side to update.",
+  "srv.serverVersion": "Server",
+  "srv.updateFromHere": "Relay sends the signed release; the server restarts in a few seconds.",
+  "srv.versionHelpAdmin":
+    "Keep the server on the same version as the Relay apps: a server that is older or newer than this app refuses to connect and says which side to update.",
+  "srv.updateHelpBox":
+    "Relay updates the server from this tab. On the box, the image tag sets the version the container starts from:",
+  "srv.versionBehind": "relay-server {version} · update to {latest}",
+  "srv.versionCurrent": "relay-server {version}",
   "srv.update": "Update the server",
   "srv.updateHelp":
     "Relay does not update an organisation server. Whoever runs the box sets the version, then pulls the image.",

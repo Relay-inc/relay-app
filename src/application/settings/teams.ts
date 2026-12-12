@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n";
 import type { OrgConvertCheck, SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { reload, run } from "./shared-vaults";
@@ -35,8 +36,28 @@ export async function loadTeam(fp: string) {
     // the organisation's name as the server says it now: every Mac shows the same one (an older server sends none)
     if (me.name !== undefined) keepName(fp, me.name);
     if (me.admin) await loadOverview(fp);
+    if (me.admin) void loadServerInfo(fp);
   });
   void loadSlackBot(fp);
+}
+
+// ---------- the organisation's server, for its admins: its version, and an update to this Relay's
+
+/** Team server `fp`'s relay-server version (an organisation admin may ask); null when it could not be read. */
+export async function loadServerInfo(fp: string) {
+  const info = await backend.teamServerInfo(fp).catch(() => null);
+  change(draft => void (draft.server[fp] = info));
+}
+/** Team server `fp` updated to this Relay's version, sent from here as a machine is (signed, an admin only). Busy and
+ *  the outcome under "update:<fp>". */
+export async function updateTeamServer(fp: string) {
+  let version = "";
+  const ok = await run(`update:${fp}`, async () => void ({ version } = await backend.teamServerUpdate(fp)));
+  if (ok)
+    useSettingsStore.setState(
+      draft => void (draft.shared.messages[`update:${fp}`] = { text: t("mc.updated", { version }), ok: true }),
+    );
+  await loadServerInfo(fp);
 }
 
 // ---------- a server of this Mac's made an organisation in place (relay-server team.rs `convert`)

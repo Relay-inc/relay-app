@@ -177,8 +177,8 @@ and reinstall the app; until then mentions work as before, without the thread.
 
 **The agent panel.** With the agent experience in the manifest, Relay sits in Slack's top bar and opens in a panel
 next to the channel you're in. The panel is your DM with the bot, private to you: each conversation is a thread there,
-titled after its first question, and while Relay works on it the panel shows it as working instead of a "Looking into
-it" message. A new conversation gets the project of the channel you're looking at, when your channel map in Settings ›
+titled after its first question. While Relay works on a question, in the panel or in a channel's thread, Slack shows it
+as working instead of a "Looking into it" message. A new conversation gets the project of the channel you're looking at, when your channel map in Settings ›
 Mentions has it, and opening the panel suggests a few questions for that project (or for your day and week). Tagging
 @Relay in a channel works as before and answers in public; the panel is for your own questions. Slack may need a paid
 plan for the agent features; without them the DM works as it did.
@@ -191,7 +191,8 @@ as before. The tokens are in `data/slack.json` (0600).
 
 Keep the server at the version of the Relay apps that use it, they speak one protocol. Two ways:
 
-- **From Relay.** When Relay is newer, the machine's page on Organisations and servers shows Update to <version>. Relay sends the server the
+- **From Relay.** When Relay is newer, the machine's page on Organisations and servers shows Update to <version>; for an
+  organisation's server, its Server tab does, for its organisation admins (the Overview shows the server's version). Relay sends the server the
   Linux binary from its GitHub release, with its signature. From a workspace admin the server takes only an
   official, signed release. The binary stays in the volume (`data/bin/relay-server`) and every start prefers it
   while it is newer than the image's, so recreating the container keeps the update.

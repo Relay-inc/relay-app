@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { TeamOverview, TeamServer } from "../../../domain/settings/types";
 import { ENTRA } from "../../../domain/settings/types";
 import { orgDisplayName, setupChecklist, type SetupItem } from "../../../domain/settings/servers";
+import { newerVersion } from "../../../domain/settings/machines";
 import { openOrgWorkspace, pickOrgTab } from "../../../application/settings/servers";
 import { useSettingsStore } from "../../../application/settings/store";
 import { renewTeamInvite, syncTeamWorkspace, teamLink } from "../../../application/settings/teams";
@@ -123,13 +124,29 @@ function ServerCard({ team }: { team: TeamServer }) {
         </div>
         <div className={ROW}>
           <span className={KEY}>{t("srv.version")}</span>
-          <button className={`${LINK} justify-self-start`} onClick={() => pickOrgTab("server")}>
-            {t("srv.versionRule")}
-            <Icon name="right" className="glyph size-3 stroke-2" />
-          </button>
+          <ServerVersion team={team} />
         </div>
       </div>
     </section>
+  );
+}
+
+/** The server's version for an organisation admin, and an update when this app is newer; else the rule. Both lead
+ *  to the Server tab, where the update runs. */
+function ServerVersion({ team }: { team: TeamServer }) {
+  const { t } = useT();
+  const info = useSettingsStore(s => s.team.server[team.fp]);
+  const setup = useSettingsStore(s => s.machinesPage.setup);
+  const behind = !!info && !!setup && !setup.dev && newerVersion(setup.version, info.version);
+  return (
+    <button className={`${LINK} justify-self-start`} onClick={() => pickOrgTab("server")}>
+      {info
+        ? behind
+          ? t("srv.versionBehind", { version: info.version, latest: setup!.version })
+          : t("srv.versionCurrent", { version: info.version })
+        : t("srv.versionRule")}
+      <Icon name="right" className="glyph size-3 stroke-2" />
+    </button>
   );
 }
 

@@ -32,6 +32,7 @@ import type {
 import type {
   ActionConfig,
   OrgConvertCheck,
+  TeamServerInfo,
   VaultSync,
   ActionEntry,
   DeviceCode,
@@ -575,6 +576,9 @@ export const hostSet = (on: boolean) => invoke<HostStatus>("host_set", { on });
 export const hostPair = () => invoke<string>("host_pair");
 export const machineForget = (id: string) => invoke("machine_forget", { id });
 export const machineUpdate = (id: string) => invoke<{ version: string }>("machine_update", { id });
+/** An organisation's server (team server `fp`): its version for an organisation admin, and updated to this Relay's. */
+export const teamServerInfo = (fp: string) => invoke<TeamServerInfo>("team_server_info", { fp });
+export const teamServerUpdate = (fp: string) => invoke<{ version: string }>("team_server_update", { fp });
 /** Where new conversations run without a pick ("" this Mac); the backend emits settings-changed. */
 export const setMachinesDefault = (id: string) => invoke("set_machines_default", { id });
 /** The vault folders that stay on this Mac, out of a machine's mirror. */

@@ -148,6 +148,7 @@ settings = { ...settings, experimental: { files: fixture !== "files-off", mentio
 const member = fixture === "shared-member" || fixture === "shared-member-dark" || fixture === "shared-keeper";
 // shared-convert: that keeper from the start, admin of the server's one workspace: its server's page offers Make it an
 // organisation (team_convert_check, team_convert)
+let serverVersion = "0.0.3";
 const convert = fixture === "shared-convert";
 // shared-rekey: someone left the vault, and the key change waits for a member whose Relay has no public key yet
 // shared-live (-dark): "shared", and a page of the side vault is a shared document two mock peers edit (ticket 9)
@@ -952,6 +953,12 @@ function handle(cmd: string, a: Args): unknown {
       return { team: true, name: vault.ORG_NAME, sso: null };
     case "team_me":
       return structuredClone(teamMe);
+    // the organisation's server, one release behind this app (server_setup's 0.0.4), which takes an update from here
+    case "team_server_info":
+      return { version: serverVersion, update: true };
+    case "team_server_update":
+      serverVersion = "0.0.4";
+      return { version: serverVersion };
     case "team_link":
       return vault.teamLink();
     case "team_open":

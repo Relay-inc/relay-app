@@ -2983,6 +2983,13 @@ const VIEWS = {
     await waitText("Connected over Socket Mode");
     await settle(page);
   },
+  // an organisation admin's Server tab with the server one release behind: its version and Update to (PR org-update)
+  "servers-org-update": async () => {
+    await serversWindow("team");
+    await page.getByRole("tab", { name: "Server" }).click();
+    await waitText("Update to 0.0.4");
+    await settle(page);
+  },
   // the organisation's name edited in place by an organisation admin (PR org-name)
   "servers-org-name-edit": async () => {
     await VIEWS["servers-overview"]();
