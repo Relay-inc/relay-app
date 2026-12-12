@@ -721,7 +721,9 @@ mod tests {
         assert!(may("vault_info") && !may("info") && !may("update") && !may("claude_update") && !may("claude_login_start"), "a member only works with its vaults");
         // promoted (an admin invite raises it): it may see and update the server, not more
         join(&s, OTHER, &id, "admin");
-        assert!(may("info") && may("update") && may("claude_update") && may("claude_login_start") && may("claude_login_code"));
+        assert!(may("info") && may("update") && may("claude_update"));
+        // the owner's Claude login stays the owner's: a vault admin may not swap or sign it out, nor read its address
+        for op in ["claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel"] { assert!(!may(op), "{op}"); }
         for op in ["launch", "attach", "start", "list", "kill", "pending", "answer", "history", "unlock", "sync_manifest", "sync_get", "sync_put",
             "wipe", "session_get", "session_put", "pair_device", "github_status", "repos", "repo_ensure", "vault_create", "share", "profile_put"] { assert!(!may(op), "{op}"); }
         // demoted: removed from the vault it was admin of, a member of the other one, and refused again at once

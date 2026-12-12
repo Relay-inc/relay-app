@@ -111,14 +111,18 @@ const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite
     "doc_push", "doc_pull", "doc_snapshot_put", "doc_list", "doc_bind", "doc_unbind"];
 /// What a vault-only device may ask besides, while it is admin of a vault here: it keeps the server, so it sees what
 /// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs),
-/// and Claude Code there (`claude_update`, and its login: `claude_login_*`, claude_login.rs).
+/// and Claude Code there (`claude_update`). Not its login: that is the owner's own account, which a colleague who
+/// administers a shared vault must not swap or sign out (CLAUDE_LOGIN_OPS).
 /// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
 /// admin of every vault here (team.rs `convert` checks that).
-const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel", "team_convert"];
+const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "team_convert"];
+/// Claude Code's login on the server (claude_login.rs): the owner's full devices always; a vault-only device only on a
+/// team server, as an organisation admin, since there the organisation owns the server and its login.
+const CLAUDE_LOGIN_OPS: &[&str] = &["claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel"];
 /// Whether a vault-only device may ask `op`: from its memberships now, so a promotion or a demotion counts at once.
 /// On a team server (team.rs) its accounts' ops too, and the server is kept by its organisation admins.
 pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
-    if team::is_team(data) { return VAULT_OPS.contains(&op) || team::OPS.contains(&op) || (KEEPER_OPS.contains(&op) && team::keeps(data, fp)); }
+    if team::is_team(data) { return VAULT_OPS.contains(&op) || team::OPS.contains(&op) || ((KEEPER_OPS.contains(&op) || CLAUDE_LOGIN_OPS.contains(&op)) && team::keeps(data, fp)); }
     VAULT_OPS.contains(&op) || (KEEPER_OPS.contains(&op) && vaults::keeps(data, fp))
 }
 /// The biggest file a phone may share (the vault's own sync limit).
