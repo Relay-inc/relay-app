@@ -384,9 +384,15 @@ const projectTab = async (tabName, { fixture = "default", name = "Northwind Port
   await settle(page);
 };
 /** Organisations and servers (main window) of `fixture`, `height` tall, on the list's item `name` (This Mac, a machine) */
+/** Organisations and servers: its page in the settings window, as Settings opens it */
+const serversWindow = async (fixture = "default") => {
+  await open(page, server.url, { path: "/settings.html", fixture });
+  await page.getByRole("button", { name: "Servers", exact: true }).first().click();
+  await settle(page);
+};
 const serversItem = async (fixture, name, height = 1100) => {
   await page.setViewportSize({ width: 1440, height });
-  await open(page, server.url, { fixture, sel: "__servers" });
+  await serversWindow(fixture);
   await page
     .getByRole("navigation", { name: "Organisations and servers" })
     .getByRole("button", { name: new RegExp(`^${name}`) })
@@ -399,7 +405,7 @@ const machinePage = (fixture, height = 1100) => serversItem(fixture, "Server", h
 /** a workspace's page on Organisations and servers, `height` tall: found on This Mac or on one of the machines */
 const workspacePage = async (fixture, height = 1200, name = "Northwind") => {
   await page.setViewportSize({ width: 1440, height });
-  await open(page, server.url, { fixture, sel: "__servers" });
+  await serversWindow(fixture);
   const rows = page.getByRole("navigation", { name: "Organisations and servers" }).getByRole("button");
   const pane = page.locator(".s-palette > section");
   for (let i = 0; i < (await rows.count()); i++) {
@@ -648,7 +654,7 @@ const VIEWS = {
   // Add a server › A machine of your own › Pair, for workspaces only: the line pasted and recognised, the box ticked
   "settings-machines-pair-shared": async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await open(page, server.url, { fixture: "nomirror", sel: "__servers" });
+    await serversWindow("nomirror");
     await button("Add a server").click();
     await button("Continue").click();
     await button("I have the line").click();
@@ -2944,7 +2950,7 @@ const VIEWS = {
   // Organisations and servers (PR servers-page), a page in the main window, fixture team: an organisation admin of
   // relay.example.com. The Overview: counts, the server, the sign-in link, you, and what is still to set up
   "servers-overview": async () => {
-    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await serversWindow("team");
     await waitText("Sign-in link");
     await settle(page);
   },
@@ -2966,13 +2972,13 @@ const VIEWS = {
   // the team's shared Slack bot set up from Relay (PR slack-bot-admin): an admin's Slack bot tab with no bot yet, then
   // one that is connected
   "servers-org-slack": async () => {
-    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await serversWindow("team");
     await page.getByRole("tab", { name: "Slack bot" }).click();
     await waitText("Create the app in Slack");
     await settle(page);
   },
   "servers-org-slack-set": async () => {
-    await open(page, server.url, { fixture: "team-slack", sel: "__servers" });
+    await serversWindow("team-slack");
     await page.getByRole("tab", { name: "Slack bot" }).click();
     await waitText("Connected over Socket Mode");
     await settle(page);
@@ -2986,7 +2992,7 @@ const VIEWS = {
   },
   // an organisation without a name yet (an older server, or nobody named it): the host, the building, Add a name
   "servers-org-unnamed": async () => {
-    await open(page, server.url, { fixture: "team-unnamed", sel: "__servers" });
+    await serversWindow("team-unnamed");
     await waitText("Add a name");
     await settle(page);
   },
@@ -3056,7 +3062,7 @@ const VIEWS = {
   // Sign-in with Microsoft Entra picked: the steps in the admin center, the fields, what the server needs
   "servers-signin": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await serversWindow("team");
     await page.getByRole("tab", { name: /^Sign-in/ }).click();
     await page.getByRole("radio", { name: /Microsoft Entra/ }).click();
     await page.getByLabel("Tenant ID").fill("11111111-2222-3333-4444-555555555555");
@@ -3066,21 +3072,21 @@ const VIEWS = {
   // Server: what Relay knows, and what whoever runs the box does there (update, move, back up, restore)
   "servers-server": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await serversWindow("team");
     await page.getByRole("tab", { name: /^Server/ }).click();
     await waitText("What the server keeps");
     await settle(page);
   },
   // fixture team-member: a member's Overview, two tabs, their own workspaces and who can read
   "servers-member": async () => {
-    await open(page, server.url, { fixture: "team-member", sel: "__servers" });
+    await serversWindow("team-member");
     await waitText("Your workspaces");
     await settle(page);
   },
   // Add a server (PR add-server): what it is for, side by side, fixed once set up
   "servers-add": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await open(page, server.url, { sel: "__servers" });
+    await serversWindow();
     await waitText("What it is for");
     await settle(page);
   },
@@ -3160,7 +3166,7 @@ const VIEWS = {
   // a server that calls itself like an organisation this Mac is in (another certificate): said before Log in
   "servers-join-clash": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await serversWindow("team");
     await button("Add a server").last().click();
     await page.getByRole("radio", { name: /Join a server someone else runs/ }).click();
     await button("Continue").click();
@@ -3195,10 +3201,10 @@ const VIEWS = {
     await waitText("/mnt/user/appdata/relay-server");
     await settle(page);
   },
-  // Settings: Organisations and servers is a row under the pages, Workspaces points there for organisations
+  // Settings: Servers is the last page, Agents points there for machines
   "settings-servers-row": async () => {
     await settingsPage("Agents", undefined, "machines");
-    await waitText("Organisations and servers");
+    await waitText("Machines are managed under Servers.");
   },
   "settings-shared-vaults": async () => {
     await workspacePage("shared", 1600);
@@ -3263,10 +3269,11 @@ const VIEWS = {
     await page.getByLabel("The server keeps the workspaces' keys from now on").check();
     await intoView("The other devices on this server");
   },
-  // Relay opened by an invite link: Add a server › Join in the main window, the link in it and recognised
+  // Relay opened by an invite link: Organisations and servers › Join in the settings window, the link in it and recognised
   "settings-shared-join": async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await open(page, server.url, { fixture: "shared-invite" });
+    // the main window saw the link and opened the settings window on Organisations and servers › Join
+    await open(page, server.url, { path: "/settings.html", fixture: "shared-invite", tab: "servers:join" });
     await waitText("Invite to an encrypted workspace");
     await settle(page);
   },

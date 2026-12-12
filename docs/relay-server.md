@@ -90,7 +90,7 @@ The server is a team server from then on and pairs no devices. The line it print
 that address, which is an organisation admin. In Relay: the workspace menu at the bottom left › Add a server…, A server for an
 organisation walks through these steps and ends with that link: paste it, Log in. Join takes it too. Run the command again for a new link (a second Mac, or to get back in).
 
-Then, in Relay, on Organisations and servers (the workspace menu, or the row under the pages in Settings), the
+Then, in Relay, on Organisations and servers (Settings › Servers; the workspace menu opens it there too), the
 organisation's tabs:
 
 - **People**: the accounts (turn off, make organisation admin), open invites, and Invite people: addresses, an

@@ -42,6 +42,7 @@ export type AddKind = "" | "own" | "org" | "join";
 export type OrgTab = (typeof ORG_TABS)[number];
 
 export type SettingsTab =
+  | "servers"
   | "general"
   | "vault"
   | "shortcuts"
