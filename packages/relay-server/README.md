@@ -363,6 +363,8 @@ app of Relay-inc. `RELAY_GITHUB_CLIENT_ID` points a server at another app.
 |---|---|
 | `relay-server serve [--port 47800] [--bind 0.0.0.0] [--ram-disk [--ram-disk-size <GiB>]]` | Run, on a Mac with the working copy on a RAM disk (4 GiB, or 1 to 64 with `--ram-disk-size`) |
 | `relay-server pair [--host <ip>] [--port <port>]` | Print a one-time pairing line |
+| `relay-server slack set\|status\|unset` | A team server's shared Slack bot: set reads its app-level and bot tokens on stdin ([docs](../../docs/relay-server.md#shared-slack-bot)) |
+| `relay-server slack manifest [--name <name>]` | The bot's Slack app manifest, for Create New App › From an app manifest |
 | `relay-server clients` | The paired devices |
 | `relay-server revoke <name or fingerprint>` | Unpair a device, and take it out of its workspaces |
 | `relay-server vaults` | The workspaces, their members and open invites |

@@ -1,0 +1,403 @@
+//! The team's shared Slack bot: one Relay bot per workspace, its Socket Mode connection held here, on the team server,
+//! because Slack spreads a socket app's events over all its open connections. The hub routes each mention, DM and
+//! button click to the sender's own Relay; it runs no agent and keeps no queue.
+//!
+//! Who is who: the sender's Slack ID → their email (`users.info`, scope users:read.email) → the team account with that
+//! address. A sender with no account is told so in the thread; an account with no device listening, that it's offline.
+//! A device signed in to the account keeps `slack_listen` open and gets its account's events; with several online,
+//! the first `slack_claim` of an event wins. It answers with `slack_post` / `slack_update`, as the bot, only in a
+//! thread routed to its account or in the account's own DM with the bot.
+//!
+//! The tokens are in `slack.json` (0600) in the data folder, next to team.json and the server's key, set with
+//! `relay-server slack set`. Message text passes through in plaintext; the log keeps kinds and channel IDs only.
+
+use crate::{now, write_private};
+use relay_remote::proto;
+use relay_remote::tls;
+use relay_slack::socket::{Client, Event, Incoming, Kind, Status};
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::io::{self, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// The app-level token (`xapp-`, opens the socket), the bot token (`xoxb-`, everything else), and the workspace and
+/// bot user they belong to (auth.test at `set`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+pub struct Tokens { pub app: String, pub bot: String, #[serde(default)] pub team: String, #[serde(default)] pub bot_user: String }
+
+fn file(data: &Path) -> PathBuf { data.join("slack.json") }
+pub fn tokens(data: &Path) -> Option<Tokens> { std::fs::read_to_string(file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()) }
+
+/// `relay-server slack set`: both tokens checked with Slack, then kept. The running server picks them up (`sync`).
+pub fn set(data: &Path, app: &str, bot: &str) -> Result<Tokens, String> {
+    if !crate::team::is_team(data) { return Err("the shared Slack bot runs on a team server only".into()); }
+    let (app, bot) = (app.trim(), bot.trim());
+    if !app.starts_with("xapp-") || !bot.starts_with("xoxb-") { return Err("an app-level token starts with xapp-, a bot token with xoxb-".into()); }
+    let auth = relay_slack::call(bot, "auth.test", &[]).map_err(|e| format!("bot token: {e}"))?;
+    relay_slack::call(app, "apps.connections.open", &[]).map_err(|e| format!("app-level token: {e}"))?;
+    let t = Tokens { app: app.into(), bot: bot.into(), team: auth["team"].as_str().unwrap_or("").into(), bot_user: auth["user_id"].as_str().unwrap_or("").into() };
+    write_private(&file(data), &serde_json::to_string(&t).unwrap()).map_err(|e| e.to_string())?;
+    Ok(t)
+}
+pub fn unset(data: &Path) -> Result<(), String> {
+    std::fs::remove_file(file(data)).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e.to_string()) })?;
+    std::fs::remove_file(data.join("slack-status.json")).ok();
+    Ok(())
+}
+/// What the running server last said about its connection (`slack-status.json`, no secrets in it), for `slack status`.
+pub fn status(data: &Path) -> Value { std::fs::read_to_string(data.join("slack-status.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null) }
+
+/// Where an event goes.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Route { NotLinked, Offline, To(String), Drop }
+
+/// The routing state, kept apart from Slack and the sockets so it's testable: who owns which thread and DM, what each
+/// account posted, the events seen, and the claims open. Threads, DMs and posts are kept in `slack-routes.json`, so an
+/// answer still lands in its thread after a restart; the events seen and the claims open are in memory only.
+#[derive(Default)]
+pub(crate) struct Routes { threads: HashMap<(String, String), Vec<String>>, dms: HashMap<String, String>, posts: HashMap<(String, String), String>,
+    seen: VecDeque<String>, claims: HashMap<String, (String, bool)> }
+const SEEN: usize = 1000;
+const CLAIMS: usize = 1000;
+/// How long a thread stays routed and a post updatable, by its Slack ts.
+const KEEP_SECS: u64 = 30 * 24 * 3600;
+fn routes_file(data: &Path) -> PathBuf { data.join("slack-routes.json") }
+
+/// The thread a message is in: its thread_ts, or its own ts when it starts one.
+fn thread_of(m: &Value) -> String { m["thread_ts"].as_str().filter(|t| !t.is_empty()).or(m["ts"].as_str()).unwrap_or("").into() }
+
+impl Routes {
+    /// Whether event `key` is new: Slack sends one again when an ack was late, and a mention in a DM comes as both kinds.
+    fn first(&mut self, key: &str) -> bool {
+        if self.seen.iter().any(|k| k == key) { return false; }
+        if self.seen.len() >= SEEN { self.seen.pop_front(); }
+        self.seen.push_back(key.into());
+        true
+    }
+    /// Where `i` goes: `email` is the sender's address per Slack (None: none), `account` whether that's an account here
+    /// that is on, `online` whether one of its devices listens. A mention or DM makes its thread (a DM: the whole DM)
+    /// the account's. A click counts only from the account that owns the conversation it is in.
+    fn route(&mut self, i: &Incoming, email: Option<&str>, account: impl Fn(&str) -> bool, online: impl Fn(&str) -> bool) -> Route {
+        let Some(email) = email.filter(|e| account(e)) else { return if i.kind == Kind::Interactive { Route::Drop } else { Route::NotLinked } };
+        if i.kind == Kind::Interactive {
+            if !self.owns(email, &i.channel, &thread_of(&i.payload["message"])) { return Route::Drop; }
+        } else {
+            let thread = thread_of(&i.payload["event"]);
+            if i.kind == Kind::DirectMessage { self.dms.insert(i.channel.clone(), email.into()); }
+            // a thread where two people asked is both of theirs: each one's Relay answers its own question there
+            let owners = self.threads.entry((i.channel.clone(), thread)).or_default();
+            if !owners.iter().any(|o| o == email) { owners.push(email.into()); }
+        }
+        if online(email) { Route::To(email.into()) } else { Route::Offline }
+    }
+    /// The conversation (`channel`, `thread`) is `email`'s: its DM with the bot, or a thread routed to it.
+    fn owns(&self, email: &str, channel: &str, thread: &str) -> bool {
+        self.dms.get(channel).is_some_and(|e| e == email) || self.threads.get(&(channel.into(), thread.into())).is_some_and(|o| o.iter().any(|e| e == email))
+    }
+    /// The message (`channel`, `ts`) was posted through the hub by `email`: the only ones it may update.
+    fn posted(&self, email: &str, channel: &str, ts: &str) -> bool { self.posts.get(&(channel.into(), ts.into())).is_some_and(|e| e == email) }
+    /// An event offered to `email`'s devices, by the id they claim it with.
+    fn offer(&mut self, id: &str, email: &str) {
+        if self.claims.len() >= CLAIMS { self.claims.retain(|_, (_, taken)| !*taken); }
+        if self.claims.len() >= CLAIMS { self.claims.clear(); }
+        self.claims.insert(id.into(), (email.into(), false));
+    }
+    /// The first claim of an offered event by a device of its account wins; every other one loses.
+    fn claim(&mut self, id: &str, email: &str) -> bool {
+        match self.claims.get_mut(id) { Some((e, taken)) if e == email && !*taken => { *taken = true; true } _ => false }
+    }
+    /// Threads and posts older than KEEP_SECS dropped (a ts is Slack's seconds.micros), then kept in the data folder.
+    /// DMs stay: one per person.
+    fn save(&mut self, data: &Path, now: u64) {
+        let fresh = |ts: &str| ts.split('.').next().and_then(|s| s.parse::<u64>().ok()).is_some_and(|t| t + KEEP_SECS >= now);
+        self.threads.retain(|(_, t), _| fresh(t));
+        self.posts.retain(|(_, t), _| fresh(t));
+        let threads: Vec<_> = self.threads.iter().map(|((c, t), o)| (c, t, o)).collect();
+        let posts: Vec<_> = self.posts.iter().map(|((c, t), e)| (c, t, e)).collect();
+        if let Err(e) = write_private(&routes_file(data), &json!({"threads": threads, "dms": self.dms, "posts": posts}).to_string()) { eprintln!("relay-server: slack routes: {e}"); }
+    }
+    fn load(data: &Path) -> Routes {
+        #[derive(serde::Deserialize, Default)]
+        struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)> }
+        let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(), ..Default::default() }
+    }
+}
+
+/// The public and private channels the bot is in, as [{id, name}], every page of users.conversations.
+fn channels(bot: &str) -> Result<Vec<Value>, String> {
+    let (mut list, mut cursor) = (Vec::new(), String::new());
+    loop {
+        let mut p = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")];
+        if !cursor.is_empty() { p.push(("cursor", &cursor)); }
+        let v = relay_slack::call(bot, "users.conversations", &p)?;
+        list.extend(v["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})));
+        cursor = v["response_metadata"]["next_cursor"].as_str().unwrap_or("").to_string();
+        if cursor.is_empty() { return Ok(list); }
+    }
+}
+
+/// A device's open `slack_listen`; `gen` tells two apart.
+struct Listener { email: String, w: tls::Writer, gen: u64 }
+
+/// The hub: the socket client while tokens are set on a team server, the routes and the listening devices.
+pub struct Hub { data: PathBuf, running: Mutex<Option<(Tokens, Client)>>, routes: Mutex<Routes>, listeners: Mutex<Vec<Listener>>,
+    /// Slack ID → (email, name), from users.info; an email → Slack ID from users.lookupByEmail lands here too
+    people: Mutex<HashMap<String, (String, String)>>, gen: Mutex<u64> }
+
+impl Hub {
+    pub fn new(data: &Path) -> Arc<Hub> {
+        Arc::new(Hub { data: data.into(), running: Mutex::default(), routes: Mutex::new(Routes::load(data)), listeners: Mutex::default(), people: Mutex::default(), gen: Mutex::default() })
+    }
+    fn bot(&self) -> Option<Tokens> { self.running.lock().unwrap().as_ref().map(|(t, _)| t.clone()) }
+
+    /// Connect, reconnect with new tokens, or stop, as slack.json says now (at the start and every few seconds).
+    pub fn sync(self: &Arc<Self>) {
+        let want = tokens(&self.data).filter(|_| crate::team::is_team(&self.data));
+        let mut running = self.running.lock().unwrap();
+        if running.as_ref().map(|(t, _)| t) == want.as_ref() { return; }
+        if let Some((_, c)) = running.take() { c.stop(); }
+        let Some(t) = want else { return };
+        let me = self.clone();
+        *running = Some((t.clone(), Client::start(t.app.clone(), move |e| me.on_event(e))));
+    }
+
+    fn on_event(self: &Arc<Self>, e: Event) {
+        match e {
+            Event::Status(s) => {
+                let (state, reason) = match s { Status::Connecting => ("connecting", None), Status::Connected => ("connected", None), Status::Error(r) => ("error", Some(r)) };
+                eprintln!("relay-server: slack {state}{}", reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default());
+                write_private(&self.data.join("slack-status.json"), &json!({"state": state, "reason": reason, "at": now()}).to_string()).ok();
+            }
+            // off the socket's thread: users.info and a reply take a moment, the socket keeps reading
+            Event::Incoming(i) => { let me = self.clone(); std::thread::spawn(move || me.incoming(i)); }
+        }
+    }
+
+    fn incoming(&self, i: Incoming) {
+        let Some(t) = self.bot() else { return };
+        let e = &i.payload["event"];
+        let key = if i.kind == Kind::Interactive { i.payload["trigger_id"].as_str().unwrap_or("").to_string() } else { format!("{}:{}", i.channel, e["ts"].as_str().unwrap_or("")) };
+        if key.is_empty() || key.ends_with(':') || !self.routes.lock().unwrap().first(&key) { return; }
+        let person = self.person(&t.bot, &i.user);
+        let email = person.as_ref().map(|p| p.0.clone());
+        let route = {
+            let listeners = self.listeners.lock().unwrap();
+            let mut routes = self.routes.lock().unwrap();
+            let route = routes.route(&i, email.as_deref(), |e| crate::team::is_on(&self.data, e), |e| listeners.iter().any(|l| l.email == e));
+            routes.save(&self.data, now());
+            route
+        };
+        eprintln!("relay-server: slack {} in {}: {route:?}", i.kind.as_str(), i.channel);
+        let name = person.map(|p| p.1).unwrap_or_default();
+        match route {
+            Route::Drop => {}
+            Route::NotLinked => self.say(&t.bot, &i, "You're not linked to Relay: ask your Relay admin for an account with your Slack email address."),
+            Route::Offline => self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")),
+            Route::To(email) => if !self.deliver(&email, &i) { self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")) },
+        }
+    }
+    /// A reply in the event's thread (a click: in the conversation it was in).
+    fn say(&self, bot: &str, i: &Incoming, text: &str) {
+        let thread = thread_of(if i.kind == Kind::Interactive { &i.payload["message"] } else { &i.payload["event"] });
+        if let Err(e) = relay_slack::call(bot, "chat.postMessage", &[("channel", &i.channel), ("thread_ts", &thread), ("text", text)]) { eprintln!("relay-server: slack reply failed: {e}"); }
+    }
+    /// The event to every device of `email` that listens, as one line with the id to claim it by. False when none took it.
+    fn deliver(&self, email: &str, i: &Incoming) -> bool {
+        let id = tls::random_secret()[..16].to_string();
+        self.routes.lock().unwrap().offer(&id, email);
+        let line = format!("{}\n", json!({"event": {"id": id, "kind": i.kind.as_str(), "channel": i.channel, "user": i.user, "payload": i.payload}}));
+        let mut listeners = self.listeners.lock().unwrap();
+        let mut sent = false;
+        listeners.retain_mut(|l| {
+            if l.email != email { return true; }
+            let ok = l.w.write_all(line.as_bytes()).is_ok();
+            if !ok { l.w.shutdown(); }
+            sent |= ok;
+            ok
+        });
+        sent
+    }
+
+    /// Slack user `id` → (email, name), cached; None without an email (a bot, a guest without one, a lookup failing).
+    fn person(&self, bot: &str, id: &str) -> Option<(String, String)> {
+        if id.is_empty() { return None; }
+        if let Some(p) = self.people.lock().unwrap().get(id) { return Some(p.clone()); }
+        let u = relay_slack::call(bot, "users.info", &[("user", id)]).map_err(|e| eprintln!("relay-server: slack users.info: {e}")).ok()?;
+        let p = (&u["user"], u["user"]["profile"]["email"].as_str()?.trim().to_lowercase());
+        let name = [&p.0["real_name"], &p.0["profile"]["display_name"], &p.0["name"]].into_iter().filter_map(|n| n.as_str()).find(|n| !n.is_empty()).unwrap_or(id).to_string();
+        self.people.lock().unwrap().insert(id.into(), (p.1.clone(), name.clone()));
+        Some((p.1, name))
+    }
+    /// The Slack ID of account `email`: from the senders seen, else users.lookupByEmail. "" when Slack has none.
+    fn slack_id(&self, bot: &str, email: &str) -> String {
+        if let Some((id, _)) = self.people.lock().unwrap().iter().find(|(_, p)| p.0 == email) { return id.clone(); }
+        let Ok(u) = relay_slack::call(bot, "users.lookupByEmail", &[("email", email)]) else { return String::new() };
+        let id = u["user"]["id"].as_str().unwrap_or("").to_string();
+        if !id.is_empty() { self.people.lock().unwrap().insert(id.clone(), (email.into(), u["user"]["real_name"].as_str().unwrap_or("").into())); }
+        id
+    }
+
+    /// `slack_listen` from a device of `email`: a hello with the bot's and the account's Slack IDs, then an `event` line
+    /// per mention, DM or click of the account, until the device goes.
+    pub fn listen(&self, email: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+        let Some(t) = self.bot() else { return crate::reply(&mut w, Err("no Slack bot on this team server".into())) };
+        let me = self.slack_id(&t.bot, email);
+        // a device that stops reading must not hold up the others' events (deliver writes under the listeners' lock)
+        w.set_write_timeout(std::time::Duration::from_secs(10))?;
+        proto::write_json(&mut w, &json!({"ok": true, "bot": t.bot_user, "team": t.team, "me": me}))?;
+        let gen = { let mut g = self.gen.lock().unwrap(); *g += 1; *g };
+        self.listeners.lock().unwrap().push(Listener { email: email.into(), w: w.clone(), gen });
+        // the device sends nothing more: its end ends the listen
+        io::copy(&mut r, &mut io::sink()).ok();
+        self.listeners.lock().unwrap().retain(|l| l.gen != gen);
+        w.shutdown();
+        Ok(())
+    }
+
+    /// `slack_claim`, `slack_post`, `slack_update` and `slack_channels` from a device of `email`.
+    pub fn op(&self, email: &str, op: &str, req: &Value) -> Result<Value, String> {
+        let s = |k: &str| req[k].as_str().unwrap_or("").to_string();
+        if op == "slack_claim" { return Ok(json!({"claimed": self.routes.lock().unwrap().claim(&s("id"), email)})); }
+        let t = self.bot().ok_or("no Slack bot on this team server")?;
+        if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
+        let blocks = if req["blocks"].is_null() { String::new() } else { req["blocks"].to_string() };
+        let mut params = vec![("text", s("text"))];
+        if !blocks.is_empty() { params.push(("blocks", blocks)); }
+        let (channel, at) = match op {
+            "slack_post" => {
+                let mut channel = s("channel");
+                // "dm": the account's own DM with the bot, opened for it (an approval before it ever wrote the bot)
+                if channel == "dm" {
+                    let me = Some(self.slack_id(&t.bot, email)).filter(|m| !m.is_empty()).ok_or("Slack has no user with this account's email address")?;
+                    channel = relay_slack::call(&t.bot, "conversations.open", &[("users", &me)])?["channel"]["id"].as_str().unwrap_or("").to_string();
+                    self.routes.lock().unwrap().dms.insert(channel.clone(), email.into());
+                }
+                if !self.routes.lock().unwrap().owns(email, &channel, &s("thread")) { return Err("not a conversation of this account".into()); }
+                if !s("thread").is_empty() { params.push(("thread_ts", s("thread"))); }
+                (channel, "chat.postMessage")
+            }
+            "slack_update" => {
+                if !self.routes.lock().unwrap().posted(email, &s("channel"), &s("ts")) { return Err("not a message this account posted".into()); }
+                params.push(("ts", s("ts")));
+                (s("channel"), "chat.update")
+            }
+            _ => return Err(format!("unknown request {op:?}")),
+        };
+        params.push(("channel", channel.clone()));
+        let p: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let v = relay_slack::call(&t.bot, at, &p)?;
+        let ts = v["ts"].as_str().unwrap_or("").to_string();
+        let mut routes = self.routes.lock().unwrap();
+        routes.posts.insert((channel.clone(), ts.clone()), email.into());
+        routes.save(&self.data, now());
+        Ok(json!({"channel": channel, "ts": ts}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mention(user: &str, channel: &str, ts: &str, thread: Option<&str>) -> Incoming {
+        Incoming { kind: Kind::Mention, channel: channel.into(), user: user.into(), payload: json!({"event": {"type": "app_mention", "ts": ts, "thread_ts": thread}}) }
+    }
+    fn click(user: &str, channel: &str, ts: &str) -> Incoming {
+        Incoming { kind: Kind::Interactive, channel: channel.into(), user: user.into(), payload: json!({"type": "block_actions", "message": {"ts": ts}}) }
+    }
+    const ON: fn(&str) -> bool = |e| e == "ann@x.be" || e == "bob@x.be";
+
+    #[test]
+    fn the_team_manifest_has_a_scope_for_every_method_the_hub_calls() {
+        // the bot-token methods with the scope each needs; auth.test needs none, apps.connections.open is the app-level token's
+        let need = [("auth.test", ""), ("apps.connections.open", ""), ("chat.postMessage", "chat:write"), ("chat.update", "chat:write"),
+            ("users.info", "users:read"), ("users.lookupByEmail", "users:read.email"), ("conversations.open", "im:write"),
+            ("users.conversations", "channels:read"), ("users.conversations", "groups:read")];
+        let src = include_str!("slack.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        // every "word.word" literal outside the tests that isn't a file name is a method the hub calls
+        for lit in src.split('"').skip(1).step_by(2) {
+            let method = lit.split('.').count() > 1 && !lit.ends_with(".json") && lit.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphabetic()));
+            if method { assert!(need.iter().any(|(m, _)| *m == lit), "{lit} is called but not listed here with its scope"); }
+        }
+        let scopes = relay_slack::team_manifest("")["oauth_config"]["scopes"]["bot"].clone();
+        for (m, scope) in need.iter().filter(|(_, s)| !s.is_empty()) { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{m} needs {scope}"); }
+        // the events: app_mention needs app_mentions:read, message.im im:history
+        for scope in ["app_mentions:read", "im:history"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
+    }
+
+    #[test]
+    fn a_mention_goes_to_the_senders_account_and_makes_the_thread_theirs() {
+        let mut r = Routes::default();
+        assert_eq!(r.route(&mention("U1", "C1", "1.0", None), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()));
+        assert!(r.owns("ann@x.be", "C1", "1.0") && !r.owns("bob@x.be", "C1", "1.0"));
+        // Bob asking in Ann's thread goes to Bob's Relay, which may then answer there too
+        assert_eq!(r.route(&mention("U2", "C1", "2.0", Some("1.0")), Some("bob@x.be"), ON, |_| true), Route::To("bob@x.be".into()));
+        assert!(r.owns("ann@x.be", "C1", "1.0") && r.owns("bob@x.be", "C1", "1.0"));
+    }
+
+    #[test]
+    fn a_stranger_is_not_linked_and_an_account_without_a_device_is_offline() {
+        let mut r = Routes::default();
+        assert_eq!(r.route(&mention("U9", "C1", "1.0", None), None, ON, |_| true), Route::NotLinked, "no email from Slack");
+        assert_eq!(r.route(&mention("U9", "C1", "2.0", None), Some("eve@y.be"), ON, |_| true), Route::NotLinked, "no account");
+        assert_eq!(r.route(&mention("U1", "C1", "3.0", None), Some("ann@x.be"), ON, |_| false), Route::Offline);
+        assert_eq!(r.route(&click("U9", "D1", "1.0"), None, ON, |_| true), Route::Drop, "a stranger's click gets no reply");
+    }
+
+    #[test]
+    fn a_click_counts_only_from_the_owner_of_the_conversation() {
+        let mut r = Routes::default();
+        let dm = Incoming { kind: Kind::DirectMessage, channel: "D1".into(), user: "U1".into(), payload: json!({"event": {"ts": "1.0"}}) };
+        r.route(&dm, Some("ann@x.be"), ON, |_| true);
+        assert_eq!(r.route(&click("U1", "D1", "5.0"), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()), "any message in her DM");
+        assert_eq!(r.route(&click("U2", "D1", "5.0"), Some("bob@x.be"), ON, |_| true), Route::Drop);
+        assert_eq!(r.route(&click("U1", "C7", "5.0"), Some("ann@x.be"), ON, |_| true), Route::Drop, "a conversation never routed");
+    }
+
+    #[test]
+    fn the_first_claim_of_two_devices_wins() {
+        let mut r = Routes::default();
+        r.offer("e1", "ann@x.be");
+        assert!(!r.claim("e1", "bob@x.be"), "another account's device");
+        assert!(r.claim("e1", "ann@x.be"), "Ann's laptop");
+        assert!(!r.claim("e1", "ann@x.be"), "Ann's second Mac drops it");
+        assert!(!r.claim("e2", "ann@x.be"), "never offered");
+    }
+
+    #[test]
+    fn posting_is_refused_outside_the_accounts_threads_and_dm() {
+        let mut r = Routes::default();
+        r.route(&mention("U1", "C1", "1.0", None), Some("ann@x.be"), ON, |_| true);
+        r.dms.insert("D1".into(), "ann@x.be".into());
+        assert!(r.owns("ann@x.be", "C1", "1.0") && r.owns("ann@x.be", "D1", "") && r.owns("ann@x.be", "D1", "9.0"));
+        assert!(!r.owns("bob@x.be", "C1", "1.0") && !r.owns("bob@x.be", "D1", ""), "Ann's thread and DM");
+        assert!(!r.owns("ann@x.be", "C1", "") && !r.owns("ann@x.be", "C1", "2.0") && !r.owns("ann@x.be", "C2", "1.0"), "the channel itself, another thread");
+        r.posts.insert(("C1".into(), "1.5".into()), "ann@x.be".into());
+        assert!(r.posted("ann@x.be", "C1", "1.5") && !r.posted("bob@x.be", "C1", "1.5") && !r.posted("ann@x.be", "C1", "1.0"));
+    }
+
+    #[test]
+    fn an_event_sent_again_is_routed_once() {
+        let mut r = Routes::default();
+        assert!(r.first("C1:1.0") && !r.first("C1:1.0") && r.first("C1:2.0"));
+    }
+
+    #[test]
+    fn routes_survive_a_restart_and_old_ones_are_dropped() {
+        let data = std::env::temp_dir().join(format!("relay-slack-routes-{}", std::process::id()));
+        let now = 1_800_000_000;
+        let mut r = Routes::default();
+        r.route(&mention("U1", "C1", &format!("{now}.000100"), None), Some("ann@x.be"), ON, |_| true);
+        r.route(&mention("U1", "C1", "1700000000.000100", None), Some("ann@x.be"), ON, |_| true);
+        r.dms.insert("D1".into(), "ann@x.be".into());
+        r.posts.insert(("C1".into(), format!("{now}.000200")), "ann@x.be".into());
+        r.posts.insert(("C1".into(), "1700000000.000200".into()), "ann@x.be".into());
+        r.save(&data, now);
+        let r = Routes::load(&data);
+        std::fs::remove_dir_all(&data).ok();
+        assert!(r.owns("ann@x.be", "C1", &format!("{now}.000100")) && r.owns("ann@x.be", "D1", "") && r.posted("ann@x.be", "C1", &format!("{now}.000200")));
+        assert!(!r.owns("ann@x.be", "C1", "1700000000.000100") && !r.posted("ann@x.be", "C1", "1700000000.000200"), "older than 30 days");
+    }
+}

@@ -14,6 +14,10 @@ const USAGE: &str = "relay-server: runs Relay conversations on this machine
                                                         with <email> an organisation admin, and print an invite
                                                         link for one of its devices (again: a new link). --name
                                                         names the organisation, as Relay shows it
+  relay-server slack set|status|unset                  the team's shared Slack bot (a team server): set asks for
+                                                        its app-level (xapp-) and bot (xoxb-) tokens on stdin
+  relay-server slack manifest [--name <name>]          the bot's Slack app manifest, for api.slack.com/apps ›
+                                                        Create New App › From an app manifest
   relay-server clients                                  the paired devices
   relay-server revoke <name | fingerprint>              unpair a device, at once (and take it out of its shared vaults)
   relay-server vaults                                   the shared vaults: members and open invites
@@ -62,6 +66,26 @@ pub fn run(a: &[String]) {
             let link = crate::team_link(&data, flag(a, "--host"), flag(a, "--port").map(|p| p.parse().unwrap_or_else(|_| fail("bad --port"))), &inv).unwrap_or_else(|e| fail(e));
             println!("This is a team server. Open this link in Relay on a device of {} (the workspace menu › Add a server…, Join). It works once, for 7 days:\n\n{link}\n", inv["email"].as_str().unwrap_or(email));
         }
+        Some("slack") => match a.get(2).map(String::as_str) {
+            Some("set") => {
+                // on stdin, never as arguments: those show in `ps` and the shell's history
+                let line = |what: &str| { eprint!("{what}: "); let mut l = String::new(); std::io::stdin().read_line(&mut l).ok(); l };
+                let (app, bot) = (line("App-level token (xapp-…)"), line("Bot token (xoxb-…)"));
+                let t = crate::slack::set(&data, &app, &bot).unwrap_or_else(|e| fail(e));
+                println!("The Slack bot is set for {}. A running server connects within seconds.", t.team);
+            }
+            Some("status") => match crate::slack::tokens(&data) {
+                None => println!("No Slack bot set."),
+                Some(t) => {
+                    let s = crate::slack::status(&data);
+                    println!("Slack bot of {} (bot user {}): {}{}", t.team, t.bot_user, s["state"].as_str().unwrap_or("not started (is serve running?)"),
+                        s["reason"].as_str().map(|r| format!(", {r}")).unwrap_or_default());
+                }
+            },
+            Some("manifest") => println!("{}", serde_json::to_string_pretty(&relay_slack::team_manifest(&flag(a, "--name").unwrap_or_default())).unwrap()),
+            Some("unset") => { crate::slack::unset(&data).unwrap_or_else(|e| fail(e)); println!("The Slack bot is unset. A running server disconnects within seconds."); }
+            _ => fail("slack set|status|unset|manifest [--name <name>]"),
+        },
         Some("clients") => {
             let list = clients(&data);
             if list.is_empty() { println!("No paired devices."); }

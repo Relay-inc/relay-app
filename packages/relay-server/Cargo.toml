@@ -8,6 +8,8 @@ description = "Runs Relay's agent conversations on a machine in the LAN; the app
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 relay-remote = { path = "../relay-remote" }
+# the team's shared Slack bot (slack.rs): its Socket Mode client and Web API calls
+relay-slack = { path = "../relay-slack" }
 agent-core.workspace = true
 agent-claude = { path = "../agent-claude" }
 ring = "0.17"
