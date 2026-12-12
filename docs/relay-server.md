@@ -135,7 +135,10 @@ before.
 
 A team server can hold one Relay bot for the whole Slack workspace: anyone mentions it in a channel or sends it a DM,
 and their own Relay answers in the thread. Slack spreads a Socket Mode app's events over all its connections, so the
-team server holds the one connection and hands each event to the right person's Relay.
+team server holds the one connection and hands each event to the right person's Relay. With Relay open on several of
+your Macs, the first one to take a question keeps that thread: follow-ups in it go to that Mac alone while it is
+online, so they land in the same conversation. When it is closed, or doesn't take the follow-up within a few seconds,
+your other Macs get it, and the one that answers keeps the thread from then on.
 
 1. Print the app's manifest on the box:
 
