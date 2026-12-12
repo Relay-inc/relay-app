@@ -29,6 +29,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Ask Relay on any Slack message**: in a message's ⋯ menu, also in a DM between two people, where the bot can't
   be added. Your Relay answers under the message, visible only to you. Update the Slack app's manifest and reinstall
   it to get the shortcut.
+- **Update Claude Code on a server from Relay**: a machine's page and the Server card on an organisation's Settings tab
+  show the Claude Code version there and Update Claude Code, which runs `claude update` on the server and says what it went to. Before,
+  Claude Code on a server stayed at the version its first start installed. (#758)
 
 ### Changed
 

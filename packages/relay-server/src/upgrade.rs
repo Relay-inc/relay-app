@@ -13,6 +13,8 @@ use relay_remote::sync;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Set for the binary that takes over from an updated one (Windows), so it waits for the old one's lock.
@@ -137,7 +139,7 @@ fn check(key: &str, sig: Option<&str>, signed_only: bool, body: &[u8]) -> Result
 /// replies, then calls `restart`.
 pub fn install(data: &Path, version: &str, sha256: &str, sig: Option<&str>, signed_only: bool, body: &[u8]) -> Result<(), String> {
     check(&release_key(), sig, signed_only, body)?;
-    if !can() { return Err(if cfg!(target_os = "macos") { "this machine is Relay on a Mac: it updates with Relay there" } else { "this machine is the Relay app: it updates with Relay there" }.into()); }
+    if !can() { return Err(not_here()); }
     if sync::sha256_hex(body) != sha256 { return Err("the binary arrived damaged (checksum)".into()); }
     let bin = path(data);
     fs::create_dir_all(bin.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -155,6 +157,61 @@ pub fn install(data: &Path, version: &str, sha256: &str, sig: Option<&str>, sign
         fs::rename(&bin, old(&bin)).map_err(|e| e.to_string())?;
     }
     fs::rename(&tmp, &bin).map_err(|e| e.to_string())
+}
+
+/// Why an update from Relay does not go here (`can` is false): the Relay app is the server, it updates there.
+fn not_here() -> String {
+    if cfg!(target_os = "macos") { "this machine is Relay on a Mac: it updates with Relay there" } else { "this machine is the Relay app: it updates with Relay there" }.into()
+}
+
+// ---------- Claude Code there: its version in `info`, and `claude_update` from Relay wherever `update` goes (`can`)
+
+/// How long `info` reuses what `claude --version` said: `info` comes with every sync round.
+const CLAUDE_TTL: Duration = Duration::from_secs(600);
+/// How long `claude update` may take: it downloads Claude Code's new build.
+const CLAUDE_UPDATE_MAX: Duration = Duration::from_secs(240);
+/// The `claude` binary asked last, when, and the version it gave.
+static CLAUDE: Mutex<Option<(String, Instant, String)>> = Mutex::new(None);
+
+/// The version in a CLI's version line: "2.1.289 (Claude Code)" gives 2.1.289 (as the app's updater reads it).
+fn semver_in(line: &str) -> Option<String> {
+    line.split(|c: char| !c.is_ascii_digit() && c != '.').map(|w| w.trim_matches('.')).find(|w| w.matches('.').count() >= 2).map(String::from)
+}
+/// `claude args` with the server's login `path`: whether it succeeded and what it printed (stdout, then stderr). An
+/// error when it does not start, or when it runs longer than `max` (then it is stopped).
+fn run(claude: &str, args: &[&str], path: &str, max: Duration) -> Result<(bool, String), String> {
+    let child = crate::cmd(claude).args(args).env("PATH", path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("{claude}: {e}"))?;
+    let pid = child.id();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || { tx.send(child.wait_with_output()).ok(); });
+    match rx.recv_timeout(max) {
+        Ok(Ok(o)) => Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => { agent_core::terminate(pid); Err(format!("claude {} took longer than {} s and was stopped", args.join(" "), max.as_secs())) }
+    }
+}
+/// Claude Code's version there ("" when `claude` does not run), asked again after CLAUDE_TTL so `info` stays quick.
+pub fn claude_version(claude: &str, path: &str) -> String {
+    let mut kept = CLAUDE.lock().unwrap();
+    if let Some((c, at, v)) = kept.as_ref() { if c == claude && at.elapsed() < CLAUDE_TTL { return v.clone(); } }
+    let v = run(claude, &["--version"], path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).and_then(|(_, out)| semver_in(&out)).unwrap_or_default();
+    *kept = Some((claude.into(), Instant::now(), v.clone()));
+    v
+}
+/// The `claude_update` request: `claude update` there, with the server's PATH and home. Claude Code's version
+/// `before` and `after`, and the last lines it printed; when it fails, those lines as the error. Not where the Relay
+/// app is the server (`can`): that machine updates Claude Code itself.
+pub fn claude_update(claude: &str, path: &str) -> Result<serde_json::Value, String> {
+    if !can() { return Err(not_here()); }
+    let before = claude_version(claude, path);
+    let done = run(claude, &["update"], path, CLAUDE_UPDATE_MAX);
+    *CLAUDE.lock().unwrap() = None;
+    let (ok, out) = done?;
+    let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(6)..].join("\n");
+    if !ok { return Err(if tail.is_empty() { "claude update failed".into() } else { tail }); }
+    Ok(serde_json::json!({"before": before, "after": claude_version(claude, path), "output": tail}))
 }
 
 /// Go on in the binary `install` kept. Logs and keeps running the old one when that fails.
@@ -217,6 +274,34 @@ mod tests {
         install(&data, "9.9.9", &sync::sha256_hex(script), None, false, script).unwrap();
         assert_eq!(version_of(&path(&data)).as_deref(), Some("9.9.9"));
         fs::remove_dir_all(&data).ok();
+    }
+    // a stand-in claude whose `update` moves it from 2.0.0 to 2.0.1, then says it is up to date; one whose update fails
+    #[cfg(unix)]
+    #[test]
+    fn claude_updates_where_the_server_updates() {
+        assert_eq!(semver_in("2.1.289 (Claude Code)").as_deref(), Some("2.1.289"));
+        let dir = std::env::temp_dir().join(format!("relay-claude-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (claude, broken) = (dir.join("claude"), dir.join("broken"));
+        let v = dir.join("v");
+        fs::write(&v, "2.0.0").unwrap();
+        fs::write(&claude, format!("#!/bin/sh\nv={}\ncase \"$1\" in\n--version) echo \"$(cat $v) (Claude Code)\" ;;\nupdate) if [ \"$(cat $v)\" = 2.0.0 ]; then echo 2.0.1 > $v; echo 'Successfully updated'; else echo 'Claude Code is up to date'; fi ;;\nesac\n", v.display())).unwrap();
+        fs::write(&broken, "#!/bin/sh\n[ \"$1\" = update ] && { echo 'Error: no permission to write' >&2; exit 1; }\necho '1.0.0 (Claude Code)'\n").unwrap();
+        for f in [&claude, &broken] { fs::set_permissions(f, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap(); }
+        let (claude, broken) = (claude.to_string_lossy().into_owned(), broken.to_string_lossy().into_owned());
+        assert_eq!(claude_version(&claude, "/usr/bin:/bin"), "2.0.0");
+        assert_eq!(claude_version("/no/such/claude", "/usr/bin:/bin"), "", "no claude there: no version");
+        if !can() {
+            // Relay on a Mac is the server: it updates Claude Code itself, the request is refused
+            assert!(claude_update(&claude, "/usr/bin:/bin").unwrap_err().contains("Relay"));
+        } else {
+            let r = claude_update(&claude, "/usr/bin:/bin").unwrap();
+            assert_eq!((r["before"].as_str(), r["after"].as_str()), (Some("2.0.0"), Some("2.0.1")), "{r}");
+            assert_eq!(claude_version(&claude, "/usr/bin:/bin"), "2.0.1", "the version is asked again after an update");
+            assert_eq!(claude_update(&claude, "/usr/bin:/bin").unwrap()["output"], "Claude Code is up to date");
+            assert_eq!(claude_update(&broken, "/usr/bin:/bin").unwrap_err(), "Error: no permission to write");
+        }
+        fs::remove_dir_all(&dir).ok();
     }
     // TEST material only, never Relay's key: a throwaway key pair made with `tauri signer generate`, its private half
     // thrown away, and `tauri signer sign` of TEST_FIXTURE with it.

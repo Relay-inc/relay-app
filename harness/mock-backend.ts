@@ -149,6 +149,8 @@ const member = fixture === "shared-member" || fixture === "shared-member-dark" |
 // shared-convert: that keeper from the start, admin of the server's one workspace: its server's page offers Make it an
 // organisation (team_convert_check, team_convert)
 let serverVersion = "0.0.3";
+// Claude Code on the machines and the organisation's server: one Update Claude Code moves it to the next version
+let claudeVersion = "2.1.3";
 const convert = fixture === "shared-convert";
 // shared-rekey: someone left the vault, and the key change waits for a member whose Relay has no public key yet
 // shared-live (-dark): "shared", and a page of the side vault is a shared document two mock peers edit (ticket 9)
@@ -781,7 +783,15 @@ function handle(cmd: string, a: Args): unknown {
       if (fixture === "phone" || fixture === "mirror" || fixture === "every" || fixture === "nomirror" || shared)
         return { ok: true, version: "0.0.14", os: "linux", host: "server", update: true };
       if (fixture === "github")
-        return { ok: true, version: "0.0.25", os: "linux", host: "server", update: true, repos: true };
+        return {
+          ok: true,
+          version: "0.0.25",
+          os: "linux",
+          host: "server",
+          update: true,
+          repos: true,
+          claude: claudeVersion,
+        };
       return {
         ok: false,
         outdated: "server",
@@ -955,7 +965,16 @@ function handle(cmd: string, a: Args): unknown {
       return structuredClone(teamMe);
     // the organisation's server, one release behind this app (server_setup's 0.0.4), which takes an update from here
     case "team_server_info":
-      return { version: serverVersion, update: true };
+      return { version: serverVersion, update: true, claude: claudeVersion, claudeUpdate: true };
+    // `claude update` there downloads a moment, then reports the version before and after
+    case "machine_claude_update":
+    case "team_server_claude_update": {
+      const before = claudeVersion;
+      claudeVersion = "2.1.4";
+      return new Promise(resolve =>
+        setTimeout(() => resolve({ before, after: claudeVersion, output: "Successfully updated" }), 600),
+      );
+    }
     case "team_server_update":
       serverVersion = "0.0.4";
       return { version: serverVersion };

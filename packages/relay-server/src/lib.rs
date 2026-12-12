@@ -109,10 +109,11 @@ const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite
     "vault_get", "vault_put", "vault_put_many", "vault_delete", "vault_stream", "vault_pk", "vault_rotate", "vault_log", "vault_append",
     "doc_push", "doc_pull", "doc_snapshot_put", "doc_list", "doc_bind", "doc_unbind"];
 /// What a vault-only device may ask besides, while it is admin of a vault here: it keeps the server, so it sees what
-/// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs).
+/// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs),
+/// and Claude Code there (`claude_update`).
 /// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
 /// admin of every vault here (team.rs `convert` checks that).
-const KEEPER_OPS: &[&str] = &["info", "update", "team_convert"];
+const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "team_convert"];
 /// Whether a vault-only device may ask `op`: from its memberships now, so a promotion or a demotion counts at once.
 /// On a team server (team.rs) its accounts' ops too, and the server is kept by its organisation admins.
 pub(crate) fn vaults_only_may(data: &Path, fp: &str, op: &str) -> bool {
@@ -382,7 +383,7 @@ impl Server {
             "pair_device" => reply(&mut w, open_pairing_for(&self.data, Some(&fp)).map(|code| json!({"code": code, "fp": self.fp})).map_err(|e| e.to_string())),
             "pair" => { let res = self.pair(&fp, &req); if res.is_ok() { eprintln!("relay-server: paired {} ({peer})", req["name"]); } reply(&mut w, res) }
             "info" => reply(&mut w, Ok(json!({"info": Info { pending: pending.to_string_lossy().into(), work: self.mirror.work_of(ns).to_string_lossy().into(),
-                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, ..self.info.clone() }}))),
+                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::claude_version(&self.info.claude, &self.info.path), ..self.info.clone() }}))),
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); json!({"in_ram": self.mirror.in_ram}) })),
             "sync_manifest" => reply(&mut w, self.mirror.manifest(ns, req["root"].as_str().unwrap_or("")).map(|m| json!({"manifest": m}))),
@@ -428,6 +429,8 @@ impl Server {
                 if ok { let data = self.data.clone(); thread::spawn(move || { thread::sleep(Duration::from_millis(300)); upgrade::restart(&data) }); }
                 Ok(())
             }
+            // Claude Code there updated by its own `claude update` (where `update` goes too, upgrade.rs)
+            "claude_update" => reply(&mut w, upgrade::claude_update(&self.info.claude, &self.info.path)),
             // GitHub there (github.rs), not from a linked device: the token, and the repos cloned with it
             "github_status" => reply(&mut w, Ok(json!({"github": self.github.status(ns)}))),
             "github_login_start" => reply(&mut w, self.github.login_start(ns).map(|d| json!({"device": d}))),

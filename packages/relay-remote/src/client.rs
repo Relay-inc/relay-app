@@ -188,6 +188,11 @@ impl Client {
         let req = json!({"op": "update", "version": version, "sha256": crate::sync::sha256_hex(data), "signature": signature, "len": data.len()});
         self.call_bin(req, Some(data.to_vec()), None, Duration::from_secs(60)).map(|_| ())
     }
+    /// Claude Code there updated with its own `claude update` (relay-server upgrade.rs): {before, after, output}, the
+    /// versions and its last lines. It downloads, so it may take minutes. Err with what it said when it failed.
+    pub fn claude_update(&self) -> Result<Value, String> {
+        self.call_bin(json!({"op": "claude_update"}), None, None, Duration::from_secs(300)).map(|(v, _)| v)
+    }
     /// The claude.ai logins there (relay-server accounts.rs), its own first (dir ""): [{dir, email, limits}]. Each
     /// login's limits are read there (one request to Anthropic each, side by side), so it waits up to 20 s longer. Err
     /// from a server from before accounts.

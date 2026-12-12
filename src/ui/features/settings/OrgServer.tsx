@@ -3,7 +3,7 @@ import type { TeamServer } from "../../../domain/settings/types";
 import { orgServerCommands } from "../../../domain/settings/servers";
 import { newerVersion } from "../../../domain/settings/machines";
 import { useSettingsStore } from "../../../application/settings/store";
-import { updateTeamServer } from "../../../application/settings/teams";
+import { updateTeamServer, updateTeamServerClaude } from "../../../application/settings/teams";
 import { Html } from "../../components/Html";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
@@ -36,6 +36,8 @@ export function OrgServer({ team }: { team: TeamServer }) {
   const info = useSettingsStore(s => s.team.server[team.fp]);
   const updating = useSettingsStore(s => !!s.shared.busy[`update:${team.fp}`]);
   const message = useSettingsStore(s => s.shared.messages[`update:${team.fp}`]);
+  const updatingClaude = useSettingsStore(s => !!s.shared.busy[`claude:${team.fp}`]);
+  const claudeMessage = useSettingsStore(s => s.shared.messages[`claude:${team.fp}`]);
   const c = setup ? orgServerCommands(setup.image, setup.version) : null;
   // a release of Relay brings the server to its own version, never back to an older one
   const behind = !!info && !!setup && !setup.dev && newerVersion(setup.version, info.version);
@@ -71,6 +73,27 @@ export function OrgServer({ team }: { team: TeamServer }) {
         </div>
         {message ? <span className={message.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{message.text}</span> : null}
       </div>
+      {info?.claude ? (
+        <div className={ROW}>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1 text-[13px] font-medium text-s-fg">
+              {t("mc.claudeVersion", { version: info.claude })}
+            </span>
+            {info.claudeUpdate || updatingClaude ? (
+              <button
+                className={buttonClass("ghost")}
+                disabled={updatingClaude}
+                onClick={() => void updateTeamServerClaude(team.fp)}
+              >
+                {updatingClaude ? t("mc.claudeUpdating") : t("mc.claudeUpdate")}
+              </button>
+            ) : null}
+          </div>
+          {claudeMessage ? (
+            <span className={claudeMessage.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{claudeMessage.text}</span>
+          ) : null}
+        </div>
+      ) : null}
       <Folded title={t("srv.backups")} help={t("srv.backupsHelp")} more={t("srv.how")}>
         {c ? (
           <>

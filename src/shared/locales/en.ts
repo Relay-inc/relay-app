@@ -3246,6 +3246,11 @@ const en = {
   "mc.update": "Update to {version}",
   "mc.updating": "Updating…",
   "mc.updated": "Updated to {version}",
+  "mc.claudeVersion": "Claude Code {version}",
+  "mc.claudeUpdate": "Update Claude Code",
+  "mc.claudeUpdating": "Updating Claude Code…",
+  "mc.claudeUpdated": "Claude Code updated to {version}",
+  "mc.claudeCurrent": "Claude Code {version} is the newest version",
   "mc.updateHelp":
     "Run on the machine. It sets the new version in .env and restarts, the volume keeps the pairing, the login and the conversations.",
   "mc.refresh": "Refresh",
@@ -3822,6 +3827,7 @@ const en = {
   "srv.versionHelp":
     "Relay cannot see the server's version. Keep it on the same version as the Relay apps: a server that is older or newer than this app refuses to connect and says which side to update.",
   "srv.serverVersion": "Server",
+  "srv.claude": "Claude Code",
   "srv.updateFromHere": "Relay sends the signed release; the server restarts in a few seconds.",
   "srv.versionHelpAdmin":
     "Keep the server on the same version as the Relay apps: a server that is older or newer than this app refuses to connect and says which side to update.",
@@ -3891,7 +3897,7 @@ const en = {
   "srv.afterLogin": "Claude login on the machine",
   "srv.afterLoginHelp": "Needed for conversations there. Run claude on the machine, then type /login.",
   "srv.afterLater": "Later, on the machine's page",
-  "srv.afterLaterHelp": "Add phone, Connect GitHub, Update to a new version, Forget.",
+  "srv.afterLaterHelp": "Add phone, Connect GitHub, Update to a new version, Update Claude Code, Forget.",
   "srv.stopSetup": "Stop setting up",
   "srv.saveClose": "Save and close",
   "srv.fieldHost": "Server address",

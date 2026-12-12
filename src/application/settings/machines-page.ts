@@ -1,5 +1,5 @@
 import { t } from "../../shared/i18n";
-import type { DeviceCode, Machine, MachineGithub } from "../../domain/settings/types";
+import type { ClaudeUpdate, DeviceCode, Machine, MachineGithub } from "../../domain/settings/types";
 import {
   excludePath,
   machineHosts,
@@ -177,6 +177,33 @@ export async function updateMachine(id: string) {
   } finally {
     change(draft => {
       draft.updating = "";
+    });
+    checkMachine(id);
+  }
+}
+/** What `claude update` did, for the message under the server: updated, or already the newest. */
+export const claudeUpdateText = (r: ClaudeUpdate) =>
+  r.after && r.after !== r.before
+    ? t("mc.claudeUpdated", { version: r.after })
+    : t("mc.claudeCurrent", { version: r.after || r.before });
+/** Claude Code on a machine updated there (`claude update`); then check it again, for its new version. */
+export async function updateMachineClaude(id: string) {
+  change(draft => {
+    draft.updatingClaude = id;
+    draft.messages[id] = null;
+  });
+  try {
+    const result = await backend.machineClaudeUpdate(id);
+    change(draft => {
+      draft.messages[id] = { text: claudeUpdateText(result), ok: true };
+    });
+  } catch (error) {
+    change(draft => {
+      draft.messages[id] = { text: String(error), ok: false };
+    });
+  } finally {
+    change(draft => {
+      draft.updatingClaude = "";
     });
     checkMachine(id);
   }

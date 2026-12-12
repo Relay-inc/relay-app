@@ -84,6 +84,7 @@ export type MachineStatus = {
   outdated?: "server" | "app"; // it answers but speaks another protocol: the side to update
   update?: boolean; // it takes an update from Relay (machine_update), not Relay on a Mac
   repos?: boolean; // it clones repos and connects to GitHub, false for a relay-server from before that
+  claude?: string; // Claude Code's version there, "" or missing when it does not run (or a server from before)
 };
 /** GitHub on a machine (`machine_github`). `state`: off, pending (a code waits to be typed), on, locked (a token, but
  *  the mirror's key is not there yet), expired, denied or error (with `error`). `since`: YYYY-MM-DD. `name` and `email`:
@@ -178,8 +179,10 @@ export type TeamServer = { host: string; port: number; fp: string; email: string
 /** A team server's shared Slack bot (`slack_bot`): whether it is set, its Slack workspace and bot user, and the
  *  connection state its hub last wrote. Never the tokens. */
 /** An organisation's server as its admin's Relay sees it: its relay-server version, and whether it takes an update
- *  from here (a Linux server, not Relay on a Mac). */
-export type TeamServerInfo = { version: string; update: boolean };
+ *  from here (a Linux server, not Relay on a Mac); Claude Code's version there, and whether it updates it from here. */
+export type TeamServerInfo = { version: string; update: boolean; claude?: string; claudeUpdate?: boolean };
+/** What `claude update` did on a server: Claude Code's version before and after, and its last lines. */
+export type ClaudeUpdate = { before: string; after: string; output: string };
 export type TeamSlackBot = {
   set: boolean;
   team?: string;

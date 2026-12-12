@@ -33,6 +33,7 @@ import type {
   ActionConfig,
   OrgConvertCheck,
   TeamServerInfo,
+  ClaudeUpdate,
   VaultSync,
   ActionEntry,
   DeviceCode,
@@ -579,6 +580,9 @@ export const machineUpdate = (id: string) => invoke<{ version: string }>("machin
 /** An organisation's server (team server `fp`): its version for an organisation admin, and updated to this Relay's. */
 export const teamServerInfo = (fp: string) => invoke<TeamServerInfo>("team_server_info", { fp });
 export const teamServerUpdate = (fp: string) => invoke<{ version: string }>("team_server_update", { fp });
+/** Claude Code on a machine, or on an organisation's server, updated there with its own `claude update`. */
+export const machineClaudeUpdate = (id: string) => invoke<ClaudeUpdate>("machine_claude_update", { id });
+export const teamServerClaudeUpdate = (fp: string) => invoke<ClaudeUpdate>("team_server_claude_update", { fp });
 /** Where new conversations run without a pick ("" this Mac); the backend emits settings-changed. */
 export const setMachinesDefault = (id: string) => invoke("set_machines_default", { id });
 /** The vault folders that stay on this Mac, out of a machine's mirror. */
