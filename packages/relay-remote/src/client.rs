@@ -37,7 +37,7 @@ pub struct Client { pub addr: String, alts: Vec<String>, pub fp: String, id: Ide
 /// device's identity, prove the link's code, and unwrap the vault key the server kept for the invite with the link's
 /// secret, which never went to the server. Returns the line, the vault and the role, and the keys.
 pub fn vault_join(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Joined, Keys), String> {
-    let l = PairLine::parse(line).filter(PairLine::is_invite).ok_or("not an invite link (relay://host:port#fp=…&vault=…&invite=…&secret=…)")?;
+    let l = PairLine::parse(line).filter(PairLine::is_invite).ok_or("not an invite link (relay://join?server=host:port&fp=…&vault=…&invite=…&secret=…)")?;
     let (vault, invite, secret) = (l.vault.clone().unwrap_or_default(), l.invite.clone().unwrap_or_default(), l.secret.clone().unwrap_or_default());
     let c = Client::with_hosts(&l.hosts(), l.port, &l.fp, id.clone());
     let proof = tls::proof(&l.code, &id.fingerprint(), &l.fp);
@@ -81,7 +81,7 @@ pub struct Joined { pub id: String, pub name: String, pub role: String }
 /// Pair with the line `relay-server pair` printed: connect, check the server's certificate against the line, prove
 /// the code. Returns the line and what the server says about itself, for the settings.
 pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), String> {
-    let l = PairLine::parse(line).ok_or("not a pairing line (relay://host:port#fp=…&code=…)")?;
+    let l = PairLine::parse(line).ok_or("not a pairing line (relay://join?server=host:port&fp=…&code=…)")?;
     // an invite would burn one of the owner's pairing tries and answer with a meaningless error
     if l.is_invite() { return Err("this is an invite to a shared vault: use Join with a link under Settings › General › Shared vaults".into()); }
     let c = Client::with_hosts(&l.hosts(), l.port, &l.fp, id.clone());
@@ -141,7 +141,12 @@ impl Client {
         std::thread::spawn(move || {
             let res = (|| {
                 let (mut r, mut w) = me.open()?;
-                proto::write_json(&mut w, &req).map_err(|e| e.to_string())?;
+                // TLS 1.3: a server that refuses this device may only say so after the handshake ended here, so the
+                // first write can fail on the closed socket; its alert, still to read, is the reason
+                if let Err(e) = proto::write_json(&mut w, &req) {
+                    let alert = proto::read_json(&mut r, MAX_REPLY).err().map(|e| e.to_string()).filter(|e| e.contains("alert"));
+                    return Err(alert.unwrap_or_else(|| e.to_string()));
+                }
                 if let Some(b) = &body { std::io::Write::write_all(&mut w, b).map_err(|e| e.to_string())?; }
                 let mut v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
                 if let Some(ch) = v["challenge"].as_str() {

@@ -61,9 +61,9 @@ export function AddJoin() {
         <dl className="grid gap-2.5 text-xs md:grid-cols-3">
           {(
             [
-              ["srv.kindTeamInvite", "srv.kindTeamInviteHelp", "relay://host:47800#team&fp=…&invite=…"],
-              ["srv.kindWorkspace", "srv.kindWorkspaceHelp", "relay://host:47800#fp=…&vault=…&invite=…"],
-              ["srv.kindPairing", "srv.kindPairingHelp", "relay://host:47800#fp=…&code=…"],
+              ["srv.kindTeamInvite", "srv.kindTeamInviteHelp", "relay://join?server=host:47800&team&fp=…&invite=…"],
+              ["srv.kindWorkspace", "srv.kindWorkspaceHelp", "relay://join?server=host:47800&fp=…&vault=…&invite=…"],
+              ["srv.kindPairing", "srv.kindPairingHelp", "relay://join?server=host:47800&fp=…&code=…"],
             ] as const
           ).map(([name, help, form]) => (
             <div key={name} className="grid content-start gap-1">

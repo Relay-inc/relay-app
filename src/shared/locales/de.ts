@@ -4139,7 +4139,11 @@ export default {
   "srv.connectHelp":
     "Füge den relay://-Link ein, den der Team-Befehl ausgegeben hat. Er meldet diesen Mac als ersten Organisations-Admin an.",
   "srv.seenTeam": "Der Link einer Organisation unter {host}",
-  "srv.seenNotTeam": "Das ist nicht der Link eines Teamservers. Der Link eines Teamservers enthält #team.",
+  "srv.seenNotTeam": "Das ist nicht der Link eines Teamservers. Der Link eines Teamservers enthält &team.",
+  "srv.refusedNoSignIn":
+    "Diese Organisation hat noch keine Anmeldung eingerichtet, deshalb lässt ihr Server keinen neuen Mac herein. Bitte einen Organisationsadmin um einen Einladungslink oder darum, die Anmeldung mit Google oder Microsoft einzurichten.",
+  "srv.refusedInvite":
+    "Der Server hat diesen Einladungslink abgelehnt: Er wurde schon benutzt oder ist abgelaufen. Bitte einen Organisationsadmin um einen neuen.",
   "srv.afterConnect": "Danach",
   "srv.afterConnectHelp":
     "Die Seite der Organisation öffnet sich mit dem, was noch einzurichten ist: Anmeldung, erster Arbeitsbereich, Personen, ein zweiter Organisations-Admin. Solange es keinen Namen gibt, zeigt Relay überall die Adresse.",

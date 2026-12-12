@@ -648,8 +648,8 @@ fn change(app: &AppHandle, state: &crate::App, f: impl FnOnce(&mut Vec<Value>) -
     Ok(())
 }
 
-/// An invite link that opened Relay (lib.rs on_open_url), until Settings takes it on the `vault-invite` ping or when
-/// it opens: the one place the link is kept.
+/// A join link that opened Relay (lib.rs on_open_url: a workspace invite, a team server's link, a pairing line), until
+/// Settings takes it into Join on the `vault-invite` ping or when it opens: the one place the link is kept.
 static INVITE: Mutex<Option<String>> = Mutex::new(None);
 pub fn invite_opened(link: String) { *INVITE.lock().unwrap() = Some(link); }
 #[tauri::command]

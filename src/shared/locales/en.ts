@@ -4069,7 +4069,11 @@ const en = {
   "srv.connectHelp":
     "Paste the relay:// link the team command printed. It logs in this Mac as the first organisation admin.",
   "srv.seenTeam": "An organisation's link at {host}",
-  "srv.seenNotTeam": "This is not a team server's link. A team server's link has #team in it.",
+  "srv.seenNotTeam": "This is not a team server's link. A team server's link has &team in it.",
+  "srv.refusedNoSignIn":
+    "This organisation has no sign-in set up yet, so its server lets no new Mac in. Ask an organisation admin for an invite link, or to set up Google or Microsoft sign-in.",
+  "srv.refusedInvite":
+    "The server refused this invite link: it was used already or has expired. Ask an organisation admin for a new one.",
   "srv.afterConnect": "Then",
   "srv.afterConnectHelp":
     "The organisation's page opens with what is left to set up: sign-in, the first workspace, people, a second organisation admin. Until there is a name, Relay shows the address everywhere.",

@@ -2087,7 +2087,13 @@ fn a_team_server_logs_in_with_invites_and_keeps_roles() {
     let s = start("team");
     let link = team_link(&s, "Owner@Example.com");
     let owner = team_login(&link, "team-owner").unwrap();
-    assert!(team_login(&link, "team-again").is_err(), "an invite works once");
+    // the invite used and none open, no sign-in set: an unknown device is refused inside the handshake, with the alert
+    // the app turns into words (servers.ts `refusedLogin`)
+    let again = team_login(&link, "team-again").err().expect("an invite works once");
+    assert!(again.contains("CertificateUnknown"), "{again}");
+    let bare = relay_remote::team::Link { invite: None, ..link.clone() };
+    let peek = Client::new(&bare.host, bare.port, &bare.fp, device("team-signin")).call(json!({"op": "team_info"})).unwrap_err();
+    assert!(peek.contains("CertificateUnknown"), "{peek}");
     let me = owner.call(json!({"op": "team_me"})).unwrap();
     assert_eq!((me["email"].as_str(), me["admin"].as_bool()), (Some("owner@example.com"), Some(true)));
     // a team server is no personal one: no pairing, no end-to-end workspace

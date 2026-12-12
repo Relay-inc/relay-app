@@ -4149,7 +4149,11 @@ export default {
   "srv.connectHelp":
     "Collez le lien relay:// affiché par la commande d'équipe. Il connecte ce Mac comme premier admin de l'organisation.",
   "srv.seenTeam": "Un lien d'organisation sur {host}",
-  "srv.seenNotTeam": "Ce n'est pas le lien d'un serveur d'équipe. Celui d'un serveur d'équipe contient #team.",
+  "srv.seenNotTeam": "Ce n'est pas le lien d'un serveur d'équipe. Celui d'un serveur d'équipe contient &team.",
+  "srv.refusedNoSignIn":
+    "Cette organisation n'a pas encore de connexion configurée, son serveur ne laisse donc entrer aucun nouveau Mac. Demandez à un administrateur de l'organisation un lien d'invitation, ou de configurer la connexion avec Google ou Microsoft.",
+  "srv.refusedInvite":
+    "Le serveur a refusé ce lien d'invitation : il a déjà été utilisé ou a expiré. Demandez-en un nouveau à un administrateur de l'organisation.",
   "srv.afterConnect": "Ensuite",
   "srv.afterConnectHelp":
     "La page de l'organisation s'ouvre avec ce qui reste à faire : connexion, premier espace de travail, personnes, deuxième admin de l'organisation. Tant qu'il n'y a pas de nom, Relay affiche l'adresse partout.",

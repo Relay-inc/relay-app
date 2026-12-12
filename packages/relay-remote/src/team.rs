@@ -48,17 +48,18 @@ pub fn sso_nonce(server: &str, device: &str, salt: &str) -> String { sha256_hex(
 /// other privileged ports, so a pasted link cannot point Relay at a box's mail, SSH or other system services.
 pub fn port_ok(port: u16) -> bool { port == 443 || port >= 1024 }
 
-/// A team server's link: `relay://host:port#team&fp=<server>`, and for one device's login `&invite=<id>&code=<secret>`.
+/// A team server's link: `relay://join?server=<host>:<port>&team&fp=<server>` (proto::join_parts), and for one device's
+/// login `&invite=<id>&code=<secret>`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link { pub host: String, pub port: u16, pub fp: String, pub invite: Option<(String, String)> }
 impl Link {
     pub fn parse(s: &str) -> Option<Link> {
-        let (addr, frag) = s.trim().strip_prefix("relay://")?.split_once('#')?;
+        let (addr, params) = proto::join_parts(s)?;
         let (host, port) = addr.rsplit_once(':')?;
         let host = host.trim_start_matches('[').trim_end_matches(']');
         let hex = |v: &str, n: usize| v.len() == n && v.bytes().all(|c| c.is_ascii_hexdigit());
         let (mut team, mut fp, mut invite, mut code) = (false, None, None, None);
-        for kv in frag.split('&') {
+        for kv in params {
             match kv.split_once('=') {
                 None if kv == "team" => team = true,
                 Some(("fp", v)) if hex(v, 64) => fp = Some(v.to_lowercase()),
@@ -74,9 +75,8 @@ impl Link {
         Some(Link { host: host.into(), port, fp: fp?, invite: invite.zip(code) })
     }
     pub fn format(&self) -> String {
-        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         let inv = self.invite.as_ref().map(|(i, c)| format!("&invite={i}&code={c}")).unwrap_or_default();
-        format!("relay://{host}:{}#team&fp={}{inv}", self.port, self.fp)
+        proto::join_link(&self.host, self.port, &format!("&team&fp={}{inv}", self.fp))
     }
     /// "host:port" for a TCP connect.
     pub fn addr(&self) -> String { proto::addr(&self.host, self.port) }
@@ -91,9 +91,13 @@ mod tests {
         assert_eq!(Link::parse(&l.format()), Some(l.clone()));
         let bare = Link { invite: None, ..l.clone() };
         assert_eq!(Link::parse(&bare.format()), Some(bare));
-        assert!(Link::parse(&format!("relay://192.168.1.2:47800#fp={}&code={}", "a".repeat(64), "c".repeat(32))).is_none(), "a pairing line");
-        assert!(Link::parse("relay://bad host:1#team&fp=00").is_none());
+        assert!(Link::parse(&format!("relay://join?server=192.168.1.2:47800&fp={}&code={}", "a".repeat(64), "c".repeat(32))).is_none(), "a pairing line");
+        assert!(Link::parse("relay://join?server=bad host:1&team&fp=00").is_none());
+        assert!(Link::parse(&format!("relay://192.168.1.2:47800#team&fp={}", "a".repeat(64))).is_none(), "the old form");
+        assert_eq!(bare_v6().format(), format!("relay://join?server=[fd00::2]:47800&team&fp={}", "a".repeat(64)));
+        assert_eq!(Link::parse(&bare_v6().format()), Some(bare_v6()));
     }
+    fn bare_v6() -> Link { Link { host: "fd00::2".into(), port: 47800, fp: "a".repeat(64), invite: None } }
     #[test]
     fn a_link_names_443_or_an_unprivileged_port() {
         let at = |port: u16| Link::parse(&Link { host: "relay.example.com".into(), port, fp: "a".repeat(64), invite: None }.format());

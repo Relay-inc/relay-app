@@ -4100,7 +4100,11 @@ export default {
   "srv.connectHelp":
     "Plak de relay://-link die het teamcommando afdrukte. Daarmee log je deze Mac in als eerste organisatie-admin.",
   "srv.seenTeam": "De link van een organisatie op {host}",
-  "srv.seenNotTeam": "Dit is niet de link van een teamserver. Die van een teamserver bevat #team.",
+  "srv.seenNotTeam": "Dit is niet de link van een teamserver. Die van een teamserver bevat &team.",
+  "srv.refusedNoSignIn":
+    "Deze organisatie heeft nog geen aanmelding ingesteld, dus de server laat geen nieuwe Mac binnen. Vraag een organisatiebeheerder om een uitnodigingslink, of om aanmelden met Google of Microsoft in te stellen.",
+  "srv.refusedInvite":
+    "De server weigerde deze uitnodigingslink: hij is al gebruikt of verlopen. Vraag een organisatiebeheerder om een nieuwe.",
   "srv.afterConnect": "Daarna",
   "srv.afterConnectHelp":
     "De pagina van de organisatie opent met wat nog te doen staat: aanmelden, de eerste werkruimte, mensen, een tweede organisatie-admin. Zolang er geen naam is, toont Relay overal het adres.",

@@ -429,7 +429,10 @@ if (fixture === "shared-rekey")
     });
 let sharedMembers = structuredClone(vault.sharedMembers);
 let sharedInvites = [{ id: "4d2e8a1b6c3f9e70", role: "member", expires: Math.floor(Date.now() / 1000) + 20 * 3600 }];
-let pendingInvite: string | null = fixture === "shared-invite" ? vault.inviteLink("b81c0e5f2a7d3946") : null;
+// a join link the app was launched with (?link=relay://join?…) is kept as lib.rs on_open_url keeps it
+const launchJoin = query.get("link")?.startsWith("relay://join?") ? query.get("link") : null;
+let pendingInvite: string | null =
+  launchJoin ?? (fixture === "shared-invite" ? vault.inviteLink("b81c0e5f2a7d3946") : null);
 const hex = (n: number, seed: number) =>
   Array.from({ length: n }, (_, i) => ((i * 7 + seed) % 16).toString(16)).join("");
 // the orchestrator's workers (fixture "orch"), changed by orch_stop
@@ -790,7 +793,7 @@ function handle(cmd: string, a: Args): unknown {
     // a pairing for a phone: the line and a QR, here a stand-in square pattern
     case "machine_pair_phone":
       return {
-        line: `relay://192.168.1.2:47800#fp=${"0f9534960dd3570a".padEnd(64, "0")}&code=${"c".repeat(32)}&key=${"k".repeat(64)}&link=${"l".repeat(64)}`,
+        line: `relay://join?server=192.168.1.2:47800&fp=${"0f9534960dd3570a".padEnd(64, "0")}&code=${"c".repeat(32)}&key=${"k".repeat(64)}&link=${"l".repeat(64)}`,
         ntfy: "https://ntfy.sh/relay-0123456789abcdef0123456789abcdef",
         qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM15 15h2v2h-2z" fill="#000"/></svg>`,
       };
@@ -3335,7 +3338,14 @@ const harness = {
     emit("settings-changed", structuredClone(settings));
   },
   /** a relay:// link while the app runs (Raycast, a browser), as the deep-link plugin delivers it */
-  deepLink: (url: string) => emit("deep-link://new-url", [url]),
+  deepLink: (url: string) => {
+    // a join link: the backend keeps it and pings (lib.rs on_open_url), the UI never connects from the link alone
+    if (url.startsWith("relay://join?")) {
+      pendingInvite = url;
+      emit("vault-invite", null);
+    }
+    emit("deep-link://new-url", [url]);
+  },
   /** a permission card that turns up in the next `pending` poll */
   addPending: (request: (typeof pending)[number]) => void pending.push(request),
   /** files dragged in from Finder: Tauri's drag-enter, then drag-drop with the paths (the webview's onDragDropEvent) */

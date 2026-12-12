@@ -19,6 +19,7 @@ import {
   serversRoute,
   parseEmails,
   recogniseLine,
+  refusedLogin,
   resolveItem,
   setupChecklist,
   workspacesOf,
@@ -190,39 +191,62 @@ const FP = "ab".repeat(32);
 test("pasted line: an organisation's invite, its sign-in link, a workspace invite, a pairing line", () => {
   const at = { host: "relay.example.com", port: 47800, fp: FP };
   assert.deepEqual(
-    recogniseLine(` relay://relay.example.com:47800#team&fp=${FP}&invite=${"1".repeat(16)}&code=${"c".repeat(64)} `),
+    recogniseLine(
+      ` relay://join?server=relay.example.com:47800&team&fp=${FP}&invite=${"1".repeat(16)}&code=${"c".repeat(64)} `,
+    ),
     { kind: "team-invite", ...at },
   );
-  assert.deepEqual(recogniseLine(`relay://relay.example.com:47800#team&fp=${FP}`), { kind: "team-signin", ...at });
+  assert.deepEqual(recogniseLine(`relay://join?server=relay.example.com:47800&team&fp=${FP}`), {
+    kind: "team-signin",
+    ...at,
+  });
   assert.deepEqual(
     recogniseLine(
-      `relay://relay.example.com:47800#fp=${FP}&code=${"d".repeat(32)}&vault=${"2".repeat(16)}&invite=${"3".repeat(16)}&secret=${"e".repeat(64)}`,
+      `relay://join?server=relay.example.com:47800&fp=${FP}&code=${"d".repeat(32)}&vault=${"2".repeat(16)}&invite=${"3".repeat(16)}&secret=${"e".repeat(64)}`,
     ),
     { kind: "workspace", ...at },
   );
-  assert.deepEqual(recogniseLine(`relay://192.168.1.2:47800#fp=${FP}&code=${"d".repeat(32)}`), {
+  assert.deepEqual(recogniseLine(`relay://join?server=192.168.1.2:47800&fp=${FP}&code=${"d".repeat(32)}`), {
     kind: "pairing",
     host: "192.168.1.2",
     port: 47800,
     fp: FP,
   });
-  assert.deepEqual(recogniseLine(`relay://[fd00::2]:47800#fp=${FP}&code=${"d".repeat(32)}`)?.host, "fd00::2");
+  assert.deepEqual(
+    recogniseLine(`relay://join?server=[fd00::2]:47800&fp=${FP}&code=${"d".repeat(32)}`)?.host,
+    "fd00::2",
+  );
+  // a browser may escape the brackets
+  assert.deepEqual(
+    recogniseLine(`relay://join?server=%5Bfd00::2%5D:47800&fp=${FP}&code=${"d".repeat(32)}`)?.host,
+    "fd00::2",
+  );
 });
 test("pasted line: anything else is not recognised", () => {
   for (const bad of [
     "",
     "https://example.com",
-    `relay://relay.example.com#team&fp=${FP}`, // no port
-    `relay://relay.example.com:47800#team&fp=short`,
-    `relay://relay.example.com:47800#team&fp=${FP}&invite=${"1".repeat(16)}`, // an invite without its code
-    `relay://relay.example.com:47800#fp=${FP}&code=${"d".repeat(31)}`,
-    `relay://relay.example.com:47800#fp=${FP}&code=${"d".repeat(32)}&key=${"e".repeat(64)}&link=${"f".repeat(64)}`, // a phone's
-    `relay://bad host:47800#fp=${FP}&code=${"d".repeat(32)}`,
-    `relay://relay.example.com:0#team&fp=${FP}`, // no port
-    `relay://relay.example.com:22#team&fp=${FP}`, // a privileged port: a team link names 443 or 1024 and up
-    `relay://relay.example.com:1023#team&fp=${FP}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
+    `relay://join?server=relay.example.com&team&fp=${FP}`, // no port
+    `relay://join?server=relay.example.com:47800&team&fp=short`,
+    `relay://join?server=relay.example.com:47800&team&fp=${FP}&invite=${"1".repeat(16)}`, // an invite without its code
+    `relay://join?server=relay.example.com:47800&fp=${FP}&code=${"d".repeat(31)}`,
+    `relay://join?server=relay.example.com:47800&fp=${FP}&code=${"d".repeat(32)}&key=${"e".repeat(64)}&link=${"f".repeat(64)}`, // a phone's
+    `relay://join?server=bad host:47800&fp=${FP}&code=${"d".repeat(32)}`,
+    `relay://join?server=relay.example.com:0&team&fp=${FP}`, // no port
+    `relay://join?server=relay.example.com:22&team&fp=${FP}`, // a privileged port: a team link names 443 or 1024 and up
+    `relay://join?server=relay.example.com:1023&team&fp=${FP}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
+    `relay://relay.example.com:47800#team&fp=${FP}`, // the old form
   ])
     assert.equal(recogniseLine(bad), null, bad);
+});
+
+test("a login refused in the handshake: no sign-in set up, or the invite used or expired", () => {
+  const signin = `relay://join?server=relay.example.com:47800&team&fp=${FP}`;
+  const invite = `${signin}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`;
+  const alert = "relay.example.com:47800: received fatal alert: CertificateUnknown";
+  assert.equal(refusedLogin(alert, signin), "srv.refusedNoSignIn");
+  assert.equal(refusedLogin(alert, invite), "srv.refusedInvite");
+  assert.equal(refusedLogin("connection refused", signin), null);
 });
 
 test("organisation install: the docs' commands with the address, admin, folder and network filled in", () => {

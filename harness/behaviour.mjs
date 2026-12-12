@@ -3865,6 +3865,33 @@ const SCENARIOS = {
     s.fact("chat changes", await s.chatChanges());
   },
 
+  // relay://join?server=… (a team server's sign-in link here): the backend keeps it and opens Organisations and
+  // servers › Join with it filled in; nothing connects from the link alone
+  async joinLink(s) {
+    const line = `relay://join?server=134.98.141.248:47800&team&fp=${"9e".repeat(32)}`;
+    const connects = ["team_login", "team_peek", "machine_pair", "shared_vault_join", "host_pair"];
+    await s.load();
+    const { page } = s;
+    await page.evaluate(l => window.__harness.deepLink(l), line);
+    s.check("a join link opens the settings window", await s.waitCall("open_settings_window"));
+    const opened = await s.calls("open_settings_window");
+    s.check(
+      "on Organisations and servers › Join",
+      opened.some(c => c.args.tab === "servers:join"),
+    );
+    await settle(page, 500);
+    const none = async () => (await Promise.all(connects.map(c => s.calls(c)))).every(c => c.length === 0);
+    s.check("the main window connects to nothing", await none());
+    // the settings window it opens, with the link the backend kept (launch link = what on_open_url kept)
+    await s.load({ path: "/settings.html", tab: "servers:join", link: line });
+    const field = s.page.locator("#join-line");
+    await field.waitFor({ timeout: 4000 }).catch(() => {});
+    s.check("Join has the link filled in", (await field.inputValue().catch(() => "")) === line);
+    s.check("it is told an organisation's sign-in link", await waitText(s.page, "134.98.141.248"));
+    await settle(s.page, 500);
+    s.check("and nothing connects until the user presses its button", await none());
+  },
+
   // what a fresh session ran on, when model and effort were left to the CLI (`resolved`): the pickers name it
   async resolvedDefaults(s) {
     await s.load();

@@ -1,5 +1,7 @@
 import type { OrgConvertCheck, SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
+import { refusedLogin } from "../../domain/settings/servers";
 import * as backend from "../../infrastructure/backend";
+import { t } from "../../shared/i18n";
 import { reload, run } from "./shared-vaults";
 import { useSettingsStore, type SettingsState } from "./store";
 
@@ -17,7 +19,11 @@ export const editTeamLink = (link: string) => change(draft => void (draft.link =
 export async function loginTeam() {
   const link = useSettingsStore.getState().team.link.trim();
   const ok = await run("team", async () => {
-    await backend.teamLogin(link);
+    // a server that lets no new device in says so in the handshake only: why, in words, instead of the TLS alert
+    await backend.teamLogin(link).catch((error: unknown) => {
+      const why = refusedLogin(String(error), link);
+      throw why ? t(why) : error;
+    });
     await reload();
   });
   if (ok) change(draft => void (draft.link = ""));

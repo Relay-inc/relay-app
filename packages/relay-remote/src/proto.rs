@@ -117,8 +117,27 @@ pub fn read_body<R: BufRead>(r: &mut R, len: u64, max: u64) -> io::Result<Vec<u8
     Ok(v)
 }
 
+/// Every link Relay hands around to join a server (a pairing line, a workspace invite, a team server's link) is
+/// `relay://join?server=<host>:<port>&<params>`: `join` as the link's host is what a `relay://` link opened from
+/// outside (a mail, a browser) is told apart by, like `ask` or `ticket`. A custom scheme goes to the app and never over
+/// the network, so the secrets in the query are as private as in a fragment. Returns the address (IPv6 in brackets,
+/// also when a browser escaped them) and the other params in order.
+pub fn join_parts(s: &str) -> Option<(String, Vec<&str>)> {
+    let q = s.trim().strip_prefix("relay://join?")?;
+    let (mut server, mut rest) = (None, vec![]);
+    for kv in q.split('&') {
+        match kv.strip_prefix("server=") {
+            Some(v) if server.is_none() => server = Some(v.replace("%5B", "[").replace("%5b", "[").replace("%5D", "]").replace("%5d", "]").replace("%3A", ":").replace("%3a", ":")),
+            _ => rest.push(kv),
+        }
+    }
+    Some((server?, rest))
+}
+/// The join link to `host`:`port` with `params` (each `&name=value`, or `&flag`).
+pub fn join_link(host: &str, port: u16, params: &str) -> String { format!("relay://join?server={}{params}", addr(host, port)) }
+
 /// The line `relay-server pair` prints: where the server is, the fingerprint of its certificate and the one-time code.
-/// `relay://192.168.1.2:47800#fp=<64 hex>&code=<32 hex>`. A line Relay makes for a phone (pair_device) also carries the
+/// `relay://join?server=192.168.1.2:47800&fp=<64 hex>&code=<32 hex>`. A line Relay makes for a phone (pair_device) also carries the
 /// key to the laptop's mirror there, `&key=<64 hex>`, so the phone can open it while the laptop is closed, and a secret
 /// only the laptop and the phone know, `&link=<64 hex>`, with which the phone proves its signing key to the laptop
 /// (share.rs). The server never sees `link`. An invite to a shared vault (docs/workspaces.md) carries the vault,
@@ -135,14 +154,14 @@ pub struct PairLine {
 }
 impl PairLine {
     pub fn parse(s: &str) -> Option<PairLine> {
-        let (addr, frag) = s.trim().strip_prefix("relay://")?.split_once('#')?;
+        let (addr, params) = join_parts(s)?;
         let (host, port) = addr.rsplit_once(':')?;
         let host = host.trim_start_matches('[').trim_end_matches(']');
         let mut alts = vec![];
         let hex = |v: &str, n: usize| v.len() == n && v.chars().all(|c| c.is_ascii_hexdigit());
         let (mut fp, mut code, mut key, mut link, mut vault, mut invite, mut secret) = (None, None, None, None, None, None, None);
         let (mut creator, mut head) = (None, None);
-        for kv in frag.split('&') {
+        for kv in params {
             match kv.split_once('=') {
                 Some(("fp", v)) if hex(v, 64) => fp = Some(v.to_lowercase()),
                 Some(("code", v)) if hex(v, 32) => code = Some(v.to_lowercase()),
@@ -161,13 +180,12 @@ impl PairLine {
         Some(PairLine { host: host.into(), port: port.parse().ok()?, fp: fp?, code: code?, key, link, vault, invite, secret, creator, head, alts })
     }
     pub fn format(&self) -> String {
-        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         let opt = |name: &str, v: &Option<String>| v.as_ref().map(|v| format!("&{name}={v}")).unwrap_or_default();
         let (key, link) = (opt("key", &self.key), opt("link", &self.link));
         let (vault, invite, secret) = (opt("vault", &self.vault), opt("invite", &self.invite), opt("secret", &self.secret));
         let (creator, head) = (opt("creator", &self.creator), opt("head", &self.head));
         let also: String = self.alts.iter().map(|a| format!("&also={a}")).collect();
-        format!("relay://{host}:{}#fp={}&code={}{key}{link}{vault}{invite}{secret}{creator}{head}{also}", self.port, self.fp, self.code)
+        join_link(&self.host, self.port, &format!("&fp={}&code={}{key}{link}{vault}{invite}{secret}{creator}{head}{also}", self.fp, self.code))
     }
     /// A line with a vault, an invite and its secret: an invite to a shared vault, not a pairing.
     pub fn is_invite(&self) -> bool { self.vault.is_some() && self.invite.is_some() && self.secret.is_some() }
@@ -187,7 +205,7 @@ mod tests {
     fn pair_line_round_trip() {
         let fp = "a".repeat(64);
         let code = "0123456789abcdef0123456789ABCDEF";
-        let l = PairLine::parse(&format!("  relay://192.168.1.2:47800#fp={fp}&code={code}\n")).unwrap();
+        let l = PairLine::parse(&format!("  relay://join?server=192.168.1.2:47800&fp={fp}&code={code}\n")).unwrap();
         assert_eq!((l.host.as_str(), l.port, l.code.as_str()), ("192.168.1.2", 47800, "0123456789abcdef0123456789abcdef"));
         assert_eq!(PairLine::parse(&l.format()), Some(l.clone()));
         let v6 = PairLine { host: "fe80::1".into(), ..l.clone() };
@@ -206,8 +224,10 @@ mod tests {
         assert!(inv.is_invite());
         assert_eq!(PairLine::parse(&format!("{}&vault=0123456789ABCDEF&invite=short&secret={}", l.format(), "e".repeat(64))).map(|x| (x.is_invite(), x.vault, x.invite)),
                    Some((false, Some("0123456789abcdef".into()), None)));
-        for bad in ["relay://h:1#fp=abc&code=0123456789abcdef0123456789abcdef", "http://h:1#fp=&code=", &format!("relay://h x:1#fp={fp}&code={code}"),
-                    &format!("relay://h:99999#fp={fp}&code={code}"), &format!("relay://h:1#fp={fp}")] {
+        assert_eq!(PairLine::parse(&format!("relay://join?server=%5Bfe80::1%5D:47800&fp={fp}&code={code}")).unwrap().host, "fe80::1");
+        for bad in ["relay://join?server=h:1&fp=abc&code=0123456789abcdef0123456789abcdef", "http://join?server=h:1&fp=&code=", &format!("relay://join?server=h x:1&fp={fp}&code={code}"),
+                    &format!("relay://join?server=h:99999&fp={fp}&code={code}"), &format!("relay://join?server=h:1&fp={fp}"),
+                    &format!("relay://h:1#fp={fp}&code={code}"), &format!("relay://join?fp={fp}&code={code}")] {
             assert!(PairLine::parse(bad).is_none(), "{bad}");
         }
     }

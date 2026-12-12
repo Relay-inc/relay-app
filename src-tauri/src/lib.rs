@@ -4035,7 +4035,8 @@ pub fn run() {
             #[cfg(all(windows, debug_assertions))]
             app.deep_link().register_all().ok();
             let handle = app.handle().clone();
-            // an invite to a shared vault (relay://…&vault=…) opens Settings › Workspaces with the link filled in
+            // a join link (relay://join?server=…: a workspace invite, a team server's invite or sign-in link, a pairing
+            // line) opens Organisations and servers › Join with the link filled in; nothing connects until the user does
             app.deep_link().on_open_url(move |e| {
                 let urls: Vec<String> = e.urls().iter().map(|u| u.to_string()).collect();
                 // Notion back from Sign in with Notion: Settings › Integrations › Notion says how it went
@@ -4045,9 +4046,9 @@ pub fn run() {
                     return;
                 }
                 windows::show_active(&handle);
-                if let Some(link) = urls.into_iter().find(|u| relay_remote::proto::PairLine::parse(u).is_some_and(|l| l.is_invite())) {
+                if let Some(link) = urls.into_iter().find(|u| relay_remote::proto::join_parts(u).is_some()) {
                     shared_vaults::invite_opened(link);
-                    open_settings(&handle, Some("workspaces"));
+                    open_settings(&handle, Some("servers:join"));
                     // a ping: Settings takes the link from shared_vault_pending_invite, the one place it is kept
                     handle.emit("vault-invite", ()).ok();
                 }

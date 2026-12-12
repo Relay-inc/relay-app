@@ -204,9 +204,10 @@ export function orgServerCommands(image: string, version: string, folder = ORG_F
 }
 
 /** What a line pasted under Join is, by its form alone (the same checks as relay-remote's `team::Link::parse` and
- *  `proto::PairLine::parse`): an organisation's invite (`#team`, an invite and its code), an organisation's sign-in
- *  link (`#team` without an invite: the organisation's Google or Entra sign-in), an invite to an encrypted workspace
- *  (`vault`, `invite`, `secret`), or a pairing line for a machine of your own (`code` only). Anything else is null. */
+ *  `proto::PairLine::parse`). Every such line is `relay://join?server=<host>:<port>&…`: an organisation's invite
+ *  (`team`, an invite and its code), an organisation's sign-in link (`team` without an invite: the organisation's
+ *  Google or Entra sign-in), an invite to an encrypted workspace (`vault`, `invite`, `secret`), or a pairing line for a
+ *  machine of your own (`code` only). Anything else is null. */
 export type PastedLine = {
   kind: "team-invite" | "team-signin" | "workspace" | "pairing";
   host: string;
@@ -216,16 +217,31 @@ export type PastedLine = {
 /** A port a team link may name, as relay-remote's `team::port_ok`: 443 or 1024 and up, never 0 or another privileged
  *  one. */
 export const teamPortOk = (port: number) => port === 443 || (port >= 1024 && port <= 65535);
-export function recogniseLine(text: string): PastedLine {
-  const m = /^relay:\/\/(\[[^\]]+\]|[^:/#]+):(\d{1,5})#(.+)$/.exec(text.trim());
+/** A join link's server (`host:port`, IPv6 in brackets, also escaped as a browser may) and its other params, as
+ *  relay-remote's `proto::join_parts`. */
+function joinParts(text: string): { server: string; params: string[] } | null {
+  const m = /^relay:\/\/join\?(.*)$/.exec(text.trim());
   if (!m) return null;
+  let server: string | null = null;
+  const params: string[] = [];
+  for (const part of m[1].split("&")) {
+    if (server === null && part.startsWith("server="))
+      server = part.slice(7).replace(/%5b/gi, "[").replace(/%5d/gi, "]").replace(/%3a/gi, ":");
+    else params.push(part);
+  }
+  return server === null ? null : { server, params };
+}
+export function recogniseLine(text: string): PastedLine {
+  const parts = joinParts(text);
+  const m = parts && /^(\[[^\]]+\]|[^:/#?&]+):(\d{1,5})$/.exec(parts.server);
+  if (!parts || !m) return null;
   const host = m[1].replace(/^\[|\]$/g, "");
   const port = Number(m[2]);
   if (!host || host.length > 253 || !/^[A-Za-z0-9.:-]+$/.test(host) || port > 65535) return null;
   const hex = (v: string | undefined, n: number) => !!v && v.length === n && /^[0-9a-f]+$/i.test(v);
   const flags = new Set<string>();
   const kv: Record<string, string> = {};
-  for (const part of m[3].split("&")) {
+  for (const part of parts.params) {
     const i = part.indexOf("=");
     if (i < 0) flags.add(part);
     else kv[part.slice(0, i)] = part.slice(i + 1);
@@ -245,6 +261,14 @@ export function recogniseLine(text: string): PastedLine {
   // a phone's line (its mirror key and link secret) is not for a Mac
   if (kv.key || kv.link || kv.vault || kv.invite) return null;
   return { kind: "pairing", ...at };
+}
+
+/** Why a team server refused this Mac inside the handshake (relay-remote tls.rs `refused`: rustls's
+ *  certificate_unknown alert), for the link it logged in with: an unknown device only gets in while the organisation
+ *  has a sign-in set up or an invite open (relay-server `team::open`). Null for any other error. */
+export function refusedLogin(error: string, link: string): "srv.refusedNoSignIn" | "srv.refusedInvite" | null {
+  if (!/CertificateUnknown|certificate unknown/i.test(error)) return null;
+  return recogniseLine(link)?.kind === "team-invite" ? "srv.refusedInvite" : "srv.refusedNoSignIn";
 }
 
 /** A path or value for the shell: as it is when it is plain, else double quoted. */

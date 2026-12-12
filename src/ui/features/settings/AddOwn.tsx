@@ -80,7 +80,7 @@ function Pair() {
             className={`${FIELD} h-auto w-full py-1.5 font-mono text-xs`}
             rows={2}
             spellCheck={false}
-            placeholder="relay://192.168.1.2:47800#fp=…&code=…"
+            placeholder="relay://join?server=192.168.1.2:47800&fp=…&code=…"
             value={line}
             onChange={e => setLine(e.target.value)}
           />

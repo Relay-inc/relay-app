@@ -292,7 +292,7 @@ function Connect() {
           <input
             id="org-link"
             className={`${FIELD} min-w-0 flex-1 basis-64 font-mono text-xs`}
-            placeholder="relay://…#team&fp=…&invite=…"
+            placeholder="relay://join?server=…&team&fp=…&invite=…"
             spellCheck={false}
             value={line}
             onChange={e => setLine(e.target.value)}
