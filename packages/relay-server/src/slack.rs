@@ -108,12 +108,15 @@ impl Routes {
     /// that is on, `online` whether one of its devices listens. A mention or DM makes its thread (a DM: the whole DM)
     /// the account's. A click counts only from the account that owns the conversation it is in.
     fn route(&mut self, i: &Incoming, email: Option<&str>, account: impl Fn(&str) -> bool, online: impl Fn(&str) -> bool) -> Route {
-        let Some(email) = email.filter(|e| account(e)) else { return if i.kind == Kind::Interactive { Route::Drop } else { Route::NotLinked } };
+        // a click or the panel opening by someone not linked gets no reply: only a message is answered
+        let Some(email) = email.filter(|e| account(e)) else { return if matches!(i.kind, Kind::Interactive | Kind::Opened) { Route::Drop } else { Route::NotLinked } };
         if i.kind == Kind::Interactive {
             if !self.owns(email, &i.channel, &thread_of(&i.payload["message"])) { return Route::Drop; }
         } else {
+            if matches!(i.kind, Kind::DirectMessage | Kind::Opened) { self.dms.insert(i.channel.clone(), email.into()); }
+            // the panel opening is in the DM, no thread of its own; an offline Relay just sets no prompts
+            if i.kind == Kind::Opened { return if online(email) { Route::To(email.into()) } else { Route::Drop }; }
             let thread = thread_of(&i.payload["event"]);
-            if i.kind == Kind::DirectMessage { self.dms.insert(i.channel.clone(), email.into()); }
             // a thread where two people asked is both of theirs: each one's Relay answers its own question there
             let owners = self.threads.entry((i.channel.clone(), thread)).or_default();
             if !owners.iter().any(|o| o == email) { owners.push(email.into()); }
@@ -207,7 +210,11 @@ impl Hub {
     fn incoming(&self, i: Incoming) {
         let Some(t) = self.bot() else { return };
         let e = &i.payload["event"];
-        let key = if i.kind == Kind::Interactive { i.payload["trigger_id"].as_str().unwrap_or("").to_string() } else { format!("{}:{}", i.channel, e["ts"].as_str().unwrap_or("")) };
+        let key = match i.kind {
+            Kind::Interactive => i.payload["trigger_id"].as_str().unwrap_or("").to_string(),
+            Kind::Opened => format!("opened:{}:{}", i.channel, e["event_ts"].as_str().unwrap_or("")),
+            _ => format!("{}:{}", i.channel, e["ts"].as_str().unwrap_or("")),
+        };
         if key.is_empty() || key.ends_with(':') || !self.routes.lock().unwrap().first(&key) { return; }
         let person = self.person(&t.bot, &i.user);
         let email = person.as_ref().map(|p| p.0.clone());
@@ -224,7 +231,7 @@ impl Hub {
             Route::Drop => {}
             Route::NotLinked => self.say(&t.bot, &i, "You're not linked to Relay: ask your Relay admin for an account with your Slack email address."),
             Route::Offline => self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")),
-            Route::To(email) => if !self.deliver(&email, &i) { self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")) },
+            Route::To(email) => if !self.deliver(&email, &i) && i.kind != Kind::Opened { self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")) },
         }
     }
     /// A reply in the event's thread (a click: in the conversation it was in).
@@ -285,7 +292,8 @@ impl Hub {
         Ok(())
     }
 
-    /// `slack_claim`, `slack_post`, `slack_update`, `slack_channels` and `slack_thread` from a device of `email`.
+    /// `slack_claim`, `slack_post`, `slack_update`, `slack_channels`, `slack_thread` and the agent panel's
+    /// `slack_status`, `slack_title` and `slack_prompts` from a device of `email`.
     pub fn op(&self, email: &str, op: &str, req: &Value) -> Result<Value, String> {
         let s = |k: &str| req[k].as_str().unwrap_or("").to_string();
         if op == "slack_claim" { return Ok(json!({"claimed": self.routes.lock().unwrap().claim(&s("id"), email)})); }
@@ -296,6 +304,16 @@ impl Hub {
             let (channel, thread) = (s("channel"), s("thread"));
             if thread.is_empty() || !self.routes.lock().unwrap().owns(email, &channel, &thread) { return Err("not a conversation of this account".into()); }
             return relay_slack::thread(&t.bot, &channel, &thread, &s("before")).map(|m| json!({"messages": m}));
+        }
+        // the agent panel: only in the account's own DM with the bot
+        if matches!(op, "slack_status" | "slack_title" | "slack_prompts") {
+            let channel = s("channel");
+            if !self.routes.lock().unwrap().dms.get(&channel).is_some_and(|e| e == email) { return Err("not this account's DM with the bot".into()); }
+            return match op {
+                "slack_status" => relay_slack::session_status(&t.bot, &channel, &s("thread"), &s("status")),
+                "slack_title" => relay_slack::session_title(&t.bot, &channel, &s("thread"), &s("title")),
+                _ => relay_slack::suggest(&t.bot, &channel, &s("title"), req["prompts"].as_array().map(Vec::as_slice).unwrap_or(&[])),
+            }.map(|_| json!({}));
         }
         let blocks = if req["blocks"].is_null() { String::new() } else { req["blocks"].to_string() };
         let mut params = vec![("text", s("text"))];
@@ -387,9 +405,10 @@ mod tests {
         }
         let scopes = relay_slack::team_manifest("")["oauth_config"]["scopes"]["bot"].clone();
         for (m, scope) in need.iter().filter(|(_, s)| !s.is_empty()) { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{m} needs {scope}"); }
-        // the events: app_mention needs app_mentions:read, message.im im:history; slack_thread's conversations.replies
-        // (in relay_slack) channels:history and groups:history
-        for scope in ["app_mentions:read", "im:history", "channels:history", "groups:history"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
+        // the events: app_mention needs app_mentions:read, message.im im:history; in relay_slack: slack_thread's
+        // conversations.replies channels:history and groups:history, the panel's agents.sessions.* chat:write and
+        // assistant.threads.setSuggestedPrompts assistant:write
+        for scope in ["app_mentions:read", "im:history", "channels:history", "groups:history", "chat:write", "assistant:write"] { assert!(scopes.as_array().unwrap().iter().any(|s| s == scope), "{scope}"); }
     }
 
     #[test]
@@ -419,6 +438,16 @@ mod tests {
         assert_eq!(r.route(&click("U1", "D1", "5.0"), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()), "any message in her DM");
         assert_eq!(r.route(&click("U2", "D1", "5.0"), Some("bob@x.be"), ON, |_| true), Route::Drop);
         assert_eq!(r.route(&click("U1", "C7", "5.0"), Some("ann@x.be"), ON, |_| true), Route::Drop, "a conversation never routed");
+    }
+
+    #[test]
+    fn the_panel_opening_goes_to_its_account_quietly() {
+        let mut r = Routes::default();
+        let opened = |user: &str| Incoming { kind: Kind::Opened, channel: "D1".into(), user: user.into(), payload: json!({"event": {"type": "app_home_opened", "tab": "messages", "event_ts": "1.0"}}) };
+        assert_eq!(r.route(&opened("U9"), None, ON, |_| true), Route::Drop, "not linked: no reply for opening a panel");
+        assert_eq!(r.route(&opened("U1"), Some("ann@x.be"), ON, |_| false), Route::Drop, "offline: no prompts, no reply");
+        assert_eq!(r.route(&opened("U1"), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()));
+        assert!(r.owns("ann@x.be", "D1", "") && !r.owns("bob@x.be", "D1", ""), "her DM, for the panel's status, title and prompts");
     }
 
     #[test]
