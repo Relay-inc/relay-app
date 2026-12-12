@@ -19,13 +19,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Server links open Relay where you join**: an organisation's sign-in or invite link, a workspace invite and a
   pairing line now read `relay://join?server=…`, and clicking one opens Organisations and servers › Join with the link
   filled in. Nothing connects until you press the button there. Links made by an older server or Relay no longer
-  work: update the server, then make the link again.
+  work: update the server, then make the link again (#752).
 
 ### Fixed
 
 - **Joining an organisation that lets no new Mac in says why**: instead of "received fatal alert:
   CertificateUnknown", Relay says the organisation has no sign-in set up yet (ask an admin for an invite link), or
-  that the invite was used already or has expired.
+  that the invite was used already or has expired (#752).
 
 ## [0.0.93] - 2026-12-12
 
