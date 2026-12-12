@@ -492,7 +492,7 @@ impl Server {
             "vault_create" => reply(&mut w, self.vaults.create(&fp, &my_name, s("name"))),
             "vault_info" => reply(&mut w, self.vaults.info(&fp, s("vault")).map(|mut v| { if team { team::annotate(&self.data, &mut v["vault"]); } v })),
             // the team's shared Slack bot (slack.rs), for the account this device is signed in to
-            "slack_listen" | "slack_claim" | "slack_post" | "slack_update" | "slack_channels" => match team::account_of(&self.data, &fp) {
+            "slack_listen" | "slack_claim" | "slack_post" | "slack_update" | "slack_channels" | "slack_thread" => match team::account_of(&self.data, &fp) {
                 Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, r, w) }
                 res => reply(&mut w, res.and_then(|email| self.slack.op(&email, op, &req))),
             },

@@ -146,7 +146,7 @@ team server holds the one connection and hands each event to the right person's 
    `--name` is the app's name in Slack (Relay without it). On [api.slack.com/apps](https://api.slack.com/apps): Create
    New App › From an app manifest, pick the workspace, paste the JSON. It has Socket Mode and interactivity on, the
    events `app_mention` and `message.im`, and the bot scopes the server calls, with `users:read.email` to know who
-   wrote.
+   wrote and `channels:history` / `groups:history` to read the thread a mention is in.
 
 2. Install it to the workspace and copy the Bot User OAuth Token (`xoxb-`). Under Basic Information › App-Level Tokens,
    make one with `connections:write` (`xapp-`).
@@ -168,8 +168,14 @@ gets a reply in the thread that they're not linked to Relay; someone whose Relay
 offline". Nothing is queued: they ask again once it's on. With several Macs of one account online, the first to take
 the event answers.
 
+A mention inside a thread brings that thread along: the Relay that answers reads what was said before the mention
+(and, on a follow-up, what was said since the bot last posted there), so a question asked earlier in the thread
+needn't be repeated. It reads only threads routed to its account, never a channel's history. A bot set up before this
+version lacks the two history scopes: update its manifest in Slack (App Manifest, or paste the one from step 1 again)
+and reinstall the app; until then mentions work as before, without the thread.
+
 What the team server sees: the text of each mention and DM and the answers, in plaintext, as they pass through to
-Slack. It keeps none of it. The log has the event's kind, channel ID and route only, and shared vaults stay end-to-end
+Slack, and the earlier messages of a thread when its owner's Relay reads them. It keeps none of it. The log has the event's kind, channel ID and route only, and shared vaults stay end-to-end
 as before. The tokens are in `data/slack.json` (0600).
 
 ## Update

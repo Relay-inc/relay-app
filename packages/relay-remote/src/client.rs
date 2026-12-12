@@ -407,6 +407,11 @@ impl Client {
     pub fn slack_update(&self, channel: &str, ts: &str, text: &str, blocks: &Value) -> Result<(), String> {
         self.call(json!({"op": "slack_update", "channel": channel, "ts": ts, "text": text, "blocks": blocks})).map(|_| ())
     }
+    /// The messages of a thread routed to this account, before `before` (a ts), oldest first: each
+    /// {ts, user, name, text, bot}, as relay_slack::thread gives them.
+    pub fn slack_thread(&self, channel: &str, thread: &str, before: &str) -> Result<Vec<Value>, String> {
+        Ok(self.call(json!({"op": "slack_thread", "channel": channel, "thread": thread, "before": before}))?["messages"].as_array().cloned().unwrap_or_default())
+    }
     /// The public and private channels the team's bot is in, as [{id, name}].
     pub fn slack_channels(&self) -> Result<Vec<Value>, String> { Ok(self.call(json!({"op": "slack_channels"}))?["channels"].as_array().cloned().unwrap_or_default()) }
     /// This device's fingerprint, as the server sees it in the handshake.

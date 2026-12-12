@@ -3427,7 +3427,7 @@ export default {
   "mn.general": "Général",
   "mn.projectOf": "Projet de #{channel}",
   "mn.otherChannels": "Messages directs, autres canaux",
-  "mn.otherGo": "Général, demande quel projet",
+  "mn.otherGo": "Général, trouve le projet dans la question",
   "mn.noChannels":
     "Le bot n'est encore dans aucun canal : invitez-le avec <code>/invite</code> dans un canal pour lier ce canal à un projet.",
   "mn.you": "{name} (vous)",
