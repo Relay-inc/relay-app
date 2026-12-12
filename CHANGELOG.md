@@ -34,7 +34,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Claude Code on a server stayed at the version its first start installed. (#758)
 - **Sign a server in to Claude from Relay**: the same pages show whether Claude Code there is signed in and as whom,
   and Sign in… gives the sign-in link to open in your browser and a field for the code it shows. No more `docker
-  compose exec` and `/login` on the box.
+  compose exec` and `/login` on the box. (#759)
 
 ### Changed
 
