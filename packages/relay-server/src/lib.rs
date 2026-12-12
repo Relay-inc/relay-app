@@ -26,6 +26,7 @@ mod webpush;
 #[cfg(target_os = "macos")]
 pub mod ramdisk;
 pub mod oidc;
+pub mod slack;
 pub mod team;
 pub mod upgrade;
 pub mod vaults;
@@ -265,7 +266,7 @@ pub fn info(data: &Path, path: &str) -> Info {
 /// the server follows itself; `sids`: the Claude session of each, for a device that joins after it started (a phone).
 /// `shares`: per laptop (ns), the conversations it shares with its phone from its own Mac and the connection it waits
 /// on; `opens`: a phone's request waiting for that laptop's connection, by token (see share_forward).
-pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults,
+pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults, slack: Arc<slack::Hub>,
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
@@ -303,7 +304,7 @@ impl Server {
         let github = github::Hub::new(mirror.clone(), &info.host);
         // every login's transcript folder links to the devices' sealed sessions from the first unlock on
         mirror.set_projects(accounts::list().iter().map(|a| a.path.join("projects")).collect());
-        Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()),
+        Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
             titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default() })
@@ -318,6 +319,8 @@ impl Server {
         let me = Arc::new(self);
         let m2 = me.clone();
         thread::spawn(move || loop {
+            // the shared Slack bot follows slack.json: `relay-server slack set` and `unset` take effect within seconds
+            m2.slack.sync();
             thread::sleep(Duration::from_secs(5));
             let known: Vec<String> = clients(&m2.data).iter().map(|c| c.fp[..16].to_string()).collect();
             m2.mirror.drop_unknown(&known);
@@ -487,6 +490,11 @@ impl Server {
             // shared vaults (vaults.rs): only ciphertext passes here, by member
             "vault_create" => reply(&mut w, self.vaults.create(&fp, &my_name, s("name"))),
             "vault_info" => reply(&mut w, self.vaults.info(&fp, s("vault")).map(|mut v| { if team { team::annotate(&self.data, &mut v["vault"]); } v })),
+            // the team's shared Slack bot (slack.rs), for the account this device is signed in to
+            "slack_listen" | "slack_claim" | "slack_post" | "slack_update" => match team::account_of(&self.data, &fp) {
+                Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, r, w) }
+                res => reply(&mut w, res.and_then(|email| self.slack.op(&email, op, &req))),
+            },
             op if team::OPS.contains(&op) => reply(&mut w, team::op(&self.vaults, &self.fp, &fp, op, &req)),
             "vault_invite" => reply(&mut w, self.vaults.invite(&fp, s("vault"), s("role"), s("wrapped"), req["epoch"].as_u64().unwrap_or(0))),
             "vault_invite_revoke" => reply(&mut w, self.vaults.invite_revoke(&fp, s("vault"), s("invite")).map(|_| json!({}))),
@@ -1025,7 +1033,7 @@ fn notify(url: &str, text: &str, click: &str) {
     if !ok { eprintln!("relay-server: a notification to {url} failed"); }
 }
 
-fn reply(w: &mut tls::Writer, res: Result<Value, String>) -> io::Result<()> {
+pub(crate) fn reply(w: &mut tls::Writer, res: Result<Value, String>) -> io::Result<()> {
     let v = match res { Ok(mut v) => { v["ok"] = json!(true); v } Err(e) => json!({"ok": false, "error": e}) };
     proto::write_json(w, &v)?;
     w.shutdown();

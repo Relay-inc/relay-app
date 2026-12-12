@@ -28,7 +28,8 @@ const INVITE_TRIES: u32 = 5;
 /// The roles in a workspace.
 const ROLES: [&str; 3] = ["admin", "member", "reader"];
 /// What a device with an account may ask besides a shared vault's ops (lib.rs VAULT_OPS).
-pub const OPS: &[&str] = &["team_me", "team_name", "team_create", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso", "team_logout"];
+pub const OPS: &[&str] = &["team_me", "team_name", "team_create", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso", "team_logout",
+    "slack_listen", "slack_claim", "slack_post", "slack_update"];
 /// What a device without a session may ask a team server.
 pub const OPEN_OPS: &[&str] = &["team_info", "team_login"];
 /// The end-to-end ops of shared vaults on a personal server: a team server answers none of them.
@@ -65,6 +66,10 @@ pub fn load(data: &Path) -> Team {
     t
 }
 fn save(data: &Path, t: &Team) -> Result<(), String> { write_private(&data.join("team.json"), &serde_json::to_string_pretty(t).unwrap()).map_err(|e| e.to_string()) }
+/// The account behind device `fp`, by email, when it is on (slack.rs).
+pub fn account_of(data: &Path, fp: &str) -> Result<String, String> { load(data).who(fp).map(|a| a.email) }
+/// Whether `email` is an account here that is on (slack.rs).
+pub fn is_on(data: &Path, email: &str) -> bool { load(data).account(email).is_some_and(|a| !a.off) }
 /// For the handshake: a device without a session gets in while it could log in (a provider set, or an invite open).
 pub fn open(data: &Path) -> bool { is_team(data) && { let t = load(data); t.sso.is_some() || !t.invites.is_empty() } }
 
