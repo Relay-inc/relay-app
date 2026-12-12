@@ -653,7 +653,11 @@ fn change(app: &AppHandle, state: &crate::App, f: impl FnOnce(&mut Vec<Value>) -
 static INVITE: Mutex<Option<String>> = Mutex::new(None);
 pub fn invite_opened(link: String) { *INVITE.lock().unwrap() = Some(link); }
 #[tauri::command]
-pub fn shared_vault_pending_invite() -> Option<String> { INVITE.lock().unwrap().take() }
+/// `peek`: only whether there is one, left for the settings window to take (the main window asks, then opens it there).
+pub fn shared_vault_pending_invite(peek: Option<bool>) -> Option<String> {
+    let mut i = INVITE.lock().unwrap();
+    if peek == Some(true) { i.clone() } else { i.take() }
+}
 
 /// The shared vaults' rounds so far: {id: Status}.
 #[tauri::command]

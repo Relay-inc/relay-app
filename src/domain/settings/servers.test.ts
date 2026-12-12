@@ -14,7 +14,9 @@ import {
   orgInstallCommands,
   orgServerCommands,
   orgTabs,
+  parseServersRoute,
   serversItem,
+  serversRoute,
   parseEmails,
   recogniseLine,
   resolveItem,
@@ -280,4 +282,14 @@ test("workspace places: this Mac, machines, other servers' hosts, organisations,
       ["org", "Northwind", ["/org1", "/org2"]],
     ],
   );
+});
+
+test("a route to Organisations and servers survives the trip to the settings window", () => {
+  const route = serversRoute("org:ab12", "workspaces", "0123456789abcdef");
+  assert.equal(route, "org:ab12#workspaces@0123456789abcdef");
+  // only what the backend lets through to that window (lib.rs open_settings)
+  assert.match(`servers:${route}`, /^[a-z0-9:#@-]+$/);
+  assert.deepEqual(parseServersRoute(route), { item: "org:ab12", tab: "workspaces", workspace: "0123456789abcdef" });
+  assert.deepEqual(parseServersRoute("machine:a1b2c3"), { item: "machine:a1b2c3", tab: undefined, workspace: "" });
+  assert.equal(serversRoute(), "");
 });

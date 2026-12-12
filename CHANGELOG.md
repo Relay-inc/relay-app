@@ -28,6 +28,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- **Organisations and servers moved to Settings**: it's the Servers page in the settings window now, next to the
+  rest, instead of a page in the main window. The workspace menu, an invite link, Workspace settings of a team
+  workspace and Settings › Mentions open it there.
+
 - **Team bot first in Settings › Mentions**: with nothing connected yet and a team server that has a bot, the page
   offers Use the team bot, with your own Slack app as the other choice. Team bot is only offered for a server that
   has one; an organisation admin of a server without one gets Set up a bot for it.

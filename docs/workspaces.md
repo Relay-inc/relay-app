@@ -13,16 +13,16 @@ the settings key `sharedVaults`, the Rust module `shared_vaults.rs`. Only the ap
 
 A relay-server runs in one of two roles, set when it is set up and fixed after:
 
-| | Personal (this page, as before) | Team (below, Teams) |
-|---|---|---|
-| Who | Devices, by certificate, paired or joined with a link | Accounts by email: an invite link or the organisation's Google or Microsoft sign-in |
-| Key | On the members' Macs only, the server keeps ciphertext | The server keeps it and hands it to a member |
-| Members and roles | A signed member list every Mac checks | The server's own data, `team.json` |
-| Roles | admin, member | admin, member, reader per workspace, organisation admin per server |
-| What the server reads | Nothing | Everything |
+|                       | Personal (this page, as before)                        | Team (below, Teams)                                                                 |
+| --------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Who                   | Devices, by certificate, paired or joined with a link  | Accounts by email: an invite link or the organisation's Google or Microsoft sign-in |
+| Key                   | On the members' Macs only, the server keeps ciphertext | The server keeps it and hands it to a member                                        |
+| Members and roles     | A signed member list every Mac checks                  | The server's own data, `team.json`                                                  |
+| Roles                 | admin, member                                          | admin, member, reader per workspace, organisation admin per server                  |
+| What the server reads | Nothing                                                | Everything                                                                          |
 
 Records, the sync, documents, the fence and Codex's guard are the same in both. One Relay can use both at once:
-Organisations and servers (a page in the main window) shows each team server with its workspaces, and a team workspace
+Organisations and servers (Settings › Servers; the workspace menu opens it there too) shows each team server with its workspaces, and a team workspace
 carries "<server> can read".
 
 ## Deletes
@@ -152,6 +152,7 @@ does:
   commands are expected to fail there rather than read outside it (fail-closed). The alternative is `:root` read on
   Windows, with which Codex's commands read outside the workspace, as they do in the main vault. Which one stays is
   decided after a test on Windows.
+
 - **Nothing a member writes runs on your Mac.** `.claude` never syncs, and of the folder it links to (`System/`) only
   the notes go (`rules/`, `reference/`, `archive/`, `reminders.md`). Codex's `.codex` (config, rules, hooks) and
   `.agents` (skills) never sync either, at any depth. One that synced before this stays as it is on every Mac and on
@@ -229,7 +230,7 @@ Additive: an older server answers `unknown request`.
 Handshake: a device is accepted when it is in `clients.json`, or a pairing code is open, or any vault has an open
 (unexpired) invite. A device that is not paired may only send `pair` or `vault_join`.
 
-A device that came in through an invite is a *vault-only* client (`Client.vaults_only = true`): it may only send
+A device that came in through an invite is a _vault-only_ client (`Client.vaults_only = true`): it may only send
 `VAULT_OPS` = `pair` (a code from the owner makes it a full device), `vault_info`, `vault_invite`, `vault_invite_revoke`, `vault_join`, `vault_remove`,
 `vault_manifest`, `vault_get`, `vault_put`, `vault_put_many`, `vault_delete`, `vault_stream`, `vault_pk`, `vault_rotate`. It never runs agents, reads a mirror or pairs
 further devices. While it is admin of a vault here it also gets `KEEPER_OPS` = `info` (the server's paths and version)
@@ -238,24 +239,24 @@ and `update` (with `signature`, the release's `.sig` of the binary), nothing mor
 Ids: vault id 16 lowercase hex, invite id 16 lowercase hex, invite code 32 lowercase hex (`tls::random_secret`),
 blob name 64 lowercase hex. Anything else is refused.
 
-| Request | Who | Reply |
-|---|---|---|
-| `vault_create {name}` | a full device (not vaults_only, not linked) | `{vault: {id, name}}`, the caller is its admin |
-| `vault_info {vault}` | member | `{vault: {id, name, role, me, members: [{name, fp, role, added, pk, id, sig, mac}], invites: [{id, role, expires}], epoch, rekey, keys: {epoch: {sealed, holders}}}}`, invites only for admins (else `[]`), `keys` only the caller's sealed key and who each rotation was sealed to |
-| `vault_invite {vault, role, wrapped, epoch}` | admin | `{invite: {id, code, expires}}`, `role` admin or member, `wrapped` hex at most 256 KiB, expires in 24 h; `epoch` the newest key sealed in, refused (`key changed`) when it is not the current one |
-| `vault_invite_revoke {vault, invite}` | admin | `{}` |
-| `vault_join {vault, invite, name, proof}` | anyone with a valid link | `{vault: {id, name}, role, wrapped}`, `proof` = `tls::proof(code, client_fp, server_fp)`, 5 wrong proofs drop the invite, success consumes it, adds the device to `clients.json` as vaults_only when it is new (name deduplicated as in `pair`) and as a member |
-| `vault_remove {vault, fp}` | admin, or the member itself (leave) | `{}`, refused when it would leave members without an admin, a vaults_only client with no vault left is removed from `clients.json`; sets `rekey` |
-| `vault_manifest {vault}` | member | `{blobs: [{name, etag, size, meta, e}], epoch, rekey, role, me: {fp, pk, mac}}`, `meta` hex of the record's meta part, `etag` sha256 hex of the whole record file, `size` its bytes, `e` the epoch in its header |
-| `vault_get {vault, name}` | member | reply line `{ok, len, etag}`, then `len` bytes: the record |
-| `vault_put {vault, name, len, expect}` + `len` bytes | member | `{etag}`, written only if the current record's etag is `expect` (`""`: it must not exist), else `changed meanwhile` |
-| `vault_put_many {vault, files: [{name, len, expect}]}` + the bodies one after the other | member | `{etags: {name: etag}, errors: {name: why}}` |
-| `vault_delete {vault, name, expect}` | member | `{}`, only if the current etag is `expect`, else `changed meanwhile` |
-| `vault_stream {vault, v, since, epoch}` | member | stays open, see Live channel |
-| `vault_pk {vault, pk, id, sig, mac, imac}` | member, for itself | `{}`, `pk` and `id` 64 hex, `sig` 128 hex, `mac` `<epoch>:<64 hex>`, `imac` 64 hex or empty; only the shape is checked here |
-| `vault_log {vault}` | member | `{entries}`: the member list |
-| `vault_append {vault, entry, keys}` | member, `entry.by` the caller | `{}`, only when the whole list still checks (`relay_remote::members::check`); a `remove`/`leave` removes the member here in the same write; an `add` stores `keys` (epoch: sealed) for the new member; `create` only on an empty list by an admin; `rekey` refused (it goes with `vault_rotate`) |
-| `vault_rotate {vault, epoch, keys: {fp: sealed}, entry}` | admin | `{epoch}`, only the next epoch; `entry` the `rekey` entry, appended in the same write when the list then checks, and a sealed key for exactly the list's members; clears `rekey` and every open invite |
+| Request                                                                                 | Who                                         | Reply                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vault_create {name}`                                                                   | a full device (not vaults_only, not linked) | `{vault: {id, name}}`, the caller is its admin                                                                                                                                                                                                                                                   |
+| `vault_info {vault}`                                                                    | member                                      | `{vault: {id, name, role, me, members: [{name, fp, role, added, pk, id, sig, mac}], invites: [{id, role, expires}], epoch, rekey, keys: {epoch: {sealed, holders}}}}`, invites only for admins (else `[]`), `keys` only the caller's sealed key and who each rotation was sealed to              |
+| `vault_invite {vault, role, wrapped, epoch}`                                            | admin                                       | `{invite: {id, code, expires}}`, `role` admin or member, `wrapped` hex at most 256 KiB, expires in 24 h; `epoch` the newest key sealed in, refused (`key changed`) when it is not the current one                                                                                                |
+| `vault_invite_revoke {vault, invite}`                                                   | admin                                       | `{}`                                                                                                                                                                                                                                                                                             |
+| `vault_join {vault, invite, name, proof}`                                               | anyone with a valid link                    | `{vault: {id, name}, role, wrapped}`, `proof` = `tls::proof(code, client_fp, server_fp)`, 5 wrong proofs drop the invite, success consumes it, adds the device to `clients.json` as vaults_only when it is new (name deduplicated as in `pair`) and as a member                                  |
+| `vault_remove {vault, fp}`                                                              | admin, or the member itself (leave)         | `{}`, refused when it would leave members without an admin, a vaults_only client with no vault left is removed from `clients.json`; sets `rekey`                                                                                                                                                 |
+| `vault_manifest {vault}`                                                                | member                                      | `{blobs: [{name, etag, size, meta, e}], epoch, rekey, role, me: {fp, pk, mac}}`, `meta` hex of the record's meta part, `etag` sha256 hex of the whole record file, `size` its bytes, `e` the epoch in its header                                                                                 |
+| `vault_get {vault, name}`                                                               | member                                      | reply line `{ok, len, etag}`, then `len` bytes: the record                                                                                                                                                                                                                                       |
+| `vault_put {vault, name, len, expect}` + `len` bytes                                    | member                                      | `{etag}`, written only if the current record's etag is `expect` (`""`: it must not exist), else `changed meanwhile`                                                                                                                                                                              |
+| `vault_put_many {vault, files: [{name, len, expect}]}` + the bodies one after the other | member                                      | `{etags: {name: etag}, errors: {name: why}}`                                                                                                                                                                                                                                                     |
+| `vault_delete {vault, name, expect}`                                                    | member                                      | `{}`, only if the current etag is `expect`, else `changed meanwhile`                                                                                                                                                                                                                             |
+| `vault_stream {vault, v, since, epoch}`                                                 | member                                      | stays open, see Live channel                                                                                                                                                                                                                                                                     |
+| `vault_pk {vault, pk, id, sig, mac, imac}`                                              | member, for itself                          | `{}`, `pk` and `id` 64 hex, `sig` 128 hex, `mac` `<epoch>:<64 hex>`, `imac` 64 hex or empty; only the shape is checked here                                                                                                                                                                      |
+| `vault_log {vault}`                                                                     | member                                      | `{entries}`: the member list                                                                                                                                                                                                                                                                     |
+| `vault_append {vault, entry, keys}`                                                     | member, `entry.by` the caller               | `{}`, only when the whole list still checks (`relay_remote::members::check`); a `remove`/`leave` removes the member here in the same write; an `add` stores `keys` (epoch: sealed) for the new member; `create` only on an empty list by an admin; `rekey` refused (it goes with `vault_rotate`) |
+| `vault_rotate {vault, epoch, keys: {fp: sealed}, entry}`                                | admin                                       | `{epoch}`, only the next epoch; `entry` the `rekey` entry, appended in the same write when the list then checks, and a sealed key for exactly the list's members; clears `rekey` and every open invite                                                                                           |
 
 A `vault_put` (and each file of `vault_put_many`) under another epoch than the current one is refused: `key changed`
 for an older one, `no such key epoch` for a newer one. `revoke` of a client also removes its memberships and sets `rekey`.
@@ -283,7 +284,7 @@ Relay never asks and keeps its rounds.
   Relay also drops a frame whose `from` is its own device, and one whose `n` is not above the last it took from that
   sender for that document and kind.
 - **Seal:** `nonce (12) || ChaCha20-Poly1305(enc_key, aad = "frame:" + vault + ":" + kind + ":" + doc + ":" + from + ":" + n,
-  plaintext)`, under the sender's newest key; after a rotation `e` names that key's epoch and the aad starts with
+plaintext)`, under the sender's newest key; after a rotation `e` names that key's epoch and the aad starts with
   `"frame:" + e + ":"`. A frame that does not open (a key this Mac does not hold yet, or tampered with) is dropped.
 - **Members:** checked when the stream opens and on every frame, against the workspace's members as vault.json last
   said (re-read when it changes, every 2 s by the workspace's one checker). A removal by an admin closes the stream at
@@ -336,8 +337,8 @@ an agent. Its edits merge; there are no conflict copies for it.
   once to the other members' live streams as `{t:"doc", doc, seq, from, body}` when it fits a frame; one that does
   not waits for a pull.
 - **A part** is laid out like a record: `u32 BE (meta_len | epoch << 20) || meta || body`, each `nonce ||
-  ChaCha20-Poly1305(enc_key, aad, …)`. The meta's aad is `"docmeta:" + epoch + ":" + vault + ":" + name + ":" + kind +
-  ":" + upto + ":" + author`, the body's `"docbody:" + … + ":" + author + ":" + n`, so a part opens only as the
+ChaCha20-Poly1305(enc_key, aad, …)`. The meta's aad is `"docmeta:" + epoch + ":" + vault + ":" + name + ":" + kind +
+":" + upto + ":" + author`, the body's `"docbody:" + … + ":" + author + ":" + n`, so a part opens only as the
   device that sealed it and a body only with its own meta. The meta is JSON: `a` the author device (16 hex), `t` ms,
   `l` its member list head, `n` the author's own counter for this document. The body is the Yjs update (v1). An
   update's seq is the server's, given after it is sealed, so it is not in the aad.
@@ -461,7 +462,7 @@ delete (`src-tauri/src/comments.rs`).
 `u32 big endian (meta_len | epoch << 20) || meta (meta_len bytes, at most 64 KiB) || data`
 
 - `meta` = `nonce (12) || ChaCha20-Poly1305(enc_key, aad = "meta:" + name, JSON {"p": path, "h": sha256 hex of the
-  plaintext, "s": plaintext size, "m": mtime})`
+plaintext, "s": plaintext size, "m": mtime})`
 - `data` = `nonce (12) || ChaCha20-Poly1305(enc_key, aad = "data:" + name, plaintext)`
 
 `enc_key` is the key of the record's epoch. From epoch 1 on the aads are `"meta:" + epoch + ":" + name` and
@@ -583,7 +584,7 @@ The pairing line with three more fields, and from member lists on two more:
 `relay://<host>:<port>#fp=<64 hex>&code=<32 hex>&vault=<16 hex>&invite=<16 hex>&secret=<64 hex>&creator=<64 hex>&head=<64 hex>`
 (`creator` the identity the member list starts with, `head` the list's last hash when the invite was made).
 `PairLine` parses them as optional `vault`, `invite`, `secret`. A line with all three is an invite.
-A link that opens Relay opens Organisations and servers › Add a server › Join with it pasted. That page lists a
+A link that opens Relay opens the settings window on Organisations and servers › Add a server › Join with it pasted. That page lists a
 workspace on the page of the machine that keeps it (the workspace's `fp` is the machine's), and on This Mac when its
 server is not one of this Mac's machines, as for a member who joined with a link. Each row opens the workspace's page.
 
@@ -631,4 +632,3 @@ no devices, runs no conversations, keeps no mirror or GitHub token, and refuses 
 - **Backup.** Everything is in the data folder (`team.json`, `vaults/`, `clients.json`), so `deploy/relay-server/backup.sh`
   covers it. Without a backup, a member's Mac has the files: a new workspace filled from that folder, and the accounts
   invited again.
-
