@@ -1249,7 +1249,8 @@ fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: 
         brief
     };
     // a ticket is a stranger's text, like mail, and so is a guest's Slack message: the worker is marked as holding it
-    let taint = pipe.is_some() || guest(&o) || tainted(app, COORD);
+    // Ask Relay's message is someone else's too
+    let taint = pipe.is_some() || guest(&o) || o.reference["shortcut"] == true || tainted(app, COORD);
     inject(app, &key, &format!("{}: {title}", project.as_deref().unwrap_or("Algemeen")), &brief, model.as_deref().unwrap_or(""), taint)?;
     Ok(w)
 }
@@ -1262,6 +1263,7 @@ fn thread_brief(r: &Value, project: Option<&str>, text: &str) -> String {
         Some(p) => format!("Project: \"{p}\". Read its project note first."),
         None => "No project is mapped to this channel: work out which project this is about from the message and the thread before it (the vault's project notes, their names and aliases), and go on with that one. Ask which project only when nothing names one you can find, or two fit equally.".into(),
     };
+    if r["shortcut"] == true { b += "\nThis is not their question: they used Ask Relay on this Slack message, written by someone in a conversation you are not part of, so it is all you have of it. Your answer is shown only to them. Say what the message asks or means for them, what they need from the vault and repos to answer it, and a short reply they could send. They can't follow up in Slack, only here in Relay."; }
     if r["assigned"] == true { b += "\nThe issue was assigned to the user: answer with what it asks and how you would go about it. Do not dispatch code work unless a later message asks for it."; }
     b
 }

@@ -23,6 +23,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Update to <version> for an organisation admin: Relay sends the signed release, as it does for a machine. The
   Overview shows the version too.
 
+- **Ask Relay on any Slack message**: in a message's ⋯ menu, also in a DM between two people, where the bot can't
+  be added. Your Relay answers under the message, visible only to you. Update the Slack app's manifest and reinstall
+  it to get the shortcut.
+
 ### Changed
 
 - **Organisations and servers, plainer**: the list shows one line under each entry and a dot for online or offline,
