@@ -57,7 +57,7 @@ pub(crate) enum Route { NotLinked, Offline, To(String), Drop }
 /// at its next message.
 // shortcut: threads, dms and posts grow for the server's uptime (a few MB a year at agency size); prune by age if that changes
 #[derive(Default)]
-pub(crate) struct Routes { threads: HashMap<(String, String), String>, dms: HashMap<String, String>, posts: HashMap<(String, String), String>,
+pub(crate) struct Routes { threads: HashMap<(String, String), Vec<String>>, dms: HashMap<String, String>, posts: HashMap<(String, String), String>,
     seen: VecDeque<String>, claims: HashMap<String, (String, bool)> }
 const SEEN: usize = 1000;
 const CLAIMS: usize = 1000;
@@ -83,15 +83,15 @@ impl Routes {
         } else {
             let thread = thread_of(&i.payload["event"]);
             if i.kind == Kind::DirectMessage { self.dms.insert(i.channel.clone(), email.into()); }
-            // someone else's thread stays theirs: a colleague's mention in it is answered by the colleague's Relay in a
-            // thread of its own, which Slack has no notion of, so the first owner keeps it
-            self.threads.entry((i.channel.clone(), thread)).or_insert_with(|| email.into());
+            // a thread where two people asked is both of theirs: each one's Relay answers its own question there
+            let owners = self.threads.entry((i.channel.clone(), thread)).or_default();
+            if !owners.iter().any(|o| o == email) { owners.push(email.into()); }
         }
         if online(email) { Route::To(email.into()) } else { Route::Offline }
     }
     /// The conversation (`channel`, `thread`) is `email`'s: its DM with the bot, or a thread routed to it.
     fn owns(&self, email: &str, channel: &str, thread: &str) -> bool {
-        self.dms.get(channel).is_some_and(|e| e == email) || self.threads.get(&(channel.into(), thread.into())).is_some_and(|e| e == email)
+        self.dms.get(channel).is_some_and(|e| e == email) || self.threads.get(&(channel.into(), thread.into())).is_some_and(|o| o.iter().any(|e| e == email))
     }
     /// The message (`channel`, `ts`) was posted through the hub by `email`: the only ones it may update.
     fn posted(&self, email: &str, channel: &str, ts: &str) -> bool { self.posts.get(&(channel.into(), ts.into())).is_some_and(|e| e == email) }
@@ -210,6 +210,8 @@ impl Hub {
     pub fn listen(&self, email: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
         let Some(t) = self.bot() else { return crate::reply(&mut w, Err("no Slack bot on this team server".into())) };
         let me = self.slack_id(&t.bot, email);
+        // a device that stops reading must not hold up the others' events (deliver writes under the listeners' lock)
+        w.set_write_timeout(std::time::Duration::from_secs(10))?;
         proto::write_json(&mut w, &json!({"ok": true, "bot": t.bot_user, "team": t.team, "me": me}))?;
         let gen = { let mut g = self.gen.lock().unwrap(); *g += 1; *g };
         self.listeners.lock().unwrap().push(Listener { email: email.into(), w: w.clone(), gen });
@@ -274,9 +276,9 @@ mod tests {
         let mut r = Routes::default();
         assert_eq!(r.route(&mention("U1", "C1", "1.0", None), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()));
         assert!(r.owns("ann@x.be", "C1", "1.0") && !r.owns("bob@x.be", "C1", "1.0"));
-        // a reply in the thread keeps it Ann's, also when Bob is the one who writes
+        // Bob asking in Ann's thread goes to Bob's Relay, which may then answer there too
         assert_eq!(r.route(&mention("U2", "C1", "2.0", Some("1.0")), Some("bob@x.be"), ON, |_| true), Route::To("bob@x.be".into()));
-        assert!(r.owns("ann@x.be", "C1", "1.0") && !r.owns("bob@x.be", "C1", "1.0"));
+        assert!(r.owns("ann@x.be", "C1", "1.0") && r.owns("bob@x.be", "C1", "1.0"));
     }
 
     #[test]
