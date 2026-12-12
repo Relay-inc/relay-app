@@ -384,6 +384,29 @@ impl Client {
         if v["ok"] != true { w.shutdown(); return Err(v["error"].as_str().unwrap_or("refused").to_string()); }
         Ok((v, r, w))
     }
+    /// The team's shared Slack bot (a team server): the hello (`bot` and `me`, the bot's and this account's Slack user
+    /// IDs, `team` the workspace), then one line per mention, DM or click of this account:
+    /// `{"event": {id, kind: "app_mention" | "message.im" | "interactive", channel, user, payload}}`, Slack's payload
+    /// as relay_slack's `Incoming` has it. Handle one only after `slack_claim` of its id said yes.
+    pub fn slack_listen(&self) -> Result<(Value, BufReader<tls::Reader>, tls::Writer), String> {
+        let (mut r, mut w) = self.open()?;
+        proto::write_json(&mut w, &json!({"op": "slack_listen"})).map_err(|e| e.to_string())?;
+        let v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
+        if v["ok"] != true { w.shutdown(); return Err(v["error"].as_str().unwrap_or("refused").to_string()); }
+        Ok((v, r, w))
+    }
+    /// Whether this device handles event `id`: the first of the account's devices to claim it does.
+    pub fn slack_claim(&self, id: &str) -> Result<bool, String> { Ok(self.call(json!({"op": "slack_claim", "id": id}))?["claimed"] == true) }
+    /// Post as the bot in `channel` (`"dm"`: this account's DM with the bot), in `thread` ("" none): only in a thread
+    /// routed to this account or its DM. `blocks` as chat.postMessage takes them (Null none). Returns (channel, ts).
+    pub fn slack_post(&self, channel: &str, thread: &str, text: &str, blocks: &Value) -> Result<(String, String), String> {
+        let v = self.call(json!({"op": "slack_post", "channel": channel, "thread": thread, "text": text, "blocks": blocks}))?;
+        Ok((v["channel"].as_str().unwrap_or("").into(), v["ts"].as_str().unwrap_or("").into()))
+    }
+    /// Rewrite a message this account posted with `slack_post`.
+    pub fn slack_update(&self, channel: &str, ts: &str, text: &str, blocks: &Value) -> Result<(), String> {
+        self.call(json!({"op": "slack_update", "channel": channel, "ts": ts, "text": text, "blocks": blocks})).map(|_| ())
+    }
     /// This device's fingerprint, as the server sees it in the handshake.
     pub fn me(&self) -> String { self.id.fingerprint() }
     /// The connection for one request of the phone (share::serve): the server passes it through from here.
