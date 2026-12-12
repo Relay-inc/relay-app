@@ -181,6 +181,11 @@ export type TeamServer = { host: string; port: number; fp: string; email: string
 /** An organisation's server as its admin's Relay sees it: its relay-server version, and whether it takes an update
  *  from here (a Linux server, not Relay on a Mac); Claude Code's version there, and whether it updates it from here. */
 export type TeamServerInfo = { version: string; update: boolean; claude?: string; claudeUpdate?: boolean };
+/** The server's own Claude login (`server_claude_login`): signed in or not, as whom, and whether a sign-in waits for
+ *  its code there. */
+export type ClaudeLoginStatus = { loggedIn: boolean; email?: string | null; pending?: boolean };
+/** A server Relay talks to: a machine of your own (its id) or an organisation's server (its fingerprint). */
+export type ServerTarget = { machine: string } | { team: string };
 /** What `claude update` did on a server: Claude Code's version before and after, and its last lines. */
 export type ClaudeUpdate = { before: string; after: string; output: string };
 export type TeamSlackBot = {

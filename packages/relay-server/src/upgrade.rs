@@ -160,7 +160,7 @@ pub fn install(data: &Path, version: &str, sha256: &str, sig: Option<&str>, sign
 }
 
 /// Why an update from Relay does not go here (`can` is false): the Relay app is the server, it updates there.
-fn not_here() -> String {
+pub(crate) fn not_here() -> String {
     if cfg!(target_os = "macos") { "this machine is Relay on a Mac: it updates with Relay there" } else { "this machine is the Relay app: it updates with Relay there" }.into()
 }
 

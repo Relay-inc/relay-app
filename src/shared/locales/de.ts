@@ -3304,6 +3304,20 @@ export default {
   "mc.claudeUpdating": "Claude Code wird aktualisiert…",
   "mc.claudeUpdated": "Claude Code auf {version} aktualisiert",
   "mc.claudeCurrent": "Claude Code {version} ist die neueste Version",
+  "mc.claudeLogin": "Claude-Anmeldung",
+  "mc.claudeLoginHelp":
+    "Unterhaltungen dort laufen mit dieser Anmeldung, die auf dem Server bleibt. Melde dich mit dem Konto an, das sie nutzen sollen.",
+  "mc.claudeSignedIn": "Angemeldet als {email}",
+  "mc.claudeSignedInNoEmail": "Angemeldet",
+  "mc.claudeSignedOut": "Nicht angemeldet",
+  "mc.claudeSignIn": "Anmelden…",
+  "mc.claudeSignInAgain": "Erneut anmelden…",
+  "mc.claudeStarting": "Wird gestartet…",
+  "mc.claudeLoginUrl": "Öffne diesen Link, melde dich an und füge dann den Code ein, den die Seite zeigt:",
+  "mc.claudeOpen": "Im Browser öffnen",
+  "mc.claudeCode": "Code von der Anmeldeseite",
+  "mc.claudeFinish": "Anmeldung abschließen",
+  "mc.claudeFinishing": "Wird angemeldet…",
   "mc.updateHelp":
     "Auf der Maschine ausführen. Es setzt die neue Version in .env und startet neu, das Volume bewahrt die Kopplung, den Login und die Gespräche.",
   "mc.refresh": "Aktualisieren",
@@ -3965,7 +3979,8 @@ export default {
   "srv.afterConversationsHelp":
     "Wähle die Maschine neben dem Modell, wenn du eine beginnst. Mail und Kalender bleiben auf diesem Mac.",
   "srv.afterLogin": "Claude-Login auf der Maschine",
-  "srv.afterLoginHelp": "Nötig für Gespräche dort. Starte claude auf der Maschine und tippe dann /login.",
+  "srv.afterLoginHelp":
+    "Nötig für Unterhaltungen dort. Melde dich auf der Seite der Maschine an, unter Claude-Anmeldung.",
   "srv.afterLater": "Später, auf der Seite der Maschine",
   "srv.afterLaterHelp":
     "Telefon hinzufügen, GitHub verbinden, Auf eine neue Version aktualisieren, Claude Code aktualisieren, Vergessen.",

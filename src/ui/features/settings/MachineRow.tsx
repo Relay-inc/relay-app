@@ -15,6 +15,7 @@ import { ADDRESS_KIND_KEY, MachineAddresses } from "./MachineAddresses";
 import { MachineGithub } from "./MachineGithub";
 import { MachineMirror } from "./MachineMirror";
 import { MachineRepos } from "./MachineRepos";
+import { ServerClaudeLogin } from "./ServerClaudeLogin";
 import { CommandBlock } from "./MachineSetup";
 import { Folded, ROW } from "./OrgServer";
 import { Section } from "./Section";
@@ -111,6 +112,7 @@ export function MachineUses({ machine }: { machine: Machine }) {
       </div>
       {online ? (
         <div className="grid gap-2.5">
+          <ServerClaudeLogin target={{ machine: machine.id }} />
           <MachineGithub machine={machine} hasRepos={!!status?.repos} />
           {status?.repos ? <MachineRepos machine={machine} /> : null}
         </div>

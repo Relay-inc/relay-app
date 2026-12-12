@@ -3273,6 +3273,20 @@ export default {
   "mc.claudeUpdating": "Claude Code bijwerken…",
   "mc.claudeUpdated": "Claude Code bijgewerkt naar {version}",
   "mc.claudeCurrent": "Claude Code {version} is de nieuwste versie",
+  "mc.claudeLogin": "Claude-login",
+  "mc.claudeLoginHelp":
+    "Gesprekken daar draaien op deze login, die op de server blijft. Log in met het account dat ze moeten gebruiken.",
+  "mc.claudeSignedIn": "Ingelogd als {email}",
+  "mc.claudeSignedInNoEmail": "Ingelogd",
+  "mc.claudeSignedOut": "Niet ingelogd",
+  "mc.claudeSignIn": "Inloggen…",
+  "mc.claudeSignInAgain": "Opnieuw inloggen…",
+  "mc.claudeStarting": "Starten…",
+  "mc.claudeLoginUrl": "Open deze link, log in en plak dan de code die de pagina toont:",
+  "mc.claudeOpen": "Openen in browser",
+  "mc.claudeCode": "Code van de inlogpagina",
+  "mc.claudeFinish": "Inloggen afronden",
+  "mc.claudeFinishing": "Inloggen…",
   "mc.updateHelp":
     "Voer uit op de machine. Het zet de nieuwe versie in .env en herstart, het volume bewaart de koppeling, de login en de gesprekken.",
   "mc.refresh": "Vernieuwen",
@@ -3925,7 +3939,7 @@ export default {
   "srv.afterConversationsHelp":
     "Kies de machine naast het model als je er een start. Mail en agenda blijven op deze Mac.",
   "srv.afterLogin": "Claude-login op de machine",
-  "srv.afterLoginHelp": "Nodig voor gesprekken daar. Draai claude op de machine en typ dan /login.",
+  "srv.afterLoginHelp": "Nodig voor gesprekken daar. Log in vanaf de pagina van de machine, onder Claude-login.",
   "srv.afterLater": "Later, op de pagina van de machine",
   "srv.afterLaterHelp":
     "Telefoon toevoegen, Verbind met GitHub, Bijwerken naar een nieuwe versie, Claude Code bijwerken, Vergeten.",
