@@ -146,7 +146,8 @@ team server holds the one connection and hands each event to the right person's 
    `--name` is the app's name in Slack (Relay without it). On [api.slack.com/apps](https://api.slack.com/apps): Create
    New App › From an app manifest, pick the workspace, paste the JSON. It has Socket Mode and interactivity on, the
    events `app_mention` and `message.im`, and the bot scopes the server calls, with `users:read.email` to know who
-   wrote and `channels:history` / `groups:history` to read the thread a mention is in.
+   wrote, `channels:history` / `groups:history` to read the thread a mention is in, and the agent experience
+   (`agent_view`, `assistant:write`, the `app_home_opened` event) for the panel below.
 
 2. Install it to the workspace and copy the Bot User OAuth Token (`xoxb-`). Under Basic Information › App-Level Tokens,
    make one with `connections:write` (`xapp-`).
@@ -173,6 +174,14 @@ A mention inside a thread brings that thread along: the Relay that answers reads
 needn't be repeated. It reads only threads routed to its account, never a channel's history. A bot set up before this
 version lacks the two history scopes: update its manifest in Slack (App Manifest, or paste the one from step 1 again)
 and reinstall the app; until then mentions work as before, without the thread.
+
+**The agent panel.** With the agent experience in the manifest, Relay sits in Slack's top bar and opens in a panel
+next to the channel you're in. The panel is your DM with the bot, private to you: each conversation is a thread there,
+titled after its first question, and while Relay works on it the panel shows it as working instead of a "Looking into
+it" message. A new conversation gets the project of the channel you're looking at, when your channel map in Settings ›
+Mentions has it, and opening the panel suggests a few questions for that project (or for your day and week). Tagging
+@Relay in a channel works as before and answers in public; the panel is for your own questions. Slack may need a paid
+plan for the agent features; without them the DM works as it did.
 
 What the team server sees: the text of each mention and DM and the answers, in plaintext, as they pass through to
 Slack, and the earlier messages of a thread when its owner's Relay reads them. It keeps none of it. The log has the event's kind, channel ID and route only, and shared vaults stay end-to-end

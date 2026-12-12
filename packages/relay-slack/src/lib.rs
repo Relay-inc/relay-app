@@ -13,15 +13,17 @@ use std::process::{Command, Stdio};
 
 /// The bot scopes the app asks for: mentions and DMs read (#710), replies and DMs written (#711, #712), people's names
 /// for Who can ask, channel names (public and private) for Channels and projects, and the history of a thread the bot
-/// is tagged in (public and private channels), read only then, for what was said before the mention.
-pub const SCOPES: &[&str] = &["app_mentions:read", "chat:write", "im:history", "im:write", "users:read", "channels:read", "groups:read", "channels:history", "groups:history"];
-/// The events the app subscribes to: a mention in a channel, a message in its DM.
-pub const EVENTS: &[&str] = &["app_mention", "message.im"];
+/// is tagged in (public and private channels), read only then, for what was said before the mention. `assistant:write`
+/// makes it an agent in Slack: the top-bar entry, the panel, its suggested prompts and the channel being viewed.
+pub const SCOPES: &[&str] = &["app_mentions:read", "chat:write", "im:history", "im:write", "users:read", "channels:read", "groups:read", "channels:history", "groups:history", "assistant:write"];
+/// The events the app subscribes to: a mention in a channel, a message in its DM (the agent panel's too), and the panel
+/// opened (`app_home_opened`, for its suggested prompts).
+pub const EVENTS: &[&str] = &["app_mention", "message.im", "app_home_opened"];
 
 /// The team bot's scopes (relay-server's hub, one bot for the workspace): mentions and DMs read, replies written, its
 /// DM with a person opened, who someone is by email (users.info, users.lookupByEmail) to find their team account, and
-/// the thread a mention is in (conversations.replies), for the Relay that answers it.
-pub const TEAM_SCOPES: &[&str] = &["app_mentions:read", "channels:history", "channels:read", "chat:write", "groups:history", "groups:read", "im:history", "im:write", "users:read", "users:read.email"];
+/// the thread a mention is in (conversations.replies), for the Relay that answers it; `assistant:write` for the panel.
+pub const TEAM_SCOPES: &[&str] = &["app_mentions:read", "channels:history", "channels:read", "chat:write", "groups:history", "groups:read", "im:history", "im:write", "users:read", "users:read.email", "assistant:write"];
 
 /// The app manifest for `name` (the user's name), as JSON for Slack's "From an app manifest". Socket Mode and
 /// interactivity on, so the buttons of #712 come over the same socket; the Messages tab on, or nobody can DM the bot.
@@ -38,6 +40,9 @@ pub fn team_manifest(name: &str) -> Value {
     app(&name, &name, "Relay for the team: mention it in a channel or send it a message, and your own Relay answers.", TEAM_SCOPES)
 }
 
+/// What Slack shows about the agent (at most 300 characters).
+const AGENT: &str = "Ask about your projects: Relay answers from your vault and repos, and starts the work when you ask it to.";
+
 fn words(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 
 fn app(title: &str, handle: &str, description: &str, scopes: &[&str]) -> Value {
@@ -51,7 +56,10 @@ fn app(title: &str, handle: &str, description: &str, scopes: &[&str]) -> Value {
         "display_information": { "name": title, "description": description },
         "features": {
             "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
-            "bot_user": { "display_name": handle, "always_online": true }
+            "bot_user": { "display_name": handle, "always_online": true },
+            // the agent experience: Relay in Slack's top bar, its conversations in a panel next to the channel. No
+            // static prompts: they are set when the panel opens, for the project of the channel being viewed
+            "agent_view": { "agent_description": AGENT }
         },
         "oauth_config": { "scopes": { "bot": scopes } },
         "settings": {
@@ -62,6 +70,44 @@ fn app(title: &str, handle: &str, description: &str, scopes: &[&str]) -> Value {
             "token_rotation_enabled": false
         }
     })
+}
+
+/// The agent panel's state on a conversation (agents.sessions.setStatus, scope chat:write): "processing" shows that
+/// the app works on it, "active" ends that. Slack doesn't end it when the app replies: set it back after posting.
+/// `thread` is the conversation's thread in the bot's DM.
+pub fn session_status(token: &str, channel: &str, thread: &str, status: &str) -> Result<(), String> {
+    if !["processing", "active"].contains(&status) { return Err("invalid session status".into()); }
+    call(token, "agents.sessions.setStatus", &[("channel_id", channel), ("thread_ts", thread), ("status", status)]).map(|_| ())
+}
+/// A panel conversation's title, at most 200 characters (agents.sessions.rename, scope chat:write).
+pub fn session_title(token: &str, channel: &str, thread: &str, title: &str) -> Result<(), String> {
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    if title.is_empty() { return Err("empty title".into()); }
+    call(token, "agents.sessions.rename", &[("channel_id", channel), ("thread_ts", thread), ("title", &title)]).map(|_| ())
+}
+/// The suggested prompts at the top of the panel in DM `channel` (assistant.threads.setSuggestedPrompts without a
+/// thread, scope assistant:write): at most four [{title, message}], with an optional heading.
+pub fn suggest(token: &str, channel: &str, title: &str, prompts: &[Value]) -> Result<(), String> {
+    let prompts: Vec<Value> = prompts.iter().take(4).filter_map(|p| {
+        let (t, m) = (p["title"].as_str()?.trim(), p["message"].as_str()?.trim());
+        (!t.is_empty() && !m.is_empty()).then(|| json!({"title": t.chars().take(75).collect::<String>(), "message": m.chars().take(500).collect::<String>()}))
+    }).collect();
+    if prompts.is_empty() { return Err("no prompts".into()); }
+    let list = Value::from(prompts).to_string();
+    let mut p = vec![("channel_id", channel), ("prompts", list.as_str())];
+    if !title.is_empty() { p.push(("title", title)); }
+    call(token, "assistant.threads.setSuggestedPrompts", &p).map(|_| ())
+}
+
+/// The channel the person was looking at when they wrote in the panel or opened it: the first channel among the
+/// event's `app_context` (message.im) or `context` (app_home_opened) entities. None when Slack sent none.
+pub fn viewed(event: &Value) -> Option<String> {
+    let ctx = if event["app_context"].is_object() { &event["app_context"] } else { &event["context"] };
+    ctx["entities"].as_array()?.iter()
+        .find(|e| e["type"] == "slack#/types/channel_id")
+        .and_then(|e| e["value"].as_str())
+        .filter(|c| (2..=20).contains(&c.len()) && c.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+        .map(String::from)
 }
 
 /// The most messages of a thread `thread` hands on: the latest ones.
@@ -157,7 +203,9 @@ mod tests {
         assert_eq!(m["features"]["bot_user"]["display_name"], "relay-kristof-feys");
         assert_eq!(m["settings"]["socket_mode_enabled"], true);
         assert_eq!(m["settings"]["interactivity"]["is_enabled"], true);
-        assert_eq!(m["settings"]["event_subscriptions"]["bot_events"], json!(["app_mention", "message.im"]));
+        assert_eq!(m["settings"]["event_subscriptions"]["bot_events"], json!(["app_mention", "message.im", "app_home_opened"]));
+        assert!(m["features"]["agent_view"]["agent_description"].as_str().is_some_and(|d| !d.is_empty() && d.len() <= 300));
+        assert!(m["features"]["agent_view"].get("suggested_prompts").is_none(), "static prompts would block the per-project ones");
         assert_eq!(m["oauth_config"]["scopes"]["bot"], json!(SCOPES));
         assert_eq!(m["features"]["app_home"]["messages_tab_enabled"], true);
         // no request URL anywhere: Socket Mode needs none
@@ -187,10 +235,11 @@ mod tests {
     #[test]
     fn both_apps_may_read_the_thread_a_mention_is_in() {
         for scopes in [SCOPES, TEAM_SCOPES] {
-            assert!(scopes.contains(&"channels:history") && scopes.contains(&"groups:history"));
+            assert!(scopes.contains(&"channels:history") && scopes.contains(&"groups:history") && scopes.contains(&"assistant:write"));
         }
-        // only the mention and the DM come as events: the history is read when tagged, nothing else streams in
-        assert_eq!(EVENTS, ["app_mention", "message.im"]);
+        // the mention, the DM and the panel opening come as events: the history is read when tagged, no channel's
+        // messages stream in
+        assert_eq!(EVENTS, ["app_mention", "message.im", "app_home_opened"]);
     }
 
     #[test]
@@ -204,6 +253,18 @@ mod tests {
         let many: Vec<_> = (1..=80).map(|i| m(&format!("{i}.0"), "x")).collect();
         let kept = pick(many, "");
         assert_eq!((kept.len(), kept[0]["ts"].clone()), (THREAD_MAX, json!("31.0")), "the latest ones");
+    }
+
+    #[test]
+    fn the_viewed_channel_comes_from_the_events_context() {
+        let ch = |v: &str| json!({"type": "slack#/types/channel_id", "value": v, "team_id": "T1"});
+        let msg = json!({"app_context": {"entities": [{"type": "slack#/types/message_context", "value": {"channel_id": "C9"}}, ch("C42")]}});
+        assert_eq!(viewed(&msg).as_deref(), Some("C42"));
+        assert_eq!(viewed(&json!({"context": {"entities": [ch("G7")]}})).as_deref(), Some("G7"), "app_home_opened");
+        assert_eq!(viewed(&json!({"context": {}})), None);
+        assert_eq!(viewed(&json!({"context": {"entities": [ch("c1; drop")]}})), None, "only a Slack id");
+        assert!(session_status("xoxb-1", "D1", "1.0", "closed").is_err(), "only processing and active");
+        assert!(suggest("xoxb-1", "D1", "", &[json!({"title": " ", "message": "x"})]).is_err(), "no empty prompt reaches Slack");
     }
 
     #[test]

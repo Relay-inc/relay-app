@@ -14,6 +14,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Relay as a Slack agent**: with the updated manifest (reinstall the app), Relay sits in Slack's top bar and opens
+  in a panel next to the channel you're in. Conversations there are private to you, titled after their first
+  question, show Relay as working while it does, start in the project of the channel you're viewing (by your channel
+  map), and opening the panel suggests questions for that project. Own and team bots; the team server needs this
+  version. Tagging @Relay in a channel works as before.
+
 ### Fixed
 
 - **Slack bot tab stuck on Connecting…**: after saving the tokens the tab now asks the team server again every few

@@ -1550,7 +1550,12 @@ fn deliver(app: &AppHandle, w: &Worker, end: End) -> Result<Option<String>, Stri
         // kept like waiting (a blocked or failed one is listed under Waiting for you), and posted in the thread
         Sink::Thread => {
             let w = update(app, key, ended).ok_or("worker gone")?;
-            if let Some(t) = thread_text(&w, &r) { crate::mentions::post_answer(app, &w.origin().reference, &t); }
+            match thread_text(&w, &r) {
+                Some(t) => crate::mentions::post_answer(app, &w.origin().reference, &t),
+                // nothing to post: the Slack panel still stops showing the turn as running
+                None if source(&w.origin().reference) == "slack" => crate::slack::turn_over(app, &w.origin().reference),
+                None => {}
+            }
             Ok(Some(if r.status == "nothing" { "Nothing posted. End your turn now." } else { "Posted in the thread. End your turn now." }.into()))
         }
     }
