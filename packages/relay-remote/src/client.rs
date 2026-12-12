@@ -386,7 +386,7 @@ impl Client {
     }
     /// The team's shared Slack bot (a team server): the hello (`bot` and `me`, the bot's and this account's Slack user
     /// IDs, `team` the workspace), then one line per mention, DM or click of this account:
-    /// `{"event": {id, kind: "app_mention" | "message.im" | "interactive", channel, user, payload}}`, Slack's payload
+    /// `{"event": {id, kind: "app_mention" | "message.im" | "interactive" | "app_home_opened", channel, user, payload}}`, Slack's payload
     /// as relay_slack's `Incoming` has it. Handle one only after `slack_claim` of its id said yes.
     pub fn slack_listen(&self) -> Result<(Value, BufReader<tls::Reader>, tls::Writer), String> {
         let (mut r, mut w) = self.open()?;
@@ -411,6 +411,17 @@ impl Client {
     /// {ts, user, name, text, bot}, as relay_slack::thread gives them.
     pub fn slack_thread(&self, channel: &str, thread: &str, before: &str) -> Result<Vec<Value>, String> {
         Ok(self.call(json!({"op": "slack_thread", "channel": channel, "thread": thread, "before": before}))?["messages"].as_array().cloned().unwrap_or_default())
+    }
+    /// The agent panel in this account's DM with the bot: a conversation's state ("processing" or "active"), its
+    /// title, and the suggested prompts ([{title, message}], at most four) at the top of the panel.
+    pub fn slack_status(&self, channel: &str, thread: &str, status: &str) -> Result<(), String> {
+        self.call(json!({"op": "slack_status", "channel": channel, "thread": thread, "status": status})).map(|_| ())
+    }
+    pub fn slack_title(&self, channel: &str, thread: &str, title: &str) -> Result<(), String> {
+        self.call(json!({"op": "slack_title", "channel": channel, "thread": thread, "title": title})).map(|_| ())
+    }
+    pub fn slack_prompts(&self, channel: &str, title: &str, prompts: &[Value]) -> Result<(), String> {
+        self.call(json!({"op": "slack_prompts", "channel": channel, "title": title, "prompts": prompts})).map(|_| ())
     }
     /// The public and private channels the team's bot is in, as [{id, name}].
     pub fn slack_channels(&self) -> Result<Vec<Value>, String> { Ok(self.call(json!({"op": "slack_channels"}))?["channels"].as_array().cloned().unwrap_or_default()) }

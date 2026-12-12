@@ -27,9 +27,11 @@ pub enum Kind {
     DirectMessage,
     /// `interactive`: a button, menu or modal (block_actions, view_submission, …)
     Interactive,
+    /// `app_home_opened` on the Messages tab: the agent panel opened, in the person's DM with the bot
+    Opened,
 }
 impl Kind {
-    pub fn as_str(self) -> &'static str { match self { Kind::Mention => "app_mention", Kind::DirectMessage => "message.im", Kind::Interactive => "interactive" } }
+    pub fn as_str(self) -> &'static str { match self { Kind::Mention => "app_mention", Kind::DirectMessage => "message.im", Kind::Interactive => "interactive", Kind::Opened => "app_home_opened" } }
 }
 
 /// A mention, DM or interaction, acked already. `payload` is Slack's, untrusted: the event callback for the first two,
@@ -73,6 +75,8 @@ fn incoming(v: &Value) -> Option<Incoming> {
                 "app_mention" => Kind::Mention,
                 // a person's own message only: no bot (the reply Relay posts in #711 comes back as one), no edit or delete
                 "message" if e["channel_type"] == "im" && e["bot_id"].is_null() && e["subtype"].is_null() => Kind::DirectMessage,
+                // the panel (the DM's Messages tab), not the app's Home tab
+                "app_home_opened" if e["tab"] == "messages" => Kind::Opened,
                 _ => return None,
             };
             Some(Incoming { kind, channel: s(&e["channel"]), user: s(&e["user"]), payload: p.clone() })
@@ -259,6 +263,11 @@ mod tests {
         assert_eq!(i.payload["event"]["text"], "<@B> hi");
         let (_, i) = parse(r#"{"envelope_id":"e2","type":"events_api","payload":{"event":{"type":"message","channel_type":"im","channel":"D1","user":"U1"}}}"#);
         assert_eq!(i.unwrap().kind, Kind::DirectMessage);
+        let (_, i) = parse(r#"{"envelope_id":"e4","type":"events_api","payload":{"event":{"type":"app_home_opened","tab":"messages","channel":"D1","user":"U1"}}}"#);
+        let i = i.unwrap();
+        assert_eq!((i.kind, i.channel.as_str()), (Kind::Opened, "D1"));
+        let (_, i) = parse(r#"{"envelope_id":"e5","type":"events_api","payload":{"event":{"type":"app_home_opened","tab":"home","channel":"D1","user":"U1"}}}"#);
+        assert!(i.is_none(), "the Home tab is not the panel");
         let (_, i) = parse(r#"{"envelope_id":"e3","type":"interactive","payload":{"type":"block_actions","channel":{"id":"D1"},"user":{"id":"U1"}}}"#);
         let i = i.unwrap();
         assert_eq!((i.kind, i.channel.as_str(), i.user.as_str()), (Kind::Interactive, "D1", "U1"));
