@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **One Relay bot for the whole team (team servers)**: an admin sets the team's Slack bot on the team server with
+  `relay-server slack set`, and a mention or DM to it goes to the Relay of whoever wrote it, matched by their Slack
+  email address. Someone without an account, or whose Relay isn't open, gets a reply in the thread saying so. The
+  team server sees these messages in plaintext; the Mac side follows in a later release. (#PR)
+
 ## [0.0.90] - 2026-12-11
 
 ### Added
