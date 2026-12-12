@@ -235,8 +235,9 @@ if (aikidoFixture)
     integrations: { ...settings.integrations, aikido: { on: true, region: "eu" } },
   };
 // slack(-dark): a Slack workspace connected over Socket Mode (Settings › Mentions, #710): one channel mapped to the
-// first project, a trusted person, a mention received
+// first project, a trusted person, a mention received. slack-team: the team server's shared bot instead (#732)
 const slackOn = fixture.startsWith("slack");
+const slackTeam = fixture === "slack-team";
 const SLACK_CHANNELS = [
   { id: "C01NWPORTAL", name: "northwind-portal" },
   { id: "C02ORCHARD", name: "orchard-dev" },
@@ -256,6 +257,9 @@ if (slackOn)
     // GitHub and Linear mentions, polled (#713): GitHub on with one trusted login, Linear off
     githubMentions: { on: true, trusted: ["jan-claes"] },
     linearMentions: { on: false, trusted: [] },
+    ...(slackTeam
+      ? { teams: [{ ...structuredClone(vault.team), name: vault.ORG_NAME }], slackHub: vault.TEAM_FP }
+      : {}),
   };
 let slackStatus: Record<string, unknown> = slackOn
   ? { state: "connected", machine: "Studio Mac", last: { kind: "app_mention", channel: "C01NWPORTAL", at: NOW } }
@@ -2745,8 +2749,11 @@ function handle(cmd: string, a: Args): unknown {
       slackStatus = { state: "off", machine: "Studio Mac" };
       emit("slack-status", slackStatus);
       return structuredClone(settings);
+    // the team bot lists only the channels mentions came from, by id unless mapped
     case "slack_channels":
-      return structuredClone(SLACK_CHANNELS);
+      return settings.slackHub
+        ? [SLACK_CHANNELS[0], { id: SLACK_CHANNELS[1].id, name: SLACK_CHANNELS[1].id }]
+        : structuredClone(SLACK_CHANNELS);
     case "slack_person":
       return { id: String(a.id), name: "Lotte Wouters" };
     case "notion_add":

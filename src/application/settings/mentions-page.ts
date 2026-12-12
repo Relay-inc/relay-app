@@ -53,7 +53,14 @@ export async function showMentionsPage() {
     draft.status = status;
     draft.projects = projects;
   });
-  if (current().slack) await loadChannels();
+  if (current().slack || current().slackHub) await loadChannels();
+}
+
+/** Own Slack app ("") or the shared bot of team server `fp`: the backend reconnects the chosen way. */
+export async function chooseBot(fp: string) {
+  await save({ ...current(), slackHub: fp });
+  set(draft => void (draft.channels = null));
+  if (current().slack || current().slackHub) await loadChannels();
 }
 
 async function loadChannels() {

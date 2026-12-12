@@ -236,6 +236,7 @@ export type Settings = {
   slack?: SlackWorkspace | null; // the connected Slack workspace, kept by the backend (src-tauri/src/slack.rs)
   slackChannels?: Record<string, SlackChannel>; // Slack channel id -> the vault project it belongs to (domain/settings/mentions)
   slackTrusted?: SlackPerson[]; // who may ask Relay in Slack besides `slack.me` (domain/settings/mentions)
+  slackHub?: string; // team bot mode: the fp of the team server whose shared Slack bot this Mac uses; "" the own app
   githubMentions?: PolledMentions; // GitHub mentions and review requests, polled (src-tauri/src/mentions.rs)
   linearMentions?: PolledMentions; // Linear mentions and assigned issues, polled (src-tauri/src/mentions.rs)
 };

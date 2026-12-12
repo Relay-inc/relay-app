@@ -2890,14 +2890,14 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
         s["slack"] = cur["slack"].clone();
         shared_vaults::keepers(&mut s);
         relay_remote::sync::write_atomic(&data_dir(&app).join("settings.json"), serde_json::to_string_pretty(&s).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
-        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"], mentions_on(&cur) != mentions_on(&s));
+        let changed = (ui_lang_of(&cur) != lang, cur["shortcuts"] != s["shortcuts"], mentions_on(&cur) != mentions_on(&s) || cur["slackHub"] != s["slackHub"]);
         *cur = s.clone();
         changes::AUTO_KEEP.store(s["autoKeepChanges"] == true, std::sync::atomic::Ordering::Relaxed);
         changed
     };
     app.emit("settings-changed", &s).ok(); // the main window follows a change made in the settings window
     plugins::sync(&app); // a plugin switched off or removed stops
-    if mentions { slack::start(&app); } // Mentions switched on or off in Labs: the Slack client follows
+    if mentions { slack::start(&app); } // Mentions switched on or off in Labs, or own app ↔ team bot: the Slack client follows
     anywhere::apply(&app); // the shortcut follows Settings › Voice
     set_cur_lang(lang);
     tray::refresh(&app); // another vault or language

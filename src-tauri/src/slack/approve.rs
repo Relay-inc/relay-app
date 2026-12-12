@@ -207,11 +207,10 @@ pub fn raised(app: &AppHandle, card: &Request) {
 }
 
 fn post(app: &AppHandle, card: &Request) {
-    let Some((_, bot)) = super::tokens() else { return };
+    let Some(via) = super::via(app) else { return };
     let Some(w) = orch::worker_of(app, &card.project) else { return };
     let Some((dispatcher, trees)) = guest_of(&w) else { return };
-    let me = app.state::<App>().settings.lock().unwrap()["slack"]["me"].clone();
-    let Some(me_id) = me["id"].as_str().filter(|s| !s.is_empty()).map(String::from) else { return };
+    let me = super::me(app);
     let r = w.origin().reference;
     let thread = (r["channel"].as_str().unwrap_or("").to_string(), r["thread"].as_str().unwrap_or("").to_string());
     let ok = approvable(card, dispatcher, &trees);
@@ -225,13 +224,8 @@ fn post(app: &AppHandle, card: &Request) {
         open.0.insert(card.id.clone(), Approval { key: card.project.clone(), nonce, ok, question: card.kind == "question", thread: thread.clone(), what: what.clone(), ..Default::default() });
         first
     };
-    let posted = relay_slack::call(&bot, "conversations.open", &[("users", &me_id)])
-        .and_then(|v| v["channel"]["id"].as_str().map(String::from).ok_or_else(|| "no channel".into()))
-        .and_then(|ch| {
-            let fallback = trc("slack.dm.fallback").replace("{name}", r["name"].as_str().unwrap_or("?"));
-            relay_slack::call(&bot, "chat.postMessage", &[("channel", &ch), ("text", &fallback), ("blocks", &blocks(&what, ok, &value).to_string())])
-                .and_then(|v| v["ts"].as_str().map(|ts| (ch, ts.to_string())).ok_or_else(|| "no ts".into()))
-        });
+    let fallback = trc("slack.dm.fallback").replace("{name}", r["name"].as_str().unwrap_or("?"));
+    let posted = via.post("dm", "", &fallback, &blocks(&what, ok, &value));
     let dm = match posted {
         Ok(dm) => dm,
         Err(e) => { super::log(app, &format!("approval DM failed: {e}")); OPEN.lock().unwrap().0.remove(&card.id); return; }
@@ -239,7 +233,7 @@ fn post(app: &AppHandle, card: &Request) {
     super::log(app, &format!("approval DM for a {} card", if ok { "Slack" } else { "Relay-only" }));
     if first && !thread.0.is_empty() {
         let name = me["name"].as_str().unwrap_or("?");
-        if let Err(e) = relay_slack::call(&bot, "chat.postMessage", &[("channel", &thread.0), ("thread_ts", &thread.1), ("text", &trc_v("slack.waiting", name))]) {
+        if let Err(e) = via.post(&thread.0, &thread.1, &trc_v("slack.waiting", name), &Value::Null) {
             super::log(app, &format!("post failed: {e}"));
         }
     }
@@ -252,11 +246,11 @@ fn post(app: &AppHandle, card: &Request) {
             None => None,
         }
     };
-    if let Some(a) = done { rewrite(app, &bot, &dm, &a.what, a.settled.as_deref().unwrap_or("")); }
+    if let Some(a) = done { rewrite(app, &via, &dm, &a.what, a.settled.as_deref().unwrap_or("")); }
 }
 
-fn rewrite(app: &AppHandle, bot: &str, dm: &(String, String), what: &str, how: &str) {
-    if let Err(e) = relay_slack::call(bot, "chat.update", &[("channel", &dm.0), ("ts", &dm.1), ("text", how), ("blocks", &answered_blocks(what, how).to_string())]) {
+fn rewrite(app: &AppHandle, via: &super::Via, dm: &(String, String), what: &str, how: &str) {
+    if let Err(e) = via.update(&dm.0, &dm.1, how, &answered_blocks(what, how)) {
         super::log(app, &format!("approval DM update failed: {e}"));
     }
 }
@@ -271,9 +265,9 @@ pub fn settled(app: &AppHandle, id: &str, verdict: Option<bool>, place: Place) {
         open.settle(id, how(verdict, question, place))
     };
     let Some(a) = a else { return };
-    let (Some((_, bot)), Some(dm)) = (super::tokens(), a.dm.clone()) else { return };
+    let (Some(via), Some(dm)) = (super::via(app), a.dm.clone()) else { return };
     let app = app.clone();
-    std::thread::spawn(move || rewrite(&app, &bot, &dm, &a.what, a.settled.as_deref().unwrap_or("")));
+    std::thread::spawn(move || rewrite(&app, &via, &dm, &a.what, a.settled.as_deref().unwrap_or("")));
 }
 
 /// How a card closed by the agent itself was answered: the phone answers straight to the agent, so its card closes on
@@ -292,7 +286,7 @@ pub fn clicked(app: &AppHandle, payload: &Value, user: &str) {
     let Some(act) = payload["actions"].as_array().and_then(|a| a.first()) else { return };
     let (action, value) = (act["action_id"].as_str().unwrap_or(""), act["value"].as_str().unwrap_or(""));
     if !["allow", "deny", "open"].contains(&action) { return; }
-    let me = app.state::<App>().settings.lock().unwrap()["slack"]["me"]["id"].as_str().unwrap_or("").to_string();
+    let me = super::me(app)["id"].as_str().unwrap_or("").to_string();
     let checked = {
         let open = OPEN.lock().unwrap();
         open.check(value, user, &me, action).map(|id| { let key = open.0[&id].key.clone(); (id, key) })

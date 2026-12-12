@@ -2779,6 +2779,8 @@ const VIEWS = {
   "settings-mentions": () => settingsPage("Mentions", undefined, "slack"),
   "settings-mentions-dark": () => settingsPage("Mentions", undefined, "slack-dark"),
   "settings-mentions-empty": () => settingsPage("Mentions"),
+  // team bot mode (#732): the team server's shared bot chosen, its state, the plaintext note, the channels seen
+  "settings-mentions-team": () => settingsPage("Mentions", undefined, "slack-team"),
   // a Slack thread's conversation (#711): Jan's messages shown as his, "Asked by" with the link back and the post toggle
   "slack-thread": async () => {
     await open(page, server.url, { fixture: "slack", sel: "c:orch-w-s1" });
