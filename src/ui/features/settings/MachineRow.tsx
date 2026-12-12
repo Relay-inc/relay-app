@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import type { Machine } from "../../../domain/settings/types";
 import { addressKind, machineHosts, newerVersion, setupCommands } from "../../../domain/settings/machines";
 import { useSettingsStore } from "../../../application/settings/store";
-import { forgetMachine, pairPhone, updateMachine } from "../../../application/settings/machines-page";
+import {
+  forgetMachine,
+  pairPhone,
+  updateMachine,
+  updateMachineClaude,
+} from "../../../application/settings/machines-page";
 import { Html } from "../../components/Html";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT_IN_ROW, PILL } from "./blocks";
@@ -124,9 +129,12 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
   const setupFolder = useSettingsStore(s => s.machinesPage.setupFolder);
   const setupPlatform = useSettingsStore(s => s.machinesPage.setupPlatform);
   const updating = useSettingsStore(s => s.machinesPage.updating === machine.id);
+  const updatingClaude = useSettingsStore(s => s.machinesPage.updatingClaude === machine.id);
   // a release of Relay brings a machine to its own version, never back to an older one
   const behind = !!status && !!setup && !setup.dev && !!status.version && newerVersion(setup.version, status.version);
   const canUpdate = behind && !!status?.update;
+  // Claude Code there updates with its own `claude update`, where the server takes updates from Relay
+  const canUpdateClaude = !!status?.ok && !!status.update && !!status.claude;
   const commands = !!status && (status.outdated === "server" || (behind && !status.update)) && !!setup;
   return (
     <Section title={t("srv.machineUpdate")} rows>
@@ -156,6 +164,20 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
         ) : null}
         {message ? <span className={message.ok ? HINT_IN_ROW : ERROR_MESSAGE}>{message.text}</span> : null}
       </div>
+      {status?.claude ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={`${TITLE} min-w-0 flex-1`}>{t("mc.claudeVersion", { version: status.claude })}</span>
+          {canUpdateClaude || updatingClaude ? (
+            <button
+              className={buttonClass("ghost")}
+              disabled={updatingClaude}
+              onClick={() => updateMachineClaude(machine.id)}
+            >
+              {updatingClaude ? t("mc.claudeUpdating") : t("mc.claudeUpdate")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </Section>
   );
 }

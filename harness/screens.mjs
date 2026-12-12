@@ -3220,6 +3220,23 @@ const VIEWS = {
     await machinePage("github", 1300);
     await waitText("Connected as octo-demo");
   },
+  // Claude Code on a machine of your own: its version under Keep it up to date, Update Claude Code, then what it did
+  "servers-machine-claude": async () => {
+    await machinePage("github", 1300);
+    await waitText("Claude Code 2.1.3");
+    await button("Update Claude Code").click();
+    await waitText("Claude Code updated to 2.1.4");
+    await settle(page);
+  },
+  // the same on an organisation admin's Settings tab, in the Server card
+  "servers-org-claude": async () => {
+    await serversWindow("team");
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.getByRole("radio", { name: "Settings" }).click();
+    await button("Update Claude Code").click();
+    await waitText("Claude Code updated to 2.1.4");
+    await settle(page);
+  },
   // the same page with Technical details unfolded: the addresses, port and full fingerprint (PR servers-redesign)
   "servers-machine-technical": async () => {
     await machinePage("github", 1700);

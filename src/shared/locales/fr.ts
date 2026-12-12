@@ -3302,6 +3302,11 @@ export default {
   "mc.update": "Mettre à jour vers {version}",
   "mc.updating": "Mise à jour…",
   "mc.updated": "Mis à jour vers {version}",
+  "mc.claudeVersion": "Claude Code {version}",
+  "mc.claudeUpdate": "Mettre à jour Claude Code",
+  "mc.claudeUpdating": "Mise à jour de Claude Code…",
+  "mc.claudeUpdated": "Claude Code mis à jour vers {version}",
+  "mc.claudeCurrent": "Claude Code {version} est la version la plus récente",
   "mc.updateHelp":
     "À lancer sur la machine. Elle met la nouvelle version dans .env et redémarre, le volume garde l'appairage, la connexion et les conversations.",
   "mc.refresh": "Actualiser",
@@ -3889,6 +3894,7 @@ export default {
   "srv.versionHelp":
     "Relay ne voit pas la version du serveur. Gardez-la à la même version que les apps Relay : un serveur plus ancien ou plus récent que cette app refuse la connexion et indique quel côté mettre à jour.",
   "srv.serverVersion": "Serveur",
+  "srv.claude": "Claude Code",
   "srv.updateFromHere": "Relay envoie la version signée ; le serveur redémarre en quelques secondes.",
   "srv.versionHelpAdmin":
     "Gardez le serveur à la même version que les apps Relay : un serveur plus ancien ou plus récent que cette app refuse la connexion et indique quel côté mettre à jour.",
@@ -3962,7 +3968,8 @@ export default {
   "srv.afterLogin": "Connexion Claude sur la machine",
   "srv.afterLoginHelp": "Nécessaire pour les conversations là-bas. Lancez claude sur la machine, puis tapez /login.",
   "srv.afterLater": "Plus tard, sur la page de la machine",
-  "srv.afterLaterHelp": "Ajouter un téléphone, Connecter GitHub, Mettre à jour vers une nouvelle version, Oublier.",
+  "srv.afterLaterHelp":
+    "Ajouter un téléphone, Connecter GitHub, Mettre à jour vers une nouvelle version, Mettre à jour Claude Code, Oublier.",
   "srv.stopSetup": "Arrêter la configuration",
   "srv.saveClose": "Enregistrer et fermer",
   "srv.fieldHost": "Adresse du serveur",

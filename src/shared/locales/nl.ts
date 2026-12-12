@@ -3268,6 +3268,11 @@ export default {
   "mc.update": "Bijwerken naar {version}",
   "mc.updating": "Bijwerken…",
   "mc.updated": "Bijgewerkt naar {version}",
+  "mc.claudeVersion": "Claude Code {version}",
+  "mc.claudeUpdate": "Claude Code bijwerken",
+  "mc.claudeUpdating": "Claude Code bijwerken…",
+  "mc.claudeUpdated": "Claude Code bijgewerkt naar {version}",
+  "mc.claudeCurrent": "Claude Code {version} is de nieuwste versie",
   "mc.updateHelp":
     "Voer uit op de machine. Het zet de nieuwe versie in .env en herstart, het volume bewaart de koppeling, de login en de gesprekken.",
   "mc.refresh": "Vernieuwen",
@@ -3850,6 +3855,7 @@ export default {
   "srv.versionHelp":
     "Relay kan de versie van de server niet zien. Houd hem op dezelfde versie als de Relay-apps: een server die ouder of nieuwer is dan deze app weigert te verbinden en zegt welke kant je moet updaten.",
   "srv.serverVersion": "Server",
+  "srv.claude": "Claude Code",
   "srv.updateFromHere": "Relay stuurt de ondertekende release; de server herstart binnen enkele seconden.",
   "srv.versionHelpAdmin":
     "Houd de server op dezelfde versie als de Relay-apps: een server die ouder of nieuwer is dan deze app weigert de verbinding en zegt welke kant moet bijwerken.",
@@ -3921,7 +3927,8 @@ export default {
   "srv.afterLogin": "Claude-login op de machine",
   "srv.afterLoginHelp": "Nodig voor gesprekken daar. Draai claude op de machine en typ dan /login.",
   "srv.afterLater": "Later, op de pagina van de machine",
-  "srv.afterLaterHelp": "Telefoon toevoegen, Verbind met GitHub, Bijwerken naar een nieuwe versie, Vergeten.",
+  "srv.afterLaterHelp":
+    "Telefoon toevoegen, Verbind met GitHub, Bijwerken naar een nieuwe versie, Claude Code bijwerken, Vergeten.",
   "srv.stopSetup": "Stoppen met instellen",
   "srv.saveClose": "Opslaan en sluiten",
   "srv.fieldHost": "Serveradres",

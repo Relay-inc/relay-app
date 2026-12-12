@@ -2,6 +2,7 @@ import { t } from "../../shared/i18n";
 import type { OrgConvertCheck, SharedRole, TeamOverview, TeamSlackBot, TeamSso } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { reload, run } from "./shared-vaults";
+import { claudeUpdateText } from "./machines-page";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Team servers, on Organisations and servers (servers.ts), (src-tauri/src/team.rs, docs/workspaces.md, Teams): log in,
@@ -57,6 +58,18 @@ export async function updateTeamServer(fp: string) {
     useSettingsStore.setState(
       draft => void (draft.shared.messages[`update:${fp}`] = { text: t("mc.updated", { version }), ok: true }),
     );
+  await loadServerInfo(fp);
+}
+
+/** Claude Code on team server `fp` updated there (`claude update`, an organisation admin only). Busy and the outcome
+ *  under "claude:<fp>". */
+export async function updateTeamServerClaude(fp: string) {
+  let text = "";
+  const ok = await run(
+    `claude:${fp}`,
+    async () => void (text = claudeUpdateText(await backend.teamServerClaudeUpdate(fp))),
+  );
+  if (ok) useSettingsStore.setState(draft => void (draft.shared.messages[`claude:${fp}`] = { text, ok: true }));
   await loadServerInfo(fp);
 }
 

@@ -30,6 +30,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   be added. Your Relay answers under the message, visible only to you. Update the Slack app's manifest and reinstall
   it to get the shortcut.
 
+- **Update Claude Code on a server from Relay**: a machine's page and an organisation's Server tab show the Claude Code
+  version there and Update Claude Code, which runs `claude update` on the server and says what it went to. Before,
+  Claude Code on a server stayed at the version its first start installed.
+
 ### Changed
 
 - **Organisations and servers, plainer**: the list shows one line under each entry and a dot for online or offline,

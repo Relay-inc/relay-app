@@ -214,6 +214,13 @@ Keep the server at the version of the Relay apps that use it, they speak one pro
 
 Make a backup before either.
 
+**Claude Code** is installed once, at the first start, into `~/.local` (a volume), and a new image does not update
+it. The machine's page and an organisation's Server tab show its version and **Update Claude Code**, which runs
+`claude update` on the server (for its owner, a workspace admin or an organisation admin) and says which version it
+went to, or what `claude update` printed when it failed. Conversations already running keep their version until
+they restart. Not on Relay on a Mac or the Relay app on Windows as a machine: Relay there updates Claude Code under
+Settings › Updates. By hand: `docker compose exec relay-server claude update`.
+
 ## What the server keeps
 
 Everything is in the one volume `relay`, mounted at `/home/relay`:

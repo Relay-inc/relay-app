@@ -65,6 +65,10 @@ pub struct Info {
     /// Where its repos are cloned; empty for a server from before GitHub there.
     #[serde(default)]
     pub repos: String,
+    /// Claude Code's version there (`claude --version`); empty when it does not run, or a server from before. Where
+    /// `update` is true it also takes `claude_update`.
+    #[serde(default)]
+    pub claude_version: String,
 }
 
 /// GitHub on a server for one device. `state`: `off` (no token), `pending` (a device flow waits for the user),
