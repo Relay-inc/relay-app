@@ -3228,6 +3228,22 @@ const VIEWS = {
     await waitText("Claude Code updated to 2.1.4");
     await settle(page);
   },
+  // the Claude login on a machine: signed out, then Sign in… shows the link and the field for the code (PR claude-login)
+  "servers-machine-claude-login": async () => {
+    await machinePage("github", 1300);
+    await waitText("Not signed in");
+    await button("Sign in…").click();
+    await waitText("Open in browser");
+    await page.getByLabel("Code from the sign-in page").fill("good-code");
+    await settle(page);
+  },
+  // and once the code went back: signed in as whom
+  "servers-machine-claude-signed-in": async () => {
+    await VIEWS["servers-machine-claude-login"]();
+    await button("Finish sign-in").click();
+    await waitText("Signed in as alex@example.com");
+    await settle(page);
+  },
   // the same on an organisation admin's Settings tab, in the Server card
   "servers-org-claude": async () => {
     await serversWindow("team");

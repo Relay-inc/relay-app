@@ -24,6 +24,7 @@ import {
   type TeamMe,
   type TeamOverview,
   type TeamServerInfo,
+  type ClaudeLoginStatus,
   type TeamSlackBot,
   type VaultSync,
 } from "../../domain/settings/types";
@@ -163,6 +164,11 @@ export type SettingsState = {
     links: Record<string, string>;
     peek: { link: string; name: string; domain: string } | null;
   };
+  // per server (claudeLoginKey), its Claude login and a sign-in under way from here: the link, busy, what went wrong
+  claudeLogin: Record<
+    string,
+    { status: ClaudeLoginStatus | null; url: string; busy: boolean; message: Message | null }
+  >;
   // Organisations and servers, the page in the main window (application/settings/servers.ts): the item picked in its
   // list ("mac", "machine:<id>", "org:<fp>", "setup", "add"), the organisation's tab, the workspace open on its
   // Workspaces tab that is not synced here ("" none), whether Invite people shows, on Add a server what it is for
@@ -277,6 +283,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     form: { mode: "", machine: "", name: "", folder: "", link: "", noHistory: false },
   },
   team: { me: {}, overview: {}, slackBot: {}, server: {}, slackManifest: {}, link: "", links: {}, peek: null },
+  claudeLogin: {},
   serversPage: { item: "", tab: "people", workspace: "", inviting: false, add: "", step: 1, draft: null },
   pluginsPage: { loaded: false, secrets: {}, imports: [], messages: {}, tests: {} },
   integrations: {

@@ -151,6 +151,8 @@ const member = fixture === "shared-member" || fixture === "shared-member-dark" |
 let serverVersion = "0.0.3";
 // Claude Code on the machines and the organisation's server: one Update Claude Code moves it to the next version
 let claudeVersion = "2.1.3";
+// the Claude login there: signed out until the code from the sign-in page comes back
+let claudeEmail = "";
 const convert = fixture === "shared-convert";
 // shared-rekey: someone left the vault, and the key change waits for a member whose Relay has no public key yet
 // shared-live (-dark): "shared", and a page of the side vault is a shared document two mock peers edit (ticket 9)
@@ -967,6 +969,13 @@ function handle(cmd: string, a: Args): unknown {
     case "team_server_info":
       return { version: serverVersion, update: true, claude: claudeVersion, claudeUpdate: true };
     // `claude update` there downloads a moment, then reports the version before and after
+    case "server_claude_login":
+      if (a.step === "start") return { url: "https://claude.ai/oauth/authorize?z-harness" };
+      if (a.step === "code") {
+        if (a.code !== "good-code") return Promise.reject("Couldn't log in: That code wasn't accepted.");
+        claudeEmail = "alex@example.com";
+      }
+      return { loggedIn: !!claudeEmail, email: claudeEmail || null, pending: false };
     case "machine_claude_update":
     case "team_server_claude_update": {
       const before = claudeVersion;
