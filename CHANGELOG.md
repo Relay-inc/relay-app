@@ -14,6 +14,19 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Set up the team's Slack bot from Relay**: an organisation admin gets a Slack bot tab on the organisation's page
+  (Organisations and servers): copy the manifest, create the app in Slack, paste its two tokens, and the team server
+  checks them with Slack and connects. New tokens and Remove bot are there too; `relay-server slack set` on the box
+  still works. Needs the team server on this version.
+
+### Changed
+
+- **Team bot first in Settings › Mentions**: with nothing connected yet and a team server that has a bot, the page
+  offers Use the team bot, with your own Slack app as the other choice. Team bot is only offered for a server that
+  has one; an organisation admin of a server without one gets Set up a bot for it.
+
 ## [0.0.91] - 2026-12-12
 
 ### Added

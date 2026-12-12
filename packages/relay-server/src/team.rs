@@ -29,7 +29,7 @@ const INVITE_TRIES: u32 = 5;
 const ROLES: [&str; 3] = ["admin", "member", "reader"];
 /// What a device with an account may ask besides a shared vault's ops (lib.rs VAULT_OPS).
 pub const OPS: &[&str] = &["team_me", "team_name", "team_create", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso", "team_logout",
-    "slack_listen", "slack_claim", "slack_post", "slack_update", "slack_channels"];
+    "slack_listen", "slack_claim", "slack_post", "slack_update", "slack_channels", "slack_bot", "slack_bot_manifest", "slack_bot_set", "slack_bot_unset"];
 /// What a device without a session may ask a team server.
 pub const OPEN_OPS: &[&str] = &["team_info", "team_login"];
 /// The end-to-end ops of shared vaults on a personal server: a team server answers none of them.
@@ -98,6 +98,8 @@ fn email(s: &str) -> Result<String, String> {
 impl Team {
     fn account(&self, email: &str) -> Option<&Account> { self.accounts.iter().find(|a| a.email == email) }
     /// The account behind device `fp`, when it is on.
+    /// Whether device `fp`'s account is an organisation admin; Err: not logged in, or turned off.
+    pub fn admin_of(&self, fp: &str) -> Result<bool, String> { self.who(fp).map(|a| a.admin) }
     fn who(&self, fp: &str) -> Result<Account, String> {
         let s = self.sessions.iter().find(|s| s.fp == fp).ok_or("not logged in to this team server")?;
         self.account(&s.email).filter(|a| !a.off).cloned().ok_or_else(|| "this account is turned off".into())

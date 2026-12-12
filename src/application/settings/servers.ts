@@ -92,6 +92,7 @@ const TAB_NAMES: Record<OrgTab, Key> = {
   people: "srv.tabPeople",
   workspaces: "srv.tabWorkspaces",
   signin: "srv.tabSignin",
+  slack: "srv.tabSlack",
   server: "srv.tabServer",
 };
 export const orgTabName = (tab: OrgTab) => t(TAB_NAMES[tab]);

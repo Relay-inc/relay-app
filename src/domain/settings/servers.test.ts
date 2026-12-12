@@ -14,6 +14,7 @@ import {
   orgInstallCommands,
   orgServerCommands,
   orgTabs,
+  serversItem,
   parseEmails,
   recogniseLine,
   resolveItem,
@@ -165,9 +166,14 @@ test("picked item: kept while there, else the first organisation, else Add a ser
   assert.equal(resolveItem("setup", [], [], true), "setup");
   assert.equal(resolveItem("setup", [], [], false), "add");
 });
+test("an item from another window: the organisation and a tab, when it is one", () => {
+  assert.deepEqual(serversItem("org:ab#slack"), ["org:ab", "slack"]);
+  assert.deepEqual(serversItem("org:ab#nope"), ["org:ab", undefined]);
+  assert.deepEqual(serversItem("mac"), ["mac", undefined]);
+});
 test("tabs: a member sees Overview and Workspaces", () => {
   assert.deepEqual(orgTabs(false), ["overview", "workspaces"]);
-  assert.equal(orgTabs(true).length, 5);
+  assert.equal(orgTabs(true).length, 6);
 });
 
 test("organisation server: the image tag of this Relay, the cron line as the docs have it", () => {

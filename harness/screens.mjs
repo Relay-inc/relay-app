@@ -2781,6 +2781,10 @@ const VIEWS = {
   "settings-mentions-empty": () => settingsPage("Mentions"),
   // team bot mode (#732): the team server's shared bot chosen, its state, the plaintext note, the channels seen
   "settings-mentions-team": () => settingsPage("Mentions", undefined, "slack-team"),
+  // nothing connected yet and the team server has a bot: Use the team bot first (PR slack-bot-admin)
+  "settings-mentions-team-offer": () => settingsPage("Mentions", undefined, "team-slack"),
+  // nothing connected, no bot on the team server, and you are its organisation admin: Set up a bot for …
+  "settings-mentions-team-admin": () => settingsPage("Mentions", undefined, "team"),
   // a Slack thread's conversation (#711): Jan's messages shown as his, "Asked by" with the link back and the post toggle
   "slack-thread": async () => {
     await open(page, server.url, { fixture: "slack", sel: "c:orch-w-s1" });
@@ -2954,6 +2958,20 @@ const VIEWS = {
     await open(page, server.url, { fixture: "shared" });
     await page.getByRole("button", { name: /^Switch workspace/ }).click();
     await waitText("On this Mac");
+    await settle(page);
+  },
+  // the team's shared Slack bot set up from Relay (PR slack-bot-admin): an admin's Slack bot tab with no bot yet, then
+  // one that is connected
+  "servers-org-slack": async () => {
+    await open(page, server.url, { fixture: "team", sel: "__servers" });
+    await page.getByRole("tab", { name: "Slack bot" }).click();
+    await waitText("Create the app in Slack");
+    await settle(page);
+  },
+  "servers-org-slack-set": async () => {
+    await open(page, server.url, { fixture: "team-slack", sel: "__servers" });
+    await page.getByRole("tab", { name: "Slack bot" }).click();
+    await waitText("Connected over Socket Mode");
     await settle(page);
   },
   // the organisation's name edited in place by an organisation admin (PR org-name)

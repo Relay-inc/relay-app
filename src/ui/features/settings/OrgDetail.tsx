@@ -13,12 +13,13 @@ import { OrgOverview } from "./OrgOverview";
 import { OrgPeople } from "./OrgPeople";
 import { OrgServer } from "./OrgServer";
 import { OrgSignIn } from "./OrgSignIn";
+import { OrgSlack } from "./OrgSlack";
 import { OrgSquare } from "./OrgSquare";
 import { OrgWorkspaces } from "./OrgWorkspaces";
 import { TrustBadge } from "./TrustBadge";
 
 /** An organisation on Organisations and servers: its name, host, who can read and your role, then its tabs. An
- *  organisation admin has Overview, People, Workspaces, Sign-in and Server, a member Overview and Workspaces. */
+ *  organisation admin has Overview, People, Workspaces, Sign-in, Slack bot and Server, a member Overview and Workspaces. */
 export function OrgDetail({ team }: { team: TeamServer }) {
   const { t } = useT();
   const picked = useSettingsStore(s => s.serversPage.tab);
@@ -77,6 +78,8 @@ export function OrgDetail({ team }: { team: TeamServer }) {
         <OrgWorkspaces team={team} />
       ) : tab === "signin" ? (
         <OrgSignIn key={overview ? "read" : "asking"} team={team} />
+      ) : tab === "slack" ? (
+        <OrgSlack team={team} />
       ) : (
         <OrgServer team={team} />
       )}

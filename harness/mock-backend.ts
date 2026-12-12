@@ -158,7 +158,7 @@ const shared =
 // team: a team server, this account an organisation admin there, Handbook synced here (fixtures/vault.ts team)
 // team-member: the same server, this account a member there and not an organisation admin (no team_overview)
 // team-unnamed: the team fixture on a server whose organisation has no name yet (the host shows)
-const teamFixture = fixture === "team" || fixture === "team-member" || fixture === "team-unnamed";
+const teamFixture = fixture === "team" || fixture === "team-member" || fixture === "team-unnamed" || fixture === "team-slack";
 const teamMember = fixture === "team-member";
 const orgName = fixture === "team-unnamed" ? "" : vault.ORG_NAME;
 if (teamFixture)
@@ -261,6 +261,11 @@ if (slackOn)
       ? { teams: [{ ...structuredClone(vault.team), name: vault.ORG_NAME }], slackHub: vault.TEAM_FP }
       : {}),
   };
+// the team server's shared Slack bot (relay-server slack.rs bot_op): set in team-slack and slack-team, else none yet
+let teamSlackBot: Record<string, unknown> =
+  fixture === "team-slack" || fixture === "slack-team"
+    ? { set: true, team: "Bluebird Studio", botUser: "U0RELAY", state: "connected", reason: null }
+    : { set: false };
 let slackStatus: Record<string, unknown> = slackOn
   ? { state: "connected", machine: "Studio Mac", last: { kind: "app_mention", channel: "C01NWPORTAL", at: NOW } }
   : { state: "off", machine: "Studio Mac" };
@@ -995,6 +1000,25 @@ function handle(cmd: string, a: Args): unknown {
         teamOverview = { ...teamOverview, sso: r.sso };
         return {};
       }
+      // the shared bot: its state for anyone, the rest for an organisation admin, tokens checked by prefix as the server does
+      if (r.op === "slack_bot") return structuredClone(teamSlackBot);
+      if (r.op.startsWith("slack_bot_") && teamMember)
+        return Promise.reject("only an organisation admin sets the team's Slack bot");
+      if (r.op === "slack_bot_manifest")
+        return {
+          manifest: {
+            display_information: { name: vault.ORG_NAME, description: "Relay for the team" },
+            settings: { socket_mode_enabled: true, interactivity: { is_enabled: true } },
+            oauth_config: { scopes: { bot: ["app_mentions:read", "chat:write", "im:history", "users:read.email"] } },
+          },
+        };
+      if (r.op === "slack_bot_set") {
+        if (!String(r.app).startsWith("xapp-") || !String(r.bot).startsWith("xoxb-"))
+          return Promise.reject("an app-level token starts with xapp-, a bot token with xoxb-");
+        teamSlackBot = { set: true, team: "Bluebird Studio", botUser: "U0RELAY", state: "connecting", reason: null };
+        return structuredClone(teamSlackBot);
+      }
+      if (r.op === "slack_bot_unset") return (teamSlackBot = { set: false });
       if (r.op === "team_invite_revoke") {
         teamOverview = { ...teamOverview, invites: teamOverview.invites.filter(i => i.id !== r.invite) };
         return {};

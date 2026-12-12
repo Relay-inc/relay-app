@@ -1,10 +1,10 @@
 import { isMemberId, withChannel, withoutTrusted, withPolled, withTrusted } from "../../domain/settings/mentions";
-import type { Message, PolledMentions } from "../../domain/settings/types";
+import type { Message, PolledMentions, TeamSlackBot } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { makeStore } from "../make-store";
 import { useSettingsStore } from "./store";
-import { commit, openLink, save } from "./window";
+import { commit, openLink, openServersPage, save } from "./window";
 
 // Settings › Mentions: the Slack workspace (connected over Socket Mode by the backend, src-tauri/src/slack.rs), which
 // vault project each Slack channel belongs to, and who may ask (domain/settings/mentions). The tokens go straight to
@@ -19,6 +19,7 @@ type MentionsPageState = {
   message: Message | null; // under the Slack card
   channelsMessage: Message | null;
   peopleMessage: Message | null;
+  bots: Record<string, TeamSlackBot | null>; // per team server signed in to, its shared bot (null: an older server)
 };
 export const useMentionsPageStore = makeStore<MentionsPageState>(() => ({
   status: null,
@@ -30,6 +31,7 @@ export const useMentionsPageStore = makeStore<MentionsPageState>(() => ({
   message: null,
   channelsMessage: null,
   peopleMessage: null,
+  bots: {},
 }));
 const set = useMentionsPageStore.setState;
 const current = () => useSettingsStore.getState().settings;
@@ -54,7 +56,24 @@ export async function showMentionsPage() {
     draft.projects = projects;
   });
   if (current().slack || current().slackHub) await loadChannels();
+  await loadBots();
 }
+
+/** Which team servers have a shared bot: Team bot is offered only for those (and the one already picked). */
+async function loadBots() {
+  const teams = current().teams ?? [];
+  const bots = await Promise.all(
+    teams.map(team =>
+      backend
+        .teamCall<TeamSlackBot>(team.fp, { op: "slack_bot" })
+        .catch(() => null)
+        .then(bot => [team.fp, bot] as const),
+    ),
+  );
+  set(draft => void (draft.bots = Object.fromEntries(bots)));
+}
+/** An organisation admin without a bot yet: Organisations and servers on that organisation's Slack bot tab. */
+export const setUpTeamBot = (fp: string) => openServersPage(`org:${fp}#slack`);
 
 /** Own Slack app ("") or the shared bot of team server `fp`: the backend reconnects the chosen way. */
 export async function chooseBot(fp: string) {

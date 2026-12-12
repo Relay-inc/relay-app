@@ -16,7 +16,10 @@ use tauri::{AppHandle, Manager};
 type St<'a> = tauri::State<'a, crate::App>;
 
 /// The team ops Settings may ask through `team_call`: every other one has a command of its own.
-const PASSED: [&str; 7] = ["team_name", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso"];
+// slack_bot*: the team's shared Slack bot (relay-server slack.rs bot_op); set carries its tokens, which go no further
+// than the team server and are never logged here
+const PASSED: [&str; 11] = ["team_name", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso",
+    "slack_bot", "slack_bot_manifest", "slack_bot_set", "slack_bot_unset"];
 
 /// The team servers in the settings.
 pub fn list(s: &Value) -> Vec<Value> { s["teams"].as_array().cloned().unwrap_or_default() }

@@ -3672,6 +3672,36 @@ export default {
   "srv.tabWorkspaces": "Workspaces",
   "srv.tabSignin": "Aanmelden",
   "srv.tabServer": "Server",
+  "srv.tabSlack": "Slack-bot",
+  "srv.slackOld":
+    "Deze server is ouder dan 0.0.92 en kan zijn Slack-bot niet van hieruit instellen. Update hem, of voer relay-server slack set uit op de server.",
+  "srv.slackBotOf": "Slack-bot van {team}",
+  "srv.slackConnected": "Verbonden via Socket Mode",
+  "srv.slackConnecting": "Verbinden…",
+  "srv.slackError": "Niet verbonden: {reason}",
+  "srv.slackNewTokens": "Nieuwe tokens",
+  "srv.slackRemove": "Bot verwijderen",
+  "srv.slackSetUp": "De Slack-bot van het team instellen",
+  "srv.slackStep1": "Maak de app aan in Slack",
+  "srv.slackStep1Help":
+    "Op api.slack.com/apps: <b>Create New App › From an app manifest</b>, kies de workspace en plak dit manifest. Daarna <b>Install to Workspace</b>.",
+  "srv.slackStep2": "Plak de twee tokens",
+  "srv.slackStep2Help":
+    "Het app-level token: <b>Basic Information › App-Level Tokens</b>, scope <code>connections:write</code>. Het bot token: <b>OAuth &amp; Permissions</b>. Ze gaan naar de server, die ze nakijkt bij Slack, en komen nooit terug naar een Mac.",
+  "srv.slackSave": "Opslaan en verbinden",
+  "srv.slackHowTitle": "Eén bot voor het team",
+  "srv.slackHow":
+    "De server houdt de enige verbinding van de bot met Slack. Een vermelding of DM gaat naar de Relay van wie hem schreef, gekoppeld via hun Slack-e-mailadres aan een account hier, en hun Relay antwoordt.",
+  "srv.slackSeesTitle": "Wat de server ziet",
+  "srv.slackSees":
+    "De tekst van elke vermelding, DM en elk antwoord, leesbaar, terwijl hij naar Slack doorgaat. Hij bewaart er niets van; zijn log heeft enkel het soort event en het kanaal. Gedeelde workspaces blijven zoals ze zijn.",
+  "srv.slackNextTitle": "Daarna, iedereen",
+  "srv.slackNext":
+    "Zet Vermeldingen aan in Instellingen › Labs en kiest Teambot in Instellingen › Vermeldingen. Hun Slack-e-mailadres moet het adres van hun account hier zijn, en hun Relay moet draaien om te antwoorden.",
+  "mn.teamHint": "{server} heeft een Slack-bot voor het hele team: vermeld hem in Slack en je Relay antwoordt.",
+  "mn.useTeamBot": "Teambot gebruiken",
+  "mn.ownInstead": "Liever een eigen Slack-app",
+  "mn.setUpTeamBot": "Een bot instellen voor {server}",
   "srv.countAccounts": "accounts · {active} actief, {off} uitgezet",
   "srv.countInvites": "open uitnodigingen · de eerste verloopt {time}",
   "srv.countNoInvites": "open uitnodigingen",
