@@ -11,8 +11,8 @@ const NO_MACHINES: Machine[] = [];
 const NO_TEAMS: TeamServer[] = [];
 const GROUP = "px-2.5 pt-4 pb-1.5 text-[11px] font-semibold tracking-wider text-s-faint uppercase";
 
-/** The page's list: This Mac, Your machines, Organisations (with one being set up on this Mac), and Add a server
- *  last. */
+/** The page's list: This Mac, Your machines, Organisations (with one being set up on this Mac), and Add or join last.
+ *  Each entry has one plain line under its name, and a machine a dot for online or offline. */
 export function ServersList({ item }: { item: string }) {
   const { t } = useT();
   const machines = useSettingsStore(s => s.settings.machines ?? NO_MACHINES);
@@ -22,13 +22,12 @@ export function ServersList({ item }: { item: string }) {
   const draft = useSettingsStore(s => s.serversPage.draft);
   return (
     <nav aria-label={t("nav.servers")} className="flex w-65 flex-none flex-col border-r border-s-seam px-2 select-none">
-      <h2 className="px-2.5 pt-5 text-[15px] font-semibold text-s-fg">{t("srv.servers")}</h2>
+      <h2 className="px-2.5 pt-5 pb-2 text-[15px] font-semibold text-s-fg">{t("nav.servers")}</h2>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        <div className={GROUP}>{t("srv.thisMac")}</div>
         <Row
           icon="laptop"
           name={t("srv.thisMac")}
-          sub={host ? t(host.on ? "srv.asMachineOn" : "srv.asMachineOff") : ""}
+          sub={t(host?.on ? "srv.listMacShared" : "srv.listMac")}
           picked={item === "mac"}
           onClick={() => pickServer("mac")}
         />
@@ -36,19 +35,14 @@ export function ServersList({ item }: { item: string }) {
         {machines.length ? (
           machines.map(machine => {
             const s = status[machine.id];
+            const state = s === "checking" || !s ? "checking" : s.ok ? "online" : "offline";
             return (
               <Row
                 key={machine.id}
                 icon="server"
                 name={machine.name}
-                sub={
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={`size-1.5 rounded-full ${s === "checking" || !s ? "bg-s-muted/50" : s.ok ? "bg-s-ok" : "bg-s-muted"}`}
-                    />
-                    {t(s === "checking" || !s ? "srv.checking" : s.ok ? "srv.online" : "srv.offline")}
-                  </span>
-                }
+                sub={t(machine.sharedOnly ? "srv.listMachineShared" : "srv.listMachine")}
+                dot={state}
                 picked={item === `machine:${machine.id}`}
                 onClick={() => pickServer(`machine:${machine.id}`)}
               />
@@ -62,12 +56,8 @@ export function ServersList({ item }: { item: string }) {
           <Row
             icon="building"
             name={draft.host || t("srv.kindOrgServer")}
-            sub={
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-1.5 rounded-full bg-s-warn" />
-                {t("srv.settingUp", { step: draft.step })}
-              </span>
-            }
+            sub={t("srv.settingUpPlain")}
+            dot="setup"
             picked={item === "setup"}
             onClick={() => pickServer("setup")}
           />
@@ -102,11 +92,36 @@ export function ServersList({ item }: { item: string }) {
   );
 }
 
+type Dot = "online" | "offline" | "checking" | "setup";
+const DOT: Record<Dot, string> = {
+  online: "bg-s-ok",
+  offline: "bg-s-muted",
+  checking: "bg-s-muted/40",
+  setup: "bg-s-warn",
+};
+const DOT_KEY = {
+  online: "srv.online",
+  offline: "srv.offline",
+  checking: "srv.checking",
+  setup: "srv.settingUpPlain",
+} as const;
+
+function DotMark({ dot }: { dot: Dot }) {
+  const { t } = useT();
+  return (
+    <span className="mt-1.5 flex-none" title={t(DOT_KEY[dot])}>
+      <span aria-hidden="true" className={`block size-1.5 rounded-full ${DOT[dot]}`} />
+      <span className="sr-only">{t(DOT_KEY[dot])}</span>
+    </span>
+  );
+}
+
 function Row({
   icon,
   square,
   name,
   sub,
+  dot,
   picked = false,
   onClick,
 }: {
@@ -114,6 +129,8 @@ function Row({
   square?: ReactNode;
   name: string;
   sub: ReactNode;
+  /** online, offline or still checking (a machine), or being set up: a dot on the right, its word for screen readers */
+  dot?: Dot;
   picked?: boolean;
   onClick: () => void;
 }) {
@@ -128,6 +145,7 @@ function Row({
         <span className="truncate text-[13px] text-s-fg">{name}</span>
         {sub ? <span className="truncate text-xs text-s-muted">{sub}</span> : null}
       </span>
+      {dot ? <DotMark dot={dot} /> : null}
     </button>
   );
 }

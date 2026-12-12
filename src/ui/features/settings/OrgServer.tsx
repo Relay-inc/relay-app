@@ -11,7 +11,7 @@ import { buttonClass, ERROR_MESSAGE, HINT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
 import { StatusLine } from "./StatusLine";
 
-const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
+export const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
 const KV = "grid min-w-0 grid-cols-[8rem_1fr] items-center gap-3";
 const KEY = "text-xs text-s-muted";
 const SUB = "text-xs font-semibold text-s-fg";
@@ -150,7 +150,17 @@ export function OrgServer({ team }: { team: TeamServer }) {
 }
 
 /** A row of the server card whose content is for whoever runs the box: its title and one line, folded open by `more`. */
-function Folded({ title, help, more, children }: { title: string; help: string; more: string; children: ReactNode }) {
+export function Folded({
+  title,
+  help,
+  more,
+  children,
+}: {
+  title: string;
+  help: string;
+  more: string;
+  children: ReactNode;
+}) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   return (

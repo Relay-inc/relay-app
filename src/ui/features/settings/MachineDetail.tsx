@@ -7,16 +7,16 @@ import { useSettingsStore } from "../../../application/settings/store";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { buttonClass } from "./blocks";
-import { MachineRow } from "./MachineRow";
+import { MachineForget, MachineStatus, MachineTechnical, MachineUpdate, MachineUses } from "./MachineRow";
 import { OrgConvert } from "./OrgConvert";
 import { MachineVaults } from "./SharedVaults";
-import { TrustBadge } from "./TrustBadge";
 
 const NO_MACHINES: Machine[] = [];
 const NO_VAULTS: SharedVault[] = [];
 
-/** A machine of your own on Organisations and servers: what Settings › Machines had for it (online, update, phone,
- *  Forget, its mirror, GitHub and repos) and the encrypted workspaces it keeps, with New workspace on this machine…. */
+/** A machine of your own on Organisations and servers: whether it is online, what it does for you (conversations, the
+ *  copy of this Mac, the phone, GitHub), keeping it up to date, the shared workspaces it keeps, then technical details
+ *  folded away, Make it an organisation (a workspaces-only server) and Forget at the bottom. */
 export function MachineDetail({ machine }: { machine: Machine }) {
   const { t } = useT();
   const machines = useSettingsStore(s => s.settings.machines ?? NO_MACHINES);
@@ -29,26 +29,27 @@ export function MachineDetail({ machine }: { machine: Machine }) {
   return (
     <div className="mx-auto grid max-w-200 min-w-0 grid-cols-1 gap-7 px-8 pt-6 pb-10 [&>*]:min-w-0">
       <header className="flex items-start gap-3.5">
-        <span className="grid size-11 flex-none place-items-center rounded-xl bg-trust-e2e/12 text-trust-e2e">
+        <span className="grid size-11 flex-none place-items-center rounded-xl bg-s-mutedbg text-s-muted">
           <Icon name="server" className="glyph size-5.5 stroke-[1.5]" />
         </span>
         <div className="grid min-w-0 flex-1 gap-1">
           <h1 className="truncate text-xl font-semibold text-s-fg">{machine.name}</h1>
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-s-muted">
-            <TrustBadge kind="e2e" />
-            <span>{t(machine.sharedOnly ? "srv.machineSharedOnly" : "srv.machineOwn")}</span>
-          </div>
+          <p className="text-xs text-s-muted">{t(machine.sharedOnly ? "srv.machineSharedOnly" : "srv.machineOwn")}</p>
         </div>
-        <button className={buttonClass("ghost")} onClick={() => checkMachine(machine.id)}>
-          {t("mc.refresh")}
-        </button>
+        <div className="flex flex-none items-center gap-2">
+          <MachineStatus machine={machine} />
+          <button className={buttonClass("ghost")} onClick={() => checkMachine(machine.id)}>
+            {t("mc.refresh")}
+          </button>
+        </div>
       </header>
-      <div className="grid min-w-0 rounded-xl border border-s-border bg-raised">
-        <MachineRow machine={machine} />
-      </div>
+      <MachineUses machine={machine} />
+      <MachineUpdate machine={machine} />
       <MachineVaults machine={machine} vaults={on} />
+      <MachineTechnical machine={machine} />
       {/* a workspaces-only server this Mac is a workspace admin of: it can become an organisation in place */}
       {machine.sharedOnly && on?.some(v => v.role === "admin") ? <OrgConvert machine={machine} /> : null}
+      <MachineForget machine={machine} />
     </div>
   );
 }

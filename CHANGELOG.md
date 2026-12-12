@@ -25,6 +25,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- **Organisations and servers, plainer**: the list shows one line under each entry and a dot for online or offline,
+  and Add a server is now Add or join: a Got a link? field first, then a machine of your own or a server for a team,
+  with what each means. This Mac shows its shared workspaces and one switch, Let your other devices use this Mac;
+  Claude warnings only when something is wrong. A machine's page reads What it does for you, Keep it up to date and
+  Shared workspaces kept here, with addresses and fingerprint under Technical details and Forget at the bottom.
+  Setting up a team server is one page in three steps, the commands behind Show the commands.
 - **The organisation page is simpler**: three tabs for an admin (People, Workspaces, Settings) instead of six, and
   none for a member, who sees their devices, their workspaces and Sign out. People lists each account with its
   devices, Add a device (a sheet with the link) and the role and turn-off actions under ⋯; invites wait under Waiting

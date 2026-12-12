@@ -10,8 +10,8 @@ import { SharedVaults } from "./SharedVaults";
 const NO_MACHINES: Machine[] = [];
 const NO_VAULTS: SharedVault[] = [];
 
-/** This Mac on Organisations and servers: this Mac as a machine for another Mac (Relay's own relay-server), and the
- *  encrypted workspaces it joined with a link on a server that is not one of its machines. */
+/** This Mac on Organisations and servers: the encrypted workspaces it joined with a link on a server that is not one
+ *  of its machines, then one switch that lets your other devices use this Mac (Relay's own relay-server). */
 export function MacDetail() {
   const { t } = useT();
   const machines = useSettingsStore(s => s.settings.machines ?? NO_MACHINES);
@@ -31,8 +31,8 @@ export function MacDetail() {
           <p className={HINT}>{t("srv.thisMacHelp")}</p>
         </div>
       </header>
-      <MachineHost />
       <SharedVaults vaults={elsewhere} />
+      <MachineHost />
     </div>
   );
 }
