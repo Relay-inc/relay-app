@@ -40,6 +40,9 @@ pub fn team_manifest(name: &str) -> Value {
     app(&name, &name, "Relay for the team: mention it in a channel or send it a message, and your own Relay answers.", TEAM_SCOPES)
 }
 
+/// The callback id of "Ask Relay", the message shortcut in a message's ⋯ menu.
+pub const ASK: &str = "relay_ask";
+
 /// What Slack shows about the agent (at most 300 characters).
 const AGENT: &str = "Ask about your projects: Relay answers from your vault and repos, and starts the work when you ask it to.";
 
@@ -59,7 +62,10 @@ fn app(title: &str, handle: &str, description: &str, scopes: &[&str]) -> Value {
             "bot_user": { "display_name": handle, "always_online": true },
             // the agent experience: Relay in Slack's top bar, its conversations in a panel next to the channel. No
             // static prompts: they are set when the panel opens, for the project of the channel being viewed
-            "agent_view": { "agent_description": AGENT }
+            "agent_view": { "agent_description": AGENT },
+            // works in any conversation, a DM between two people too, where the bot can't be added: the message comes
+            // with the click and the answer goes back through the click's response_url
+            "shortcuts": [{ "name": "Ask Relay", "type": "message", "callback_id": ASK, "description": "Ask your Relay about this message. Only you see the answer." }]
         },
         "oauth_config": { "scopes": { "bot": scopes } },
         "settings": {
@@ -163,6 +169,35 @@ fn pick(mut all: Vec<Value>, before: &str) -> Vec<Value> {
     all.split_off(n.saturating_sub(THREAD_MAX))
 }
 
+/// Whether an interaction is a click on "Ask Relay" (a message shortcut).
+pub fn is_ask(payload: &Value) -> bool { payload["type"] == "message_action" && payload["callback_id"] == ASK }
+
+/// A reply only the person who clicked sees, through the click's `response_url` (no token: Slack allows it up to five
+/// times within 30 minutes, also in a conversation the bot isn't in). Only Slack's own hooks host: the URL comes with
+/// the payload, and over the team bot through the team server.
+pub fn respond(url: &str, text: &str) -> Result<(), String> {
+    if !url.starts_with("https://hooks.slack.com/") || url.chars().any(|c| c.is_control() || c == '"' || c == '\\' || c.is_whitespace()) { return Err("invalid response_url".into()); }
+    let body = json!({"response_type": "ephemeral", "text": text}).to_string();
+    let out = curl(&format!("url = {}\nrequest = POST\nheader = \"Content-Type: application/json\"\ndata-raw = {}\n", quote(url), quote(&body)))?;
+    // Slack answers a hook with plain "ok", or a JSON error
+    let out = String::from_utf8_lossy(&out);
+    if out.trim() == "ok" { Ok(()) } else { Err(serde_json::from_str::<Value>(&out).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or_else(|| out.chars().take(100).collect())) }
+}
+
+/// A value quoted for curl's config, whose quotes read \n, \r and \t, so a message keeps its lines.
+fn quote(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")) }
+
+/// curl over HTTPS with `conf` on stdin (so no token or text is an argument): the body, or curl's error.
+fn curl(conf: &str) -> Result<Vec<u8>, String> {
+    let curl = if cfg!(windows) { "curl.exe" } else { "/usr/bin/curl" };
+    let mut ch = Command::new(curl).args(["-sS", "--proto", "=https", "--max-time", "20", "-K", "-"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("curl: {e}"))?;
+    ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
+    let out = ch.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() { return Err(format!("slack.com: {}", String::from_utf8_lossy(&out.stderr).trim())); }
+    Ok(out.stdout)
+}
+
 /// A Web API method with its form parameters, authorised by `token` (the app-level `xapp-` one for
 /// apps.connections.open, the bot's `xoxb-` one for the rest). The token and the values go to curl over stdin, never
 /// as an argument. Slack's own error (`invalid_auth`, `missing_scope`, …) comes back as the Err.
@@ -171,19 +206,12 @@ pub fn call(token: &str, method: &str, params: &[(&str, &str)]) -> Result<Value,
     if token.chars().any(char::is_control) || params.iter().any(|(k, v)| !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || v.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))) {
         return Err("invalid Slack parameter".into());
     }
-    // curl's config reads \n, \r and \t inside quotes, so a message keeps its lines
-    let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t"));
+    let q = quote;
     let mut conf = format!("url = {}\nrequest = POST\nheader = {}\n", q(&format!("https://slack.com/api/{method}")), q(&format!("Authorization: Bearer {token}")));
     // without a parameter curl would send no body, and Slack wants the form type on a POST
     if params.is_empty() { conf += "data = \"\"\n"; }
     for (k, v) in params { conf += &format!("data-urlencode = {}\n", q(&format!("{k}={v}"))); }
-    let curl = if cfg!(windows) { "curl.exe" } else { "/usr/bin/curl" };
-    let mut ch = Command::new(curl).args(["-sS", "--proto", "=https", "--max-time", "20", "-K", "-"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("curl: {e}"))?;
-    ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
-    let out = ch.wait_with_output().map_err(|e| e.to_string())?;
-    if !out.status.success() { return Err(format!("slack.com: {}", String::from_utf8_lossy(&out.stderr).trim())); }
-    answer(&out.stdout)
+    answer(&curl(&conf)?)
 }
 
 /// A Web API answer: the body when `ok`, else Slack's error code.
@@ -197,6 +225,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ask_relay_answers_only_through_slacks_own_hooks() {
+        assert!(is_ask(&json!({"type": "message_action", "callback_id": ASK})));
+        assert!(!is_ask(&json!({"type": "block_actions", "callback_id": ASK})) && !is_ask(&json!({"type": "message_action", "callback_id": "other"})));
+        for url in ["", "http://hooks.slack.com/actions/T1/1/x", "https://evil.example/https://hooks.slack.com/", "https://hooks.slack.com.evil.example/x", "https://hooks.slack.com/x\"\nurl = https://evil.example"] {
+            assert_eq!(respond(url, "hi"), Err("invalid response_url".into()), "{url}");
+        }
+        assert_eq!(quote("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
+    }
+
+    #[test]
     fn the_manifest_has_socket_mode_the_events_and_only_the_scopes() {
         let m = manifest("Kristof  Feys");
         assert_eq!(m["display_information"]["name"], "Relay · Kristof Feys");
@@ -208,6 +246,10 @@ mod tests {
         assert!(m["features"]["agent_view"].get("suggested_prompts").is_none(), "static prompts would block the per-project ones");
         assert_eq!(m["oauth_config"]["scopes"]["bot"], json!(SCOPES));
         assert_eq!(m["features"]["app_home"]["messages_tab_enabled"], true);
+        let ask = &m["features"]["shortcuts"][0];
+        assert_eq!((ask["type"].as_str(), ask["callback_id"].as_str()), (Some("message"), Some(ASK)));
+        assert!(ask["description"].as_str().is_some_and(|d| d.len() <= 150) && ask["name"].as_str().is_some_and(|n| n.len() <= 24));
+        assert_eq!(team_manifest("")["features"]["shortcuts"], m["features"]["shortcuts"]);
         // no request URL anywhere: Socket Mode needs none
         assert!(!m.to_string().contains("request_url"));
     }

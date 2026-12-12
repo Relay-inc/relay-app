@@ -183,7 +183,14 @@ Mentions has it, and opening the panel suggests a few questions for that project
 @Relay in a channel works as before and answers in public; the panel is for your own questions. Slack may need a paid
 plan for the agent features; without them the DM works as it did.
 
-What the team server sees: the text of each mention and DM and the answers, in plaintext, as they pass through to
+**Ask Relay.** Every message has Ask Relay in its ⋯ menu (More actions), also in a DM between two people, where
+the bot can't be added. The message goes to the Relay of whoever clicked, which answers under it, visible only to
+them ("Only visible to you"), through the link Slack gives with the click. Relay gets that one message, not the
+conversation around it, and treats it as someone else's text. A follow-up goes on in Relay: Slack accepts answers
+there for 30 minutes after the click. A bot set up before this version lacks the shortcut: update its manifest and
+reinstall the app.
+
+What the team server sees: the text of each mention, DM and Ask Relay message and the answers (not an Ask Relay answer, which goes from the Mac to Slack), in plaintext, as they pass through to
 Slack, and the earlier messages of a thread when its owner's Relay reads them. It keeps none of it. The log has the event's kind, channel ID and route only, and shared vaults stay end-to-end
 as before. The tokens are in `data/slack.json` (0600).
 

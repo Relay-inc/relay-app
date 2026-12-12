@@ -194,6 +194,7 @@ fn on_event(app: &AppHandle, e: Event) {
             // off the socket's thread: the Web API calls and the start take seconds, the socket must keep reading
             let h = app.clone();
             match i.kind {
+                Kind::Interactive if relay_slack::is_ask(&i.payload) => { std::thread::spawn(move || ask(&h, i)); }
                 Kind::Interactive => { std::thread::spawn(move || approve::clicked(&h, &i.payload, &i.user)); }
                 Kind::Opened => { std::thread::spawn(move || opened(&h, i)); }
                 _ => { std::thread::spawn(move || asked(&h, i)); }
@@ -296,6 +297,37 @@ fn asked(app: &AppHandle, i: Incoming) {
     }
 }
 
+/// "Ask Relay" on a message (the message shortcut), in any conversation, a DM between two people too, where the bot
+/// can't read or post: the message comes with the click, and every answer goes back through the click's response_url,
+/// shown only to the one who clicked (`responseUrl` in the ref, no `thread`, so no mention ever continues it). A new
+/// conversation each time; a follow-up goes on in Relay.
+fn ask(app: &AppHandle, i: Incoming) {
+    let p = &i.payload;
+    let url = p["response_url"].as_str().unwrap_or("").to_string();
+    let say = |t: &str| if let Err(e) = relay_slack::respond(&url, t) { log(app, &format!("Ask Relay reply failed: {e}")); };
+    let Some(via) = via(app) else { return };
+    if i.channel.is_empty() || !first_time(format!("ask:{}", p["trigger_id"].as_str().unwrap_or(""))) { return; }
+    let s = app.state::<App>().settings.lock().unwrap().clone();
+    let hub = matches!(via, Via::Hub(_)).then(first_name);
+    let Some((name, me)) = asker(&s, &i.user, hub.as_deref()) else {
+        log(app, &format!("refused Ask Relay in {}", i.channel));
+        return say(&trc_v("slack.only", s["slack"]["me"]["name"].as_str().unwrap_or("?")));
+    };
+    let text = p["message"]["text"].as_str().unwrap_or("").trim().to_string();
+    if text.is_empty() { return say(&trc_v("slack.failed", "the message has no text")); }
+    let project = s["slackChannels"][&i.channel]["project"].as_str().map(String::from)
+        .or_else(|| Some(crate::projects_named(&app.state::<App>(), &text)).filter(|n| n.len() == 1).map(|mut n| n.remove(0)));
+    say(&trc_v("slack.looking", project.as_deref().unwrap_or(&trc("slack.general"))));
+    let link = format!("slack://channel?team={}&id={}", p["team"]["id"].as_str().unwrap_or(""), i.channel);
+    let reference = json!({"channel": i.channel, "channelName": p["channel"]["name"], "dm": i.channel.starts_with('D'),
+        "user": i.user, "name": name, "me": me, "link": link, "post": true, "shortcut": true, "responseUrl": url});
+    let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    if let Err(e) = orch::start_thread(app, title, text, project, Origin { kind: OriginKind::Thread, reference }) {
+        log(app, &format!("Ask Relay start failed: {e}"));
+        say(&trc_v("slack.failed", &e));
+    }
+}
+
 /// The thread's earlier messages (`m`, oldest first, before the mention) as lines for the agent, "" when none: all of
 /// them for a new conversation, for a follow-up only those since the bot (`bot`, its user id) last posted, without the
 /// ones that tag it (each of those comes as its own message). Bot tags in the text read @Relay.
@@ -322,6 +354,12 @@ fn with_context(earlier: &str, name: &str, text: &str) -> String {
 /// mrkdwn, a long one cut. Nothing goes to Slack while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
     if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
+    // Ask Relay: only the one who asked sees it, for 30 minutes after the click (Slack's limit, then it is refused)
+    if let Some(url) = r["responseUrl"].as_str() {
+        if r["post"] == false { return; }
+        if let Err(e) = relay_slack::respond(url, &cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"))) { log(app, &format!("Ask Relay answer failed: {e}")); }
+        return;
+    }
     let (Some(via), Some(channel), Some(thread)) = (via(app), r["channel"].as_str(), r["thread"].as_str()) else { return };
     if r["post"] != false {
         let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
@@ -332,7 +370,8 @@ pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
 }
 /// A turn of a Slack conversation ended without a post: the panel shows it as active again.
 pub fn turn_over(app: &AppHandle, r: &Value) {
-    if !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
+    // Ask Relay has no panel or thread of the bot's to show as working
+    if r["responseUrl"].is_string() || !crate::mentions_on(&app.state::<App>().settings.lock().unwrap()) { return; }
     if let Some(via) = via(app) { idle(app, &via, r); }
 }
 /// A conversation (a panel's DM thread, a channel's thread) no longer shown as working. Slack doesn't do it on a reply,

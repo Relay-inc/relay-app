@@ -106,12 +106,15 @@ impl Routes {
     }
     /// Where `i` goes: `email` is the sender's address per Slack (None: none), `account` whether that's an account here
     /// that is on, `online` whether one of its devices listens. A mention or DM makes its thread (a DM: the whole DM)
-    /// the account's. A click counts only from the account that owns the conversation it is in.
+    /// the account's. A click counts only from the account that owns the conversation it is in; "Ask Relay" (a message
+    /// shortcut) goes to whoever clicked it, wherever, as a question does, and makes nothing theirs: its answer goes
+    /// back through the click's response_url, not through the hub.
     fn route(&mut self, i: &Incoming, email: Option<&str>, account: impl Fn(&str) -> bool, online: impl Fn(&str) -> bool) -> Route {
-        // a click or the panel opening by someone not linked gets no reply: only a message is answered
-        let Some(email) = email.filter(|e| account(e)) else { return if matches!(i.kind, Kind::Interactive | Kind::Opened) { Route::Drop } else { Route::NotLinked } };
+        let ask = relay_slack::is_ask(&i.payload);
+        // a click or the panel opening by someone not linked gets no reply: only a message (or Ask Relay) is answered
+        let Some(email) = email.filter(|e| account(e)) else { return if matches!(i.kind, Kind::Interactive | Kind::Opened) && !ask { Route::Drop } else { Route::NotLinked } };
         if i.kind == Kind::Interactive {
-            if !self.owns(email, &i.channel, &thread_of(&i.payload["message"])) { return Route::Drop; }
+            if !ask && !self.owns(email, &i.channel, &thread_of(&i.payload["message"])) { return Route::Drop; }
         } else {
             if matches!(i.kind, Kind::DirectMessage | Kind::Opened) { self.dms.insert(i.channel.clone(), email.into()); }
             // the panel opening is in the DM, no thread of its own; an offline Relay just sets no prompts
@@ -236,6 +239,11 @@ impl Hub {
     }
     /// A reply in the event's thread (a click: in the conversation it was in).
     fn say(&self, bot: &str, i: &Incoming, text: &str) {
+        // Ask Relay may be in a DM the bot isn't in: only the one who clicked sees the reply
+        if relay_slack::is_ask(&i.payload) {
+            if let Err(e) = relay_slack::respond(i.payload["response_url"].as_str().unwrap_or(""), text) { eprintln!("relay-server: slack reply failed: {e}"); }
+            return;
+        }
         let thread = thread_of(if i.kind == Kind::Interactive { &i.payload["message"] } else { &i.payload["event"] });
         if let Err(e) = relay_slack::call(bot, "chat.postMessage", &[("channel", &i.channel), ("thread_ts", &thread), ("text", text)]) { eprintln!("relay-server: slack reply failed: {e}"); }
     }
@@ -440,6 +448,16 @@ mod tests {
         assert_eq!(r.route(&click("U1", "D1", "5.0"), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()), "any message in her DM");
         assert_eq!(r.route(&click("U2", "D1", "5.0"), Some("bob@x.be"), ON, |_| true), Route::Drop);
         assert_eq!(r.route(&click("U1", "C7", "5.0"), Some("ann@x.be"), ON, |_| true), Route::Drop, "a conversation never routed");
+    }
+
+    #[test]
+    fn ask_relay_goes_to_whoever_clicked_it_and_makes_nothing_theirs() {
+        let mut r = Routes::default();
+        let ask = |user: &str| Incoming { kind: Kind::Interactive, channel: "D5".into(), user: user.into(), payload: json!({"type": "message_action", "callback_id": relay_slack::ASK, "trigger_id": "t", "message": {"ts": "1.0"}}) };
+        assert_eq!(r.route(&ask("U1"), Some("ann@x.be"), ON, |_| true), Route::To("ann@x.be".into()), "a DM between two people the bot isn't in");
+        assert!(!r.owns("ann@x.be", "D5", "1.0"), "posting there stays refused");
+        assert_eq!(r.route(&ask("U1"), Some("ann@x.be"), ON, |_| false), Route::Offline);
+        assert_eq!(r.route(&ask("U9"), None, ON, |_| true), Route::NotLinked, "told, unlike a click");
     }
 
     #[test]
