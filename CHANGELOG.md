@@ -16,6 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Team bot in Settings › Mentions**: on a Mac signed in to a team server, choose the team's shared Slack bot
+  instead of your own Slack app. Mentions and DMs to it run on your Relay with your channel-to-project map, and the
+  answers and approval messages go back through the team server, which sees them in plain text. (#PR)
 - **One Relay bot for the whole team (team servers)**: an admin sets the team's Slack bot on the team server with
   `relay-server slack set`, and a mention or DM to it goes to the Relay of whoever wrote it, matched by their Slack
   email address. Someone without an account, or whose Relay isn't open, gets a reply in the thread saying so. The
