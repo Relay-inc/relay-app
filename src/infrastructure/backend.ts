@@ -829,7 +829,8 @@ export const sharedVaultRemove = (id: string, fp: string) => invoke("shared_vaul
 export const sharedVaultHeld = (id: string, allow: boolean, paths: string[]) =>
   invoke("shared_vault_held", { id, allow, paths });
 /** The invite link that opened Relay, taken: the backend keeps it until then. */
-export const sharedVaultPendingInvite = () => invoke<string | null>("shared_vault_pending_invite");
+export const sharedVaultPendingInvite = (peek = false) =>
+  invoke<string | null>("shared_vault_pending_invite", { peek });
 /** Team servers (src-tauri/src/team.rs): log in with a link (an invite in it, or the server's provider in the browser). */
 export const teamLogin = (link: string) =>
   invoke<{ email: string; admin: boolean; name?: string }>("team_login", { link });
@@ -1068,10 +1069,6 @@ export const onUpdateProgress = (handler: (progress: UpdateProgress) => void) =>
   listen<UpdateProgress>("update-progress", e => handler(e.payload));
 /** The open settings window is asked to show a page (Relay › Check for Updates). */
 export const onSettingsGo = (handler: (tab: string) => void) => listen<string>("settings-go", e => handler(e.payload));
-/** The settings window asks the main window to show Organisations and servers, with `item` picked ("" as it was). */
-export const openServersInMain = (item: string) => emitTo("main", "open-servers", item);
-export const onOpenServers = (handler: (item: string) => void) =>
-  listenHere<string>("open-servers", e => handler(e.payload));
 /** An item of the app menu (new-project, new-general, reopen-chat, close-chat). */
 export const onMenu = (handler: (item: string) => void) => listenHere<string>("menu", e => handler(e.payload));
 export const onIconsChanged = (handler: () => void) => listen("icons-changed", () => handler());

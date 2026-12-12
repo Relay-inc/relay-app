@@ -177,6 +177,16 @@ export function serversItem(item: string): [string, OrgTabId?] {
   return [it, (ORG_TABS as readonly string[]).includes(tab) ? (tab as OrgTabId) : undefined];
 }
 type OrgTabId = (typeof ORG_TABS)[number];
+/** A place on Organisations and servers as the main window asks the settings window for it (`servers:<route>`): an
+ *  item with its organisation tab and an open workspace, `org:<fp>#<tab>@<workspace>`, or a step of its own ("join",
+ *  "add", "add:<kind>", "new"). Only characters the backend lets through to that window (lib.rs open_settings). */
+export const serversRoute = (item = "", tab = "", workspace = "") =>
+  item + (tab ? `#${tab}` : "") + (workspace ? `@${workspace}` : "");
+export function parseServersRoute(route: string): { item: string; tab?: OrgTabId; workspace: string } {
+  const [rest, workspace = ""] = route.split("@");
+  const [item, tab] = serversItem(rest);
+  return { item, tab, workspace };
+}
 
 /** The folder docs/relay-server.md puts an organisation server in. */
 export const ORG_FOLDER = "/opt/relay-server";

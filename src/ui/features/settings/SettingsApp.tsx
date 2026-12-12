@@ -1,5 +1,6 @@
 import { useSettingsStore } from "../../../application/settings/store";
-import { go, isBeta, openServersPage, tabShown, TABS, TAB_GROUPS } from "../../../application/settings/window";
+import { serversCrumb } from "../../../application/settings/servers";
+import { go, isBeta, tabShown, TABS, TAB_GROUPS } from "../../../application/settings/window";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { AccessPage } from "./AccessPage";
@@ -9,6 +10,7 @@ import { GeneralPage } from "./GeneralPage";
 import { IntegrationsPage } from "./IntegrationsPage";
 import { LabsPage } from "./LabsPage";
 import { MentionsPage } from "./MentionsPage";
+import { ServersView } from "./ServersView";
 import { SettingsSearch } from "./SettingsSearch";
 import { PluginsPage } from "./PluginsPage";
 import { ProjectsPage } from "./ProjectsPage";
@@ -20,20 +22,22 @@ import { BETA_PILL } from "./blocks";
 
 /** The settings window, laid out like bb's: the pages in a sidebar on the left, the shown page on the right. Every
  *  page stays mounted and only the shown one takes part in the column, so what is typed survives switching pages, and
- *  Agents and Integrations check their state once, when the window opens. Under the pages, Organisations and servers is a
- *  row, not a page: it opens that page in the main window and closes this one. Mounted once the settings are read. */
+ *  Agents and Integrations check their state once, when the window opens. Organisations and servers, last, mounts only
+ *  while it shows: it asks every server when it does. Mounted once the settings are read. */
 export function SettingsApp() {
   const { t } = useT();
   const picked = useSettingsStore(s => s.tab);
   const vaultStatus = useSettingsStore(s => s.vaultStatus);
   const settings = useSettingsStore(s => s.settings);
+  // Organisations and servers: the organisation, its tab and the workspace open there after the page's name
+  const crumb = useSettingsStore(s => (s.tab === "servers" ? serversCrumb() : ""));
   if (!vaultStatus) return null;
   // a beta page whose Labs switch is off is not in the nav: kept from before, the window opens on General instead
   const tab = tabShown(picked, settings) ? picked : "general";
   const page = (id: typeof tab) => (tab === id ? "contents" : "hidden");
   // Projects, Agents and Integrations are a list and the picked item side by side, the full width; the other pages a
   // centred column, Voice's wider for its two cards side by side and its models table
-  const wide = tab === "projects" || tab === "agents" || tab === "integrations";
+  const wide = tab === "projects" || tab === "agents" || tab === "integrations" || tab === "servers";
   // the window's line height is 1.4 (the body's is 1.5), set as a plain property: a leading-* utility would also set
   // --tw-leading, which every text-* below would then inherit
   return (
@@ -63,20 +67,12 @@ export function SettingsApp() {
             </div>
           ))}
         </SettingsSearch>
-        <div className="mt-1 grid border-t border-s-seam pt-2">
-          <button
-            className="flex h-7 items-center gap-2.5 overflow-hidden rounded-[7px] px-2 text-[13px] text-s-fg hover:bg-s-hover focus-visible:ring-2 ring-s-ring focus-visible:outline-none"
-            onClick={() => void openServersPage()}
-          >
-            <Icon name="building" className="size-4 flex-none fill-none stroke-current stroke-2 glyph text-secondary" />
-            <span className="min-w-0 flex-1 truncate text-left">{t("srv.title")}</span>
-            <Icon name="out" className="size-3.5 flex-none fill-none stroke-current stroke-2 glyph text-secondary" />
-          </button>
-        </div>
       </nav>
       <section className={`min-w-0 flex-1 min-h-0 ${wide ? "flex flex-col" : "overflow-y-auto"}`}>
         <div className="flex h-12 flex-none items-center border-b border-s-seam px-8 text-[13px] font-semibold">
-          {t(TABS.find(x => x[0] === tab)![1])}
+          {/* the nav says Servers, the page its full name */}
+          {tab === "servers" ? t("srv.title") : t(TABS.find(x => x[0] === tab)![1])}
+          {crumb ? <span className="ml-1.5 min-w-0 truncate font-normal text-s-muted">› {crumb}</span> : null}
           {isBeta(tab) && <span className={`ml-2 ${BETA_PILL}`}>{t("set.beta")}</span>}
         </div>
         <div
@@ -127,6 +123,7 @@ export function SettingsApp() {
           <div className={page("updates")} data-search-page="updates">
             <UpdatesPage active={tab === "updates"} />
           </div>
+          {tab === "servers" && <ServersView className="flex-1" />}
         </div>
       </section>
     </div>

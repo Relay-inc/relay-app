@@ -3933,7 +3933,10 @@ const SCENARIOS = {
     s.check("removed from localStorage", changes[s.keys.switchTo] === "removed");
     s.check("deleted toast", await hasText(page, "transcript to the Trash"));
     const it = "chat:Northwind Portal/Invoice export columns"; // calls name the conversation by project and title
-    s.check("stopped", (await s.calls("stop")).some(call => call.args.project === it));
+    s.check(
+      "stopped",
+      (await s.calls("stop")).some(call => call.args.project === it),
+    );
     s.check("not trashed during the Undo", (await s.calls("trash_conversation")).length === 0);
     await page.waitForTimeout(9000);
     const trashed = await s.calls("trash_conversation");

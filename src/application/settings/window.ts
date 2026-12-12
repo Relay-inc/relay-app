@@ -7,6 +7,7 @@ import { applyTheme, closeWindow, setTitle } from "../../infrastructure/window";
 import { initLanguage } from "./settings";
 import { watchUpdates } from "./updates-page";
 import { watchVaultSync } from "./vault-sync";
+import { hostServers, openRoute } from "./servers";
 import { useSettingsStore, type SettingsTab } from "./store";
 
 // The settings window, laid out like bb's: the pages in a sidebar on the left, the window title follows the page.
@@ -30,6 +31,7 @@ const PAGES = {
   access: ["set.tab.access", "shield"],
   updates: ["set.tab.updates", "refresh"],
   labs: ["set.tab.labs", "flask"],
+  servers: ["set.tab.servers", "building"],
 } as const satisfies Record<SettingsTab, readonly [Key, string]>;
 /** The nav's groups: the app, what Relay works with, what runs on its own and what it may touch, housekeeping. */
 const GROUPS: SettingsTab[][] = [
@@ -37,6 +39,7 @@ const GROUPS: SettingsTab[][] = [
   ["projects", "agents", "integrations", "plugins"],
   ["mentions", "automation", "access"],
   ["updates", "labs"],
+  ["servers"],
 ];
 const row = (id: SettingsTab) => [id, PAGES[id][0], PAGES[id][1]] as const;
 export const TAB_GROUPS = GROUPS.map(group => group.map(row));
@@ -47,8 +50,15 @@ export const isBeta = (id: SettingsTab) => id in BETA;
 /** Whether a page is in the nav: always, unless it is a beta page with its Labs switch off. */
 export const tabShown = (id: SettingsTab, s: Settings) => BETA[id]?.(s) ?? true;
 
-/** Pages that moved to Organisations and servers, and what opens there for them. */
+/** Pages that became Organisations and servers, and the route that opens there for them (servers.ts `openRoute`). */
 const MOVED: Record<string, string> = { workspaces: "join", machines: "mac", organisation: "" };
+/** A page asked for from outside (src-tauri/src/lib.rs open_settings): a page's id, an old one, or `servers:<route>`.
+ *  The page, and the route on Organisations and servers when it is that page. */
+function routeOf(to: string): [SettingsTab | undefined, string | undefined] {
+  if (to.startsWith("servers:")) return ["servers", to.slice(8)];
+  if (to in MOVED) return ["servers", MOVED[to]];
+  return [TABS.find(x => x[0] === to)?.[0], undefined];
+}
 
 const st = () => useSettingsStore.getState();
 const set = useSettingsStore.setState;
@@ -62,7 +72,8 @@ export async function initSettingsWindow() {
   applyTheme(saved.theme, saved.accent);
   // Relay › Check for Updates opens the window on Updates (src-tauri/src/lib.rs open_settings), else the last page
   const asked = (window as { __relayTab?: string | null }).__relayTab;
-  const stored = asked ?? storage.getRaw("prefsTab");
+  const [first, firstRoute] = asked ? routeOf(asked) : [undefined, undefined];
+  const stored = first ?? asked ?? storage.getRaw("prefsTab");
   set(draft => {
     draft.settings = saved;
     draft.vaultStatus = vaultStatus;
@@ -75,14 +86,14 @@ export async function initSettingsWindow() {
   void watchUpdates();
   void watchVaultSync();
   showTitle();
-  // machines, workspaces and organisations are on Organisations and servers in the main window: asked for here (an
-  // invite link that opened Relay asks for "workspaces"), the window sends it there and closes
-  if (asked && asked in MOVED) return void openServersPage(MOVED[asked]);
+  // Organisations and servers is a page here: the main window's ways in send a route to it
+  hostServers(() => go("servers"));
+  if (firstRoute !== undefined) openRoute(firstRoute);
   void backend.onSettingsGo(to => {
-    const tab = TABS.find(x => x[0] === to)?.[0];
-    if (to === DEEP) openClaudePlugins();
+    if (to === DEEP) return openClaudePlugins();
+    const [tab, route] = routeOf(to);
+    if (route !== undefined) openRoute(route);
     else if (tab) go(tab);
-    else if (to in MOVED) void openServersPage(MOVED[to]);
   });
 }
 const DEEP = PLUGINS_PAGE;
@@ -101,14 +112,6 @@ export function go(to: SettingsTab) {
     draft.agentsPage.ask = null;
   });
   showTitle();
-}
-/** Organisations and servers is a page in the main window: it opens there with `item` picked and this window closes. */
-export async function openServersPage(item = "") {
-  try {
-    await backend.openServersInMain(item);
-  } finally {
-    closeWindow();
-  }
 }
 /** Escape and Cmd-W close the window. */
 export const close = closeWindow;

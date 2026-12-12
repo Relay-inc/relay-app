@@ -3793,7 +3793,8 @@ fn reminder_add(app: AppHandle, text: String, date: String, project: Option<Stri
 /// The settings window, on `tab` when given (Relay › Check for Updates opens "updates"): an open window is told
 /// with "settings-go", a new one starts on it (window.__relayTab, read by src/application/settings/window.ts).
 fn open_settings(app: &AppHandle, tab: Option<&str>) {
-    let tab = tab.filter(|t| t.chars().all(|c| c.is_ascii_lowercase() || c == '-'));
+    // a page, or "servers:<route>" (a place on Organisations and servers: hex ids, `org:<fp>#<tab>@<workspace>`)
+    let tab = tab.filter(|t| t.len() <= 200 && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-:#@".contains(c)));
     if let Some(w) = app.get_webview_window("settings") {
         if let Some(t) = tab { app.emit_to("settings", "settings-go", t).ok(); }
         w.set_focus().ok(); return;

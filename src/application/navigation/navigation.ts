@@ -16,6 +16,7 @@ import {
   type Drawer,
   type TabId,
   type Tool,
+  SERVERS,
 } from "../../domain/navigation/views";
 import { provider } from "../../shared/plugins";
 import { isTerminal, boardKey } from "../../domain/navigation/keys";
@@ -35,6 +36,7 @@ import { searchProjects } from "../../domain/navigation/project-search";
 import { useWorkspaceStore } from "../workspace/store";
 import { projectLabel } from "../workspace/vault";
 import { settings } from "../settings/settings";
+import { openServers } from "../settings/servers";
 import { useNavigationStore } from "./store";
 import { loadTodayCards } from "../today/today";
 import { request } from "./requests";
@@ -46,6 +48,8 @@ const set = useNavigationStore.setState;
 /** Open a conversation, terminal session, board or view in the middle column. `tool`: it is a project's board or PRs
  *  opened from its title bar (`openTool`). */
 export async function select(key: string, tool: Tool | null = null) {
+  // Organisations and servers is the settings window's (a key from before, a step back to it): it opens there
+  if (key === SERVERS) return void openServers();
   if (nav().selected !== key) dropEmptyDraft(nav().selected);
   const { chats } = useConversationsStore.getState();
   set(draft => {

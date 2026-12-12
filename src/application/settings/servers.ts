@@ -1,32 +1,52 @@
 import { t, type Key } from "../../shared/i18n";
-import { SERVERS } from "../../domain/navigation/views";
 import {
   invitePlan,
   ORG_SETUP_DEFAULTS,
   orgDisplayName,
+  parseServersRoute,
   resolveItem,
+  serversRoute,
   type OrgDraft,
 } from "../../domain/settings/servers";
 import type { SharedRole } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
-import { select } from "../navigation/navigation";
 import { pairMachine, pollMachineGit, pollMirrors, showMachinesPage } from "./machines-page";
 import { editForm, joinSharedVault, openWorkspace, run, takeInvite, watchSharedVaults } from "./shared-vaults";
 import { useSettingsStore, type AddKind, type OrgTab, type SettingsState, type SettingsTab } from "./store";
 import { editTeamLink, loadTeam, loginTeam, setTeamName } from "./teams";
 
-// Organisations and servers: a page in the main window's middle column (not the settings window) with this Mac, the
-// machines and the team servers in a list on the left and the picked one on the right. An organisation has the tabs
-// Overview, People, Workspaces, Sign-in and Server; its use cases are the team ones (teams.ts). The settings window
-// opens the page here through `open-servers`.
+// Organisations and servers: a page of the settings window with this Mac, the machines and the team servers in a list
+// on the left and the picked one on the right. An organisation has the tabs Overview, People, Workspaces, Sign-in,
+// Slack bot and Server; its use cases are the team ones (teams.ts). The main window's ways in (the workspace menu, an
+// invite link, a team workspace's settings) open the settings window there (`openRoute`).
 type Page = SettingsState["serversPage"];
 const st = () => useSettingsStore.getState();
 const change = (recipe: (draft: Page) => void) => useSettingsStore.setState(draft => recipe(draft.serversPage));
 
+/** Shows the page: set by the settings window when it starts (window.ts), its Organisations and servers page. The main
+ *  window has none: what it opens here goes to the settings window as a route (`servers:<route>`). */
+let show: (() => void) | null = null;
+export const hostServers = (go: () => void) => void (show = go);
+/** In the main window: the settings window opens on `route`, and true. */
+function elsewhere(route: string) {
+  if (show) return false;
+  void backend.openSettingsWindow(`servers:${route}`);
+  return true;
+}
+/** A route the main window sent (domain `serversRoute`), in the settings window. */
+export function openRoute(route: string) {
+  if (route === "join") return void openInvite();
+  if (route === "new") return openNewWorkspace();
+  if (route === "add" || route.startsWith("add:")) return openAdd(route.slice(4) as AddKind);
+  const { item, tab, workspace } = parseServersRoute(route);
+  openServers(item, tab, workspace);
+}
+
 /** The page with `item` picked ("org:<fp>", "add"; empty keeps what was picked), on `tab`, with team workspace
  *  `workspace` open on its Workspaces tab. */
 export function openServers(item = "", tab?: OrgTab, workspace = "") {
+  if (elsewhere(serversRoute(item, tab, workspace))) return;
   change(draft => {
     if (item) draft.item = item;
     if (tab) draft.tab = tab;
@@ -35,7 +55,7 @@ export function openServers(item = "", tab?: OrgTab, workspace = "") {
   });
   openWorkspace("");
   if (workspace) openOrgWorkspace(workspace);
-  void select(SERVERS);
+  show?.();
 }
 
 /** A team workspace's settings (the footer menu's Workspace settings): its page on its organisation's Workspaces. */
@@ -48,6 +68,7 @@ export function openTeamWorkspace(folder: string) {
 /** A workspace or an organisation in "New workspace from template…": the first organisation's Workspaces with New
  *  workspace… open, else the first machine (New workspace on this machine…), else Add a server. */
 export function openNewWorkspace() {
+  if (elsewhere("new")) return;
   const team = st().settings.teams?.[0];
   const machine = st().settings.machines?.find(m => !m.auto);
   if (team) {
@@ -61,6 +82,7 @@ export function openNewWorkspace() {
 
 /** Add a server, on what it is for (`kind`, "" to choose). An organisation server being set up opens where it was. */
 export function openAdd(kind: AddKind = "") {
+  if (elsewhere(kind ? `add:${kind}` : "add")) return;
   if (kind === "org" && st().serversPage.draft) return openServers("setup");
   change(draft => {
     draft.add = kind;
@@ -70,6 +92,8 @@ export function openAdd(kind: AddKind = "") {
 }
 /** An invite link that opened Relay (the backend keeps it until taken): Add a server › Join with it pasted. */
 export async function openInvite() {
+  // the main window only looks: the settings window takes it, where Join is
+  if (!show) return void ((await backend.sharedVaultPendingInvite(true).catch(() => null)) && elsewhere("join"));
   if (await takeInvite()) openAdd("join");
 }
 
