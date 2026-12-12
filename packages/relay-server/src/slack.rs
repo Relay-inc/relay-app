@@ -5,7 +5,10 @@
 //! Who is who: the sender's Slack ID → their email (`users.info`, scope users:read.email) → the team account with that
 //! address. A sender with no account is told so in the thread; an account with no device listening, that it's offline.
 //! A device signed in to the account keeps `slack_listen` open and gets its account's events; with several online,
-//! the first `slack_claim` of an event wins. It answers with `slack_post` / `slack_update`, as the bot, only in a
+//! the first `slack_claim` of an event wins, and that device keeps the conversation (the thread, or the DM thread):
+//! later events in it go to that device alone while it listens, so a follow-up lands in the same Relay conversation,
+//! vault and repos. When it doesn't listen, or doesn't claim within STICKY_WAIT, the account's other devices get the
+//! event as before and the one that claims it keeps the conversation from then on. It answers with `slack_post` / `slack_update`, as the bot, only in a
 //! thread routed to its account or in the account's own DM with the bot. `slack_thread` reads such a thread's earlier
 //! messages (conversations.replies), so the Relay that answers a mention knows what was said before it.
 //!
@@ -83,12 +86,21 @@ pub(crate) enum Route { NotLinked, Offline, To(String), Drop }
 
 /// The routing state, kept apart from Slack and the sockets so it's testable: who owns which thread and DM, what each
 /// account posted, the events seen, and the claims open. Threads, DMs and posts are kept in `slack-routes.json`, so an
-/// answer still lands in its thread after a restart; the events seen and the claims open are in memory only.
+/// answer still lands in its thread after a restart, and so are the devices that keep a conversation (`devices`, by
+/// channel, thread and account: two people asking in one thread each keep their own device); the events seen and the
+/// claims open are in memory only.
 #[derive(Default)]
 pub(crate) struct Routes { threads: HashMap<(String, String), Vec<String>>, dms: HashMap<String, String>, posts: HashMap<(String, String), String>,
-    seen: VecDeque<String>, claims: HashMap<String, (String, bool)> }
+    devices: HashMap<Conv, String>, seen: VecDeque<String>, claims: HashMap<String, Claim> }
+/// A conversation of one account: (channel, thread, email). In a DM the thread is the DM thread the event is in.
+type Conv = (String, String, String);
+/// An event offered to an account's devices: whose, whether a device took it, and its conversation (none: the panel
+/// opening, which belongs to no conversation).
+struct Claim { email: String, taken: bool, conv: Option<Conv> }
 const SEEN: usize = 1000;
 const CLAIMS: usize = 1000;
+/// How long the device that keeps a conversation has to claim an event before the account's other devices get it.
+const STICKY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a thread stays routed and a post updatable, by its Slack ts.
 const KEEP_SECS: u64 = 30 * 24 * 3600;
 fn routes_file(data: &Path) -> PathBuf { data.join("slack-routes.json") }
@@ -129,31 +141,43 @@ impl Routes {
     }
     /// The message (`channel`, `ts`) was posted through the hub by `email`: the only ones it may update.
     fn posted(&self, email: &str, channel: &str, ts: &str) -> bool { self.posts.get(&(channel.into(), ts.into())).is_some_and(|e| e == email) }
-    /// An event offered to `email`'s devices, by the id they claim it with.
-    fn offer(&mut self, id: &str, email: &str) {
-        if self.claims.len() >= CLAIMS { self.claims.retain(|_, (_, taken)| !*taken); }
+    /// An event offered to `email`'s devices, by the id they claim it with; `conv` its conversation, which the device
+    /// that claims it keeps.
+    fn offer(&mut self, id: &str, email: &str, conv: Option<Conv>) {
+        if self.claims.len() >= CLAIMS { self.claims.retain(|_, c| !c.taken); }
         if self.claims.len() >= CLAIMS { self.claims.clear(); }
-        self.claims.insert(id.into(), (email.into(), false));
+        self.claims.insert(id.into(), Claim { email: email.into(), taken: false, conv });
     }
-    /// The first claim of an offered event by a device of its account wins; every other one loses.
-    fn claim(&mut self, id: &str, email: &str) -> bool {
-        match self.claims.get_mut(id) { Some((e, taken)) if e == email && !*taken => { *taken = true; true } _ => false }
+    /// The first claim of an offered event by a device of its account wins, and that device (`fp`) keeps the event's
+    /// conversation; every other claim loses.
+    fn claim(&mut self, id: &str, email: &str, fp: &str) -> bool {
+        let Some(c) = self.claims.get_mut(id).filter(|c| c.email == email && !c.taken) else { return false };
+        c.taken = true;
+        if let Some(conv) = c.conv.clone() { self.devices.insert(conv, fp.into()); }
+        true
     }
+    fn taken(&self, id: &str) -> bool { self.claims.get(id).is_some_and(|c| c.taken) }
+    /// The device that keeps `conv`, if one claimed an event in it.
+    fn device(&self, conv: &Conv) -> Option<&str> { self.devices.get(conv).map(String::as_str) }
     /// Threads and posts older than KEEP_SECS dropped (a ts is Slack's seconds.micros), then kept in the data folder.
     /// DMs stay: one per person.
     fn save(&mut self, data: &Path, now: u64) {
         let fresh = |ts: &str| ts.split('.').next().and_then(|s| s.parse::<u64>().ok()).is_some_and(|t| t + KEEP_SECS >= now);
         self.threads.retain(|(_, t), _| fresh(t));
         self.posts.retain(|(_, t), _| fresh(t));
+        self.devices.retain(|(_, t, _), _| fresh(t));
         let threads: Vec<_> = self.threads.iter().map(|((c, t), o)| (c, t, o)).collect();
         let posts: Vec<_> = self.posts.iter().map(|((c, t), e)| (c, t, e)).collect();
-        if let Err(e) = write_private(&routes_file(data), &json!({"threads": threads, "dms": self.dms, "posts": posts}).to_string()) { eprintln!("relay-server: slack routes: {e}"); }
+        let devices: Vec<_> = self.devices.iter().map(|((c, t, e), fp)| (c, t, e, fp)).collect();
+        if let Err(e) = write_private(&routes_file(data), &json!({"threads": threads, "dms": self.dms, "posts": posts, "devices": devices}).to_string()) { eprintln!("relay-server: slack routes: {e}"); }
     }
     fn load(data: &Path) -> Routes {
         #[derive(serde::Deserialize, Default)]
-        struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)> }
+        struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)>,
+            #[serde(default)] devices: Vec<(String, String, String, String)> }
         let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(), ..Default::default() }
+        Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(),
+            devices: s.devices.into_iter().map(|(c, t, e, fp)| ((c, t, e), fp)).collect(), ..Default::default() }
     }
 }
 
@@ -170,8 +194,19 @@ fn channels(bot: &str) -> Result<Vec<Value>, String> {
     }
 }
 
-/// A device's open `slack_listen`; `gen` tells two apart.
-struct Listener { email: String, w: tls::Writer, gen: u64 }
+/// A device's open `slack_listen`: its account, its certificate's fingerprint (`fp`), and `gen` to tell two apart.
+struct Listener { email: String, fp: String, w: tls::Writer, gen: u64 }
+
+/// Who gets an event first: the device that keeps its conversation, when it listens (Some), else every device of the
+/// account at once (None).
+fn first_wave(keeper: Option<&str>, listening: &[String]) -> Option<String> { keeper.filter(|k| listening.iter().any(|l| l == k)).map(String::from) }
+
+/// The conversation an event is in, for account `email`: a mention's or DM's thread, a click's message's thread. The
+/// panel opening has none.
+fn conv_of(i: &Incoming, email: &str) -> Option<Conv> {
+    let thread = match i.kind { Kind::Opened => return None, Kind::Interactive => thread_of(&i.payload["message"]), _ => thread_of(&i.payload["event"]) };
+    (!thread.is_empty()).then(|| (i.channel.clone(), thread, email.into()))
+}
 
 /// The hub: the socket client while tokens are set on a team server, the routes and the listening devices.
 pub struct Hub { data: PathBuf, running: Mutex<Option<(Tokens, Client)>>, routes: Mutex<Routes>, listeners: Mutex<Vec<Listener>>,
@@ -239,15 +274,41 @@ impl Hub {
         let thread = thread_of(if i.kind == Kind::Interactive { &i.payload["message"] } else { &i.payload["event"] });
         if let Err(e) = relay_slack::call(bot, "chat.postMessage", &[("channel", &i.channel), ("thread_ts", &thread), ("text", text)]) { eprintln!("relay-server: slack reply failed: {e}"); }
     }
-    /// The event to every device of `email` that listens, as one line with the id to claim it by. False when none took it.
+    /// The event to `email`'s devices that listen, as one line with the id to claim it by: first to the device that
+    /// keeps its conversation alone, and to the others only when that one doesn't listen or doesn't claim it within
+    /// STICKY_WAIT (this runs on the event's own thread, so the wait holds up nothing else). False when none took it.
     fn deliver(&self, email: &str, i: &Incoming) -> bool {
         let id = tls::random_secret()[..16].to_string();
-        self.routes.lock().unwrap().offer(&id, email);
+        let conv = conv_of(i, email);
+        let keeper = {
+            let mut routes = self.routes.lock().unwrap();
+            routes.offer(&id, email, conv.clone());
+            conv.as_ref().and_then(|c| routes.device(c)).map(String::from)
+        };
         let line = format!("{}\n", json!({"event": {"id": id, "kind": i.kind.as_str(), "channel": i.channel, "user": i.user, "payload": i.payload}}));
+        let listening: Vec<String> = self.listeners.lock().unwrap().iter().filter(|l| l.email == email).map(|l| l.fp.clone()).collect();
+        if let Some(fp) = first_wave(keeper.as_deref(), &listening) {
+            if self.send(email, &line, |l| l.fp == fp) {
+                let until = std::time::Instant::now() + STICKY_WAIT;
+                while std::time::Instant::now() < until {
+                    if self.routes.lock().unwrap().taken(&id) { return true; }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                if self.routes.lock().unwrap().taken(&id) { return true; }
+                eprintln!("relay-server: slack: the conversation's device did not claim in time, offering it to the account's others");
+                self.send(email, &line, |l| l.fp != fp);
+                return true;
+            }
+        }
+        self.send(email, &line, |_| true)
+    }
+    /// `line` to each listener of `email` that `pick` takes; one that can't be written to is dropped. False when none
+    /// got it.
+    fn send(&self, email: &str, line: &str, pick: impl Fn(&Listener) -> bool) -> bool {
         let mut listeners = self.listeners.lock().unwrap();
         let mut sent = false;
         listeners.retain_mut(|l| {
-            if l.email != email { return true; }
+            if l.email != email || !pick(l) { return true; }
             let ok = l.w.write_all(line.as_bytes()).is_ok();
             if !ok { l.w.shutdown(); }
             sent |= ok;
@@ -275,16 +336,16 @@ impl Hub {
         id
     }
 
-    /// `slack_listen` from a device of `email`: a hello with the bot's and the account's Slack IDs, then an `event` line
+    /// `slack_listen` from device `fp` of `email`: a hello with the bot's and the account's Slack IDs, then an `event` line
     /// per mention, DM or click of the account, until the device goes.
-    pub fn listen(&self, email: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+    pub fn listen(&self, email: &str, fp: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
         let Some(t) = self.bot() else { return crate::reply(&mut w, Err("no Slack bot on this team server".into())) };
         let me = self.slack_id(&t.bot, email);
         // a device that stops reading must not hold up the others' events (deliver writes under the listeners' lock)
         w.set_write_timeout(std::time::Duration::from_secs(10))?;
         proto::write_json(&mut w, &json!({"ok": true, "bot": t.bot_user, "team": t.team, "me": me}))?;
         let gen = { let mut g = self.gen.lock().unwrap(); *g += 1; *g };
-        self.listeners.lock().unwrap().push(Listener { email: email.into(), w: w.clone(), gen });
+        self.listeners.lock().unwrap().push(Listener { email: email.into(), fp: fp.into(), w: w.clone(), gen });
         // the device sends nothing more: its end ends the listen
         io::copy(&mut r, &mut io::sink()).ok();
         self.listeners.lock().unwrap().retain(|l| l.gen != gen);
@@ -293,10 +354,16 @@ impl Hub {
     }
 
     /// `slack_claim`, `slack_post`, `slack_update`, `slack_channels`, `slack_thread` and the agent panel's
-    /// `slack_status`, `slack_title` and `slack_prompts` from a device of `email`.
-    pub fn op(&self, email: &str, op: &str, req: &Value) -> Result<Value, String> {
+    /// `slack_status`, `slack_title` and `slack_prompts` from device `fp` of `email`.
+    pub fn op(&self, email: &str, fp: &str, op: &str, req: &Value) -> Result<Value, String> {
         let s = |k: &str| req[k].as_str().unwrap_or("").to_string();
-        if op == "slack_claim" { return Ok(json!({"claimed": self.routes.lock().unwrap().claim(&s("id"), email)})); }
+        if op == "slack_claim" {
+            let mut routes = self.routes.lock().unwrap();
+            let claimed = routes.claim(&s("id"), email, fp);
+            // the device that keeps the conversation is kept across a restart, as its thread is
+            if claimed { routes.save(&self.data, now()); }
+            return Ok(json!({"claimed": claimed}));
+        }
         let t = self.bot().ok_or("no Slack bot on this team server")?;
         if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
         if op == "slack_thread" {
@@ -455,11 +522,51 @@ mod tests {
     #[test]
     fn the_first_claim_of_two_devices_wins() {
         let mut r = Routes::default();
-        r.offer("e1", "ann@x.be");
-        assert!(!r.claim("e1", "bob@x.be"), "another account's device");
-        assert!(r.claim("e1", "ann@x.be"), "Ann's laptop");
-        assert!(!r.claim("e1", "ann@x.be"), "Ann's second Mac drops it");
-        assert!(!r.claim("e2", "ann@x.be"), "never offered");
+        r.offer("e1", "ann@x.be", None);
+        assert!(!r.claim("e1", "bob@x.be", "BOB"), "another account's device");
+        assert!(r.claim("e1", "ann@x.be", "LAPTOP"), "Ann's laptop");
+        assert!(!r.claim("e1", "ann@x.be", "MINI"), "Ann's second Mac drops it");
+        assert!(!r.claim("e2", "ann@x.be", "LAPTOP"), "never offered");
+    }
+
+    #[test]
+    fn a_follow_up_goes_to_the_device_that_claimed_the_thread() {
+        let mut r = Routes::default();
+        let first = mention("U1", "C1", "1.0", None);
+        r.route(&first, Some("ann@x.be"), ON, |_| true);
+        let conv = conv_of(&first, "ann@x.be");
+        assert_eq!(conv, Some(("C1".into(), "1.0".into(), "ann@x.be".into())), "a new mention starts its own thread");
+        assert_eq!(r.device(conv.as_ref().unwrap()), None, "nobody keeps it yet: every device gets it");
+        r.offer("e1", "ann@x.be", conv.clone());
+        assert!(r.claim("e1", "ann@x.be", "LAPTOP") && !r.claim("e1", "ann@x.be", "MINI"));
+        // the follow-up in that thread, and a click on a message in it, are the same conversation
+        let follow = mention("U1", "C1", "2.0", Some("1.0"));
+        assert_eq!(conv_of(&follow, "ann@x.be"), conv);
+        assert_eq!(conv_of(&click("U1", "C1", "1.0"), "ann@x.be"), conv);
+        let listening = ["LAPTOP".to_string(), "MINI".to_string()];
+        assert_eq!(first_wave(r.device(conv.as_ref().unwrap()), &listening).as_deref(), Some("LAPTOP"), "the laptop alone gets it first");
+        // Bob in Ann's thread is his own conversation, kept by his own device
+        assert_eq!(r.device(&("C1".into(), "1.0".into(), "bob@x.be".into())), None);
+        // a new top-level mention in the same channel is a new conversation: every device again
+        assert_eq!(r.device(conv_of(&mention("U1", "C1", "3.0", None), "ann@x.be").as_ref().unwrap()), None);
+        // the panel opening belongs to no conversation
+        let opened = Incoming { kind: Kind::Opened, channel: "D1".into(), user: "U1".into(), payload: json!({"event": {"event_ts": "1.0"}}) };
+        assert_eq!(conv_of(&opened, "ann@x.be"), None);
+    }
+
+    #[test]
+    fn a_follow_up_falls_back_to_the_other_devices_when_the_keeper_is_gone() {
+        let mut r = Routes::default();
+        let conv: Conv = ("C1".into(), "1.0".into(), "ann@x.be".into());
+        r.offer("e1", "ann@x.be", Some(conv.clone()));
+        r.claim("e1", "ann@x.be", "LAPTOP");
+        assert_eq!(first_wave(r.device(&conv), &["MINI".to_string()]), None, "the laptop doesn't listen: every device at once");
+        assert_eq!(first_wave(None, &["MINI".to_string()]), None);
+        // the Mac mini claims the next one and keeps the conversation from then on
+        r.offer("e2", "ann@x.be", Some(conv.clone()));
+        assert!(r.claim("e2", "ann@x.be", "MINI"));
+        assert_eq!(r.device(&conv), Some("MINI"));
+        assert_eq!(first_wave(r.device(&conv), &["LAPTOP".to_string(), "MINI".to_string()]).as_deref(), Some("MINI"));
     }
 
     #[test]
@@ -490,10 +597,16 @@ mod tests {
         r.dms.insert("D1".into(), "ann@x.be".into());
         r.posts.insert(("C1".into(), format!("{now}.000200")), "ann@x.be".into());
         r.posts.insert(("C1".into(), "1700000000.000200".into()), "ann@x.be".into());
+        r.offer("e1", "ann@x.be", Some(("C1".into(), format!("{now}.000100"), "ann@x.be".into())));
+        r.claim("e1", "ann@x.be", "LAPTOP");
+        r.offer("e2", "ann@x.be", Some(("C1".into(), "1700000000.000100".into(), "ann@x.be".into())));
+        r.claim("e2", "ann@x.be", "LAPTOP");
         r.save(&data, now);
         let r = Routes::load(&data);
         std::fs::remove_dir_all(&data).ok();
         assert!(r.owns("ann@x.be", "C1", &format!("{now}.000100")) && r.owns("ann@x.be", "D1", "") && r.posted("ann@x.be", "C1", &format!("{now}.000200")));
         assert!(!r.owns("ann@x.be", "C1", "1700000000.000100") && !r.posted("ann@x.be", "C1", "1700000000.000200"), "older than 30 days");
+        assert_eq!(r.device(&("C1".into(), format!("{now}.000100"), "ann@x.be".into())), Some("LAPTOP"), "the thread's device too");
+        assert_eq!(r.device(&("C1".into(), "1700000000.000100".into(), "ann@x.be".into())), None, "and dropped with its thread");
     }
 }

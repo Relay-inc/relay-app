@@ -27,6 +27,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **A Slack question finds its project by name**: without a mapped channel, the one project the question (or the
   thread before it) names, by its name or an alias, is the conversation's project.
 
+### Fixed
+
+- **A Slack thread stays on the Mac that answered it** with the team bot: with Relay open on several Macs, a follow-up
+  could be answered by another Mac, in a new conversation with its own vault and repos. Now the Mac that took the first
+  question keeps the thread while it is online; your other Macs only get it when that one is closed or doesn't take it
+  within a few seconds. The team server needs this version.
+
 ## [0.0.93] - 2026-12-12
 
 ### Added

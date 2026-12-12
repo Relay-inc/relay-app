@@ -493,8 +493,8 @@ impl Server {
             "vault_info" => reply(&mut w, self.vaults.info(&fp, s("vault")).map(|mut v| { if team { team::annotate(&self.data, &mut v["vault"]); } v })),
             // the team's shared Slack bot (slack.rs), for the account this device is signed in to
             "slack_listen" | "slack_claim" | "slack_post" | "slack_update" | "slack_channels" | "slack_thread" | "slack_status" | "slack_title" | "slack_prompts" => match team::account_of(&self.data, &fp) {
-                Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, r, w) }
-                res => reply(&mut w, res.and_then(|email| self.slack.op(&email, op, &req))),
+                Ok(email) if op == "slack_listen" => { self.revoked_closes(&fp, &w); self.slack.listen(&email, &fp, r, w) }
+                res => reply(&mut w, res.and_then(|email| self.slack.op(&email, &fp, op, &req))),
             },
             // a server with shared vaults made an organisation in place, from Relay (team.rs `convert`)
             "team_convert" => reply(&mut w, team::convert(&self.vaults, &fp, &req)),
