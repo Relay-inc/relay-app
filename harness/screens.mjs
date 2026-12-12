@@ -651,12 +651,12 @@ const VIEWS = {
     await waitText("Scan this with Relay on your phone");
     await page.getByText("ntfy.sh/relay-").scrollIntoViewIfNeeded();
   },
-  // Add a server › A machine of your own › Pair, for workspaces only: the line pasted and recognised, the box ticked
+  // Add or join › A machine of your own › Pair, for workspaces only: the line pasted and recognised, the box ticked
   "settings-machines-pair-shared": async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await serversWindow("nomirror");
-    await button("Add a server").click();
-    await button("Continue").click();
+    await button("Add or join").click();
+    await button("Set up…").click();
     await button("I have the line").click();
     await page
       .locator("#own-line")
@@ -687,14 +687,16 @@ const VIEWS = {
   },
   // a machine's page, online, with two addresses (LAN, Tailscale): each labelled, the LAN one in use, "via LAN" in the status
   "settings-machines-addresses": async () => {
-    await serversItem("addresses", "LServer", 900);
+    await serversItem("addresses", "LServer", 1300);
     await waitText("via LAN");
+    await button("Show").click();
     await waitText("in use");
   },
   // a machine's page, online, with a bad address typed in Add address: the message under it
   "settings-machines-addresses-add": async () => {
-    await serversItem("addresses", "LServer", 900);
+    await serversItem("addresses", "LServer", 1300);
     await waitText("via LAN");
+    await button("Show").click();
     await button("+ Add address").click();
     await page.getByRole("textbox", { name: "Add address" }).fill("not an address");
     await page.getByRole("textbox", { name: "Add address" }).press("Enter");
@@ -3117,17 +3119,18 @@ const VIEWS = {
     await waitText("Your workspaces");
     await settle(page);
   },
-  // Add a server (PR add-server): what it is for, side by side, fixed once set up
+  // Add or join: a link pasted first, then a machine of your own or a server for a team, with the trade-offs
   "servers-add": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await serversWindow();
-    await waitText("What it is for");
+    await button("Add or join").click();
+    await waitText("Got a link?");
     await settle(page);
   },
   // A machine of your own, step 2: what it needs and the setup commands, compose as for an organisation server
   "servers-add-own": async () => {
     await VIEWS["servers-add"]();
-    await button("Continue").click();
+    await button("Set up…").click();
     await waitText("Kind of machine");
     await settle(page);
   },
@@ -3142,30 +3145,28 @@ const VIEWS = {
     await waitText("A pairing line for a machine of your own");
     await settle(page);
   },
-  // A server for an organisation, step 2: the values, who does what, who can read, what it needs. It stays in the
-  // list as being set up
+  // A server for a team, on one page: about your team filled in, Copy instructions, the link step below. It stays
+  // in the list as being set up
   "servers-add-org": async () => {
     await VIEWS["servers-add"]();
-    await page.getByRole("radio", { name: /A server for an organisation/ }).click();
-    await button("Continue").click();
-    await page.getByLabel("Address the Macs use").fill("relay.example.com");
-    await page.getByLabel("First organisation admin").fill("alex@example.com");
-    await page.getByLabel("Where the Macs are").fill("192.168.1.0/24");
-    await waitText("Setting up, step 2 of 4");
+    await page.getByRole("button", { name: "Set up…", exact: true }).last().click();
+    await page.getByLabel("Server address").fill("relay.example.com");
+    await page.getByLabel("Your email").fill("alex@example.com");
+    await waitText("Copy instructions");
     await settle(page);
   },
-  // step 3: the commands for the box, filled in
+  // Show the commands: where the Macs are, then the commands for the box, filled in
   "servers-add-org-install": async () => {
     await page.setViewportSize({ width: 1440, height: 1500 });
     await VIEWS["servers-add-org"]();
-    await button("Continue").click();
+    await button("Show the commands").click();
+    await page.getByLabel("Where the Macs are").fill("192.168.1.0/24");
     await waitText("Make it a team server");
     await settle(page);
   },
-  // step 4: the link it printed, and when it does not connect unfolded
+  // step 3: the link it printed, and when it does not connect unfolded
   "servers-add-org-connect": async () => {
-    await VIEWS["servers-add-org-install"]();
-    await button("I have the link").click();
+    await VIEWS["servers-add-org"]();
     await page
       .getByLabel("Link to the team server")
       .fill(
@@ -3177,13 +3178,11 @@ const VIEWS = {
     await page.getByLabel("Organisation name").and(page.locator('[value="Bluebird Studio"]')).waitFor();
     await settle(page);
   },
-  // Join: an organisation's invite pasted, what it is and who can read before Log in
+  // Join: an organisation's invite pasted under Got a link?, what it is and who can read before Log in
   "servers-join": async () => {
     await VIEWS["servers-add"]();
-    await page.getByRole("radio", { name: /Join a server someone else runs/ }).click();
-    await button("Continue").click();
     await page
-      .getByLabel("Invite or pairing line")
+      .locator("#join-line")
       .fill(
         `relay://relay.example.com:47800#team&fp=${"7ea3".padEnd(64, "b")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
       );
@@ -3201,11 +3200,9 @@ const VIEWS = {
   "servers-join-clash": async () => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await serversWindow("team");
-    await button("Add a server").last().click();
-    await page.getByRole("radio", { name: /Join a server someone else runs/ }).click();
-    await button("Continue").click();
+    await button("Add or join").last().click();
     await page
-      .getByLabel("Invite or pairing line")
+      .locator("#join-line")
       .fill(
         `relay://relay.example.net:47800#team&fp=${"9c1d".padEnd(64, "e")}&invite=${"1".repeat(16)}&code=${"c".repeat(64)}`,
       );
@@ -3213,15 +3210,22 @@ const VIEWS = {
     await waitText("is also called Bluebird Studio");
     await settle(page);
   },
-  // This Mac: this Mac as a machine, and the encrypted workspaces it joined with a link
+  // This Mac: the shared workspaces it joined with a link, and the one switch to use it from elsewhere
   "servers-mac": async () => {
     await serversItem("shared-member", "This Mac");
-    await waitText("This Mac as a machine");
+    await waitText("Use this Mac from elsewhere");
   },
   // a machine of your own: online, its mirror, GitHub and repos, the workspaces it keeps
   "servers-machine": async () => {
     await machinePage("github", 1300);
     await waitText("Connected as octo-demo");
+  },
+  // the same page with Technical details unfolded: the addresses, port and full fingerprint (PR servers-redesign)
+  "servers-machine-technical": async () => {
+    await machinePage("github", 1700);
+    await button("Show").click();
+    await page.getByText(/^Port \d+/).scrollIntoViewIfNeeded();
+    await settle(page);
   },
   // a machine of your own that speaks an older protocol: the compose update for its folder (PR add-server, one route)
   "servers-machine-outdated": async () => {

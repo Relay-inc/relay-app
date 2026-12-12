@@ -10,71 +10,67 @@ import { buttonClass, ERROR_MESSAGE, FIELD, HINT } from "./blocks";
 import { ConnectHelp } from "./ConnectHelp";
 import { PathField } from "./PathField";
 import { ServerClaim } from "./ServerClaim";
-import { Steps } from "./Steps";
 import { TrustBadge } from "./TrustBadge";
 
 const CARD = "grid min-w-0 gap-3 rounded-xl border border-s-border bg-raised px-4 py-3.5";
 const KEY = "text-xs text-s-muted";
 
-/** Join a server someone else runs: one field for any line someone sent. Relay says what it is (an invite to an
- *  organisation, the organisation's sign-in link, an invite to an encrypted workspace, or a pairing line) and what
- *  you get and who can read it, before anything happens. An invite link that opened Relay is already in it. */
+/** Join a server someone else runs, as its own page (a link that opened Relay lands here): the paste field, and what
+ *  to do when it does not connect. */
 export function AddJoin() {
+  const { t } = useT();
+  return (
+    <>
+      <header className="flex items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <h1 className="text-xl font-semibold text-s-fg">{t("srv.joinTitle")}</h1>
+          <p className={HINT}>{t("srv.joinHelp")}</p>
+        </div>
+        <button className={buttonClass("ghost")} onClick={() => openAdd()}>
+          {t("mc.cancel")}
+        </button>
+      </header>
+      <section className={CARD}>
+        <JoinBox />
+      </section>
+      <ConnectHelp />
+    </>
+  );
+}
+
+/** One field for any line someone sent. Relay says what it is (an invite to an organisation, the organisation's
+ *  sign-in link, an invite to an encrypted workspace, or a pairing line) and what you get and who can read it, before
+ *  anything happens. An invite link that opened Relay is already in it. `label`: the field's label (Add or join puts
+ *  its own heading above it). */
+export function JoinBox({ label }: { label?: string }) {
   const { t } = useT();
   const line = useSettingsStore(s => s.shared.form.link);
   const seen = recogniseLine(line);
   return (
     <>
-      <header className="grid gap-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="grid gap-1">
-            <h1 className="text-xl font-semibold text-s-fg">{t("srv.joinTitle")}</h1>
-            <p className={HINT}>{t("srv.joinHelp")}</p>
-          </div>
-          <button className={buttonClass("ghost")} onClick={() => openAdd()}>
-            {t("mc.cancel")}
-          </button>
-        </div>
-        <Steps steps={[t("srv.stepFor"), t("srv.stepPaste")]} at={2} />
-      </header>
-      <section className={CARD}>
-        <label htmlFor="join-line" className="text-[13px] font-semibold text-s-fg">
-          {t("srv.joinLine")}
-        </label>
-        <textarea
-          id="join-line"
-          className={`${FIELD} h-auto w-full py-1.5 font-mono text-xs`}
-          rows={2}
-          spellCheck={false}
-          placeholder="relay://…"
-          value={line}
-          onChange={e => editForm({ link: e.target.value })}
-        />
-        {!line.trim() ? null : seen ? (
-          <Recognised line={line.trim()} kind={seen.kind} host={seen.host} fp={seen.fp} />
-        ) : (
-          <span className={ERROR_MESSAGE}>{t("srv.notALine")}</span>
-        )}
-      </section>
-      <section className={CARD}>
-        <h2 className="text-[13px] font-semibold text-s-fg">{t("srv.threeKinds")}</h2>
-        <dl className="grid gap-2.5 text-xs md:grid-cols-3">
-          {(
-            [
-              ["srv.kindTeamInvite", "srv.kindTeamInviteHelp", "relay://host:47800#team&fp=…&invite=…"],
-              ["srv.kindWorkspace", "srv.kindWorkspaceHelp", "relay://host:47800#fp=…&vault=…&invite=…"],
-              ["srv.kindPairing", "srv.kindPairingHelp", "relay://host:47800#fp=…&code=…"],
-            ] as const
-          ).map(([name, help, form]) => (
-            <div key={name} className="grid content-start gap-1">
-              <dt className="font-medium text-s-fg">{t(name)}</dt>
-              <dd className="text-s-muted">{t(help)}</dd>
-              <dd className="truncate font-mono text-[11px] text-s-faint">{form}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <ConnectHelp />
+      <label
+        htmlFor="join-line"
+        className={label ? "text-[15px] font-semibold text-s-fg" : "text-[13px] font-semibold text-s-fg"}
+      >
+        {label ?? t("srv.joinLine")}
+      </label>
+      {label ? <p className="text-xs text-s-muted">{t("srv.gotLinkHelp")}</p> : null}
+      <textarea
+        id="join-line"
+        className={`${FIELD} h-auto w-full py-1.5 font-mono text-xs`}
+        rows={2}
+        spellCheck={false}
+        placeholder="relay://…"
+        value={line}
+        onChange={e => editForm({ link: e.target.value })}
+      />
+      {!line.trim() ? (
+        <span className="text-xs text-s-muted">{t("srv.gotLinkSafe")}</span>
+      ) : seen ? (
+        <Recognised line={line.trim()} kind={seen.kind} host={seen.host} fp={seen.fp} />
+      ) : (
+        <span className={ERROR_MESSAGE}>{t("srv.notALine")}</span>
+      )}
     </>
   );
 }
