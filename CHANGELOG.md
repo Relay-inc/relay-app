@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.94] - 2026-12-13
+
 ### Added
 
 - **Link for a new device** on an organisation's People tab: an organisation admin makes an invite link that logs one
