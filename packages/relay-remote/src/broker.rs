@@ -116,8 +116,9 @@ pub const APP: &str = "app";
 /// Start a broker for `cmd` and connect to it, as the app.
 pub fn launch(meta: &Meta, cmd: &Command) -> Result<Conn, String> { launch_as(meta, &Spec::of(cmd), APP) }
 /// Start a broker for a Spec, the way a relay-server gets it from the app, and wait until it runs. The connection
-/// takes no lines: the device that asked attaches with its own id and gets them all.
-pub fn launch_spec(meta: &Meta, spec: &Spec) -> Result<Conn, String> { launch_as(meta, spec, "") }
+/// takes no lines but keeps them for `device` (its broker id): it attaches with that id and gets them all, even those
+/// another follower (the server's own watcher) read first.
+pub fn launch_spec(meta: &Meta, spec: &Spec, device: &str) -> Result<Conn, String> { launch_as(meta, spec, &format!("?{device}")) }
 fn launch_as(meta: &Meta, spec: &Spec, id: &str) -> Result<Conn, String> {
     fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let sock = sock_path(&meta.key);
@@ -310,8 +311,10 @@ pub fn main(sock: &str, spec: &str) {
             // gets the lines again when it comes back
             c2.set_write_timeout(Some(STALL)).ok();
             let mut s = st4.lock().unwrap();
-            // no id: a connection that waited for the start (and may write a first line), it gets no output
-            let gen = if id.is_empty() {
+            // no id: a connection that waited for the start (and may write a first line), it gets no output;
+            // `?id` the same, holding the lines from the start for that id until it connects
+            if let Some(device) = id.strip_prefix('?') { let first = s.first; s.seen.entry(device.to_string()).or_insert(first); }
+            let gen = if id.is_empty() || id.starts_with('?') {
                 if writeln!(c2, "n 0").is_err() { return; }
                 None
             } else {

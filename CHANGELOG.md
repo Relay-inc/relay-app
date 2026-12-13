@@ -25,6 +25,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Claude no longer says a file it sent you failed**: in a conversation that runs on a server, Claude told you a file
   "could not be delivered" though Relay showed it; it now says the file is in the conversation.
+- **A conversation started on a server shows its first lines**: what Claude said before the device that started it
+  connected (its session, the answer to Relay's setup) no longer goes missing on that device.
 
 ## [0.0.94] - 2026-12-13
 

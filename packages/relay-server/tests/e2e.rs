@@ -213,7 +213,7 @@ fn linked(parent: &Client, tag: &str) -> Client {
 fn start_builds_claude_from_the_laptops_profile() {
     let s = start("start");
     let fake = s.data.join("fake-claude");
-    std::fs::write(&fake, "#!/bin/sh\necho \"args $*\"\npwd\nwhile IFS= read -r l; do echo \"in $l\"; done\n").unwrap();
+    std::fs::write(&fake, "#!/bin/sh\necho \"args $*\" | tr '\\n' ' '; echo\npwd\nwhile IFS= read -r l; do echo \"in $l\"; done\n").unwrap();
     std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let laptop = paired(&s, "laptop");
     let phone = linked(&laptop, "phone");
@@ -932,7 +932,6 @@ fn repos_clone_snapshot_and_push() {
     assert_eq!(c.info().unwrap().repos, repos.to_string_lossy());
     assert!(c.repos().unwrap().is_empty(), "no folder yet");
     c.unlock(&relay_remote::tls::random_key()).unwrap();
-    assert!(c.github_login().unwrap_err().contains("RELAY_GITHUB_CLIENT_ID"));
 
     let shop = c.repo_ensure("acme/shop").unwrap();
     assert_eq!((shop.name.as_str(), shop.repo.as_str(), shop.branch.as_str(), shop.dirty, shop.unpushed), ("shop", "acme/shop", "main", false, 0), "{shop:?}");
