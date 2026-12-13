@@ -61,6 +61,7 @@ import { WorkerDetail } from "../orchestrator/WorkerDetail";
 import { OrchestratorEmpty } from "../orchestrator/OrchestratorEmpty";
 import { OrchestratorBack } from "../orchestrator/OrchestratorBack";
 import { AgentsToggle } from "../agents/AgentsToggle";
+import { FilesToggle } from "./FilesList";
 import { PipeStrip } from "../pipeline/PipeStrip";
 import { PipeCards } from "../pipeline/PipeCards";
 import { AgentPage } from "../agents/AgentPage";
@@ -180,9 +181,12 @@ export function ConversationsView({ className }: { className: string }) {
           <TodayReload />
         ) : selected === MAIL ? (
           <MailReload />
-        ) : bar.pipe ? null : hasSubagents ? (
-          <AgentsToggle />
-        ) : null
+        ) : bar.pipe ? null : (
+          <>
+            <FilesToggle />
+            {hasSubagents ? <AgentsToggle /> : null}
+          </>
+        )
       }
       onEditProject={bar.tools?.back ? closeTool : openProjectPanel}
       onRename={rename}

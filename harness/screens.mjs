@@ -877,6 +877,33 @@ const VIEWS = {
     await waitText("Sent: the chart and the spreadsheet");
     await settle(page);
   },
+  // the conversation's Files drawer from the title bar: what Claude sent, by section (PR conversation-files)
+  "conversation-files-drawer": async () => {
+    await open(page, server.url, { sel: keys.sentFiles });
+    await waitText("Sent: the chart and the spreadsheet");
+    await page.getByRole("button", { name: /^Files \d/ }).click();
+    await waitText("From Claude");
+    await settle(page);
+  },
+  // a sent file whose machine is offline: the chip says so instead of opening (PR conversation-files)
+  "conversation-file-offline": async () => {
+    await open(page, server.url, { sel: keys.sentFiles });
+    await page.evaluate(() => window.__harness.fileFetch("offline"));
+    await waitText("Sent: the chart and the spreadsheet");
+    await page.getByText("pipeline-by-stage.xlsx").first().click();
+    await waitText("offline");
+    await settle(page);
+  },
+  // the phone's Files sheet from the folder in the conversation's header (PR conversation-files)
+  "phone-files": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    await page.getByText("Pipeline chart").first().click();
+    await page.getByRole("button", { name: /^Files \d/ }).click();
+    await waitText("From Claude");
+    await settle(page);
+  },
   // Open on the card: the Artifact drawer with the page from its file, This Mac and claude.ai to switch between (#553)
   "conversation-artifact-open": async () => {
     await open(page, server.url, { sel: keys.artifact });

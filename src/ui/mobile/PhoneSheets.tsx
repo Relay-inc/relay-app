@@ -10,6 +10,7 @@ import {
 } from "../../application/mobile/phone";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
+import { FilesCount, FilesList } from "../features/conversations/FilesList";
 import { useT } from "../hooks/useT";
 import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
 
@@ -208,6 +209,30 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
       </div>
+    </Sheet>
+  );
+}
+
+/** The conversation's files, as the desktop's drawer lists them. A tap fetches the file and opens it. */
+export function FilesSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
+  return (
+    <Sheet onClose={onClose}>
+      <div className="flex items-center justify-between">
+        <span className="min-w-16" />
+        <h2 className="text-lg font-semibold">
+          {t("files.title")}
+          <FilesCount />
+        </h2>
+        <button
+          className="flex h-11 min-w-16 items-center justify-end text-base font-semibold text-accent-text"
+          onClick={onClose}
+        >
+          {t("phone.done")}
+        </button>
+      </div>
+      <FilesList phone />
+      <p className="text-sm text-secondary">{t("files.phoneHint")}</p>
     </Sheet>
   );
 }

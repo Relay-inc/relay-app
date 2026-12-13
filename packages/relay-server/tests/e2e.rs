@@ -476,7 +476,7 @@ fn pair() -> std::io::Result<(std::net::TcpStream, std::net::TcpStream)> {
 
 /// The laptop's own Mac in the share tests: one stand-in agent per attach that answers `got <line>`, the phones it
 /// trusts, and what was stopped and closed.
-struct Mac { shared: Vec<String>, phones: std::sync::Mutex<relay_remote::share::Phones>, killed: std::sync::Mutex<Vec<String>>, closed: std::sync::Mutex<Vec<String>> }
+struct Mac { shared: Vec<String>, sent: String, phones: std::sync::Mutex<relay_remote::share::Phones>, killed: std::sync::Mutex<Vec<String>>, closed: std::sync::Mutex<Vec<String>> }
 impl relay_remote::share::Local for Mac {
     fn shared(&self, key: &str) -> bool { self.shared.iter().any(|k| k == key) }
     fn attach(&self, _key: &str) -> Result<relay_remote::broker::Conn, String> {
@@ -493,7 +493,7 @@ impl relay_remote::share::Local for Mac {
         Ok(())
     }
     fn close(&self, key: &str) -> Result<(), String> { self.closed.lock().unwrap().push(key.into()); Ok(()) }
-    fn history(&self, key: &str) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}")], "next": 7})) }
+    fn history(&self, key: &str) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}"), {"type": "sent_files", "id": "s", "files": [self.sent]}], "next": 7})) }
     fn admit(&self, pk: &str, proof: &str) -> bool { self.phones.lock().unwrap().admit(pk, proof) }
     fn work(&self, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
         if cmd["op"] == "merge" { return Err("checks are not green".into()); }
@@ -534,7 +534,7 @@ fn a_phone_reads_the_pipeline_snapshot_and_commands_it_through_the_mac() {
     assert!(phone.work_cmd(&serde_json::json!({"op": "pause"})).unwrap_err().contains("does not answer"));
 
     // the Mac, offering nothing to share but there: the command reaches it signed, and its answer comes back
-    let mac = std::sync::Arc::new(Mac { shared: vec![], phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
+    let mac = std::sync::Arc::new(Mac { shared: vec![], sent: String::new(), phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
     let (r, offer) = laptop.share(&serde_json::json!([])).unwrap();
     let (lap, m2) = (laptop.clone(), mac.clone());
     std::thread::spawn(move || for l in r.lines().map_while(Result::ok) {
@@ -563,7 +563,10 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     let phone = linked(&laptop, "phone").with_link(Some(link.clone()));
 
     // the Mac offers c:mac (and the server is told about c:unshared too, which the Mac itself does not share)
-    let mac = std::sync::Arc::new(Mac { shared: vec!["c:mac".into()], phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
+    let sent = std::env::temp_dir().join(format!("relay-e2e-sent-{}.txt", std::process::id()));
+    std::fs::write(&sent, b"the chart").unwrap();
+    let sent = sent.to_string_lossy().into_owned();
+    let mac = std::sync::Arc::new(Mac { shared: vec!["c:mac".into()], sent: sent.clone(), phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), killed: Default::default(), closed: Default::default() });
     let convs = serde_json::json!([{"key": "c:mac", "title": "On the Mac", "provider": "claude"}, {"key": "c:unshared", "title": "", "provider": "claude"}]);
     let (r, offer) = laptop.share(&convs).unwrap();
     let (lap, m2) = (laptop.clone(), mac.clone());
@@ -587,7 +590,10 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     c.stdin.flush().unwrap();
     assert_eq!(next(&mut c.frames), "got hello");
     assert_eq!(mac.phones.lock().unwrap().links.len(), 0, "the link is used up, the key pinned");
-    assert_eq!(phone.history_key("c:mac").unwrap(), (serde_json::json!(["said in c:mac"]), 7));
+    assert_eq!(phone.history_key("c:mac").unwrap().0[0], "said in c:mac");
+    // a file the conversation sent comes from the Mac; a path it never named does not
+    assert_eq!(phone.file_get(Some("c:mac"), "", "", &sent).unwrap(), b"the chart");
+    assert!(phone.file_get(Some("c:mac"), "", "", "/etc/hosts").unwrap_err().contains("not a file of this conversation"));
     phone.kill("c:mac", 42).unwrap();
     assert_eq!(*mac.killed.lock().unwrap(), ["c:mac"]);
     // closed from the phone's list: closed on the Mac, through the same signed connection
@@ -600,6 +606,7 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     assert_eq!(phone.attach("c:unshared").err().unwrap(), "not shared with the phone");
     assert!(phone.history_key("c:unshared").unwrap_err().contains("not shared"));
     assert!(phone.close("c:unshared").unwrap_err().contains("not shared"));
+    assert!(phone.file_get(Some("c:unshared"), "", "", &sent).unwrap_err().contains("not shared"));
     assert_eq!(*mac.closed.lock().unwrap(), ["c:mac"]);
     // and what nobody shares goes nowhere near the Mac
     assert!(phone.attach("c:other").unwrap().is_none());
@@ -613,6 +620,9 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     offer.shutdown();
     std::thread::sleep(Duration::from_millis(300));
     assert!(phone.attach("c:mac").unwrap().is_none());
+    // its files too: the server no longer knows the conversation (the phone, which does, says the Mac is offline)
+    assert_eq!(phone.file_get(Some("c:mac"), "", "", &sent).unwrap_err(), "no such conversation");
+    std::fs::remove_file(&sent).ok();
 }
 
 #[test]

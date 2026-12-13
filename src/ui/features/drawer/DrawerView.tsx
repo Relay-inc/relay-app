@@ -11,12 +11,14 @@ import { WorkersColumn } from "../orchestrator/WorkersColumn";
 import { ATTENTION_TEXT, tabOf, useProjectTabs } from "./tabs";
 import { AgentsColumn } from "../agents/AgentsColumn";
 import { ArtifactPanel } from "../artifacts/ArtifactPanel";
+import { FilesCount, FilesPanel } from "../conversations/FilesList";
 import "../../styles/navigation.css";
 
 const TITLES = {
   workers: "nav.orch",
   agents: "agents.column",
   artifact: "drawer.artifact",
+  chatFiles: "files.title",
 } as const;
 
 /** The right drawer, open on demand: the project panel, its tabs in the header (PRs, builds, git repos, folders,
@@ -69,7 +71,10 @@ export function DrawerView({ className, drawer }: { className: string; drawer: E
             <>
               {/* the orchestrator's column belongs to it: its name, and it stays while the orchestrator is open */}
               {drawer === "workers" ? <Icon name="agent" className="glyph size-4 text-secondary" /> : null}
-              <h2 className="flex-1 text-[15px] font-semibold">{t(TITLES[drawer as keyof typeof TITLES])}</h2>
+              <h2 className="flex-1 text-[15px] font-semibold">
+                {t(TITLES[drawer as keyof typeof TITLES])}
+                {drawer === "chatFiles" ? <FilesCount /> : null}
+              </h2>
             </>
           )}
           {drawer === "workers" ? null : (
@@ -90,6 +95,7 @@ export function DrawerView({ className, drawer }: { className: string; drawer: E
           {drawer === "workers" ? <WorkersColumn /> : null}
           {drawer === "agents" ? <AgentsColumn /> : null}
           {drawer === "artifact" ? <ArtifactPanel /> : null}
+          {drawer === "chatFiles" ? <FilesPanel /> : null}
         </div>
       </div>
     </aside>

@@ -320,6 +320,42 @@ fn capture_upload(app: AppHandle, name: String, data: String) -> Result<String, 
     server(&app)?.attach_put(&name, &bytes)
 }
 
+/// One of a conversation's files, fetched from the machine it runs on (through the server; a conversation shared from
+/// the laptop comes from that Mac) into the cache: the local path to show or open. Errors: "offline", "too big",
+/// "not found".
+#[tauri::command(async)]
+fn file_fetch(app: AppHandle, project: String, path: String) -> Result<String, String> {
+    // a conversation of the laptop's Mac that the server no longer knows: that Mac is gone
+    let from_mac = app.state::<App>().shared.lock().unwrap().contains(&project);
+    let bytes = server(&app)?.file_get(Some(&project), "", "", &path)
+        .map_err(|e| if from_mac && e.contains("no such conversation") { "offline".into() } else { agent_core::files::why(e) })?;
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    agent_core::files::keep(&cache, &path, &bytes).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// A picture `file_fetch` kept, as [media type, base64] (desktop: files.rs `read_image`).
+#[tauri::command(async)]
+fn read_image(app: AppHandle, path: String) -> Result<(String, String), String> {
+    let path = kept(&app, &path)?;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mt = match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return Err("not a picture".into()) };
+    Ok((mt.into(), STANDARD.encode(fs::read(&path).map_err(|e| e.to_string())?)))
+}
+
+/// A file `file_fetch` kept, in the app the user picks (desktop: files.rs `open_file`; nothing to reveal on a phone).
+#[tauri::command(async)]
+fn open_file(app: AppHandle, path: String, reveal: bool) -> Result<(), String> {
+    let _ = reveal;
+    share::open_cached(&app, &kept(&app, &path)?.to_string_lossy())
+}
+
+// only what file_fetch kept: the webview never reads or hands out another file of the app
+fn kept(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    let dir = fs::canonicalize(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("conversation-files")).map_err(|_| "not found")?;
+    fs::canonicalize(path).ok().filter(|p| p.starts_with(&dir)).ok_or_else(|| "not found".into())
+}
+
 /// Follow a conversation unless this phone does already: attach to its agent, or start it when it has none.
 fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str) -> Result<(), String> {
     if key.trim().is_empty() { return Err("no conversation".into()); }
@@ -413,7 +449,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

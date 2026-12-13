@@ -1,3 +1,4 @@
+import type { Artifact } from "../agents/types";
 import type { Item, Pending } from "./types";
 
 // Files attached by their path: the agent reads them where they are, nothing is copied. The paths go after the
@@ -38,4 +39,35 @@ export function readsAttached(request: Pending, attached: string[]) {
   const path = request.input?.file_path ?? request.input?.path;
   if (!path || !plain(path)) return false;
   return attached.some(file => plain(file) && (path === file || path.startsWith(file.replace(/\/+$/, "") + "/")));
+}
+
+/** A file of a conversation as its Files list shows it: where it came from, when (its item's `at`), a sent file's
+ *  caption, an Artifact's record (it opens in the Artifact drawer). */
+export type ConversationFile = {
+  path: string;
+  from: "artifact" | "claude" | "you";
+  at?: number;
+  caption?: string;
+  artifact?: Artifact;
+};
+/** A conversation's files, newest first and once per path (the latest mention wins): the Artifacts published from a
+ *  local file, the files Claude sent (SendUserFile), the files the user attached to a message. */
+export function filesOf(items: Item[] | undefined) {
+  const seen = new Map<string, ConversationFile>();
+  const add = (file: ConversationFile) => {
+    seen.delete(file.path);
+    seen.set(file.path, file);
+  };
+  for (const item of items ?? []) {
+    if (item.artifact?.path) add({ path: item.artifact.path, from: "artifact", at: item.at, artifact: item.artifact });
+    for (const path of item.sent?.files ?? []) add({ path, from: "claude", at: item.at, caption: item.sent?.caption });
+    if (item.kind === "me") for (const path of item.files ?? []) add({ path, from: "you", at: item.at });
+  }
+  const all = [...seen.values()].reverse();
+  return {
+    artifacts: all.filter(file => file.from === "artifact"),
+    claude: all.filter(file => file.from === "claude"),
+    you: all.filter(file => file.from === "you"),
+    count: all.length,
+  };
 }

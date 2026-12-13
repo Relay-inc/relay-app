@@ -32,6 +32,9 @@ fn run<R: Runtime>(_app: &AppHandle<R>, _cmd: &str, _args: Value) -> Result<Valu
 #[tauri::command(async)]
 pub fn share_pending(app: AppHandle) -> Result<Value, String> { Ok(run(&app, "pending", json!({}))?["share"].clone()) }
 
+/// A file in the app's cache in the app the user picks (SharePlugin `open`); nothing elsewhere.
+pub fn open_cached(app: &AppHandle, path: &str) -> Result<(), String> { run(app, "open", json!({ "path": path })).map(|_| ()) }
+
 /// The share sheet's direct targets (ShortcutManagerCompat): `ids[i]` is what comes back as the share's `where`,
 /// `labels[i]` what the sheet shows.
 #[tauri::command(async)]

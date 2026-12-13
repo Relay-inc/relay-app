@@ -47,8 +47,8 @@ export const meetingOf = (key: string) => {
   return target.kind === "work" && target.work === "meeting" ? target.id : "";
 };
 /** What the right drawer shows, "" while it is closed: one of the project's tools, the open conversation's changes,
- *  the orchestrator's workers, or an Artifact the conversation published. */
-export type Drawer = "" | TabId | "workers" | "agents" | "artifact";
+ *  the orchestrator's workers, an Artifact the conversation published, or the conversation's files. */
+export type Drawer = "" | TabId | "workers" | "agents" | "artifact" | "chatFiles";
 /** The project panel's tabs (ui/features/drawer/tabs): the drawer shows one of them under a strip of them all. */
 export const TAB_IDS = ["prs", "builds", "security", "git", "files", "terminal"] as const;
 export type TabId = (typeof TAB_IDS)[number];
@@ -58,9 +58,9 @@ export type Attention = "fail" | "you" | "busy" | null;
 /** The most pressing of several, in the order they are shown: failed, waiting on you, running. */
 export const ATTENTION: readonly NonNullable<Attention>[] = ["fail", "you", "busy"];
 export const worstOf = (all: Attention[]): Attention => ATTENTION.find(a => all.includes(a)) ?? null;
-/** A conversation's own drawer: its agents or its Artifact. The project's tools (terminal, Git, files) follow whatever
- *  is open instead. */
-export const ownDrawer = (drawer: Drawer) => drawer === "agents" || drawer === "artifact";
+/** A conversation's own drawer: its agents, its Artifact or its files. The project's tools (terminal, Git, files)
+ *  follow whatever is open instead. */
+export const ownDrawer = (drawer: Drawer) => drawer === "agents" || drawer === "artifact" || drawer === "chatFiles";
 /** The drawer once another conversation opens while `drawer` is shown: the own drawer that one had open when it was
  *  left (`kept`), else what is shown, unless that belonged to the conversation left. */
 export const drawerOn = (drawer: Drawer, kept: Drawer | undefined): Drawer => kept || (ownDrawer(drawer) ? "" : drawer);

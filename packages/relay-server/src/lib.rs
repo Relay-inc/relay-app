@@ -103,7 +103,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd", "today_get", "today_cmd"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -376,7 +376,7 @@ impl Server {
         let pending = self.data.join("pending").join(ns);
         // a phone's request for a conversation its laptop shares from its own Mac: the laptop answers it, and checks
         // the phone's signature itself (relay_remote::share); this server only passes the bytes
-        if parent.is_some() && ["attach", "kill", "close", "history"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
+        if parent.is_some() && ["attach", "kill", "close", "history", "file_get"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
             self.revoked_closes(&fp, &w);
             return self.share_forward(ns, &req, r, w);
         }
@@ -415,6 +415,12 @@ impl Server {
             "session_get" => match self.session_find(req["sid"].as_str().unwrap_or("")).ok_or("no such session here").and_then(|p| fs::read(p).map_err(|_| "no such session here")) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e.into())),
+            },
+            // a file the conversation names (agent_core::files), for a device that does not run its agent; only one of
+            // this device's conversations, as `history`
+            "file_get" => match self.history(&req, parent.is_some().then_some(ns)).and_then(|h| agent_core::files::read(&h["items"], s("path"))) {
+                Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
+                Err(e) => reply(&mut w, Err(e)),
             },
             // a file the phone shared to Relay, for the conversation's agent to read
             "attach_put" => {

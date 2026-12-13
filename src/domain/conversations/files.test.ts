@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachedIn, fileName, readsAttached, splitFiles, withFiles } from "./files.ts";
+import { attachedIn, fileName, filesOf, readsAttached, splitFiles, withFiles } from "./files.ts";
 import type { Pending } from "./types";
 
 test("attached paths go after the text and come back out of it", () => {
@@ -30,4 +30,30 @@ test("reading an attached file or inside an attached folder needs no card, anyth
   assert.ok(!readsAttached(card("Read", { file_path: "/Users/l/docs/../.ssh/id_rsa" }), attached));
   assert.ok(!readsAttached(card("Edit", { file_path: "/Users/l/a.pdf" }), attached));
   assert.ok(!readsAttached(card("Glob", { pattern: "**" }), attached));
+});
+
+test("a conversation's files come grouped, newest first, once per path", () => {
+  const files = filesOf([
+    { kind: "me", text: "", files: ["/u/a.pdf"], at: 1 },
+    { kind: "tool", text: "", sent: { files: ["/u/chart.png", "/u/a.pdf"], caption: "here" }, at: 2 },
+    { kind: "tool", text: "", artifact: { url: "https://claude.ai/a/1", path: "/u/page.html" }, at: 3 },
+    { kind: "tool", text: "", artifact: { url: "https://claude.ai/a/2" }, at: 4 },
+    { kind: "tool", text: "", sent: { files: ["/u/b.csv"] }, at: 5 },
+    { kind: "ai", text: "", files: ["/u/not-attached"] },
+  ]);
+  assert.deepEqual(
+    files.claude.map(file => [file.path, file.at, file.caption]),
+    [
+      ["/u/b.csv", 5, undefined],
+      ["/u/a.pdf", 2, "here"],
+      ["/u/chart.png", 2, "here"],
+    ],
+  );
+  assert.deepEqual(files.you, []);
+  assert.deepEqual(
+    files.artifacts.map(file => file.path),
+    ["/u/page.html"],
+  );
+  assert.equal(files.count, 4);
+  assert.equal(filesOf(undefined).count, 0);
 });

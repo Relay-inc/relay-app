@@ -407,7 +407,7 @@ const phoneToday = () => {
 };
 const phoneNoAnswer = () =>
   Promise.reject("error sending request for url (https://server:7443/info): operation timed out");
-const phoneListedKeys = [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY];
+const phoneListedKeys = [conv.PERMISSION_KEY, conv.LONG_KEY, conv.QUESTION_KEY, conv.SWITCH_KEY, conv.SENT_FILES_KEY];
 // the shared vaults on a relay-server (fixture "shared"): the last rounds, and the one vault's members and open invites
 let sharedStatus: Record<string, any> = shared ? vault.sharedStatus(Math.floor(Date.now() / 1000)) : {};
 // this Mac is an admin of the first shared vault's member list: Settings › Machines offers the documents switch
@@ -1202,6 +1202,8 @@ function handle(cmd: string, a: Args): unknown {
           ? { tooLarge: true, name, size: 312_000_000 }
           : { path: `Attachments/2026/${name}`, link: name };
       });
+    case "file_fetch": // a conversation's file is on this Mac in the harness, unless __harness.fileFetch says why not
+      return fileFetchFails ? Promise.reject(fileFetchFails) : a.path;
     case "open_file":
       return String(a.path).includes("missing") ? Promise.reject("not found") : null;
     case "snapshot": {
@@ -3298,6 +3300,7 @@ const eventNotes = new Map<string, string>(); // a calendar event's id -> the no
 let writes = 0;
 let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
+let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
 let lastSaved = ""; // the page write_note saved last, which __harness.written gives
@@ -3420,6 +3423,7 @@ const harness = {
   liveTail: (key = conv.LONG_KEY) => conv.liveTail().forEach(event => emitAgent(key, event)),
   /** how a meeting's wrap-up draft goes: written, never finishing (the skeleton), or failing */
   wrapupMode: (mode: "ok" | "slow" | "fail") => void (wrapupMode = mode),
+  fileFetch: (why: string) => void (fileFetchFails = why),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
   /** a capture run finished (what capture_vault does): two notes edited, one entry in the Changes feed */
   capture: () =>
