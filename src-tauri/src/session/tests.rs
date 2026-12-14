@@ -315,7 +315,7 @@ fn a_worktree_made_by_a_tool_call_is_the_conversations() {
 // a process replaced for an account or effort switch exits quietly: its successor keeps the slot
 #[test]
 fn an_old_process_does_not_take_the_slot_of_its_successor() {
-    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new()), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false };
+    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new(), false), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false };
     let mut procs = std::collections::HashMap::from([("k".to_string(), proc(2))]);
     assert!(!release(&mut procs, "k", 1));
     assert!(procs.contains_key("k"));
