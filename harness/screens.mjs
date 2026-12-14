@@ -1453,6 +1453,14 @@ const VIEWS = {
       { timeout: 5000 },
     );
   },
+  // the Fast toggle on, with Claude Code saying fast mode is off for this account (PR 0)
+  "composer-fast": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Fast" }).click();
+    await page.evaluate(key => window.__harness.fast(key), keys.switchTo);
+    await page.waitForSelector("button[aria-pressed='true'][title*='preference']", { timeout: 5000 });
+  },
   // the composer's "…" on a Claude conversation with two extra logins: Side projects pinned and Stay picked, the
   // menu open over the chip (PR conversation-account)
   "conversation-account-menu": async () => {

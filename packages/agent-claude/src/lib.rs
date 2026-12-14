@@ -228,7 +228,7 @@ impl AgentProvider for Claude {
     fn name(&self) -> &'static str { "Claude Code" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true,
+            terminal: true, background: true, effort: true, fast: true, limits: true, title: true, write: true, accounts: true,
             live_model: true, control: true, picked: true, remote: true, mcp: true, bridge: true }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@anthropic-ai/claude-code") }
@@ -343,6 +343,8 @@ impl AgentProvider for Claude {
         let ask = strs("ask");
         let mut settings: serde_json::Map<String, Value> = if fenced { serde_json::from_str(fenced_settings()).unwrap() } else { Default::default() };
         if !ask.is_empty() { settings.insert("permissions".into(), json!({"ask": ask})); }
+        // ponytail: `fastMode` in --settings is how `-p` turns fast mode on (Claude Code 2.1.205+, the init message says if it took)
+        if l.fast { settings.insert("fastMode".into(), json!(true)); }
         if !settings.is_empty() { cmd.arg("--settings").arg(Value::Object(settings).to_string()); }
         // no mode set: auto, as a terminal window starts; `-p` would start in manual and ask for every edit. A work
         // machine (grants.machine) gets the mode with this Mac's mirrored settings (src-tauri mirror.rs)
@@ -524,7 +526,7 @@ mod tests {
         std::fs::write(&bin, "#!/bin/sh\necho '2.1.200 (Claude Code)'\n").unwrap();
         std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let p = PathBuf::from("/tmp/pending");
-        let l = Launch { key: "c:1", name: "x", model: "", effort: "", resume: None, fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: false, resume: None, fork: None, turn: None };
         let err = PROVIDER.command(&Env { bin: bin.to_str().unwrap(), ..env(&p) }, &l).err().unwrap();
         assert_eq!(err, "claude: Claude Code 2.1.200 is too old for Relay, it needs 2.1.294 or newer. Run `claude update` and start the conversation again.");
         std::fs::remove_dir_all(&dir).ok();
@@ -536,7 +538,7 @@ mod tests {
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         std::fs::create_dir_all(vault.join(".claude")).unwrap();
         let p = PathBuf::from("/tmp/pending");
-        let l = Launch { key: "c:1", name: "x", model: "", effort: "", resume: None, fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: false, resume: None, fork: None, turn: None };
         let auto = |grants: &Grants| {
             let e = Env { home: home.to_str().unwrap(), vault: vault.to_str().unwrap(), grants, ..env(&p) };
             PROVIDER.command(&e, &l).unwrap().get_args().any(|a| a == "--permission-mode")
@@ -565,7 +567,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("relay-chrome-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let p = PathBuf::from("/tmp/pending");
-        let l = Launch { key: "c:1", name: "x", model: "", effort: "", resume: None, fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: false, resume: None, fork: None, turn: None };
         let chrome = |grants: &Grants| {
             let e = Env { home: d.to_str().unwrap(), grants, ..env(&p) };
             PROVIDER.command(&e, &l).unwrap().get_args().any(|a| a == "--chrome")
@@ -585,9 +587,20 @@ mod tests {
         assert!(!takes_suggestions(Some("2.1.331 (Claude Code)")) && !takes_suggestions(Some("")) && !takes_suggestions(None));
     }
     #[test]
+    fn fast_mode_goes_in_the_settings() {
+        let p = PathBuf::from("/tmp/pending");
+        let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: true, resume: None, fork: None, turn: None };
+        let settings = |l: &Launch| {
+            let args: Vec<String> = PROVIDER.command(&env(&p), l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            args.iter().position(|a| a == "--settings").map(|i| serde_json::from_str::<Value>(&args[i + 1]).unwrap())
+        };
+        assert_eq!(settings(&l), Some(json!({"fastMode": true})));
+        assert_eq!(settings(&Launch { fast: false, ..l }), None);
+    }
+    #[test]
     fn spawn_args_stay_as_before() {
         let p = PathBuf::from("/tmp/pending");
-        let l = Launch { key: "c:1", name: "Algemeen: x", model: "opus", effort: "high", resume: Some("abc-1"), fork: Some("def"), turn: None };
+        let l = Launch { key: "c:1", name: "Algemeen: x", model: "opus", effort: "high", fast: false, resume: Some("abc-1"), fork: Some("def"), turn: None };
         let cmd = PROVIDER.command(&env(&p), &l).unwrap();
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(&args[..11], ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--thinking-display", "summarized"]);
@@ -603,7 +616,7 @@ mod tests {
         for (k, v) in ARTIFACT_ENV.iter().chain([&RECAP_ENV, &FILES_ENV]) {
             assert!(cmd.get_envs().any(|(a, b)| a == *k && b.is_some_and(|b| b == *v)), "{k}");
         }
-        let l = Launch { resume: None, model: "", effort: "", ..l };
+        let l = Launch { resume: None, model: "", effort: "", fast: false, ..l };
         let args: Vec<String> = PROVIDER.command(&env(&p), &l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(&args[24..], ["-n", "Algemeen: x", "--replay-user-messages", "--permission-mode", "auto", "--resume", "def", "--fork-session"]);
         let at = |args: &[String], f: &str| args.iter().position(|a| a == f).unwrap();
@@ -740,7 +753,7 @@ mod tests {
         for account in [json!(""), json!(work.to_string_lossy())] {
             let opts = json!({"account": account, "accounts": accounts});
             let env = Env { home: &home, vault: &vault, path: "/usr/bin", bin: "/bin/claude", pending: &own, grants: &NO_GRANTS, opts: &opts };
-            let l = Launch { key: "c:1", name: "x", model: "", effort: "", resume: Some("ab-1"), fork: None, turn: None };
+            let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: false, resume: Some("ab-1"), fork: None, turn: None };
             PROVIDER.command(&env, &l).unwrap();
             assert_eq!(std::fs::read_to_string(root.join(".claude/projects/-v/ab-1.jsonl")).unwrap(), "{}\n");
         }
@@ -756,7 +769,7 @@ mod tests {
         std::fs::write(root.join(".claude/projects/-v/ab-1.jsonl"), "{}\n").unwrap();
         let opts = json!({"account": work.to_string_lossy(), "accounts": [{"name": "Work", "dir": work.to_string_lossy()}]});
         let env = Env { home: &home, vault: &vault, path: "/usr/bin", bin: "/bin/claude", pending: &own, grants: &NO_GRANTS, opts: &opts };
-        let l = Launch { key: "c:1", name: "x", model: "", effort: "", resume: Some("ab-1"), fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "", effort: "", fast: false, resume: Some("ab-1"), fork: None, turn: None };
         let cmd = PROVIDER.command(&env, &l).unwrap();
         assert!(work.join("projects/-v/ab-1.jsonl").is_file());
         assert!(cmd.get_envs().any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && v.is_some_and(|v| v == work.as_os_str())));

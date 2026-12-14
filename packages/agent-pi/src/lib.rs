@@ -150,14 +150,14 @@ mod tests {
     fn spawn_args_and_terminal() {
         let p = PathBuf::from("/tmp/pending");
         let sid = "0198aaaa-bbbb-cccc-dddd-000000000010";
-        let l = Launch { key: "c:1", name: "x", model: "openai-codex/gpt-5.5", effort: "high", resume: Some(sid), fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "openai-codex/gpt-5.5", effort: "high", fast: false, resume: Some(sid), fork: None, turn: None };
         let cmd = PROVIDER.command(&env(&p, &Value::Null), &l).unwrap();
         assert_eq!(cmd.get_program(), "/opt/pi");
         assert_eq!(args(&cmd), ["--mode", "rpc", "--append-system-prompt", agent_core::envelope::HINT, "--session-id", sid, "--model", "openai-codex/gpt-5.5", "--thinking", "high"]);
         // a fork, a model without a provider, an effort pi does not know, a bad session id
-        let cmd = PROVIDER.command(&env(&p, &Value::Null), &Launch { model: "sonnet", effort: "ultra", resume: None, fork: Some(sid), ..l }).unwrap();
+        let cmd = PROVIDER.command(&env(&p, &Value::Null), &Launch { model: "sonnet", effort: "ultra", fast: false, resume: None, fork: Some(sid), ..l }).unwrap();
         assert_eq!(args(&cmd), ["--mode", "rpc", "--append-system-prompt", agent_core::envelope::HINT, "--fork", sid]);
-        let cmd = PROVIDER.command(&env(&p, &Value::Null), &Launch { model: "--x/y", effort: "", resume: Some("x; rm"), ..l }).unwrap();
+        let cmd = PROVIDER.command(&env(&p, &Value::Null), &Launch { model: "--x/y", effort: "", fast: false, resume: Some("x; rm"), ..l }).unwrap();
         assert_eq!(args(&cmd), ["--mode", "rpc", "--append-system-prompt", agent_core::envelope::HINT]);
         let e = env(&p, &Value::Null);
         assert_eq!(PROVIDER.terminal(&e, Terminal::Resume(sid)).unwrap(), format!("cd '/Users/me/my vault' && '/opt/pi' --session {sid}"));

@@ -156,7 +156,7 @@ mod tests {
     fn spawn_args_settings_and_terminal() {
         let p = PathBuf::from("/tmp/pending");
         let sid = "ses_f0c5bbf85ffe6aFOOEAgKslvWD";
-        let l = Launch { key: "c:1", name: "x", model: "anthropic/claude-sonnet-5-5", effort: "high", resume: Some(sid), fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "anthropic/claude-sonnet-5-5", effort: "high", fast: false, resume: Some(sid), fork: None, turn: None };
         let cmd = PROVIDER.command(&env(&p, &Value::Null), &l).unwrap();
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--opencode-bridge" && args[1] == "/opt/opencode");

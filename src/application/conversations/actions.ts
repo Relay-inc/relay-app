@@ -23,7 +23,7 @@ import { useNavigationStore } from "../navigation/store";
 import { addTerminal } from "../terminals/terminals";
 import { select, toast, hideToast, closeProjectPanel } from "../navigation/navigation";
 import { request } from "../navigation/requests";
-import { chatAgent, chatCaps, chatTextOnly, picks } from "../agents/agents";
+import { chatAgent, chatCaps, chatTextOnly, fastOn, picks } from "../agents/agents";
 import { saveMainSettings, settings } from "../settings/settings";
 import { useWorkspaceStore } from "../workspace/store";
 import { findProjects, project as vaultProject, projectName } from "../workspace/vault";
@@ -288,6 +288,7 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
         conversation,
         model: picks("model", key).value,
         effort: picks("effort", key).value,
+        fast: fastOn(key),
         provider: chatAgent(key),
         // where it runs, as the composer shows it; the backend only reads it at the first spawn
         machine: machineChoice(key).value,
@@ -407,6 +408,7 @@ async function askBtw(key: string, question: string) {
       name: `${conversation?.project || t("general")}: ${displayTitle(conversation?.title || key)}`,
       model: picks("model", key).value,
       effort: picks("effort", key).value,
+      fast: fastOn(key),
       provider: chatAgent(key),
       machine: machineChoice(key).value,
       about: conversation?.project ?? null,

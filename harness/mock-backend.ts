@@ -3405,6 +3405,8 @@ const harness = {
   /** the files added to a page so far (attach_copy, attach_save) */
   attached: () => structuredClone(attached),
   aboutSet: () => structuredClone(aboutSet),
+  /** Claude Code's init report on fast mode (`fast` event) */
+  fast: (key: string, state = "off", reason = "preference") => emitAgent(key, { type: "fast", state, reason }),
   /** what a fresh session ran on when the model and effort were left to the CLI (read_agent's `resolved`) */
   resolved: (key: string, model = "opus", effort = "high") =>
     emitAgent(key, { type: "resolved", model, effort, default_model: true, default_effort: true }),

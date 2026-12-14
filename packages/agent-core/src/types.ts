@@ -5,7 +5,7 @@ import type { Locales } from "./i18n";
 /** What a provider can do; the app hides what is false. See `Caps` in src/lib.rs. */
 export type Caps = {
   persistent: boolean; images: boolean; thinking: boolean; permissions: boolean; questions: boolean; subagents: boolean;
-  fork: boolean; terminal: boolean; background: boolean; effort: boolean; limits: boolean; title: boolean; write: boolean; accounts: boolean;
+  fork: boolean; terminal: boolean; background: boolean; effort: boolean; fast: boolean; limits: boolean; title: boolean; write: boolean; accounts: boolean;
   liveModel: boolean; control: boolean; picked: boolean; remote: boolean; mcp: boolean; bridge: boolean;
 };
 export type Choice = { id: string; label: string };
@@ -59,6 +59,7 @@ export type AgentEvent =
   | { type: "context"; used?: number | null; window?: number | null } // how full the context is: tokens in use and/or the model's window (Claude Code)
   | { type: "suggestion"; text: string } // live, Claude Code only: the message the user will probably send next
   | { type: "resolved"; model: string; effort?: string | null; default_model: boolean; default_effort: boolean } // what the CLI runs on; default_* when the conversation left it to the CLI
+  | { type: "fast"; state: "on" | "off" | "cooldown" | string; reason?: string | null } // live, Claude Code only: whether fast mode runs, and why not
   | { type: "tasks"; tasks: BackgroundTask[] } // Claude Code's background tasks after a change: the whole set, it replaces what was shown
   | { type: "task_progress"; id: string; tool_uses?: number | null; tokens?: number | null; last_tool?: string | null; summary?: string | null }
   | { type: "task_ended"; id: string; status: "completed" | "failed" | "killed" }

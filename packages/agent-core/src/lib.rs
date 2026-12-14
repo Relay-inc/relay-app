@@ -52,6 +52,8 @@ pub struct Caps {
     /// Has sessions outside the app to list, attach to and stop ([`AgentProvider::sessions`]).
     pub background: bool,
     pub effort: bool,
+    /// Has a fast mode ([`Launch::fast`]).
+    pub fast: bool,
     /// Reports plan or rate limits ([`AgentProvider::limits`]).
     pub limits: bool,
     /// Can title a new conversation with one quick call ([`AgentProvider::title`]).
@@ -161,6 +163,8 @@ pub struct Launch<'a> {
     pub name: &'a str,
     pub model: &'a str,
     pub effort: &'a str,
+    /// Fast mode on, for a provider with `caps.fast`.
+    pub fast: bool,
     /// The provider's session id to continue.
     pub resume: Option<&'a str>,
     /// A session to copy into a new one (only with `caps.fork`, only without `resume`).
@@ -261,6 +265,8 @@ pub enum Event {
     /// The model (and effort, when the CLI says) it runs on, its own defaults resolved. The app passes it on as
     /// `resolved` with which of the two the conversation left to the CLI, so the composer can name the defaults.
     Resolved { model: String, effort: Option<String> },
+    /// Whether fast mode runs (`state` "on", "off" or "cooldown") and, when it does not, the CLI's `reason`. Claude Code only.
+    Fast { state: String, reason: Option<String> },
     /// Claude Code's background tasks (Bash commands, subagents) after a change: the whole set, it replaces what was shown.
     Tasks { tasks: Vec<Task> },
     /// How far a background task is, as far as the provider says.

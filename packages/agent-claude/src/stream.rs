@@ -239,6 +239,7 @@ fn parse(ev: &Value) -> Vec<Event> {
         "system" if ev["subtype"] == "init" => {
             if let Some(id) = ev["session_id"].as_str() { out.push(Event::Session { id: id.into() }); }
             if let Some(m) = ev["model"].as_str() { out.push(Event::Resolved { model: m.into(), effort: None }); }
+            if let Some(state) = ev["fast_mode_state"].as_str() { out.push(Event::Fast { state: state.into(), reason: ev["fast_mode_disabled_reason"].as_str().map(Into::into) }); }
         }
         "conversation_reset" => out.push(Event::Reset),
         "prompt_suggestion" => out.extend(ev["suggestion"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|text| Event::Suggestion { text: text.into() })),
@@ -656,6 +657,13 @@ mod tests {
         let mut out = vec![];
         history_line(&json!({"type": "user", "message": {"content": content}}), &mut out);
         assert_eq!(out, vec![Event::ToolImages { id: "t1".into(), images: vec![image] }]);
+    }
+
+    #[test]
+    fn init_reports_fast_mode() {
+        let mut st = State::default();
+        let ev = st.parse(r#"{"type":"system","subtype":"init","session_id":"s","model":"opus","fast_mode_state":"off","fast_mode_disabled_reason":"preference"}"#);
+        assert!(ev.contains(&Event::Fast { state: "off".into(), reason: Some("preference".into()) }));
     }
 
     #[test]

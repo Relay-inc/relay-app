@@ -1988,8 +1988,8 @@ fn in_terminal(st: &App, cmd: &str) -> Result<(), String> {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn send(app: AppHandle, project: String, text: String, images: Option<Vec<Value>>, name: Option<String>, fork: Option<String>,
-        model: Option<String>, effort: Option<String>, provider: Option<String>, mail: Option<bool>, told: Option<String>, context: Option<String>, machine: Option<String>, about: Option<String>, vault: Option<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || session::send(&app, &app.state::<App>(), session::Msg { project, text, images, name, fork, model, effort, provider, mail, told, context, machine, about, vault }))
+        model: Option<String>, effort: Option<String>, fast: Option<bool>, provider: Option<String>, mail: Option<bool>, told: Option<String>, context: Option<String>, machine: Option<String>, about: Option<String>, vault: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || session::send(&app, &app.state::<App>(), session::Msg { project, text, images, name, fork, model, effort, fast, provider, mail, told, context, machine, about, vault }))
         .await.map_err(|e| e.to_string())?
 }
 
@@ -1998,8 +1998,8 @@ async fn send(app: AppHandle, project: String, text: String, images: Option<Vec<
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn side_question(app: AppHandle, project: String, question: String, id: String, history: Value, name: Option<String>,
-        model: Option<String>, effort: Option<String>, provider: Option<String>, machine: Option<String>, about: Option<String>, vault: Option<String>) -> Result<(), String> {
-    let msg = session::Msg { project, text: question, images: None, name, fork: None, model, effort, provider, mail: None, told: None, context: None, machine, about, vault };
+        model: Option<String>, effort: Option<String>, fast: Option<bool>, provider: Option<String>, machine: Option<String>, about: Option<String>, vault: Option<String>) -> Result<(), String> {
+    let msg = session::Msg { project, text: question, images: None, name, fork: None, model, effort, fast, provider, mail: None, told: None, context: None, machine, about, vault };
     tauri::async_runtime::spawn_blocking(move || session::side_question(&app, &app.state::<App>(), msg, &id, &history)).await.map_err(|e| e.to_string())?
 }
 

@@ -780,6 +780,7 @@ const caps = (all: boolean) => ({
   terminal: all,
   background: all,
   effort: true,
+  fast: all,
   limits: all,
   title: true,
   write: true,
