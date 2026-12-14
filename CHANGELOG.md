@@ -21,7 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   when that machine is offline, a file is too big or it moved. The title bar's Files button (a folder on the phone)
   lists them all, with the conversation's Artifacts. (#763)
 - **Codex can send you files**: it hands a file over with `relay conversation.send_file path=…`, and the file shows in
-  the conversation on the Mac and the phone as Claude's do, also after a reload. (#PR)
+  the conversation on the Mac and the phone as Claude's do, also after a reload. (#765)
 
 ### Fixed
 
