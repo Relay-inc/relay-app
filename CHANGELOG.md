@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Fast mode** for Claude Code and Codex: a Fast button next to the effort pick in the composer, remembered per agent.
   It takes effect from the next message once a running turn is over. When Claude Code says fast mode is off for your
-  account, the button shows a warning with the reason. (#PR)
+  account, the button shows a warning with the reason. (#764)
 
 - **A conversation's files**, wherever its agent runs: the files Claude sent and the files you attached open on the
   phone and on a Mac whose conversation runs on a server or work machine, fetched through the server. A chip says

@@ -1453,7 +1453,7 @@ const VIEWS = {
       { timeout: 5000 },
     );
   },
-  // the Fast toggle on, with Claude Code saying fast mode is off for this account (PR 0)
+  // the Fast toggle on, with Claude Code saying fast mode is off for this account (PR 764)
   "composer-fast": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
