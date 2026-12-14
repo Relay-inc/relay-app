@@ -26,6 +26,12 @@ pub const AUTH: [&str; 2] = ["chatgpt", "api-key"];
 /// Who answers an approval request: Codex's own reviewer (a subagent that weighs the risk and approves or refuses), or
 /// the user on a card. In a workspace it is always the user (bridge.rs), whose card Relay's guard sees first.
 pub const REVIEWER: [&str; 2] = ["auto_review", "user"];
+/// What every Relay agent is told about `relay`, and how Codex sends the user a file (it has no SendUserFile tool). Not a
+/// guest's conversation: its files are not the user's to receive.
+fn instructions(guest: bool) -> String {
+    const SEND_FILE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-file-action.md"));
+    if guest { agent_core::envelope::HINT.into() } else { format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT) }
+}
 fn pick<'a>(env: &'a Env, key: &str, from: &[&'a str]) -> &'a str { from.iter().copied().find(|c| *c == env.opt(key)).unwrap_or(from[0]) }
 
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
@@ -107,7 +113,7 @@ impl AgentProvider for Codex {
         let approval = match pick(env, "approval", &APPROVAL) { "never" if fenced => "on-request", a => a };
         let reviewer = if fenced { "user" } else { pick(env, "reviewer", &REVIEWER) };
         let cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume,
-            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": agent_core::envelope::HINT});
+            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest)});
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
         if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
@@ -228,6 +234,11 @@ mod tests {
     fn env<'a>(p: &'a Path, opts: &'a Value) -> Env<'a> { Env { home: "/Users/me", vault: "/Users/me/my vault", path: "/usr/bin", bin: "/opt/codex", pending: p, grants: &agent_core::NO_GRANTS, opts } }
 
     #[test]
+    fn only_the_users_own_codex_is_told_to_send_files() {
+        assert!(instructions(false).contains("relay conversation.send_file") && !instructions(true).contains("send_file"));
+    }
+
+    #[test]
     fn spawn_args_and_settings() {
         let p = PathBuf::from("/tmp/pending");
         let l = Launch { key: "c:1", name: "x", model: "gpt-6.1-sol", effort: "high", resume: Some("019a-1"), fork: None, turn: None };
@@ -235,7 +246,7 @@ mod tests {
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--codex-bridge" && args[1] == "/opt/codex");
         let cfg: Value = serde_json::from_str(&args[2]).unwrap();
-        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": agent_core::envelope::HINT}));
+        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false)}));
         assert!(cmd.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
         // the settings' choices, an unknown one is the default
         let o = json!({"sandbox": "read-only", "approval": "sometimes", "auth": "api-key", "reviewer": "user"});

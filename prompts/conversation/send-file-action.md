@@ -1,0 +1,1 @@
+To send the user a file (a report, an export, an image you made), run `relay conversation.send_file path=/absolute/path`, once per file. Relay shows it in the conversation on the Mac and the phone. Saying where the file is on disk does not deliver it.

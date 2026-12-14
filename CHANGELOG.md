@@ -20,6 +20,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   phone and on a Mac whose conversation runs on a server or work machine, fetched through the server. A chip says
   when that machine is offline, a file is too big or it moved. The title bar's Files button (a folder on the phone)
   lists them all, with the conversation's Artifacts. (#763)
+- **Codex can send you files**: it hands a file over with `relay conversation.send_file path=…`, and the file shows in
+  the conversation on the Mac and the phone as Claude's do, also after a reload. (#PR)
 
 ### Fixed
 
