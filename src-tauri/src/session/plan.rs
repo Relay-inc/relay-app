@@ -2,25 +2,25 @@
 // Pure, so the rules behind the "model switch killed a running turn" bug are tested without a process.
 
 /// What the process in a conversation's slot runs with.
-pub(crate) struct Running<'a> { pub provider: &'a str, pub account: &'a str, pub remote: bool, pub opts: &'a (String, String), pub busy: bool }
+pub(crate) struct Running<'a> { pub provider: &'a str, pub account: &'a str, pub remote: bool, pub opts: &'a (String, String, bool), pub busy: bool }
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Step { Keep, SetModel, Restart }
 
-/// What a changed model or effort asks of a running process: a restart, and/or a set_model over its pipe.
+/// What a changed model, effort or fast mode asks of a running process: a restart, and/or a set_model over its pipe.
 #[derive(Debug, PartialEq)]
 pub(crate) struct SwitchPlan { pub restart: bool, pub model: bool }
-pub(crate) fn switch_plan(cur: &(String, String), want: &(String, String), live_model: bool, busy: bool) -> SwitchPlan {
+pub(crate) fn switch_plan(cur: &(String, String, bool), want: &(String, String, bool), live_model: bool, busy: bool) -> SwitchPlan {
     if !live_model { return SwitchPlan { restart: cur != want, model: false }; }
     // ponytail: effort is not changed live (apply_flag_settings accepts it but its effect is unverified), so it waits for an idle moment
-    SwitchPlan { restart: cur.1 != want.1 && !busy, model: cur.0 != want.0 }
+    SwitchPlan { restart: (cur.1 != want.1 || cur.2 != want.2) && !busy, model: cur.0 != want.0 }
 }
 
-/// The step for a message to a conversation whose process runs: account is a start flag, so is effort (a switch
+/// The step for a message to a conversation whose process runs: account is a start flag, so are effort and fast mode (a switch
 /// restarts the process on the same session). A provider with `caps.live_model` takes a new model over its pipe, so a
-/// model switch never kills a turn; an effort switch waits until the turn is over. A work machine's conversation runs on one
+/// model switch never kills a turn; an effort or fast switch waits until the turn is over. A work machine's conversation runs on one
 /// of that machine's logins: another of them restarts it there, this Mac's account never does.
-pub(crate) fn step(cur: &Running, provider: &str, live_model: bool, account: &str, opts: &(String, String)) -> Step {
+pub(crate) fn step(cur: &Running, provider: &str, live_model: bool, account: &str, opts: &(String, String, bool)) -> Step {
     let moved = cur.provider != provider || (cur.account != account && (!cur.remote || super::account::machine_of(account).is_some()));
     let plan = switch_plan(cur.opts, opts, live_model, cur.busy);
     if moved || plan.restart { Step::Restart } else if plan.model { Step::SetModel } else { Step::Keep }
@@ -34,8 +34,8 @@ pub(crate) fn account_for(chosen: String, cur: Option<&Running>, provider: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn o(m: &str, e: &str) -> (String, String) { (m.into(), e.into()) }
-    fn run<'a>(provider: &'a str, account: &'a str, remote: bool, opts: &'a (String, String), busy: bool) -> Running<'a> { Running { provider, account, remote, opts, busy } }
+    fn o(m: &str, e: &str) -> (String, String, bool) { (m.into(), e.into(), false) }
+    fn run<'a>(provider: &'a str, account: &'a str, remote: bool, opts: &'a (String, String, bool), busy: bool) -> Running<'a> { Running { provider, account, remote, opts, busy } }
 
     #[test]
     fn model_goes_over_the_pipe_effort_waits_for_idle() {
@@ -46,6 +46,11 @@ mod tests {
         // a running turn is never killed for an effort switch, the model part still applies
         assert_eq!(switch_plan(&o("opus", "high"), &o("sonnet", "low"), true, busy), SwitchPlan { restart: false, model: true });
         assert_eq!(switch_plan(&o("opus", "high"), &o("opus", "low"), true, idle), SwitchPlan { restart: true, model: false });
+        // fast mode is a start flag too: it waits for the turn to end
+        let fast = ("opus".to_string(), "high".to_string(), true);
+        assert_eq!(switch_plan(&o("opus", "high"), &fast, true, busy), SwitchPlan { restart: false, model: false });
+        assert_eq!(switch_plan(&o("opus", "high"), &fast, true, idle), SwitchPlan { restart: true, model: false });
+        assert_eq!(switch_plan(&fast, &fast, true, idle), SwitchPlan { restart: false, model: false });
         // other providers: any change restarts, as before
         assert_eq!(switch_plan(&o("a", ""), &o("b", ""), false, idle), SwitchPlan { restart: true, model: false });
     }

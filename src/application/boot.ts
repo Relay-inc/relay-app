@@ -27,7 +27,7 @@ import { onAgentEvent, sawModel } from "./conversations/events";
 import { ensureHistory, tailTerm, tailOutside } from "./conversations/history";
 import { pollPending, pollAgents, pollSubs, agentsStale, fetchAgents, setSessions } from "./conversations/polls";
 import { archiveChat, closedFromPhone, reopenLast, DELETED } from "./conversations/actions";
-import { loadAgents, sawDefaults } from "./agents/agents";
+import { loadAgents, sawDefaults, sawFast } from "./agents/agents";
 import { useNavigationStore } from "./navigation/store";
 import { select, newHere, watchUpdate } from "./navigation/navigation";
 import { useBoardStore } from "./board/store";
@@ -126,6 +126,7 @@ export async function boot() {
 
 function listenToBackend() {
   backend.onAgent((key, event, provider) => {
+    if (event.type === "fast") return sawFast(key, event);
     if (event.type !== "resolved") return onAgentEvent(key, event, provider);
     sawDefaults(provider, event);
     sawModel(key, event.model, provider);

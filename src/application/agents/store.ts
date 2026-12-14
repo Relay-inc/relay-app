@@ -12,8 +12,10 @@ type AgentsState = {
   picked: Record<string, string>; // by pick key (`model`, `effort.codex`, …), as stored
   seen: Record<string, Seen>; // by provider, stored as `defaults.<id>`
   review: string; // the agent PR reviews last started on, stored as `review.agent`
+  fastWhy: Record<string, string>; // by conversation: why Claude Code runs without the fast mode asked for
 };
 
+export const fastKey = (id: string) => `fast.${id}`;
 export const seenKey = (id: string) => `defaults.${id}`;
 
 export const useAgentsStore = makeStore<AgentsState>(() => ({
@@ -22,8 +24,9 @@ export const useAgentsStore = makeStore<AgentsState>(() => ({
   picked: Object.fromEntries(
     AGENTS.flatMap(agent =>
       (["model", "effort"] as const).map(kind => [pickKey(kind, agent.id), storage.get(pickKey(kind, agent.id), "")]),
-    ),
+    ).concat(AGENTS.map(agent => [fastKey(agent.id), storage.get(fastKey(agent.id), "")])),
   ),
   seen: Object.fromEntries(AGENTS.map(agent => [agent.id, storage.get<Seen>(seenKey(agent.id), {})])),
   review: storage.get("review.agent", ""),
+  fastWhy: {},
 }));

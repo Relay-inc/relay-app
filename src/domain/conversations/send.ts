@@ -70,6 +70,7 @@ export function sendRequest(i: {
   conversation: Pick<Chat, "fork" | "fromMail" | "project" | "vault"> | undefined;
   model: string;
   effort: string;
+  fast: boolean;
   provider: string;
   machine: string | null;
   told: string;
@@ -85,6 +86,7 @@ export function sendRequest(i: {
     mail: !!conversation?.fromMail,
     model: i.model,
     effort: i.effort,
+    fast: i.fast,
     provider: i.provider,
     machine: i.machine,
     told: i.told || null,

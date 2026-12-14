@@ -50,7 +50,17 @@ import {
 import { dropTarget } from "../../../application/conversations/attachments";
 import { pollMachines } from "../../../application/conversations/polls";
 import { isPhoneShared } from "../../../application/conversations/phoneShare";
-import { agentOf, chatAgent, inherited, onAgents, picks, setPick } from "../../../application/agents/agents";
+import {
+  agentOf,
+  chatAgent,
+  fastOn,
+  fastWhy,
+  inherited,
+  onAgents,
+  picks,
+  setFast,
+  setPick,
+} from "../../../application/agents/agents";
 import { project } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
@@ -275,6 +285,8 @@ export function Composer({ className }: { className: string }) {
       agents: onAgents(),
       model: picks("model"),
       effort: picks("effort"),
+      fast: fastOn(),
+      fastWhy: fastWhy(),
       inherited: { model: inherited("model"), effort: inherited("effort") },
     };
   });
@@ -648,6 +660,20 @@ export function Composer({ className }: { className: string }) {
           ) : null}
           {inOrchestrator ? null : pick("model", true)}
           {inOrchestrator ? null : pick("effort", showEffort)}
+          {inOrchestrator || !agent?.caps.fast ? null : (
+            <button
+              className={`inline-flex items-center h-6.5 px-2 rounded-[7px] border-0 text-xs disabled:opacity-50 ${view.fast ? "bg-fill-2 text-label" : "bg-transparent text-secondary enabled:hover:bg-fill-2 enabled:hover:text-label"}`}
+              title={
+                view.fast && view.fastWhy ? t("composer.fastOff", { reason: view.fastWhy }) : t("composer.fastHelp")
+              }
+              aria-pressed={view.fast}
+              disabled={busy}
+              onClick={() => setFast(!view.fast)}
+            >
+              {t("composer.fast")}
+              {view.fast && view.fastWhy ? " ⚠" : ""}
+            </button>
+          )}
           <ContextUse />
           {/* a narrow column wraps the pickers; the mic and send stay together on the right */}
           <span className="ml-auto flex items-center">

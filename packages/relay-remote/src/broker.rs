@@ -67,7 +67,7 @@ impl Spec {
 /// `turns`: the turns running (see Proc in lib.rs), so a restart only shows the ones that really are; a file from
 /// before it was kept counts one, as every reattached agent did.
 pub struct Meta { pub key: String, pub provider: String, pub model: String, pub effort: String, pub tainted: bool, #[serde(default)] pub pid: u32, #[serde(default)] pub account: String,
-    #[serde(default = "one")] pub turns: u32 }
+    #[serde(default = "one")] pub turns: u32, #[serde(default)] pub fast: bool }
 fn one() -> u32 { 1 }
 
 /// The folder with the sockets: short, because a socket path has a 104-byte limit on macOS. A relay-server keeps its
@@ -370,7 +370,7 @@ mod tests {
         assert_eq!(old.turns, 1);
         fs::create_dir_all(dir()).unwrap();
         let key = format!("test-turns-{}", std::process::id());
-        save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: String::new(), turns: 1 });
+        save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: String::new(), turns: 1, fast: false });
         save_turns(&key, 7, 0);
         assert_eq!(load_meta(&meta_path(&key)).unwrap().turns, 0);
         save_turns(&key, 8, 3); // another process of the conversation: not this file

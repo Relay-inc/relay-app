@@ -49,7 +49,7 @@ impl Turns {
 /// A conversation's agent. opts: the model and effort it runs with. tainted: it holds mail text (see mark_tainted),
 /// kept in its broker file for after a restart. account: the config folder it runs on ("" the CLI's own), see
 /// agents::accounts. remote: on a work machine (machines.rs), stopped and taken back through its relay-server.
-pub(crate) struct Proc { pub child: broker::Agent, pub stdin: Box<dyn Write + Send>, pub opts: (String, String), pub provider: &'static str, pub tainted: bool, pub key: String, pub turns: Turns, pub account: String, pub remote: bool }
+pub(crate) struct Proc { pub child: broker::Agent, pub stdin: Box<dyn Write + Send>, pub opts: (String, String, bool), pub provider: &'static str, pub tainted: bool, pub key: String, pub turns: Turns, pub account: String, pub remote: bool }
 impl Proc {
     fn save(&self, turns: Option<u32>) { if let Some(n) = turns { broker::save_turns(&self.key, self.child.id(), n); } }
     pub fn working(&mut self) { let n = self.turns.working(); self.save(n); }
@@ -58,7 +58,7 @@ impl Proc {
     fn running(&self) -> Running<'_> { Running { provider: self.provider, account: &self.account, remote: self.remote, opts: &self.opts, busy: self.turns.busy() } }
     /// A process the app takes back after a restart: the turns its broker file says are running, not one assumed.
     fn of_meta(agent: broker::Agent, stdin: Box<dyn Write + Send>, m: broker::Meta, provider: &'static str) -> Proc {
-        Proc { child: agent, stdin, opts: (m.model, m.effort), provider, tainted: m.tainted, key: m.key, turns: Turns::new(m.turns), account: m.account, remote: false }
+        Proc { child: agent, stdin, opts: (m.model, m.effort, m.fast), provider, tainted: m.tainted, key: m.key, turns: Turns::new(m.turns), account: m.account, remote: false }
     }
     /// Marks a session that holds mail text: it stays on this Mac (see send) and a worker's report says so. Its
     /// permissions do not change, it runs in the user's own mode.
@@ -74,7 +74,7 @@ struct Feed { frames: Box<dyn BufRead + Send>, backlog: usize, inherit: (bool, b
 
 /// What a process starts with, beyond its provider.
 struct Start<'a> {
-    project: &'a str, name: &'a str, fork: Option<&'a str>, opts: (String, String), turn: Option<&'a Turn>,
+    project: &'a str, name: &'a str, fork: Option<&'a str>, opts: (String, String, bool), turn: Option<&'a Turn>,
     from_mail: bool, account: &'a str, machine: Option<&'a str>, about: Option<&'a str>,
     /// the vault picked for a general conversation, checked (policy::picked_vault): its first start runs there
     vault: Option<&'a str>,
@@ -109,7 +109,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     // a fork carries the other conversation's transcript: only one from this same vault
     let fork_vault = |f: &str| state.sids.lock().unwrap().values().find(|s| s.sid == f).map(|s| s.vault.clone()).unwrap_or_default();
     let fork = fork.filter(|f| resume.is_none() && p.caps().fork && p.valid_session(f) && fork_vault(f) == extra);
-    let l = Launch { key: project, name, model: &opts.0, effort: &opts.1, resume: resume.as_deref(), fork, turn };
+    let l = Launch { key: project, name, model: &opts.0, effort: &opts.1, fast: opts.2, resume: resume.as_deref(), fork, turn };
     let caps = p.caps();
     let settings = state.settings.lock().unwrap().clone();
     // a machine for shared vaults only runs nothing (machines.rs), also when picked anyway
@@ -127,7 +127,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let account = account.as_str();
     // the server gets its own folder for the login ("" its own login), this Mac keeps it with the machine's id
     let there = account::machine_of(account).map_or(account, |(_, d)| d);
-    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn) };
+    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn), fast: opts.2 };
     let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
         let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
@@ -189,7 +189,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
 /// A message for a conversation, as the webview's `send` command gives it.
 pub(crate) struct Msg {
     pub project: String, pub text: String, pub images: Option<Vec<Value>>, pub name: Option<String>, pub fork: Option<String>,
-    pub model: Option<String>, pub effort: Option<String>, pub provider: Option<String>, pub mail: Option<bool>,
+    pub model: Option<String>, pub effort: Option<String>, pub fast: Option<bool>, pub provider: Option<String>, pub mail: Option<bool>,
     pub told: Option<String>, pub context: Option<String>, pub machine: Option<String>, pub about: Option<String>,
     pub vault: Option<String>,
 }
@@ -197,7 +197,7 @@ pub(crate) struct Msg {
 /// Sends a message to a conversation: starts its process, keeps it, switches its model or restarts it (plan.rs), and
 /// writes the turn to its stdin.
 pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
-    let Msg { project, text, images, name, fork, model, effort, provider, mail, told, context, machine, about, vault } = r;
+    let Msg { project, text, images, name, fork, model, effort, fast, provider, mail, told, context, machine, about, vault } = r;
     let p = provider_of(state, &project, provider.as_deref());
     // the orchestrator's conversations stay on this Mac, its tools are answered over this pipe (orch.rs)
     let machine = if orch::is_orch(&project) { Some(String::new()) } else { machine };
@@ -217,7 +217,7 @@ pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
     // empty = the CLI default from its settings. Only aliases and model ids, never a stray flag
     let model = model.filter(|m| agent_core::safe_model(m)).unwrap_or_default();
     let effort = effort.filter(|e| p.efforts().iter().any(|c| c.id == *e)).unwrap_or_default();
-    let opts = (model, effort);
+    let opts = (model, effort, fast.unwrap_or(false) && p.caps().fast);
     let name = name.unwrap_or_else(|| project.clone());
     // an orchestrator conversation that heard a stranger's text stays restricted, also in a new process (orch.rs)
     let orch_taint = orch::is_orch(&project) && orch::tainted(app, &project);
@@ -299,12 +299,12 @@ pub(crate) fn remote_control(state: &App, project: &str, on: bool) -> Result<(),
 /// conversation with no process yet (idle for long, or after a restart) gets one started the way `send` does, resumed
 /// on its session, without a turn. `r.text` is the question; `history` the earlier question/response pairs of this aside.
 pub(crate) fn side_question(app: &AppHandle, state: &App, r: Msg, id: &str, history: &Value) -> Result<(), String> {
-    let Msg { project, text, name, model, effort, provider, machine, about, vault, .. } = r;
+    let Msg { project, text, name, model, effort, fast, provider, machine, about, vault, .. } = r;
     let p = provider_of(state, &project, provider.as_deref());
     let line = p.side_question(id, &text, history).filter(|_| p.caps().persistent).ok_or_else(|| format!("{}: no side questions", p.id()))?;
     let model = model.filter(|m| agent_core::safe_model(m)).unwrap_or_default();
     let effort = effort.filter(|e| p.efforts().iter().any(|c| c.id == *e)).unwrap_or_default();
-    let opts = (model, effort);
+    let opts = (model, effort, fast.unwrap_or(false) && p.caps().fast);
     let name = name.unwrap_or_else(|| project.clone());
     let account = account_of(state, p, &project, &opts.0);
     let _gate = state.vault_gate.lock().unwrap();
@@ -344,7 +344,7 @@ pub(crate) fn spawn_or_get(app: &AppHandle, key: &str, name: &str, model: &str, 
         if let Some(mut x) = procs.remove(key) { x.child.kill().ok(); was_tainted = x.tainted; }
     }
     if !procs.contains_key(key) {
-        let x = spawn(app, &state, p, Start { project: key, name, fork: None, opts: (model, String::new()), turn: None, from_mail: taint || was_tainted, account: &account, machine: Some(""), about: None, vault: None })?;
+        let x = spawn(app, &state, p, Start { project: key, name, fork: None, opts: (model, String::new(), false), turn: None, from_mail: taint || was_tainted, account: &account, machine: Some(""), about: None, vault: None })?;
         procs.insert(key.to_string(), x);
     }
     let x = procs.get_mut(key).unwrap();
@@ -448,7 +448,7 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
             let pid = agent.id();
             // the login it runs on there ("" its own, also for one the phone started), as this Mac names it
             let account = if p.caps().accounts { account::on_machine(&id, &meta.account) } else { String::new() };
-            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true };
+            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort, meta.fast), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true };
             st.procs.lock().unwrap().insert(meta.key.clone(), x);
             tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
         }

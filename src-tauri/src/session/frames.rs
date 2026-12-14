@@ -148,6 +148,7 @@ impl Reader {
             Event::Stderr { .. } | Event::Commands { .. } | Event::Tasks { .. } | Event::SideAnswer { .. } => { sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
             // raised in the provider's own protocol: a card like any other, answered through respond()
             Event::Permission { request } => sink.permission(request),
+            Event::Fast { .. } => { if !replay { sink.emit(serde_json::to_value(&ev).unwrap_or_default()); } return; }
             Event::Resolved { model, effort } => {
                 if !replay { sink.emit(json!({"type": "resolved", "model": model, "effort": effort, "default_model": self.inherit.0, "default_effort": self.inherit.1})); }
                 return;

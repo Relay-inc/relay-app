@@ -89,12 +89,14 @@ test("a note chip's path reaches every agent in the sent text, nothing of the no
       conversation: undefined,
       model: "",
       effort: "",
+      fast: true,
       provider,
       machine: null,
       told: "",
       context: "",
     });
     assert.equal(request.provider, provider);
+    assert.equal(request.fast, true);
     assert.equal(
       request.text,
       `what changed?\n\n<relay-files>\nAttached files, read them from these paths:\n${note}\n</relay-files>`,

@@ -402,6 +402,7 @@ type SendArgs = {
   mail: boolean;
   model: string;
   effort: string;
+  fast: boolean;
   provider: string;
   machine: string | null; // where a new conversation runs: "" this Mac, a machine id, null the default
   /** The project to tell the agent about; the backend puts the project line in front of `text`. */
@@ -416,7 +417,10 @@ export const send = (args: SendArgs) => invoke("send", args);
 /** `/btw`: a side question for a conversation; the answer comes back as a `side_answer` event with `id`. `history`: the
  *  earlier question and response pairs of the aside. The other arguments are those of `send`. */
 export const sideQuestion = (
-  args: Pick<SendArgs, "project" | "name" | "model" | "effort" | "provider" | "machine" | "about" | "vault"> & {
+  args: Pick<
+    SendArgs,
+    "project" | "name" | "model" | "effort" | "fast" | "provider" | "machine" | "about" | "vault"
+  > & {
     question: string;
     id: string;
     history: { question: string; response: string }[];

@@ -70,7 +70,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: false, subagents: false, fork: false,
-            terminal: true, background: true, effort: true, limits: true, title: false, write: true, accounts: false, ..Caps::default() }
+            terminal: true, background: true, effort: true, fast: true, limits: true, title: false, write: true, accounts: false, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn default_bin(&self, home: &str) -> String {
@@ -108,6 +108,9 @@ impl AgentProvider for Codex {
         let reviewer = if fenced { "user" } else { pick(env, "reviewer", &REVIEWER) };
         let cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume,
             "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": agent_core::envelope::HINT});
+        let mut cfg = cfg;
+        // codex's name for fast mode is the "priority" service tier
+        if l.fast { cfg["serviceTier"] = "priority".into(); }
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
         if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
@@ -230,13 +233,16 @@ mod tests {
     #[test]
     fn spawn_args_and_settings() {
         let p = PathBuf::from("/tmp/pending");
-        let l = Launch { key: "c:1", name: "x", model: "gpt-6.1-sol", effort: "high", resume: Some("019a-1"), fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "gpt-6.1-sol", effort: "high", fast: false, resume: Some("019a-1"), fork: None, turn: None };
         let cmd = PROVIDER.command(&env(&p, &Value::Null), &l).unwrap();
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--codex-bridge" && args[1] == "/opt/codex");
         let cfg: Value = serde_json::from_str(&args[2]).unwrap();
         assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": agent_core::envelope::HINT}));
         assert!(cmd.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
+        let fast = PROVIDER.command(&env(&p, &Value::Null), &Launch { fast: true, ..l }).unwrap();
+        let cfg: Value = serde_json::from_str(&fast.get_args().nth(2).unwrap().to_string_lossy()).unwrap();
+        assert_eq!(cfg["serviceTier"], "priority");
         // the settings' choices, an unknown one is the default
         let o = json!({"sandbox": "read-only", "approval": "sometimes", "auth": "api-key", "reviewer": "user"});
         let cmd = PROVIDER.command(&env(&p, &o), &Launch { resume: None, ..l }).unwrap();
@@ -279,7 +285,7 @@ mod tests {
     fn bridge_speaks_to_an_app_server() {
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-app-server.py");
         if !Path::new("/usr/bin/python3").exists() { return; } // the stand-in is python: nothing to test
-        let cfg = json!({"cwd": "/v", "model": "m1", "effort": "high", "resume": "019a-gone"});
+        let cfg = json!({"cwd": "/v", "model": "m1", "effort": "high", "serviceTier": "priority", "resume": "019a-gone"});
         let (stdin_r, mut stdin) = std::io::pipe().unwrap();
         let (out_r, out_w) = std::io::pipe().unwrap();
         let bridge = std::thread::spawn(move || bridge::run(fake, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
@@ -295,6 +301,7 @@ mod tests {
         assert_eq!(echo["method"], "echo");
         assert_eq!(echo["params"]["threadId"], "019a0000-ffff-7000-8000-00000000000f");
         assert_eq!((echo["params"]["model"].as_str(), echo["params"]["effort"].as_str()), (Some("m1"), Some("high")));
+        assert_eq!(echo["params"]["serviceTier"], "priority");
         assert_eq!(echo["params"]["input"][0]["text"], "hoi");
         assert_eq!(echo["seen"], json!(["initialize", "initialized", "thread/resume", "thread/start", "skills/list", "turn/start"]));
         let (_, ev) = next();

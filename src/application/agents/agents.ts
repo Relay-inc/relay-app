@@ -15,7 +15,7 @@ import { useConversationsStore } from "../conversations/store";
 import { useNavigationStore } from "../navigation/store";
 import { loadCommands } from "../conversations/commands";
 import { otherVaultOf } from "../workspace/vault";
-import { seenKey, useAgentsStore } from "./store";
+import { fastKey, seenKey, useAgentsStore } from "./store";
 
 // The agent providers as the backend reports them, and the composer's agent, model and effort for the open conversation.
 const as = () => useAgentsStore.getState();
@@ -89,5 +89,22 @@ export function setPick(kind: PickKind, value: string) {
   storage.set(key, value);
   useAgentsStore.setState(draft => {
     draft.picked[key] = value;
+  });
+}
+/** Fast mode, the composer's last choice per agent like the model and effort picks (stored as "1" or ""). */
+export const fastOn = (chatKey = useNavigationStore.getState().selected) => !!as().picked[fastKey(chatAgent(chatKey))];
+export function setFast(on: boolean) {
+  const key = fastKey(chatAgent(useNavigationStore.getState().selected));
+  storage.set(key, on ? "1" : "");
+  useAgentsStore.setState(draft => {
+    draft.picked[key] = on ? "1" : "";
+  });
+}
+/** Why the fast mode asked for does not run, once Claude Code has said so ("" while it does). */
+export const fastWhy = (chatKey = useNavigationStore.getState().selected) => as().fastWhy[chatKey] ?? "";
+/** A `fast` event: Claude Code's state and, when it is not on, its reason. */
+export function sawFast(key: string, e: Extract<AgentEvent, { type: "fast" }>) {
+  useAgentsStore.setState(draft => {
+    draft.fastWhy[key] = e.state === "on" ? "" : e.reason || e.state;
   });
 }

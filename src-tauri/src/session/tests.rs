@@ -315,7 +315,7 @@ fn a_worktree_made_by_a_tool_call_is_the_conversations() {
 // a process replaced for an account or effort switch exits quietly: its successor keeps the slot
 #[test]
 fn an_old_process_does_not_take_the_slot_of_its_successor() {
-    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new()), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false };
+    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new(), false), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false };
     let mut procs = std::collections::HashMap::from([("k".to_string(), proc(2))]);
     assert!(!release(&mut procs, "k", 1));
     assert!(procs.contains_key("k"));
@@ -339,7 +339,7 @@ fn turns_count_up_and_down_and_report_changes() {
 }
 
 fn meta(key: &str, pid: u32, turns: u32) -> broker::Meta {
-    broker::Meta { key: key.into(), provider: "claude".into(), model: "opus".into(), effort: "".into(), tainted: false, pid, account: "/a".into(), turns }
+    broker::Meta { key: key.into(), provider: "claude".into(), model: "opus".into(), effort: "".into(), tainted: false, pid, account: "/a".into(), turns, fast: false }
 }
 
 // eb47d73: after a restart a conversation runs the turns its broker file says, not one; every change goes to that file

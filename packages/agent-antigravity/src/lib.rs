@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn spawn_args_settings_and_terminal() {
         let p = PathBuf::from("/data/pending");
-        let l = Launch { key: "c:1", name: "x", model: "gemini-3.8-flash-low", effort: "", resume: Some("7a64a414-9c82"), fork: None, turn: None };
+        let l = Launch { key: "c:1", name: "x", model: "gemini-3.8-flash-low", effort: "", fast: false, resume: Some("7a64a414-9c82"), fork: None, turn: None };
         let cmd = PROVIDER.command(&env(&p, &Value::Null), &l).unwrap();
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--antigravity-bridge" && args[1] == "/opt/agy");
