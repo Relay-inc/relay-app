@@ -103,7 +103,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "work_get", "work_cmd", "today_get", "today_cmd"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -376,7 +376,7 @@ impl Server {
         let pending = self.data.join("pending").join(ns);
         // a phone's request for a conversation its laptop shares from its own Mac: the laptop answers it, and checks
         // the phone's signature itself (relay_remote::share); this server only passes the bytes
-        if parent.is_some() && ["attach", "kill", "close", "history"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
+        if parent.is_some() && ["attach", "kill", "close", "history", "file_get"].contains(&op) && self.is_shared(ns, req["key"].as_str().unwrap_or("")) {
             self.revoked_closes(&fp, &w);
             return self.share_forward(ns, &req, r, w);
         }
@@ -415,6 +415,12 @@ impl Server {
             "session_get" => match self.session_find(req["sid"].as_str().unwrap_or("")).ok_or("no such session here").and_then(|p| fs::read(p).map_err(|_| "no such session here")) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e.into())),
+            },
+            // a file the conversation names (agent_core::files), for a device that does not run its agent; only one of
+            // this device's conversations, as `history`
+            "file_get" => match self.history(&req, parent.is_some().then_some(ns)).and_then(|h| agent_core::files::read(&h["items"], s("path"))) {
+                Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
+                Err(e) => reply(&mut w, Err(e)),
             },
             // a file the phone shared to Relay, for the conversation's agent to read
             "attach_put" => {
@@ -477,7 +483,7 @@ impl Server {
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
-            "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &req, None, r, w) }
+            "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &fp, &req, None, r, w) }
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
             // the phone's Web Push keys too, when its distributor gave them (else it gets the plain push)
             "push_put" => {
@@ -493,7 +499,7 @@ impl Server {
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
-            "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &req, r, w) }
+            "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &fp, &req, r, w) }
             "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
             "share" => self.share(ns, &req, r, w),
             // the Mac's Today for its phone: the Mac publishes (and takes the phone's queued commands in the same call), the
@@ -945,7 +951,7 @@ impl Server {
     /// Start a Claude conversation in the device's mirrored vault without the laptop (a phone): the command is built
     /// here with the provider's own code, the way the laptop builds it, from the laptop's last profile. `resume` goes on
     /// with a session. No mail tools: those are answered by the laptop.
-    fn start(self: &Arc<Self>, ns: &str, req: &Value, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+    fn start(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
         use agent_core::AgentProvider;
         let Some(profile) = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
             return bang(&mut w, "no way to start Claude here yet: open Relay on the laptop once while this machine is online");
@@ -965,11 +971,12 @@ impl Server {
         cmd.args(profile["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
         for kv in profile["env"].as_array().into_iter().flatten() { if let (Some(k), Some(v)) = (kv[0].as_str(), kv[1].as_str()) { cmd.env(k, v); } }
         let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account: String::new(), turns: 0 };
-        self.launch(ns, &json!({"meta": meta, "spec": Spec::of(&cmd)}), agent_claude::PROVIDER.control_init(&[]), r, w)
+        self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd)}), agent_claude::PROVIDER.control_init(&[]), r, w)
     }
 
-    /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs.
-    fn launch(self: &Arc<Self>, ns: &str, req: &Value, init: Option<String>, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+    /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs. `fp`: the
+    /// device that asked, which gets every line from the start when it attaches.
+    fn launch(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
         let parsed = serde_json::from_value::<Meta>(req["meta"].clone()).and_then(|m| Ok((m, serde_json::from_value::<Spec>(req["spec"].clone())?)));
         let (mut meta, mut spec) = match parsed { Ok(x) => x, Err(e) => return bang(&mut w, &format!("bad launch: {e}")) };
         meta.key = format!("{ns}:{}", meta.key);
@@ -1001,7 +1008,7 @@ impl Server {
         // goes on, a second agent on the same session would write the transcript twice
         if UnixStream::connect(sock_of(&meta.key)).is_ok() { return attach(&meta.key, r, w); }
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
-        match broker::launch_spec(&meta, &spec) {
+        match broker::launch_spec(&meta, &spec, &fp[..16]) {
             Ok(mut c) => {
                 // followed before any device: the session line at the start goes nowhere else first
                 self.watch_key(&meta.key);

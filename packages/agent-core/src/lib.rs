@@ -20,6 +20,7 @@ pub const WRITE_MAX: usize = 20_000;
 pub mod discover;
 pub use discover::{discover_commands, discover_within, http_get, Probe};
 pub mod envelope;
+pub mod files;
 #[cfg(windows)]
 pub mod job;
 pub mod peer;

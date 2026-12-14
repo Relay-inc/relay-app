@@ -357,6 +357,12 @@ impl Client {
         let v = self.call(json!({"op": "history", "key": key}))?;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
+    /// One of a conversation's files (agent_core::files) from where it runs: by `key` from a linked device (a
+    /// conversation shared from its laptop's Mac comes from that Mac), by `sid` and `cwd` from the device that owns it.
+    pub fn file_get(&self, key: Option<&str>, sid: &str, cwd: &str, path: &str) -> Result<Vec<u8>, String> {
+        let req = match key { Some(k) => json!({"op": "file_get", "key": k, "path": path}), None => json!({"op": "file_get", "sid": sid, "cwd": cwd, "path": path}) };
+        self.call_bin(req, None, Some(agent_core::files::MAX), Duration::from_secs(60)).map(|(_, b)| b)
+    }
     pub fn is_dir(&self, path: &str) -> Result<bool, String> { Ok(self.call(json!({"op": "exists", "path": path}))?["dir"] == true) }
 
     /// Start a broker there for `spec` and connect to it: the same Conn a local broker gives, its agent stopped

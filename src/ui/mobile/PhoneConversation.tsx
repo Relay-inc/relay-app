@@ -3,6 +3,7 @@ import type { BgTask, Item } from "../../domain/conversations/types";
 import { catchUp, changeSummary } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
+import { filesOf } from "../../domain/conversations/files";
 import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
@@ -18,6 +19,7 @@ import { useDerived } from "../hooks/useDerived";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
+import { FilesSheet } from "./PhoneSheets";
 import { PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
 
 const NONE: never[] = [];
@@ -183,6 +185,8 @@ export function Conversation({ id }: { id: string }) {
   const name = agent(entry?.provider || "claude")?.name ?? "";
   const macAsleep = !!failure?.mac;
   const changes = changeSummary(editsOf(items));
+  const fileCount = filesOf(items).count;
+  const [filesOpen, setFilesOpen] = useState(false);
   const minutes = card?.at ? minutesSince(card.at) : 0;
   const voice = useVoiceStore(s => s.state);
   // Claude Code's guess at the next message (the desktop's Tab), once the turn is over and nothing is typed
@@ -209,8 +213,20 @@ export function Conversation({ id }: { id: string }) {
             {entry?.shared ? t("phone.onMac") : t("phone.server")}
           </span>
         </div>
-        <span className="size-11 flex-none" />
+        {fileCount ? (
+          <button
+            className="flex h-11 min-w-11 flex-none items-center justify-center gap-1 text-accent-text"
+            aria-label={`${t("files.title")} ${fileCount}`}
+            onClick={() => setFilesOpen(true)}
+          >
+            <Icon name="folder" className="glyph size-5.5" />
+            <span className="text-sm tabular-nums">{fileCount}</span>
+          </button>
+        ) : (
+          <span className="size-11 flex-none" />
+        )}
       </header>
+      {filesOpen ? <FilesSheet onClose={() => setFilesOpen(false)} /> : null}
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
         <div ref={content} className="flex flex-col gap-3">
           <CatchUp id={id} />

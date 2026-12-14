@@ -181,6 +181,8 @@ pub trait Local: Send + Sync {
     fn close(&self, key: &str) -> Result<(), String>;
     /// `{items, next}`, as `history` on a server.
     fn history(&self, key: &str) -> Result<Value, String>;
+    /// One of the conversation's files (agent_core::files): only what its own history names.
+    fn file(&self, key: &str, path: &str) -> Result<Vec<u8>, String> { agent_core::files::read(&self.history(key)?["items"], path) }
     /// Phones::admit on this machine's phones, saved when it pinned a key.
     fn admit(&self, pk: &str, proof: &str) -> bool;
     /// A command of the phone for the board pipeline on this Mac (`work_cmd`), answered with what it did.
@@ -192,7 +194,7 @@ pub const WORK_KEY: &str = "work";
 
 /// One connection the server opened for a phone (`share_open`): the phone's request line as the server passed it
 /// (not trusted, not used), a challenge back, then only signed lines. `attach` streams the agent's frames to the phone
-/// and its signed lines to the agent; `kill`, `close` and `history` answer once.
+/// and its signed lines to the agent; `kill`, `close`, `history` and `file_get` answer once.
 pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn Local>) -> io::Result<()> {
     let _unsigned = proto::read_json(&mut r, MAX_LINE)?;
     let challenge = tls::random_key();
@@ -215,6 +217,10 @@ pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn L
         "kill" => done(&mut w, local.kill(&key, req["pid"].as_u64().unwrap_or(0) as u32).map(|_| json!({}))),
         "close" => done(&mut w, local.close(&key).map(|_| json!({}))),
         "history" => done(&mut w, local.history(&key)),
+        "file_get" => match local.file(&key, req["path"].as_str().unwrap_or("")) {
+            Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
+            Err(e) => done(&mut w, Err(e)),
+        },
         "attach" => {
             let Conn { agent, mut stdin, frames, backlog } = match local.attach(&key) { Ok(c) => c, Err(e) => return bang(&mut w, &e) };
             // the hello of a broker from before ids: the phone sends no id, this Mac follows its broker as `phone`

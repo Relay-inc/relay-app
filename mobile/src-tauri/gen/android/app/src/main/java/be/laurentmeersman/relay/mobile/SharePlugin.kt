@@ -4,7 +4,9 @@ package be.laurentmeersman.relay.mobile
 // keeps it) and says when it is done with it.
 import android.app.Activity
 import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
+import java.io.File
 import androidx.core.content.pm.ShortcutManagerCompat
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Command
@@ -17,6 +19,11 @@ import app.tauri.plugin.Plugin
 class Targets {
     lateinit var ids: Array<String>
     lateinit var labels: Array<String>
+}
+
+@InvokeArg
+class OpenFile {
+    lateinit var path: String
 }
 
 @TauriPlugin
@@ -52,5 +59,22 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
     fun finish(invoke: Invoke) {
         activity.runOnUiThread { activity.moveTaskToBack(true) }
         invoke.resolve()
+    }
+
+    /** A conversation's file fetched into the cache (file_fetch), in the app the user picks: the system's viewer by its
+     *  type, through the FileProvider (cache-path in xml/file_paths.xml). */
+    @Command
+    fun open(invoke: Invoke) {
+        try {
+            val file = File(invoke.parseArgs(OpenFile::class.java).path)
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+            val view = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, activity.contentResolver.getType(uri) ?: "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            activity.startActivity(Intent.createChooser(view, file.name))
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "cannot open")
+        }
     }
 }

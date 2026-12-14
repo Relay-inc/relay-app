@@ -94,6 +94,10 @@ const listenHere: typeof listen = (event, handler) => getCurrentWebview().listen
 export const pickFiles = () => invoke<string[]>("pick_files");
 /** A picture at a path as [media type, base64], to send it inline. */
 export const readImage = (path: string) => invoke<[string, string]>("read_image", { path });
+/** A conversation's file (`path` on the agent's machine) as a path on this device: the same path for a conversation on
+ *  this Mac, else a copy fetched through the server into the app's cache. Rejects with "offline", "too big",
+ *  "not found" or another reason. */
+export const fileFetch = (project: string, path: string) => invoke<string>("file_fetch", { project, path });
 /** An attached file in its default app, or shown in Finder (`reveal`). Rejects when it is gone. */
 export const openFile = (path: string, reveal: boolean) => invoke("open_file", { path, reveal });
 /** The files copied in Finder, as paths: empty when the clipboard holds none. */
