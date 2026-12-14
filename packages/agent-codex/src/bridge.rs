@@ -1,5 +1,5 @@
 //! The app's stdin/stdout to `codex app-server` (JSON-RPC 2.0, one JSON object per line), for one conversation.
-//! Run as `relay --codex-bridge <codex-bin> '<config json>'`; config: {cwd, model, effort, sandbox, approval, fenced, resume, instructions}.
+//! Run as `relay --codex-bridge <codex-bin> '<config json>'`; config: {cwd, model, effort, sandbox, approval, fenced, resume, instructions, sock}.
 //! Fenced (a workspace) it also reads codex's config for the folder first, to switch off its MCP servers (`thread_params`).
 //!
 //! It does the handshake the app cannot (initialize, initialized, thread/start or thread/resume, which gives the thread id)
@@ -67,22 +67,45 @@ fn readable(home: &str, windows: bool) -> Map<String, Value> {
 // the first codex-cli this ran against with permission profiles (docs/workspaces.md › Trust)
 const MIN_FENCED: (u32, u32) = (0, 163);
 
-/// From initialize's `userAgent` ("relay/0.163.0 (Mac OS ...) ..."): a codex with permission profiles.
-fn has_profiles(user_agent: &str) -> bool {
+/// The app's socket (`sock`, for `relay` actions) in a main-vault conversation's `workspace-write` sandbox, which
+/// otherwise refuses it ("Operation not permitted"), so every action needed an approval. The profile is `:workspace`
+/// plus that one Unix socket. Measured with codex-cli 0.177 on macOS (`codex sandbox`, then app-server threads):
+/// `network.enabled` with the `network_proxy` feature lets a command reach the listed socket and Codex's own proxy,
+/// which refuses every host since none is listed; another socket, loopback and the internet stay closed. Without the
+/// feature `network.enabled` is the whole network, so both go in the thread's config and an older codex keeps the
+/// plain sandbox. A command run outside the sandbox (approved) gets no proxy and the whole network, as before.
+const SOCKET_PROFILE: &str = "relay-socket";
+const MIN_SOCKET: (u32, u32) = (0, 177);
+// codex's own permission text says "Network access is enabled" for a profile with network on
+const SOCKET_NOTE: &str = "In the sandbox the network reaches only Relay's socket (for `relay`): a command that needs the internet fails there, so run it with `require_escalated` straight away.";
+
+/// From initialize's `userAgent` ("relay/0.163.0 (Mac OS ...) ..."): a codex of at least `min` (major, minor).
+fn at_least(user_agent: &str, min: (u32, u32)) -> bool {
     let v = user_agent.split_once('/').map(|(_, r)| r).unwrap_or("").split([' ', '-', '+']).next().unwrap_or("");
     let mut n = v.split('.').map(|p| p.parse::<u32>().ok());
     match (n.next().flatten(), n.next().flatten()) {
-        (Some(major), Some(minor)) => (major, minor) >= MIN_FENCED,
+        (Some(major), Some(minor)) => (major, minor) >= min,
         _ => false,
     }
+}
+
+/// The socket to open: a main-vault conversation in `workspace-write` that has one (lib.rs leaves it out for a guest).
+fn socket(cfg: &Value) -> Option<String> {
+    text(cfg, "sock").filter(|_| cfg["fenced"] != true && text(cfg, "sandbox").is_none_or(|s| s == "workspace-write"))
+}
+/// The user's codex config (config/read) has nothing a profile would drop or that would open more: their own
+/// `[sandbox_workspace_write]` (extra writable roots, network), a profile of their own, or the proxy switched off.
+fn plain_sandbox(c: &Value) -> bool {
+    c["sandbox_workspace_write"].is_null() && c["default_permissions"].is_null() && c["permissions"].is_null() && c["features"]["network_proxy"] != false
 }
 
 /// thread/start (and thread/resume) params. Fenced (a workspace): approvals to the app (Relay's guard and the cards),
 /// never to codex's own auto review. Its MCP servers (`mcp`, from config/read), plugins and apps are off, as Claude
 /// Code runs there with `--strict-mcp-config`. And the sandbox becomes Relay's permission profile: `workspace-write` the
 /// same sandbox with READ_ONLY kept and none of the user's own extra writable roots, `read-only` the same read-only one,
-/// both reading only the workspace and `readable` outside it.
-fn thread_params(cfg: &Value, mcp: &[String]) -> Value {
+/// both reading only the workspace and `readable` outside it. `open_socket`: a main vault's `workspace-write` becomes
+/// SOCKET_PROFILE (the handshake checked the codex and the user's config).
+fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
     let sandbox = text(cfg, "sandbox").unwrap_or("workspace-write".into());
     let mut opts = json!({"cwd": cfg["cwd"], "approvalPolicy": text(cfg, "approval").unwrap_or("on-request".into()), "sandbox": sandbox});
     let mut config = Map::new();
@@ -107,6 +130,12 @@ fn thread_params(cfg: &Value, mcp: &[String]) -> Value {
         opts.as_object_mut().unwrap().remove("sandbox");
         config.insert("default_permissions".into(), PROFILE.into());
         config.insert("permissions".into(), json!({PROFILE: {"extends": base, "filesystem": fs}}));
+    } else if let Some(sock) = socket(cfg).filter(|_| open_socket) {
+        opts.as_object_mut().unwrap().remove("sandbox");
+        config.insert("features".into(), json!({"network_proxy": true}));
+        config.insert("default_permissions".into(), SOCKET_PROFILE.into());
+        config.insert("permissions".into(), json!({SOCKET_PROFILE: {"extends": ":workspace", "network": {"enabled": true, "unix_sockets": {sock: "allow"}}}}));
+        opts["developerInstructions"] = match text(cfg, "instructions") { Some(i) => format!("{i}\n\n{SOCKET_NOTE}"), None => SOCKET_NOTE.into() }.into();
     }
     if !config.is_empty() { opts["config"] = config.into(); }
     opts
@@ -187,20 +216,28 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         let init = until(&mut cout, 0)?;
         send(&cin, &json!({"method": "initialized"})).map_err(io)?;
         let mut mcp = vec![];
-        if cfg["fenced"] == true {
-            // an older codex ignores the profile and would fall back to the user's own sandbox_mode: refuse instead
-            if !has_profiles(init["result"]["userAgent"].as_str().unwrap_or("")) {
-                emit(&out, &json!({"id": 2, "error": {"message": format!("Codex {}.{} or newer is needed in a workspace", MIN_FENCED.0, MIN_FENCED.1)}}).to_string());
-                agent_core::terminate(pid);
-                return Err(1);
-            }
-            // the MCP servers its config gives this folder, to switch off (the user's, and a project layer's)
+        let ua = init["result"]["userAgent"].as_str().unwrap_or("");
+        let fenced = cfg["fenced"] == true;
+        let mut open_socket = socket(cfg).is_some() && at_least(ua, MIN_SOCKET);
+        // an older codex ignores the profile and would fall back to the user's own sandbox_mode: refuse instead
+        if fenced && !at_least(ua, MIN_FENCED) {
+            emit(&out, &json!({"id": 2, "error": {"message": format!("Codex {}.{} or newer is needed in a workspace", MIN_FENCED.0, MIN_FENCED.1)}}).to_string());
+            agent_core::terminate(pid);
+            return Err(1);
+        }
+        if fenced || open_socket {
+            // the config codex gives this folder (the user's, and a project layer's)
             send(&cin, &json!({"id": 4, "method": "config/read", "params": {"cwd": cfg["cwd"]}})).map_err(io)?;
             let c = until(&mut cout, 4)?;
-            if c.get("error").is_some() { emit(&out, &json!({"id": 2, "error": c["error"]}).to_string()); agent_core::terminate(pid); return Err(1); }
-            mcp = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+            if fenced {
+                if c.get("error").is_some() { emit(&out, &json!({"id": 2, "error": c["error"]}).to_string()); agent_core::terminate(pid); return Err(1); }
+                // its MCP servers, to switch off
+                mcp = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+            }
+            // unreadable, or settings of the user's own: the plain sandbox, where an action asks as before
+            open_socket = open_socket && c.get("error").is_none() && plain_sandbox(&c["result"]["config"]);
         }
-        let opts = thread_params(cfg, &mcp);
+        let opts = thread_params(cfg, &mcp, open_socket);
         let mut r = None;
         if let Some(id) = text(cfg, "resume") {
             let mut p = opts.clone();
@@ -319,18 +356,18 @@ mod tests {
     #[test]
     fn main_vault_threads_keep_the_chosen_sandbox_and_codexs_own_mcp() {
         let cfg = json!({"cwd": "/v", "model": "m", "effort": "high", "sandbox": "workspace-write", "approval": "on-request", "fenced": false, "instructions": "i"});
-        assert_eq!(thread_params(&cfg, &["mine".into()]), json!({"cwd": "/v", "approvalPolicy": "on-request", "sandbox": "workspace-write", "model": "m", "developerInstructions": "i", "config": {"model_reasoning_effort": "high"}}));
-        assert!(thread_params(&json!({"cwd": "/v"}), &[]).get("config").is_none());
-        assert!(thread_params(&json!({"cwd": "/v"}), &[]).get("approvalsReviewer").is_none());
-        assert_eq!(thread_params(&json!({"cwd": "/v", "reviewer": "auto_review"}), &[])["approvalsReviewer"], "auto_review");
+        assert_eq!(thread_params(&cfg, &["mine".into()], false), json!({"cwd": "/v", "approvalPolicy": "on-request", "sandbox": "workspace-write", "model": "m", "developerInstructions": "i", "config": {"model_reasoning_effort": "high"}}));
+        assert!(thread_params(&json!({"cwd": "/v"}), &[], false).get("config").is_none());
+        assert!(thread_params(&json!({"cwd": "/v"}), &[], false).get("approvalsReviewer").is_none());
+        assert_eq!(thread_params(&json!({"cwd": "/v", "reviewer": "auto_review"}), &[], false)["approvalsReviewer"], "auto_review");
         // a workspace: the user, whatever was asked for
-        assert_eq!(thread_params(&json!({"cwd": "/w", "reviewer": "auto_review", "fenced": true}), &[])["approvalsReviewer"], "user");
+        assert_eq!(thread_params(&json!({"cwd": "/w", "reviewer": "auto_review", "fenced": true}), &[], false)["approvalsReviewer"], "user");
     }
 
     #[test]
     fn a_workspace_thread_gets_relays_profile_and_no_mcp_servers() {
         let cfg = json!({"cwd": "/w", "home": "/me/", "sandbox": "workspace-write", "approval": "on-request", "fenced": true});
-        let p = thread_params(&cfg, &["node_repl".into(), "fake".into()]);
+        let p = thread_params(&cfg, &["node_repl".into(), "fake".into()], false);
         assert!(p.get("sandbox").is_none()); // a profile, not a sandbox mode: codex refuses both
         assert_eq!(p["approvalsReviewer"], "user");
         assert_eq!(p["config"]["default_permissions"], PROFILE);
@@ -343,14 +380,14 @@ mod tests {
         assert_eq!(p["config"]["mcp_servers"], json!({"node_repl": {"enabled": false}, "fake": {"enabled": false}}));
         assert_eq!(p["config"]["features"], json!({"plugins": false, "apps": false}));
         // read-only stays read-only, with the same reads, still without MCP servers
-        let p = thread_params(&json!({"cwd": "/w", "home": "/me", "sandbox": "read-only", "fenced": true}), &[]);
+        let p = thread_params(&json!({"cwd": "/w", "home": "/me", "sandbox": "read-only", "fenced": true}), &[], false);
         let mut fs = outside;
         fs[":project_roots"] = json!("read");
         assert!(p.get("sandbox").is_none());
         assert_eq!(p["config"]["permissions"], json!({"relay-workspace": {"extends": ":read-only", "filesystem": fs}}));
         assert_eq!(p["config"]["mcp_servers"], json!({}));
         // no home known: no home path at all, rather than one at the disk's root
-        let p = thread_params(&json!({"cwd": "/w", "fenced": true}), &[]);
+        let p = thread_params(&json!({"cwd": "/w", "fenced": true}), &[], false);
         assert!(p["config"]["permissions"][PROFILE]["filesystem"].get("/.gitconfig").is_none());
     }
 
@@ -366,9 +403,43 @@ mod tests {
     }
     #[test]
     fn only_a_codex_with_permission_profiles_runs_fenced() {
+        let has_profiles = |ua| at_least(ua, MIN_FENCED);
         assert!(has_profiles("relay/0.163.0 (Mac OS 26.4.1; arm64) unknown (relay; 0.1.0)"));
         assert!(has_profiles("relay/0.170.2-alpha.1 (Linux)") && has_profiles("relay/1.0.0"));
         assert!(!has_profiles("relay/0.159.2 (Mac OS 26.1; arm64)"));
         assert!(!has_profiles("") && !has_profiles("relay") && !has_profiles("relay/x.y"));
+        assert!(at_least("relay/0.177.4 (Mac OS 27.0; arm64)", MIN_SOCKET) && !at_least("relay/0.176.9", MIN_SOCKET));
+    }
+
+    #[test]
+    fn a_main_vault_thread_reaches_only_the_apps_socket() {
+        let cfg = json!({"cwd": "/v", "sandbox": "workspace-write", "approval": "on-request", "fenced": false, "instructions": "i", "sock": "/t/relay-agents/relay.sock"});
+        let p = thread_params(&cfg, &[], true);
+        assert!(p.get("sandbox").is_none()); // a profile, not a sandbox mode
+        assert_eq!(p["config"], json!({"features": {"network_proxy": true}, "default_permissions": SOCKET_PROFILE,
+            "permissions": {"relay-socket": {"extends": ":workspace", "network": {"enabled": true, "unix_sockets": {"/t/relay-agents/relay.sock": "allow"}}}}}));
+        assert_eq!(p["developerInstructions"], format!("i\n\n{SOCKET_NOTE}"));
+        // not checked or not wanted, another sandbox, a workspace or no socket: as before
+        assert_eq!(thread_params(&cfg, &[], false)["sandbox"], "workspace-write");
+        for (k, v) in [("sandbox", json!("read-only")), ("sandbox", json!("danger-full-access")), ("sock", Value::Null)] {
+            let mut c = cfg.clone();
+            c[k] = v.clone();
+            let p = thread_params(&c, &[], true);
+            assert!(p["sandbox"] == c["sandbox"] && p.get("config").is_none(), "{k}={v}");
+        }
+        let mut c = cfg.clone();
+        c["fenced"] = true.into();
+        assert_eq!(thread_params(&c, &[], true)["config"]["default_permissions"], PROFILE);
+        assert!(thread_params(&c, &[], true)["config"]["permissions"][PROFILE].get("network").is_none());
+    }
+
+    #[test]
+    fn the_users_own_sandbox_settings_keep_the_plain_sandbox() {
+        assert!(plain_sandbox(&json!({"sandbox_mode": "workspace-write", "sandbox_workspace_write": null, "default_permissions": null, "permissions": null, "features": {"network_proxy": null}})));
+        assert!(plain_sandbox(&json!({"features": {"network_proxy": true}})));
+        assert!(!plain_sandbox(&json!({"sandbox_workspace_write": {"writable_roots": ["/x"]}})));
+        assert!(!plain_sandbox(&json!({"default_permissions": "mine"})));
+        assert!(!plain_sandbox(&json!({"permissions": {"mine": {}}})));
+        assert!(!plain_sandbox(&json!({"features": {"network_proxy": false}})));
     }
 }
