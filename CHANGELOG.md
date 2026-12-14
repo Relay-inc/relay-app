@@ -31,7 +31,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   connected (its session, the answer to Relay's setup) no longer goes missing on that device. (#763)
 - **Codex's `relay` actions no longer ask for approval every time**: on a Mac, Codex's sandbox now lets it reach
   Relay, and nothing else on the network, so `relay conversation.send_file` and the other actions just run. Not in a
-  workspace, and not when your own Codex config sets its sandbox's writable folders, network or permission profile.
+  workspace, and not when your own Codex config sets its sandbox's writable folders, network or permission profile. (#766)
 
 ## [0.0.94] - 2026-12-13
 
