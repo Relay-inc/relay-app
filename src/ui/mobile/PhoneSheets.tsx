@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   addAddress,
   enableNotifications,
   openNotifications,
   refresh,
   removeAddress,
+  serverVersion,
   startConversation,
+  updateServer,
   usePhoneStore,
 } from "../../application/mobile/phone";
 import { addressKind } from "../../domain/settings/machines";
@@ -90,6 +92,23 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [input, setInput] = useState("");
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
+  // the server older than this phone: it can be updated from here (a Linux server; the Mac updates with Relay)
+  const [update, setUpdate] = useState<{ target: string; state: "offer" | "busy" | "done" } | null>(null);
+  useEffect(() => {
+    serverVersion()
+      .then(v => setUpdate(v.update ? { target: v.target, state: "offer" } : null))
+      .catch(() => {});
+  }, []);
+  const startUpdate = (target: string) => {
+    setUpdate({ target, state: "busy" });
+    setProblem("");
+    updateServer()
+      .then(() => setUpdate({ target, state: "done" }))
+      .catch(error => {
+        setUpdate({ target, state: "offer" });
+        setProblem(String(error));
+      });
+  };
   const hosts = machine?.hosts ?? [];
   const add = async () => {
     const failed = await addAddress(input);
@@ -128,6 +147,17 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           {row(t("phone.version"), server.version)}
           {row(t("phone.vault"), t(server.mirror_open ? "phone.vaultStateOpen" : "phone.vaultStateLocked"))}
         </div>
+      ) : null}
+      {update?.state === "done" ? (
+        <p className="text-sm text-ok">{t("mc.updated", { version: update.target })}</p>
+      ) : update ? (
+        <button
+          className="h-11 rounded-xl bg-accent font-semibold text-on-accent disabled:opacity-50"
+          disabled={update.state === "busy"}
+          onClick={() => startUpdate(update.target)}
+        >
+          {update.state === "busy" ? t("mc.updating") : t("mc.update", { version: update.target })}
+        </button>
       ) : null}
       <button
         className="h-11 rounded-xl border border-separator-strong font-semibold disabled:opacity-50"

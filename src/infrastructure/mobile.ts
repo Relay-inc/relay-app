@@ -18,6 +18,11 @@ export const phonePair = (line: string, name: string) => invoke<{ info: PhoneSer
 export const phoneMachine = () => invoke<PhoneMachine>("machine");
 /** Replace the machine's addresses; rejects when one is not an address or the list is empty. */
 export const phoneSetHosts = (hosts: string[]) => invoke("set_hosts", { hosts });
+/** The machine's relay-server version (also when it speaks another protocol), the phone's own (`target`), and whether
+ *  it takes that as an update. */
+export const phoneServerVersion = () => invoke<{ version: string; target: string; update: boolean }>("server_version");
+/** Update the machine to the phone's version: it fetches the official release itself. Resolves with the version. */
+export const phoneServerUpdate = () => invoke<string>("server_update");
 /** The laptop's conversations running on the machine. */
 export const phoneConversations = () => invoke<PhoneConversation[]>("conversations");
 /** Close a conversation as the laptop does (stopped, session kept): one shared from the Mac is closed there too. */

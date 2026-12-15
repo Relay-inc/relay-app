@@ -159,6 +159,27 @@ pub fn install(data: &Path, version: &str, sha256: &str, sig: Option<&str>, sign
     fs::rename(&tmp, &bin).map_err(|e| e.to_string())
 }
 
+/// The `update_release` request (a phone, which has no binary to send): the server fetches official release `version`
+/// from GitHub itself and installs it as `update` does a signed one. Only Linux, where releases ship relay-server, and
+/// only forward. The caller replies, then calls `restart`.
+pub fn install_release(data: &Path, version: &str) -> Result<(), String> {
+    if !can() { return Err(not_here()); }
+    if !cfg!(target_os = "linux") { return Err("only a Linux server takes a release from GitHub".into()); }
+    if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') { return Err(format!("not a version: {version:?}")); }
+    if !newer(version, VERSION) { return Err(format!("relay-server is at {VERSION} already")); }
+    let url = format!("https://github.com/Relay-inc/relay-app/releases/download/v{version}/relay-server-linux-{}", std::env::consts::ARCH);
+    let body = download(&url)?;
+    let sig = String::from_utf8(download(&format!("{url}.sig"))?).map_err(|_| "the release signature is not text".to_string())?;
+    install(data, version, &sync::sha256_hex(&body), Some(&sig), true, &body)
+}
+/// A file over HTTPS with curl (as relay-slack calls Slack), redirects followed: GitHub serves releases from a CDN.
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let out = Command::new("/usr/bin/curl").args(["-fsSL", "--proto", "=https", "--max-time", "300", url])
+        .stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
+    if !out.status.success() { return Err(format!("{url}: {}", String::from_utf8_lossy(&out.stderr).trim())); }
+    Ok(out.stdout)
+}
+
 /// Why an update from Relay does not go here (`can` is false): the Relay app is the server, it updates there.
 pub(crate) fn not_here() -> String {
     if cfg!(target_os = "macos") { "this machine is Relay on a Mac: it updates with Relay there" } else { "this machine is the Relay app: it updates with Relay there" }.into()
