@@ -223,7 +223,7 @@ function ContextUse() {
   const tone = pct >= 90 ? "text-late" : pct >= 70 ? "text-soon" : "text-secondary";
   return (
     <span
-      className={`flex items-center gap-1 px-1.5 text-xs whitespace-nowrap ${tone}`}
+      className={`group flex items-center gap-1 px-1.5 text-xs whitespace-nowrap ${tone}`}
       title={t("composer.contextHelp", { used: tokens(context.used), window: tokens(context.window) })}
     >
       <svg viewBox="0 0 16 16" className="size-3.5 -rotate-90" aria-hidden="true">
@@ -239,7 +239,8 @@ function ContextUse() {
           strokeDasharray={`${pct} 100`}
         />
       </svg>
-      {t("composer.context", { pct })}
+      {/* the ring alone keeps the bar quiet; the number shows while the pointer is on it */}
+      <span className="hidden group-hover:inline">{t("composer.context", { pct })}</span>
     </span>
   );
 }
@@ -294,6 +295,8 @@ export function Composer({ className }: { className: string }) {
   const hasChat = useConversationsStore(s => !!s.chats[selected]);
   const where = useDerived(() => machineChoice(selected));
   const inShared = useDerived(() => sharedVault(selected));
+  // another vault than the main one runs on this Mac: a machine has the main vault's mirror only
+  const runsOn = hasChat && !inShared && where.value !== null;
   // which vault a new conversation runs in: its project's, else the one picked
   const vaults = useDerived(() => vaultChoice(selected));
   // the repo the agent gets on that machine, next to the pick
@@ -604,39 +607,14 @@ export function Composer({ className }: { className: string }) {
               <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
             </>
           ) : null}
-          {/* another vault than the main one runs on this Mac: a machine has the main vault's mirror only */}
-          {hasChat && !inShared && where.value !== null ? (
-            <>
-              {/* before the first message: where it starts. After it: where it runs, and another pick moves it */}
-              <PickMenu
-                options={[
-                  { id: "", name: t("composer.thisMac") },
-                  ...where.list.map(option => ({
-                    id: option.id,
-                    name: option.name,
-                    icon: (
-                      <span
-                        className={`size-1.5 rounded-full flex-none ${option.online ? "bg-ok" : "bg-late"}`}
-                        title={t(option.online ? "composer.available" : "composer.unavailable")}
-                      ></span>
-                    ),
-                    disabled: !!where.why || !option.online,
-                  })),
-                ]}
-                value={where.value}
-                label={t("composer.runOn")}
-                title={where.why ? t(where.why) : t(where.started ? "composer.moveHelp" : "composer.runOn")}
-                disabled={where.started && (busy || moving)}
-                onPick={async id => {
-                  if (!where.started) return setMachine(id);
-                  setMoving(true);
-                  await moveConversation(id);
-                  setMoving(false);
-                }}
-              />
-              {repoChip}
-              <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
-            </>
+          {/* where it runs is picked in the "…" (runsOn below); the repo it works in there stays in sight */}
+          {runsOn ? (
+            repoChip ? (
+              <>
+                {repoChip}
+                <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
+              </>
+            ) : null
           ) : machine ? (
             <>
               <span className="px-1.5 text-xs text-secondary whitespace-nowrap" title={t("composer.onMachineHelp")}>
@@ -660,29 +638,48 @@ export function Composer({ className }: { className: string }) {
           ) : null}
           {inOrchestrator ? null : pick("model", true)}
           {inOrchestrator ? null : pick("effort", showEffort)}
-          {inOrchestrator || !agent?.caps.fast ? null : (
-            <button
-              className={`inline-flex items-center h-6.5 px-2 rounded-[7px] border-0 text-xs disabled:opacity-50 ${view.fast ? "bg-fill-2 text-label" : "bg-transparent text-secondary enabled:hover:bg-fill-2 enabled:hover:text-label"}`}
-              title={
-                view.fast && view.fastWhy ? t("composer.fastOff", { reason: view.fastWhy }) : t("composer.fastHelp")
-              }
-              aria-pressed={view.fast}
-              disabled={busy}
-              onClick={() => setFast(!view.fast)}
-            >
-              {t("composer.fast")}
-              {view.fast && view.fastWhy ? " ⚠" : ""}
-            </button>
-          )}
           <ContextUse />
           {/* a narrow column wraps the pickers; the mic and send stay together on the right */}
           <span className="ml-auto flex items-center">
-            {/* this conversation's own account and limit rule, for an agent with more than one login */}
+            {/* this conversation's fast mode, and its own account and limit rule for an agent with more than one login */}
             {!inOrchestrator &&
             !view.terminal &&
-            view.agent?.caps.accounts &&
-            accountsOf(config ?? {}).accounts.length ? (
-              <ConversationMenu chatKey={selected} onMachine={!!machine || !!where.value} />
+            (runsOn || agent?.caps.fast || (view.agent?.caps.accounts && accountsOf(config ?? {}).accounts.length)) ? (
+              <ConversationMenu
+                chatKey={selected}
+                onMachine={!!machine || !!where.value}
+                accounts={!!view.agent?.caps.accounts && accountsOf(config ?? {}).accounts.length > 0}
+                where={
+                  runsOn
+                    ? {
+                        // before the first message: where it starts. After it: where it runs, and another pick moves it
+                        rows: [
+                          { id: "", name: t("composer.thisMac") },
+                          ...where.list.map(option => ({
+                            id: option.id,
+                            name: option.name,
+                            online: option.online,
+                            disabled: !!where.why || !option.online,
+                          })),
+                        ],
+                        value: where.value ?? "",
+                        help: where.why ? t(where.why) : where.started ? t("composer.moveHelp") : undefined,
+                        disabled: where.started && (busy || moving),
+                        pick: async id => {
+                          if (!where.started) return setMachine(id);
+                          setMoving(true);
+                          await moveConversation(id);
+                          setMoving(false);
+                        },
+                      }
+                    : undefined
+                }
+                fast={
+                  agent?.caps.fast
+                    ? { on: view.fast, why: view.fastWhy, busy, toggle: () => setFast(!view.fast) }
+                    : undefined
+                }
+              />
             ) : null}
             {/* dictates, or stops dictating; the ring grows with the voice */}
             {voiceOn ? (

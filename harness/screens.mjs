@@ -760,8 +760,9 @@ const VIEWS = {
     await byText(page, "Harbor CRM").hover();
     await page.getByRole("button", { name: "New conversation about Harbor CRM", exact: true }).click();
     await settle(page);
-    await page.getByRole("button", { name: "Runs on" }).locator("visible=true").first().click();
-    await click("Server");
+    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
+    await page.getByRole("menuitemradio", { name: /Server/ }).click();
+    await page.keyboard.press("Escape");
     await waitText("harbor-crm · on Server");
   },
   // a started Harbor CRM conversation that runs on Server, moved to This Mac while harbor-crm has work there that is
@@ -769,8 +770,8 @@ const VIEWS = {
   "conversation-repo-work": async () => {
     await open(page, server.url, { fixture: "github", sel: keys.question });
     await waitText(titles.question);
-    await page.getByRole("button", { name: "Runs on" }).locator("visible=true").first().click();
-    await click("This Mac");
+    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
+    await page.getByRole("menuitemradio", { name: /This Mac/ }).click();
     await waitText("has work on Server that is not pushed");
   },
   waiting: async () => {
@@ -1453,13 +1454,16 @@ const VIEWS = {
       { timeout: 5000 },
     );
   },
-  // the Fast toggle on, with Claude Code saying fast mode is off for this account (PR 764)
+  // the menu with Fast on, the Fast chip beside it, and Claude Code saying fast mode is off for this account (PR 764)
   "composer-fast": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: "Fast" }).click();
+    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
+    await page.getByRole("menuitemcheckbox", { name: /^Fast/ }).click();
     await page.evaluate(key => window.__harness.fast(key), keys.switchTo);
-    await page.waitForSelector("button[aria-pressed='true'][title*='preference']", { timeout: 5000 });
+    await page.waitForSelector("[role=menuitemcheckbox][aria-checked='true']", { timeout: 5000 });
+    await waitText("Fast mode is off: preference");
+    await settle(page);
   },
   // the composer's "…" on a Claude conversation with two extra logins: Side projects pinned and Stay picked, the
   // menu open over the chip (PR conversation-account)
