@@ -37,9 +37,37 @@ fn shell_command(a: &Value) -> String {
     }).or_else(|| a["command"].as_str().or(a["cmd"].as_str()).map(String::from)).unwrap_or_default()
 }
 
+/// The files a `relay conversation.send_file path=…` command line hands to the user: only that one plain command (quotes
+/// allowed), so no other command can pass for it. Its result decides later whether they were sent (`history_line`).
+// ponytail: key=value form only; a call chained with `&&` or given a JSON object is not recognised, so its file is not
+// listed after a reload (the live conversation shows it). Add them if agents turn out to write them.
+fn sent_by(cmd: &str) -> Vec<String> {
+    let (mut words, mut cur, mut quote, mut any) = (vec![], String::new(), None::<char>, false);
+    for c in cmd.trim().chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '$' | '`' | '\\') => return vec![],
+            (Some(_), c) => cur.push(c),
+            (None, '\'' | '"') => (quote, any) = (Some(c), true),
+            (None, c) if c.is_whitespace() => if any || !cur.is_empty() { words.push(std::mem::take(&mut cur)); any = false },
+            (None, ';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')' | '\\') => return vec![],
+            (None, c) => cur.push(c),
+        }
+    }
+    if quote.is_some() { return vec![]; }
+    if any || !cur.is_empty() { words.push(cur); }
+    match &words[..] {
+        [relay, action, rest @ ..] if relay == "relay" && action == "conversation.send_file" =>
+            rest.iter().filter_map(|w| w.strip_prefix("path=")).filter(|p| p.starts_with('/')).map(String::from).collect(),
+        _ => vec![],
+    }
+}
+
 /// One rollout line as history: the user's messages (not the harness's `<environment_context>` and the like), the
-/// assistant's text, tool calls and their results. Every such line starts with its time.
-pub fn history_line(e: &Value, out: &mut Vec<Event>) {
+/// assistant's text, tool calls and their results. Every such line starts with its time. `sends` holds the files of
+/// `relay conversation.send_file` calls until their result comes: a successful one becomes a `SentFiles`, as Claude's
+/// `SendUserFile` result does.
+pub fn history_line(e: &Value, out: &mut Vec<Event>, sends: &mut HashMap<String, Vec<String>>) {
     if e["type"] != "response_item" { return; }
     let p = &e["payload"];
     let mut ev = vec![];
@@ -60,7 +88,12 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
             let a = args(if p["type"] == "local_shell_call" { &p["action"] } else { &p["arguments"] });
             let id = p["call_id"].as_str().unwrap_or("").to_string();
             let (name, input) = match p["name"].as_str().unwrap_or("shell") {
-                n if SHELLS.contains(&n) => ("Bash".to_string(), json!({"command": shell_command(&a)})),
+                n if SHELLS.contains(&n) => {
+                    let cmd = shell_command(&a);
+                    let files = sent_by(&cmd);
+                    if !files.is_empty() { sends.insert(id.clone(), files); }
+                    ("Bash".to_string(), json!({"command": cmd}))
+                }
                 n => (n.to_string(), a),
             };
             ev.push(Event::ToolCall { id, name, input });
@@ -78,7 +111,10 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
         "function_call_output" | "custom_tool_call_output" => {
             let o = args(&p["output"]);
             let code = o["metadata"]["exit_code"].as_i64().or(o["exit_code"].as_i64());
-            ev.push(Event::ToolResult { id: p["call_id"].as_str().unwrap_or("").into(), error: code.is_some_and(|c| c != 0) || o["success"] == false });
+            let (id, error) = (p["call_id"].as_str().unwrap_or("").to_string(), code.is_some_and(|c| c != 0) || o["success"] == false);
+            let sent = sends.remove(&id).filter(|_| !error);
+            ev.push(Event::ToolResult { id: id.clone(), error });
+            if let Some(files) = sent { ev.push(Event::SentFiles { id, caption: None, files }); }
         }
         _ => {}
     }
@@ -95,8 +131,9 @@ pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
     let mut buf = Vec::new();
     f.read_to_end(&mut buf).ok();
     let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
-    let mut out = vec![];
-    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out); } }
+    let (mut out, mut sends) = (vec![], HashMap::new());
+    // ponytail: a send_file call whose result is in the next chunk is missed until a full reload; the live event shows it
+    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut sends); } }
     (out, from + end as u64)
 }
 
@@ -348,8 +385,26 @@ mod tests {
         let text = agent_core::envelope::wrap("Relay", "", "waarom?");
         let line = json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}});
         let mut out = vec![];
-        history_line(&line, &mut out);
+        history_line(&line, &mut out, &mut HashMap::new());
         assert!(out.contains(&Event::User { text: "waarom?".into(), images: vec![] }));
+    }
+
+    #[test]
+    fn relay_send_file_calls_become_sent_files() {
+        let call = |id: &str, cmd: &str| json!({"type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": id,
+            "arguments": json!({"command": ["bash", "-lc", cmd]}).to_string()}});
+        let result = |id: &str, code: i64| json!({"type": "response_item", "payload": {"type": "function_call_output", "call_id": id,
+            "output": json!({"output": "", "metadata": {"exit_code": code}}).to_string()}});
+        let mut out = vec![];
+        let mut sends = HashMap::new();
+        for l in [call("a", "relay conversation.send_file path='/tmp/a b.pdf' path=/tmp/c.png"), result("a", 0),
+            call("b", "relay conversation.send_file path=/tmp/x.png"), result("b", 1), // refused
+            call("c", "echo hi; relay conversation.send_file path=/etc/passwd"), result("c", 0), // another command
+            call("d", "relay conversation.send_file path=\"$HOME/x\""), result("d", 0)] {
+            history_line(&l, &mut out, &mut sends);
+        }
+        let sent: Vec<&Event> = out.iter().filter(|e| matches!(e, Event::SentFiles { .. })).collect();
+        assert_eq!(sent, [&Event::SentFiles { id: "a".into(), caption: None, files: vec!["/tmp/a b.pdf".into(), "/tmp/c.png".into()] }]);
     }
 
     #[test]

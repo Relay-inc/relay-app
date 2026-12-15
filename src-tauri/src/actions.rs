@@ -29,7 +29,7 @@ pub fn sock() -> PathBuf { crate::broker::dir().join("relay.sock") }
 
 /// One command: where it runs and what the user decides about it.
 struct Item { ext: &'static str, id: &'static str, about: &'static str, args: &'static [(&'static str, &'static str)], write: bool, default: Policy, run: Run }
-enum Run { Board(&'static Provider, &'static Action), Aikido, Notion, Mail, Reminders, Calendar, Comments, Knowledge }
+enum Run { Board(&'static Provider, &'static Action), Aikido, Notion, Mail, Reminders, Calendar, Comments, Knowledge, SendFile }
 
 const MAIL: &[(&str, &str, &[(&str, &str)], bool)] = &[
     ("search", "Search Gmail (All Mail) with Gmail search syntax, newest first: ids, senders, subjects, dates.", &[("query", "Gmail search"), ("account?", "account email"), ("limit?", "1 to 50, default 20")], false),
@@ -63,6 +63,8 @@ fn items() -> Vec<Item> {
     // the knowledge workspaces, read-only from any conversation: a conversation is fenced to its own workspace, so this
     // is the one way in, and it only gives passages (no author, session or time)
     out.push(Item { ext: "knowledge", id: "search", about: "Search the knowledge workspaces (team workspaces without history) for passages, read-only: path, workspace, the matching line, score.", args: &[("query", "words to find, as word prefixes"), ("workspace?", "one knowledge workspace by name"), ("limit?", "1 to 20, default 10")], write: false, default: Policy::Auto, run: Run::Knowledge });
+    // shows a file of this Mac in the conversation, on every device, as Claude Code's SendUserFile does: the app only emits the event
+    out.push(Item { ext: "conversation", id: "send_file", about: "Send a file to the user: it shows in this conversation, on the Mac and the phone. Call it once per file.", args: &[("path", "absolute path of the file")], write: false, default: Policy::Auto, run: Run::SendFile });
     out.push(Item { ext: "calendar", id: "meetings", about: "Meetings on the user's calendars from an hour ago to 12 hours ahead, or of one whole day, with errors per calendar.", args: &[("date?", "YYYY-MM-DD, a whole local day")], write: false, default: Policy::Auto, run: Run::Calendar });
     out
 }
@@ -104,6 +106,7 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
         "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" => crate::files_on(&s),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
+        "conversation" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
         id => providers::get(id).is_ok_and(|p| (p.ready)(&s["integrations"][p.id]) && providers::token(p).is_some()
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
@@ -323,6 +326,7 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::Mail => mail(app, key, &provider, it.id, args),
         Run::Reminders => reminder(app, it.id, args),
         Run::Comments => comments(app, key, it.id, args),
+        Run::SendFile => send_file(app, key, &provider, args),
         Run::Knowledge => {
             let spaces = crate::shared_vaults::knowledge(&app.state::<crate::App>().settings.lock().unwrap());
             knowledge(&crate::index_dir(app), &spaces, args)
@@ -421,6 +425,24 @@ fn comments(app: &AppHandle, key: &str, name: &str, args: &Value) -> Result<Valu
     if name == "list" { return tauri::async_runtime::block_on(crate::comments_of(&st, &target)).map(|v| v["threads"].clone()); }
     let id = crate::comment_add(&st, &target, "reply", &a("id"), &a("text"), "", &Value::Null, &[])?;
     Ok(json!({ "id": id }))
+}
+
+/// `conversation.send_file`: the file's path to the conversation as a `sent_files` event (what the app shows and the phone
+/// fetches). A shared vault's conversation sends only files of its own workspace, as `comments` reads only those.
+fn send_file(app: &AppHandle, key: &str, provider: &str, args: &Value) -> Result<Value, String> {
+    let path = board_core::arg(args, "path").unwrap_or_default();
+    let ws = app.state::<crate::App>().sids.lock().unwrap().get(key).map(|s| s.vault.clone()).filter(|v| !v.is_empty());
+    sendable(&path, ws.as_deref())?;
+    let id = format!("relay-send-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    app.emit("agent", json!({"project": key, "provider": provider, "event": {"type": "sent_files", "id": id, "files": [path]}})).ok();
+    Ok(json!({ "sent": path }))
+}
+/// An absolute path to a file, inside `workspace` when the conversation has one.
+fn sendable(path: &str, workspace: Option<&str>) -> Result<(), String> {
+    if !std::path::Path::new(path).is_absolute() { return Err("path is an absolute path".into()); }
+    let real = std::fs::canonicalize(path).ok().filter(|p| p.is_file()).ok_or_else(|| format!("not a file: {path}"))?;
+    if workspace.is_some_and(|v| !real.starts_with(crate::vault::canon(v))) { return Err("this conversation sends only files of its own workspace".into()); }
+    Ok(())
 }
 
 const KNOWLEDGE_MAX: usize = 20;
@@ -527,6 +549,26 @@ mod tests {
         let draft = items().into_iter().find(|i| i.ext == "mail" && i.id == "save_draft").unwrap();
         assert_eq!(effective(&json!({}), &draft, "claude"), Policy::Auto);
         assert_eq!(effective(&json!({"mail": "auto"}), &draft, "codex"), Policy::Deny);
+    }
+    #[test]
+    fn only_a_file_of_the_workspace_is_sent() {
+        let d = std::env::temp_dir().join(format!("relay-send-{}", std::process::id()));
+        let (ws, other) = (d.join("ws"), d.join("other"));
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let (inside, outside) = (ws.join("a.pdf"), other.join("b.pdf"));
+        std::fs::write(&inside, "x").unwrap();
+        std::fs::write(&outside, "x").unwrap();
+        let (inside, outside, ws) = (inside.to_str().unwrap(), outside.to_str().unwrap(), ws.to_str().unwrap());
+        assert!(sendable(inside, None).is_ok() && sendable(outside, None).is_ok());
+        assert!(sendable(inside, Some(ws)).is_ok());
+        assert!(sendable(outside, Some(ws)).is_err());
+        assert!(sendable(ws, None).is_err(), "a folder");
+        assert!(sendable(&format!("{ws}/missing.pdf"), None).is_err());
+        assert!(sendable("a.pdf", None).is_err(), "relative");
+        let item = items().into_iter().find(|i| i.ext == "conversation").unwrap();
+        assert_eq!((item.default, item.write), (Policy::Auto, false));
+        std::fs::remove_dir_all(d).ok();
     }
     #[test]
     fn access_is_on_unless_switched_off() {
