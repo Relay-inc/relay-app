@@ -112,8 +112,11 @@ impl AgentProvider for Codex {
         let sandbox = match pick(env, "sandbox", &SANDBOX) { "danger-full-access" if fenced => "workspace-write", s => s };
         let approval = match pick(env, "approval", &APPROVAL) { "never" if fenced => "on-request", a => a };
         let reviewer = if fenced { "user" } else { pick(env, "reviewer", &REVIEWER) };
+        // the app's socket for `relay` actions (src-tauri actions.rs), which the bridge opens in the sandbox: on macOS,
+        // where that is measured, and not for a workspace or a guest, who get no actions
+        let sock = (cfg!(target_os = "macos") && !fenced && !env.grants.guest).then(|| agent_core::agents_dir().join("relay.sock"));
         let cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume,
-            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest)});
+            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest), "sock": sock});
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
         if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
@@ -246,7 +249,8 @@ mod tests {
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--codex-bridge" && args[1] == "/opt/codex");
         let cfg: Value = serde_json::from_str(&args[2]).unwrap();
-        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false)}));
+        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false),
+            "sock": if cfg!(target_os = "macos") { json!(agent_core::agents_dir().join("relay.sock")) } else { Value::Null }}));
         assert!(cmd.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
         // the settings' choices, an unknown one is the default
         let o = json!({"sandbox": "read-only", "approval": "sometimes", "auth": "api-key", "reviewer": "user"});
@@ -261,6 +265,9 @@ mod tests {
         let cfg = arg(json!({"sandbox": "danger-full-access", "approval": "never"}));
         assert_eq!((cfg["sandbox"].as_str(), cfg["approval"].as_str(), cfg["fenced"].as_bool()), (Some("workspace-write"), Some("on-request"), Some(true)));
         assert_eq!(cfg["reviewer"], "user"); // never codex's own reviewer in a workspace
+        assert!(cfg["sock"].is_null()); // nor the app's socket, as a guest's conversation
+        let guest = agent_core::Grants { guest: true, ..Default::default() };
+        assert!(serde_json::from_str::<Value>(&PROVIDER.command(&Env { grants: &guest, ..env(&p, &Value::Null) }, &l).unwrap().get_args().nth(2).unwrap().to_string_lossy()).unwrap()["sock"].is_null());
         let cfg = arg(json!({"sandbox": "read-only", "approval": "untrusted"}));
         assert_eq!((cfg["sandbox"].as_str(), cfg["approval"].as_str()), (Some("read-only"), Some("untrusted")));
         let o = json!({"sandbox": "danger-full-access", "approval": "never"});

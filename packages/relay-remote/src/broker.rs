@@ -70,9 +70,8 @@ pub struct Meta { pub key: String, pub provider: String, pub model: String, pub 
     #[serde(default = "one")] pub turns: u32 }
 fn one() -> u32 { 1 }
 
-/// The folder with the sockets: short, because a socket path has a 104-byte limit on macOS. A relay-server keeps its
-/// own (RELAY_AGENTS_DIR), so an app on the same Mac never takes over the server's conversations.
-pub fn dir() -> PathBuf { std::env::var_os("RELAY_AGENTS_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("relay-agents")) }
+/// The folder with the sockets (agent-core's `agents_dir`, where a Codex bridge also finds the app's socket).
+pub fn dir() -> PathBuf { agent_core::agents_dir() }
 fn base(key: &str) -> PathBuf { dir().join(&sha1_smol::Sha1::from(key).digest().to_string()[..12]) }
 pub fn meta_path(key: &str) -> PathBuf { base(key).with_extension("json") }
 fn sock_path(key: &str) -> PathBuf { base(key).with_extension("sock") }

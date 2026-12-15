@@ -12,6 +12,11 @@ pub fn home() -> String {
     if cfg!(windows) { std::env::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default() } else { std::env::var("HOME").unwrap_or_default() }
 }
 
+/// The folder with the agents' sockets and the app's `relay.sock` (relay-remote's broker.rs): short, because a socket
+/// path has a 104-byte limit on macOS. A relay-server keeps its own (RELAY_AGENTS_DIR), so an app on the same Mac never
+/// takes over the server's conversations.
+pub fn agents_dir() -> PathBuf { std::env::var_os("RELAY_AGENTS_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("relay-agents")) }
+
 /// A value kept for `ttl` per key (the program it was made by): `opencode models` takes a second or two.
 pub struct Memo<T>(Mutex<Option<(String, Instant, T)>>);
 impl<T: Clone> Memo<T> {
