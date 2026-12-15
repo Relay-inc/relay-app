@@ -113,7 +113,7 @@ export function applyAgentEvent(
   switch (event.type) {
     case "picked":
       // a turn Relay wrote itself (orchestrator) is in the conversation already
-      if (!isRelayTurn(event.text)) takeWaiting(state, key);
+      if (!isRelayTurn(event.text)) takeWaiting(state, key, event.text);
       else state.taken[key] = (state.taken[key] || 0) + 1;
       return [];
     case "tasks": {
@@ -296,12 +296,25 @@ function onToolCall(state: ConversationsState, key: string, call: EventOf<"tool_
   return [];
 }
 
-/** The oldest message waiting for Claude moves into the conversation, where Claude took it up. */
-export function takeWaiting(state: Pick<ConversationsState, "messages" | "waiting" | "taken">, key: string) {
-  const item = state.waiting[key]?.shift();
-  if (!item) return;
-  push(state, key, item);
-  state.taken[key] = (state.taken[key] || 0) + 1;
+/**
+ * The oldest message waiting for Claude moves into the conversation, where Claude took it up. With the echoed text,
+ * the message it matches goes in with every older one: those were taken up already, their echo never came (a picture
+ * sent alone). The echo may carry more in front (mail text), so it matches on how it ends.
+ */
+export function takeWaiting(
+  state: Pick<ConversationsState, "messages" | "waiting" | "taken">,
+  key: string,
+  echoed = "",
+) {
+  const list = state.waiting[key];
+  const end = echoed.trim();
+  const hit = end ? list?.findIndex(item => item.text.trim() && end.endsWith(item.text.trim())) : -1;
+  for (let i = 0; i <= Math.max(0, hit ?? 0); i++) {
+    const item = list?.shift();
+    if (!item) return;
+    push(state, key, item);
+    state.taken[key] = (state.taken[key] || 0) + 1;
+  }
 }
 /** Every waiting message into the conversation: the process that would take them up is gone. */
 export function releaseWaiting(state: Pick<ConversationsState, "messages" | "waiting" | "taken">, key: string) {
