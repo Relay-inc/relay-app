@@ -760,9 +760,8 @@ const VIEWS = {
     await byText(page, "Harbor CRM").hover();
     await page.getByRole("button", { name: "New conversation about Harbor CRM", exact: true }).click();
     await settle(page);
-    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
-    await page.getByRole("menuitemradio", { name: /Server/ }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Runs on" }).locator("visible=true").first().click();
+    await click("Server");
     await waitText("harbor-crm · on Server");
   },
   // a started Harbor CRM conversation that runs on Server, moved to This Mac while harbor-crm has work there that is
@@ -770,8 +769,8 @@ const VIEWS = {
   "conversation-repo-work": async () => {
     await open(page, server.url, { fixture: "github", sel: keys.question });
     await waitText(titles.question);
-    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
-    await page.getByRole("menuitemradio", { name: /This Mac/ }).click();
+    await page.getByRole("button", { name: "Runs on" }).locator("visible=true").first().click();
+    await click("This Mac");
     await waitText("has work on Server that is not pushed");
   },
   waiting: async () => {
@@ -1454,14 +1453,16 @@ const VIEWS = {
       { timeout: 5000 },
     );
   },
-  // the menu with Fast on, the Fast chip beside it, and Claude Code saying fast mode is off for this account (PR 764)
+  // Fast on in the effort menu, with Claude Code saying fast mode is off for this account (PR 764)
   "composer-fast": async () => {
     await open(page, server.url, { sel: keys.switchTo });
     await waitText(markers.switchEnd);
-    await page.getByRole("button", { name: "Conversation settings" }).locator("visible=true").first().click();
+    const effort = page.getByRole("button", { name: "Effort" }).locator("visible=true").first();
+    await effort.click();
     await page.getByRole("menuitemcheckbox", { name: /^Fast/ }).click();
     await page.evaluate(key => window.__harness.fast(key), keys.switchTo);
-    await page.waitForSelector("[role=menuitemcheckbox][aria-checked='true']", { timeout: 5000 });
+    await waitText("· Fast ⚠");
+    await effort.click();
     await waitText("Fast mode is off: preference");
     await settle(page);
   },

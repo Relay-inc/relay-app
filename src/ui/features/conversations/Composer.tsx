@@ -295,8 +295,6 @@ export function Composer({ className }: { className: string }) {
   const hasChat = useConversationsStore(s => !!s.chats[selected]);
   const where = useDerived(() => machineChoice(selected));
   const inShared = useDerived(() => sharedVault(selected));
-  // another vault than the main one runs on this Mac: a machine has the main vault's mirror only
-  const runsOn = hasChat && !inShared && where.value !== null;
   // which vault a new conversation runs in: its project's, else the one picked
   const vaults = useDerived(() => vaultChoice(selected));
   // the repo the agent gets on that machine, next to the pick
@@ -408,6 +406,19 @@ export function Composer({ className }: { className: string }) {
         label={t(`composer.${kind}`)}
         disabled={busy}
         onPick={id => setPick(kind, id)}
+        // fast mode rides in the effort menu: both are how hard and how quick the agent answers
+        toggle={
+          kind === "effort" && agent?.caps.fast
+            ? {
+                name: t("composer.fast"),
+                on: view.fast,
+                help:
+                  view.fast && view.fastWhy ? t("composer.fastOff", { reason: view.fastWhy }) : t("composer.fastHelp"),
+                warn: !!(view.fast && view.fastWhy),
+                flip: () => setFast(!view.fast),
+              }
+            : undefined
+        }
       />
     ) : null;
   };
@@ -607,14 +618,39 @@ export function Composer({ className }: { className: string }) {
               <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
             </>
           ) : null}
-          {/* where it runs is picked in the "…" (runsOn below); the repo it works in there stays in sight */}
-          {runsOn ? (
-            repoChip ? (
-              <>
-                {repoChip}
-                <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
-              </>
-            ) : null
+          {/* another vault than the main one runs on this Mac: a machine has the main vault's mirror only */}
+          {hasChat && !inShared && where.value !== null ? (
+            <>
+              {/* before the first message: where it starts. After it: where it runs, and another pick moves it */}
+              <PickMenu
+                options={[
+                  { id: "", name: t("composer.thisMac") },
+                  ...where.list.map(option => ({
+                    id: option.id,
+                    name: option.name,
+                    icon: (
+                      <span
+                        className={`size-1.5 rounded-full flex-none ${option.online ? "bg-ok" : "bg-late"}`}
+                        title={t(option.online ? "composer.available" : "composer.unavailable")}
+                      ></span>
+                    ),
+                    disabled: !!where.why || !option.online,
+                  })),
+                ]}
+                value={where.value}
+                label={t("composer.runOn")}
+                title={where.why ? t(where.why) : t(where.started ? "composer.moveHelp" : "composer.runOn")}
+                disabled={where.started && (busy || moving)}
+                onPick={async id => {
+                  if (!where.started) return setMachine(id);
+                  setMoving(true);
+                  await moveConversation(id);
+                  setMoving(false);
+                }}
+              />
+              {repoChip}
+              <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
+            </>
           ) : machine ? (
             <>
               <span className="px-1.5 text-xs text-secondary whitespace-nowrap" title={t("composer.onMachineHelp")}>
@@ -641,45 +677,12 @@ export function Composer({ className }: { className: string }) {
           <ContextUse />
           {/* a narrow column wraps the pickers; the mic and send stay together on the right */}
           <span className="ml-auto flex items-center">
-            {/* this conversation's fast mode, and its own account and limit rule for an agent with more than one login */}
+            {/* this conversation's own account and limit rule, for an agent with more than one login */}
             {!inOrchestrator &&
             !view.terminal &&
-            (runsOn || agent?.caps.fast || (view.agent?.caps.accounts && accountsOf(config ?? {}).accounts.length)) ? (
-              <ConversationMenu
-                chatKey={selected}
-                onMachine={!!machine || !!where.value}
-                accounts={!!view.agent?.caps.accounts && accountsOf(config ?? {}).accounts.length > 0}
-                where={
-                  runsOn
-                    ? {
-                        // before the first message: where it starts. After it: where it runs, and another pick moves it
-                        rows: [
-                          { id: "", name: t("composer.thisMac") },
-                          ...where.list.map(option => ({
-                            id: option.id,
-                            name: option.name,
-                            online: option.online,
-                            disabled: !!where.why || !option.online,
-                          })),
-                        ],
-                        value: where.value ?? "",
-                        help: where.why ? t(where.why) : where.started ? t("composer.moveHelp") : undefined,
-                        disabled: where.started && (busy || moving),
-                        pick: async id => {
-                          if (!where.started) return setMachine(id);
-                          setMoving(true);
-                          await moveConversation(id);
-                          setMoving(false);
-                        },
-                      }
-                    : undefined
-                }
-                fast={
-                  agent?.caps.fast
-                    ? { on: view.fast, why: view.fastWhy, busy, toggle: () => setFast(!view.fast) }
-                    : undefined
-                }
-              />
+            view.agent?.caps.accounts &&
+            accountsOf(config ?? {}).accounts.length ? (
+              <ConversationMenu chatKey={selected} onMachine={!!machine || !!where.value} />
             ) : null}
             {/* dictates, or stops dictating; the ring grows with the voice */}
             {voiceOn ? (

@@ -16,19 +16,18 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- **Fast mode** for Claude Code and Codex, in the composer's "…" menu, remembered per agent. It takes effect from the
-  next message once a running turn is over; a Fast chip beside the "…" shows it is on, with a warning and the reason
-  when Claude Code says fast mode is off for your account. (#764)
-
-### Changed
-
-- The composer is quieter: where a conversation runs (This Mac or a server) moved into the "…" menu, with a chip naming
-  the machine when it is not this Mac, and the context ring shows its percentage only while you hover it. (#764)
+- **Fast mode** for Claude Code and Codex, at the bottom of the effort menu, remembered per agent. It takes effect
+  from the next message once a running turn is over; the effort pick reads "· Fast" while it is on, with a warning and
+  the reason when Claude Code says fast mode is off for your account. (#764)
 
 - **A conversation's files**, wherever its agent runs: the files Claude sent and the files you attached open on the
   phone and on a Mac whose conversation runs on a server or work machine, fetched through the server. A chip says
   when that machine is offline, a file is too big or it moved. The title bar's Files button (a folder on the phone)
   lists them all, with the conversation's Artifacts. (#763)
+
+### Changed
+
+- The context ring under the message field shows its percentage only while you hover it. (#764)
 
 ### Fixed
 

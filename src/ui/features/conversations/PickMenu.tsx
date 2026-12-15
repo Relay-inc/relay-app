@@ -4,6 +4,8 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 
 type Option = { id: string; name: string; icon?: ReactNode; disabled?: boolean };
+/** An on/off below the options (effort's Fast): named on the trigger while on, `warn` when the agent refuses it. */
+type Toggle = { name: string; on: boolean; help: string; warn: boolean; flip: () => void };
 
 /** A composer pick that opens its own menu, for options a native select can't show (a glyph, a status dot). `pill`
  *  is the agent's look with the current option's icon, otherwise it looks like the composer's selects. Arrows move
@@ -18,6 +20,7 @@ export function PickMenu({
   below = false,
   disabled = false,
   onPick,
+  toggle,
 }: {
   options: Option[];
   value: string;
@@ -27,6 +30,7 @@ export function PickMenu({
   below?: boolean; // opens downwards, for a pick at the top of a pane
   disabled?: boolean;
   onPick: (id: string) => void;
+  toggle?: Toggle;
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
@@ -107,6 +111,9 @@ export function PickMenu({
       >
         {pill ? current?.icon : null}
         {current?.name ?? value}
+        {toggle?.on ? (
+          <span className={toggle.warn ? "text-late" : ""}>{` · ${toggle.name}${toggle.warn ? " ⚠" : ""}`}</span>
+        ) : null}
         <Icon name="down" className="glyph size-2.75 stroke-2 text-secondary" />
       </button>
       {open ? (
@@ -144,6 +151,31 @@ export function PickMenu({
               {option.id === value ? <Icon name="check" className="glyph size-3.5 flex-none stroke-2" /> : null}
             </button>
           ))}
+          {toggle ? (
+            <>
+              <div className="h-px mx-1.5 my-1 bg-separator" />
+              <button
+                role="menuitemcheckbox"
+                aria-checked={toggle.on}
+                className="flex items-start gap-2 px-2.5 py-1 rounded-sm border-0 bg-transparent text-sm text-left text-label outline-none focus:bg-accent focus:text-on-accent group"
+                onMouseEnter={e => e.currentTarget.focus()}
+                onClick={() => {
+                  toggle.flip();
+                  close();
+                }}
+              >
+                <span className="grid flex-1 min-w-0">
+                  <span className="truncate">{toggle.name}</span>
+                  <span
+                    className={`text-xs group-focus:text-on-accent ${toggle.warn ? "text-late" : "text-secondary"}`}
+                  >
+                    {toggle.help}
+                  </span>
+                </span>
+                {toggle.on ? <Icon name="check" className="glyph size-3.5 mt-0.5 flex-none stroke-2" /> : null}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </span>
