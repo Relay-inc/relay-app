@@ -25,6 +25,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A message sent with only a picture no longer leaves the next ones waiting**: Claude Code echoes it without text, so
+  the conversation now moves it, and any older message it passed, out of "Waiting until Claude Code reads it" when a
+  later echo arrives.
 - **Claude no longer says a file it sent you failed**: in a conversation that runs on a server, Claude told you a file
   "could not be delivered" though Relay showed it; it now says the file is in the conversation. (#763)
 - **A conversation started on a server shows its first lines**: what Claude said before the device that started it

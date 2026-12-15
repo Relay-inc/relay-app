@@ -156,7 +156,7 @@ impl Reader {
             // a turn end answers every message taken up in its turn, at least the one that started it
             Event::Picked { text } => if !sink.picked() {
                 // typed on the phone (Remote Control): not waiting in the webview, so it goes into the conversation now
-                if !replay { sink.emit(json!({"type": "said", "text": text})); }
+                if !replay && !text.is_empty() { sink.emit(json!({"type": "said", "text": text})); }
                 return;
             },
             Event::TurnEnd { .. } => self.turn_end(sink, replay),

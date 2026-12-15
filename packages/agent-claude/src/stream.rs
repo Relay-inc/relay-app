@@ -197,8 +197,12 @@ impl State {
             "user" | "assistant" if !ev["parent_tool_use_id"].is_null() => {}
             "user" if ev["isReplay"] == true => {
                 // an agent's message comes back as an echo too, alone or folded into the user's: nobody typed it
-                let text = own_words(&user_text(&ev["message"]["content"]), &mut out);
-                if !text.is_empty() { out.push(Event::Picked { text }); }
+                let content = &ev["message"]["content"];
+                let raw = user_text(content);
+                let text = own_words(&raw, &mut out);
+                // a picture sent alone has no text blocks: its echo still takes the message out of the waiting ones
+                let image_only = raw.is_empty() && content.as_array().is_some_and(|a| a.iter().any(|b| b["type"] == "image"));
+                if !text.is_empty() || image_only { out.push(Event::Picked { text }); }
             }
             "assistant" => {
                 let streamed = ev["message"]["id"].as_str().is_some_and(|id| self.streamed.contains(id));
@@ -619,6 +623,9 @@ mod tests {
         assert_eq!(st.parse(&echo(json!(format!("Another Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>\n{notice}")), Value::Null)), vec![from("klaar")]);
         assert_eq!(st.parse(&echo(json!(format!("en nu?\n\nAnother Claude session sent a message:\n<agent-message from=\"a1\">\nklaar\n</agent-message>\n{notice}\n\nen dan?")), Value::Null)),
             vec![from("klaar"), Event::Picked { text: "en nu?\n\nen dan?".into() }]);
+        // a picture sent without words is picked up too, with no text
+        let shot = json!([{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}}]);
+        assert_eq!(st.parse(&echo(shot, Value::Null)), vec![Event::Picked { text: "".into() }]);
         // a tool result is no message of the user's
         let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}).to_string();
         assert_eq!(st.parse(&result), vec![Event::ToolResult { id: "t1".into(), error: false }]);

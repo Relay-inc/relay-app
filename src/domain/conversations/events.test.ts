@@ -422,6 +422,25 @@ test("a message Claude keeps for its own turn waits through the first turn's end
   );
 });
 
+test("an echo that never came does not leave the newest message waiting", () => {
+  const stuck = produce(fresh(), draft => {
+    draft.status["c:1"] = "busy";
+    draft.queued["c:1"] = 3;
+    draft.waiting["c:1"] = [
+      { kind: "me", text: "" },
+      { kind: "me", text: "test" },
+      { kind: "me", text: "reply with X" },
+    ];
+  });
+  const { next } = run(stuck, { type: "picked", text: "test" });
+  assert.deepEqual(
+    next.messages["c:1"].map(item => item.text),
+    ["", "test"],
+  );
+  assert.deepEqual(next.waiting["c:1"], [{ kind: "me", text: "reply with X" }]);
+  assert.equal(next.taken["c:1"], 2);
+});
+
 test("a turn that echoes nothing (a slash command) takes up the oldest waiting message", () => {
   const sent = produce(fresh(), draft => {
     draft.queued["c:1"] = 1;
