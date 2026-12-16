@@ -28,7 +28,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
-- The send button only sends. While Claude works, a message you send is queued above the field and goes out when the turn ends; you can send one now, edit it or remove it. Stop moved to the working line above the field, and a stop keeps the queue until you send or clear it.
+- The send button only sends. While Claude works, a message you send is queued above the field and goes out when the
+  turn ends; you can send one now, edit it or remove it. Stop moved to the working line above the field, and a stop
+  keeps the queue until you send or clear it. (#774)
 
 ### Fixed
 
@@ -73,7 +75,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   Claude Code on a server stayed at the version its first start installed. (#758)
 - **Sign a server in to Claude from Relay**: the same pages show whether Claude Code there is signed in and as whom,
   and Sign in… gives the sign-in link to open in your browser and a field for the code it shows. No more `docker
-compose exec` and `/login` on the box. (#759)
+  compose exec` and `/login` on the box. (#759)
 
 ### Changed
 
@@ -89,7 +91,7 @@ compose exec` and `/login` on the box. (#759)
   to join. Settings holds how people add a new device, the Slack bot and the server, with the technical details
   folded away. Open setup items show as one strip at the top (#754).
 - **`relay-server` commands in a container run the server's updated binary**: `docker compose exec relay-server
-relay-server team …` (or `pair`, `slack`, …) used the image's older binary after an update from Relay, which could
+  relay-server team …` (or `pair`, `slack`, …) used the image's older binary after an update from Relay, which could
   lack the command (#753).
 - **Slack shows Relay as working in a channel's thread too**, not only in the panel: no more "Looking into it in
   General" post (it stays for a Slack app without the agent experience, or a team server before this version).
