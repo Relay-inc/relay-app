@@ -28,7 +28,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Phone voice mode answers "what's waiting?" with what needs you across all conversations, and "switch to …" moves
   voice mode to the conversation you name. English and Dutch phrases. (#785)
 - Phone voice mode: "hey relay, …" asks the Desk, a hidden conversation on the machine on a fast model, about all your
-  conversations in your own words; it answers in a sentence or two and can move voice mode to the one you mean. (#PR)
+  conversations in your own words; it answers in a sentence or two and can move voice mode to the one you mean. (#788)
 
 ### Changed
 
