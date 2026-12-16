@@ -9,6 +9,8 @@ import {
   phoneConversations,
   phoneInfo,
   phoneMachine,
+  phoneServerUpdate,
+  phoneServerVersion,
   phoneSetHosts,
   shareTargets,
   phoneOpen,
@@ -502,4 +504,13 @@ function syncTargets() {
   ).catch(() => {
     targets = "";
   });
+}
+
+/** The machine's relay-server version against the phone's: `update` when it takes the phone's version from here. */
+export const serverVersion = () => phoneServerVersion();
+/** The machine updated to the phone's version (it fetches the official release itself), then everything asked again. */
+export async function updateServer() {
+  const version = await phoneServerUpdate();
+  void refresh();
+  return version;
 }

@@ -1708,6 +1708,11 @@ function handle(cmd: string, a: Args): unknown {
     case "info":
       if (phoneOffline) return phoneNoAnswer();
       return { host: "server", version: "0.0.15", mirror_open: true };
+    case "server_version":
+      if (phoneOffline) return phoneNoAnswer();
+      return { version: "0.0.15", target: "0.0.16", update: true };
+    case "server_update":
+      return "0.0.16";
     // where the phone's machine is: two addresses, the Tailscale one in use; a topic for its notifications
     case "machine":
       return {

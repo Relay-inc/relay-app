@@ -193,6 +193,11 @@ impl Client {
         let req = json!({"op": "update", "version": version, "sha256": crate::sync::sha256_hex(data), "signature": signature, "len": data.len()});
         self.call_bin(req, Some(data.to_vec()), None, Duration::from_secs(60)).map(|_| ())
     }
+    /// The server updated to official release `version`, which it downloads from GitHub itself (relay-server
+    /// upgrade.rs install_release): for a phone, which has no binary to send. It restarts right after.
+    pub fn update_release(&self, version: &str) -> Result<(), String> {
+        self.call_bin(json!({"op": "update_release", "version": version}), None, None, Duration::from_secs(330)).map(|_| ())
+    }
     /// Claude Code there updated with its own `claude update` (relay-server upgrade.rs): {before, after, output}, the
     /// versions and its last lines. It downloads, so it may take minutes. Err with what it said when it failed.
     pub fn claude_update(&self) -> Result<Value, String> {

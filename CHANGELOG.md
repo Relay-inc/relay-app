@@ -16,6 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Update the server from the phone**: when your Linux server runs an older Relay than the phone, the phone's
+  settings offer to update it. The server now downloads the official, signed release from GitHub itself, also when
+  the Mac updates it, so the Mac no longer needs the GitHub CLI for it. (#769)
 - **A conversation's files**, wherever its agent runs: the files Claude sent and the files you attached open on the
   phone and on a Mac whose conversation runs on a server or work machine, fetched through the server. A chip says
   when that machine is offline, a file is too big or it moved. The title bar's Files button (a folder on the phone)

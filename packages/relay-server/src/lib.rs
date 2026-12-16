@@ -102,20 +102,21 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
     #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub vaults_only: bool }
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
-/// Not the mirror's files, moving sessions, updating the server or pairing further devices.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd"];
+/// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
+/// (`update_release`), which the phone of the server's owner may ask.
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
     "vault_get", "vault_put", "vault_put_many", "vault_delete", "vault_stream", "vault_pk", "vault_rotate", "vault_log", "vault_append",
     "doc_push", "doc_pull", "doc_snapshot_put", "doc_list", "doc_bind", "doc_unbind"];
 /// What a vault-only device may ask besides, while it is admin of a vault here: it keeps the server, so it sees what
-/// the server is and updates it (`update`, to an official release only: signed with Relay's release key, upgrade.rs),
+/// the server is and updates it (`update` or `update_release`, to an official release only: signed with Relay's release key, upgrade.rs),
 /// and Claude Code there (`claude_update`). Not its login: that is the owner's own account, which a colleague who
 /// administers a shared vault must not swap or sign out (CLAUDE_LOGIN_OPS).
 /// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
 /// admin of every vault here (team.rs `convert` checks that).
-const KEEPER_OPS: &[&str] = &["info", "update", "claude_update", "team_convert"];
+const KEEPER_OPS: &[&str] = &["info", "update", "update_release", "claude_update", "team_convert"];
 /// Claude Code's login on the server (claude_login.rs): the owner's full devices always; a vault-only device only on a
 /// team server, as an organisation admin, since there the organisation owns the server and its login.
 const CLAUDE_LOGIN_OPS: &[&str] = &["claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel"];
@@ -437,6 +438,14 @@ impl Server {
                 let ok = done.is_ok();
                 reply(&mut w, done.map(|_| json!({})))?;
                 // after the reply is out: the app waits for it, then sees the new version once the server is back
+                if ok { let data = self.data.clone(); thread::spawn(move || { thread::sleep(Duration::from_millis(300)); upgrade::restart(&data) }); }
+                Ok(())
+            }
+            // a phone: the server fetches the official release itself (upgrade.rs install_release), then as `update`
+            "update_release" => {
+                let done = upgrade::install_release(&self.data, req["version"].as_str().unwrap_or(""));
+                let ok = done.is_ok();
+                reply(&mut w, done.map(|_| json!({})))?;
                 if ok { let data = self.data.clone(); thread::spawn(move || { thread::sleep(Duration::from_millis(300)); upgrade::restart(&data) }); }
                 Ok(())
             }

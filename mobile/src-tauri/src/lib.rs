@@ -149,6 +149,33 @@ fn info(app: AppHandle) -> Result<Value, String> {
     Ok(json!(c.info()?))
 }
 
+/// The server's relay-server version, also when it speaks another protocol, and whether it takes this phone's version
+/// (`target`) as an update: a Linux server that is older (relay-server upgrade.rs install_release).
+#[tauri::command(async)]
+fn server_version(app: AppHandle) -> Result<Value, String> {
+    let i = server(&app)?.info_any()?;
+    let target = app.package_info().version.to_string();
+    Ok(json!({"version": i.version, "target": target, "update": i.update && i.os == "linux" && newer(&target, &i.version)}))
+}
+/// The server updated to this phone's version: it downloads the official release itself and restarts. Resolves with
+/// the version once the server answers with it.
+#[tauri::command(async)]
+fn server_update(app: AppHandle) -> Result<String, String> {
+    let c = server(&app)?;
+    let target = app.package_info().version.to_string();
+    c.update_release(&target)?;
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if c.info_any().is_ok_and(|i| i.version == target) { return Ok(target); }
+    }
+    Err(format!("the server took {target} but did not come back with it"))
+}
+/// `a` is a later version than `b` ("0.0.10" after "0.0.9"), as relay-server's upgrade.rs compares them.
+fn newer(a: &str, b: &str) -> bool {
+    let parse = |v: &str| v.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parse(a) > parse(b)
+}
+
 /// The laptop's conversations on the server: [{key, title, provider, model, effort, sid, shared, busy}], `sid` and
 /// `title` (the first thing said in it) where the server saw them, `shared` for one that runs on the laptop's Mac,
 /// `busy` for a turn that runs now. The cards open in any of them are kept for `pending`.
@@ -449,7 +476,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {
@@ -505,6 +532,13 @@ mod tests {
         assert_eq!(ids(&cards), ["c"]);
         close_cards(&mut cards, "c:2", &json!({"type": "result"}));
         assert!(cards.is_empty());
+    }
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(super::newer("0.0.10", "0.0.9"));
+        assert!(!super::newer("0.0.9", "0.0.9"));
+        assert!(!super::newer("0.0.8", "0.0.9"));
     }
 
     #[test]

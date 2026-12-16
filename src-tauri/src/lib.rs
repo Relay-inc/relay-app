@@ -3734,12 +3734,21 @@ async fn team_server_claude_update(state: State<'_, App>, fp: String) -> Result<
 /// A relay-server (a machine, an organisation's server) updated to this Relay's version over `c`.
 async fn update_server(state: &App, c: relay_remote::client::Client) -> Result<Value, String> {
     if cfg!(debug_assertions) { return Err(trc("err.update_dev")); }
-    let gh = in_path(state, "gh").ok_or_else(|| trc("err.no_gh"))?;
+    let gh = in_path(state, "gh");
     let path = state.path.clone();
     let version = env!("CARGO_PKG_VERSION");
     tauri::async_runtime::spawn_blocking(move || {
         let info = c.info_any()?;
         if !info.update || info.os != "linux" { return Err(trc("err.update_old")); }
+        // the server fetches the official release itself (relay-server upgrade.rs install_release), as for the phone;
+        // one from before that gets the binary from here.
+        // shortcut: the gh fallback below (and err.no_gh) only serves servers older than 0.0.95, the first release with
+        // update_release; remove it once 0.0.95 is out and the servers in use run 0.0.95 or later
+        match c.update_release(version) {
+            Err(e) if e.contains("unknown request") => {}
+            done => { done?; return server_back(&c, version); }
+        }
+        let gh = gh.ok_or_else(|| trc("err.no_gh"))?;
         let dir = std::env::temp_dir().join(format!("relay-update-{}", std::process::id()));
         let asset = format!("relay-server-linux-{}", info.arch);
         // and its release signature, which a server this Mac keeps as a vault admin requires (releases before it have none)
@@ -3753,12 +3762,16 @@ async fn update_server(state: &App, c: relay_remote::client::Client) -> Result<V
             _ => return Err(format!("{}: {}", trc_v("err.update_download", version), String::from_utf8_lossy(&out.stderr).trim())),
         };
         c.update(version, &bin, sig.as_deref())?;
-        for _ in 0..30 {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if c.info_any().is_ok_and(|i| i.version == version) { return Ok(json!({"version": version})); }
-        }
-        Err(trc("err.update_back"))
+        server_back(&c, version)
     }).await.map_err(|e| e.to_string())?
+}
+/// Once an updated server answers with `version`: {version}; it restarts after the update, a few seconds.
+fn server_back(c: &relay_remote::client::Client, version: &str) -> Result<Value, String> {
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if c.info_any().is_ok_and(|i| i.version == version) { return Ok(json!({"version": version})); }
+    }
+    Err(trc("err.update_back"))
 }
 /// For setting up a machine: this Relay's version, the relay-server image of the same version speaks its protocol.
 #[tauri::command]
