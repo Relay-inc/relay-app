@@ -36,6 +36,9 @@ pub struct Machines {
     pub seen: Mutex<HashMap<String, Seen>>,
     /// Per machine its claude.ai logins as last read (session/account.rs read_there) and when: [{dir, email, limits}].
     logins: Mutex<HashMap<String, (Instant, Vec<Value>)>>,
+    /// Requests the Mac answered on its own card, as (conversation, request id): the server's twin of that card stays
+    /// hidden until a poll no longer brings it, else it shows from the answer until the server catches up.
+    answered: Mutex<Vec<(Value, Value)>>,
 }
 /// How old a machine's logins may get before the next read: as this Mac's own limits (the webview's poll).
 const LOGINS_EVERY: Duration = Duration::from_secs(300);
@@ -113,7 +116,7 @@ impl Machines {
         let id = Identity::load_or_create(data, "remote-identity")?;
         let file = data.join("remote.json");
         let binds = crate::util::read_json(&file);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default() })
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default() })
     }
     fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
 
@@ -177,7 +180,14 @@ impl Machines {
             .filter(|id| logins.get(*id).is_none_or(|(t, _)| t.elapsed() > LOGINS_EVERY)).map(String::from).collect()
     }
     /// Every machine's open cards, as the poller last saw them.
-    pub fn pending(&self) -> Vec<Value> { self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect() }
+    pub fn pending(&self) -> Vec<Value> {
+        let answered = self.answered.lock().unwrap();
+        self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).filter(|c| !is_answered(&answered, c)).collect()
+    }
+    /// The Mac answered `card` (its own, not the server's): hide the server's twin from now on.
+    pub fn answered_here(&self, card: &Value) {
+        if card["request_id"].is_string() { self.answered.lock().unwrap().push((card["project"].clone(), card["request_id"].clone())); }
+    }
     /// The machine that holds a card.
     pub fn pending_owner(&self, id: &str) -> Option<String> {
         self.seen.lock().unwrap().iter().find(|(_, s)| s.pending.iter().any(|p| p["id"] == id)).map(|(m, _)| m.clone())
@@ -214,12 +224,27 @@ impl Machines {
             match info { Some(Ok(i)) => { s.info = Some(i); s.info_at = Some(Instant::now()); s.error = None; } Some(Err(e)) => { s.error = Some(e); s.info_at = None; } None => {} }
             match pending { Some(Ok(p)) => { s.pending = p; s.error = None; } Some(Err(e)) => { s.pending.clear(); s.error = Some(e); } None => {} }
         }
+        // a twin the server has closed is gone for good: forget its answer
+        let all: Vec<Value> = self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect();
+        self.answered.lock().unwrap().retain(|a| all.iter().any(|c| is_answered(std::slice::from_ref(a), c)));
     }
+}
+
+fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
+    card["request_id"].is_string() && answered.iter().any(|(p, r)| *p == card["project"] && *r == card["request_id"])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_answered_request_hides_only_its_twin() {
+        let a = [(json!("c:1"), json!("r1"))];
+        assert!(is_answered(&a, &json!({"id": "bbb", "project": "c:1", "request_id": "r1"})));
+        assert!(!is_answered(&a, &json!({"id": "ccc", "project": "c:1", "request_id": "r2"})));
+        assert!(!is_answered(&a, &json!({"id": "ddd", "project": "c:2", "request_id": "r1"})));
+        assert!(!is_answered(&[(json!("c:1"), Value::Null)], &json!({"id": "eee", "project": "c:1"})));
+    }
     #[test]
     fn rewrite_moves_whole_paths_only() {
         let mac = ["/Users/me/Vault".to_string(), "/Users/me/.claude/projects/-Users-me-Vault/memory".to_string()];

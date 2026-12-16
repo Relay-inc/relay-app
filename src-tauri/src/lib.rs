@@ -2514,6 +2514,7 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
         }
     }
     pending::answer(&dir, id, decision)?;
+    if let Some(r) = &req { state.machines.answered_here(&json!(r)); }
     if let Some(r) = req.filter(|r| r.relay) {
         pending::take(&dir, id);
         if let Some(line) = agents::get(&r.provider)?.respond(&r, decision) {
