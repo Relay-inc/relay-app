@@ -2,7 +2,6 @@ import type { Item } from "../../../domain/conversations/types";
 import { agent } from "../../../shared/plugins";
 import { useConversationsStore } from "../../../application/conversations/store";
 import { useNavigationStore } from "../../../application/navigation/store";
-import { turnSince } from "../../../domain/conversations/rules";
 import { chatBar } from "../../../application/conversations/selectors";
 import { answerAsk, routeTo } from "../../../application/conversations/actions";
 import { chatAgent } from "../../../application/agents/agents";
@@ -70,7 +69,6 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   const waiting = pendingList.filter(request => request.project === selected);
   const working = t("work.working", { agent: where.agent });
   // ponytail: a transcript has no turn ends, so a turn Claude starts itself after a reload counts from the last message
-  const since = busy ? turnSince(items) : undefined;
   // a tool still running may be quiet for long (a build, a test run, a subagent)
   const toolRunning = busy && [...(items || [])].reverse().find(item => item.kind === "tool")?.state === "run";
   return (
@@ -101,14 +99,14 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
       {routeHits ? <RouteChoice hits={routeHits} onRoute={routeTo} /> : null}
       {askHits ? <RouteChoice hits={askHits} onRoute={answerAsk} /> : null}
       {cards ? waiting.map(request => <PendingRequest key={request.id} request={request} />) : null}
-      {/* every provider shares the same indicator; permission cards take its place while waiting */}
-      {busy && !waiting.length ? (
+      {/* the composer's working line says it runs and since when; this one only for what that line doesn't say.
+          Permission cards take its place while waiting */}
+      {busy && !waiting.length && (offline || outside || line) ? (
         <Working
           label={working}
           text={
             offline ? t("work.machineOffline", { machine: offline }) : outside ? t("work.outside") : (line ?? working)
           }
-          since={since}
           heard={toolRunning ? undefined : heard}
           alert={!!offline}
         />
