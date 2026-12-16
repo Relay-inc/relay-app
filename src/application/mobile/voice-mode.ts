@@ -18,6 +18,7 @@ import { cancelVoice } from "./voice";
 import { t } from "../../shared/i18n";
 
 const BETA_KEY = "relay.phone.voiceMode";
+const LAST_KEY = "relay.phone.voiceModeLast"; // the conversation voice mode last talked to, for the Quick Settings tile
 const readBeta = () => {
   try {
     return localStorage.getItem(BETA_KEY) === "on";
@@ -62,6 +63,15 @@ export function setVoiceModeBeta(on: boolean) {
   if (!on) void endVoiceMode();
 }
 
+/** The conversation voice mode last talked to on this phone, "" when none. */
+export function lastVoiceConversation(): string {
+  try {
+    return localStorage.getItem(LAST_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 const POLL = 250;
 // a message that never shows the conversation busy (refused, or a turn shorter than a poll) still ends after this
 const NEVER_BUSY = 20_000;
@@ -81,6 +91,11 @@ export async function startVoiceMode() {
   const key = useNavigationStore.getState().selected;
   if (!key || !get().beta || get().phase !== "off") return;
   await cancelVoice(); // the composer's mic shares the recognizer
+  try {
+    localStorage.setItem(LAST_KEY, key);
+  } catch {
+    /* no localStorage: the tile opens the first conversation of the list */
+  }
   set({ key, heard: "", said: "", problem: "" });
   announced = "";
   if (!(await listen())) return;

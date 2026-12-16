@@ -30,6 +30,7 @@ test("links: a conversation (decoded), Now, Capture; anything else is none", () 
   assert.deepEqual(linkOf("relay://now"), { to: "now" });
   assert.deepEqual(linkOf("relay://capture"), { to: "capture" });
   assert.deepEqual(linkOf("relay://capture/"), { to: "capture" });
+  assert.deepEqual(linkOf("relay://voice"), { to: "voice" });
   assert.equal(linkOf("relay://conversation/"), null);
   assert.equal(linkOf("relay://capture/x"), null);
   assert.equal(linkOf("https://example.com"), null);
