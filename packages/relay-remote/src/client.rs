@@ -312,6 +312,8 @@ impl Client {
             serde_json::from_value(v["shared"].clone()).unwrap_or_default()))
     }
     pub fn kill(&self, key: &str, pid: u32) -> Result<(), String> { self.call(json!({"op": "kill", "key": key, "pid": pid})).map(|_| ()) }
+    /// Forget a conversation there: its agent stops if one runs, and its session leaves the list.
+    pub fn forget(&self, key: &str) -> Result<(), String> { self.call(json!({"op": "forget", "key": key})).map(|_| ()) }
     /// Close a conversation shared from the laptop's Mac there, as its close: stopped, session kept, no longer shared.
     pub fn close(&self, key: &str) -> Result<(), String> { self.call(json!({"op": "close", "key": key})).map(|_| ()) }
     pub fn pending(&self) -> Result<Vec<Value>, String> {

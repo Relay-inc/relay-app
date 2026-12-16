@@ -38,7 +38,7 @@ fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
-    if tag == "start" || tag == "notify" || tag == "keepsid" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
+    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
         .envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
@@ -395,6 +395,29 @@ fn a_stopped_conversation_keeps_its_session() {
     let _c = laptop.start("k:1", "K", "", "", sid.as_deref()).unwrap();
     let args = std::fs::read_to_string(&log).unwrap();
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
+}
+
+/// Forgetting a conversation stops its agent and takes its session off the list.
+#[cfg(unix)]
+#[test]
+fn a_forgotten_conversation_is_not_listed() {
+    let s = start("forget");
+    let fake = s.data.join("fake-claude");
+    std::fs::write(&fake, "#!/bin/sh\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000004\"}';;\nesac; done\n").unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+    let mut c = laptop.start("f:1", "F", "", "", None).unwrap();
+    assert!(next(&mut c.frames).contains("session_id"));
+    assert!(laptop.list_sessions().unwrap().1.contains_key("f:1"));
+    laptop.forget("f:1").unwrap();
+    drop(c);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while laptop.list_sessions().unwrap().0.iter().any(|m| m.key == "f:1") && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(50)); }
+    let (metas, sids) = laptop.list_sessions().unwrap();
+    assert!(!metas.iter().any(|m| m.key == "f:1") && !sids.contains_key("f:1"));
+    laptop.forget("nobody:1").unwrap(); // unknown: harmless
 }
 
 /// A conversation moved from a Mac to the server arrives with its key: the phone lists it and resumes it from the session.

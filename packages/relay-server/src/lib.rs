@@ -104,7 +104,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
 /// (`update_release`), which the phone of the server's owner may ask.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -489,6 +489,8 @@ impl Server {
                 if parent.is_some() { self.list_shared(ns, &mut v); }
                 reply(&mut w, Ok(v))
             }
+            // a conversation the user got rid of: its agent stops (when one runs) and its session leaves the list
+            "forget" => reply(&mut w, Ok(self.forget(&key(&req["key"])))),
             "kill" => reply(&mut w, kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
@@ -839,6 +841,16 @@ impl Server {
         // a moved conversation: the phone finds and resumes it by its key (older clients send none)
         if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) { self.set_sid(&format!("{ns}:{k}"), Some(sid)); }
         Ok(json!({}))
+    }
+
+    fn forget(&self, key: &str) -> Value {
+        if let Some(m) = broker::load_meta(&broker::meta_path(key)) { kill(key, m.pid).ok(); }
+        self.set_sid(key, None);
+        self.titles.lock().unwrap().remove(key);
+        self.cards.lock().unwrap().remove(key);
+        self.busy.lock().unwrap().remove(key);
+        self.tasks.lock().unwrap().remove(key);
+        json!({})
     }
 
     /// A device follows a conversation while this lives.

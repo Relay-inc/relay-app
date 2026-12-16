@@ -231,11 +231,13 @@ fn stop(app: AppHandle, state: State<App>, project: String) -> Result<(), String
 
 /// Close a conversation from the list, as the laptop closes one: its agent stops, its session stays. One shared from
 /// the laptop's Mac is closed there (signed like every line to it), which stops sharing it; one on the server is
-/// stopped there, which takes it off the server's list. Neither transcript goes.
+/// forgotten there (stopped, and off the server's list). Neither transcript goes.
 #[tauri::command(async)]
 fn close(app: AppHandle, state: State<App>, project: String) -> Result<(), String> {
     if !state.shared.lock().unwrap().contains(&project) {
-        return match stop(app, state, project) { Err(e) if e == "not running" => Ok(()), r => r };
+        state.live.lock().unwrap().remove(&project);
+        state.wanted.lock().unwrap().remove(&project);
+        return server(&app)?.forget(&project);
     }
     state.live.lock().unwrap().remove(&project);
     state.wanted.lock().unwrap().remove(&project);
