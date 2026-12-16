@@ -3048,7 +3048,7 @@ export default {
   "phone.voiceMode.working": "En cours…",
   "phone.voiceMode.speaking": "Lit la réponse",
   "phone.voiceMode.help":
-    "Arrêtez de parler pour envoyer. Demandez « what's waiting? », dites « switch to … » pour changer, ou « stop » pour terminer.",
+    "Arrêtez de parler pour envoyer. Demandez « what's waiting? », dites « switch to … » pour changer, « hey relay, … » pour interroger le Desk sur vos conversations, ou « stop » pour terminer.",
   "phone.voiceMode.talk": "Parler",
   "phone.voiceMode.end": "Quitter le mode vocal",
   "phone.voiceMode.card": "Claude attend une réponse à l'écran.",
@@ -3066,6 +3066,7 @@ export default {
   "phone.desk.working_other": "{n} conversations travaillent.",
   "phone.desk.notFound": "Je ne connais pas de conversation appelée {name}.",
   "phone.desk.switched": "Vous parlez maintenant à {title}.",
+  "phone.desk.noAnswer": "Le Desk n'a pas répondu. Répétez, ou demandez dans la conversation.",
   "phone.voicePermission": "Autorisez le micro, puis touchez à nouveau le micro.",
   "phone.voiceUnavailable": "Ce téléphone n'a pas de reconnaissance vocale.",
   "phone.voiceError": "Dictée arrêtée : {why}",

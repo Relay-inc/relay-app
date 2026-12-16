@@ -3017,7 +3017,7 @@ export default {
   "phone.voiceMode.working": "Bezig…",
   "phone.voiceMode.speaking": "Leest het antwoord voor",
   "phone.voiceMode.help":
-    'Stop met praten om te versturen. Vraag "wat wacht er?", zeg "ga naar …" om te wisselen, of "stop" om te eindigen.',
+    'Stop met praten om te versturen. Vraag "wat wacht er?", zeg "ga naar …" om te wisselen, "hey relay, …" om de Desk iets over je gesprekken te vragen, of "stop" om te eindigen.',
   "phone.voiceMode.talk": "Nu praten",
   "phone.voiceMode.end": "Spraakmodus stoppen",
   "phone.voiceMode.card": "Claude heeft een antwoord nodig op het scherm.",
@@ -3035,6 +3035,7 @@ export default {
   "phone.desk.working_other": "{n} gesprekken zijn bezig.",
   "phone.desk.notFound": "Ik ken geen gesprek dat {name} heet.",
   "phone.desk.switched": "Nu in gesprek met {title}.",
+  "phone.desk.noAnswer": "De Desk antwoordde niet. Zeg het nog eens, of vraag het in het gesprek.",
   "phone.voicePermission": "Sta de microfoon toe en tik dan opnieuw op de microfoon.",
   "phone.voiceUnavailable": "Deze telefoon heeft geen spraakherkenning.",
   "phone.voiceError": "Dicteren gestopt: {why}",

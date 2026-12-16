@@ -45,6 +45,7 @@ import {
   type Row,
 } from "../../domain/mobile/rules";
 import { linkOf, widgetCounts, widgetMeeting } from "../../domain/mobile/widget";
+import { DESK_PREFIX } from "../../domain/mobile/desk";
 import { anyRunning } from "../../domain/conversations/tasks";
 import { openCapture } from "./capture";
 import { t } from "../../shared/i18n";
@@ -244,7 +245,8 @@ export async function refresh() {
     set(draft => {
       Object.assign(draft, { paired: true, server, machine });
     });
-    const list = await phoneConversations();
+    // voice mode's Desk is a conversation of its own on the machine, never one to open
+    const list = (await phoneConversations()).filter(c => !c.key.startsWith(DESK_PREFIX));
     set(draft => {
       Object.assign(draft, { list, error: "", unreachable: "", seen: Math.floor(Date.now() / 1000) });
       // a closed one the machine no longer lists is done; the Mac stops offering one a moment after it closed it

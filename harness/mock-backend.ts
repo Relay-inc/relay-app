@@ -486,6 +486,7 @@ const emitAgent = (project: string, event: unknown, provider = "claude") => emit
 const SPEECH_DEFAULT = "check why the export skips archived orders and fix it".split(" ");
 let SPEECH = SPEECH_DEFAULT;
 let hearNext: string[] | null = null; // `__harness.hear`: what the next start hears, once
+let lastSend: { project: string; text: string; model: string } | null = null; // the last `send`, for voice mode's Desk
 let speakingUntil = 0; // voice mode's answer read out: the mock "speaks" 3 s
 let speechWords = 0;
 let speechOn = false;
@@ -2123,6 +2124,7 @@ function handle(cmd: string, a: Args): unknown {
       )
         return Promise.reject(`${a.vault} is not one of the vaults here`);
       phoneFollowed.add(a.project); // the phone follows what it writes to
+      lastSend = { project: a.project, text: a.text, model: a.model ?? "" };
       // Claude Code echoes a message when it takes it up (--replay-user-messages); `echo: false` keeps it unread
       if (harness.echo && (a.provider ?? "claude") === "claude")
         setTimeout(() => emitAgent(a.project, { type: "picked", text: a.text }), 0);
@@ -3415,6 +3417,8 @@ const harness = {
   addPending: (request: (typeof pending)[number]) => void pending.push(request),
   // what the phone's mock recognizer hears next (voice mode's Desk commands)
   hear: (text: string) => void (hearNext = text.split(" ")),
+  /** the last message sent (project, text, model): voice mode's Desk writes to a conversation of its own */
+  lastSend: () => structuredClone(lastSend),
   /** files dragged in from Finder: Tauri's drag-enter, then drag-drop with the paths (the webview's onDragDropEvent) */
   dropPaths: async (paths: string[], at = { x: 400, y: 300 }) => {
     const position = physical(at);

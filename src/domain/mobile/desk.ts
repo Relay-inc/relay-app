@@ -1,7 +1,8 @@
 // The Desk in voice mode (beta): a few spoken commands Relay handles itself instead of sending them to the agent:
 // "what's waiting?" and "switch to <conversation>". Pure; application/mobile/voice-mode.ts says the answers.
-// shortcut: fixed phrases in English and Dutch, not an agent that understands any wording; a Desk agent on the server is
-// the upgrade if these turn out too rigid.
+// The fixed phrases answer at once; anything else said after "hey relay" goes to the Desk agent, a hidden Claude
+// conversation on the server that gets the state of every conversation with each question (deskPrompt) and answers
+// in a spoken sentence or two, ending with "SWITCH <n>" to move voice mode (deskReply).
 import type { Pending } from "../conversations/types";
 
 export type DeskCommand = { kind: "waiting" } | { kind: "switch"; name: string };
@@ -56,4 +57,51 @@ export function cardWants(card: Pick<Pending, "tool_name" | "input">): {
   if (card.tool_name === "ExitPlanMode") return { kind: "plan", what: "" };
   if (card.tool_name === "Bash") return { kind: "runs", what: "" };
   return { kind: "uses", what: card.tool_name };
+}
+
+/** The Desk agent's conversations start with this: the phone hides them from its list. */
+export const DESK_PREFIX = "c:desk-";
+
+const ADDRESS = /^hey,? relay\b[\s,.:!?]*/i;
+
+/** What was said to the Desk agent: the words after "hey relay", or null when it was not said to the Desk. */
+export function deskAddress(said: string): string | null {
+  const text = said.trim();
+  if (!ADDRESS.test(text)) return null;
+  return text.replace(ADDRESS, "").trim() || null;
+}
+
+/** One conversation as the Desk agent hears of it. */
+export type DeskRow = { title: string; busy: boolean; current: boolean; waits: string; recap: string };
+
+/** The message to the Desk agent: how to answer, the conversations numbered from 1, and what was said. */
+export function deskPrompt(said: string, rows: readonly DeskRow[]): string {
+  const lines = rows.map((row, i) =>
+    [
+      `${i + 1}. ${row.title}`,
+      row.current ? " (voice mode is here)" : "",
+      row.busy ? " · working" : " · idle",
+      row.waits ? ` · waits on the user: ${row.waits}` : "",
+      row.recap ? ` · last turn: ${row.recap}` : "",
+    ].join(""),
+  );
+  return [
+    "[Relay] You are Relay's Desk. The user talks to you by voice, hands-free (driving, cycling, walking), and hears",
+    "your answer read aloud. Answer in one or two short spoken sentences: no markdown, no lists, no file paths. Use only",
+    "the state below and run no tools. Answer in the language the user spoke. To move the user to a conversation, end",
+    "with a line of its own: SWITCH <number>.",
+    "",
+    "Conversations:",
+    ...(lines.length ? lines : ["(none)"]),
+    "",
+    `The user said: ${said}`,
+  ].join("\n");
+}
+
+/** The Desk agent's answer: what to say, and the conversation (index into the rows) to move to, or null. */
+export function deskReply(text: string, count: number): { say: string; to: number | null } {
+  const found = /^\s*SWITCH:?\s*(\d+)\s*$/im.exec(text);
+  const n = found ? Number(found[1]) : 0;
+  const say = text.replace(/^\s*SWITCH:?\s*\d+\s*$/gim, "").trim();
+  return { say, to: n >= 1 && n <= count ? n - 1 : null };
 }
