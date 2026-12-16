@@ -20,7 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   starts it: Relay sends what you say once you stop talking, reads the start of the answer out loud with the phone's
   own voice and listens again. Say "stop" to end. (#781)
 - Phone voice mode reads Claude Code's own one-line recap of the turn, and what it still needs from you, instead of
-  the start of the answer; other agents, or a turn without a recap, still get the start of the answer.
+  the start of the answer; other agents, or a turn without a recap, still get the start of the answer. (#782)
 
 ### Changed
 
