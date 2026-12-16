@@ -468,7 +468,9 @@ impl Server {
             "list" => {
                 let metas = metas(ns);
                 let sids = self.sids.lock().unwrap();
-                let of: serde_json::Map<String, Value> = metas.iter().filter_map(|m| sids.get(&format!("{ns}:{}", m.key)).map(|s| (m.key.clone(), json!(s)))).collect();
+                // every conversation's session, running or not: a stopped one is resumed from it
+                let pre = format!("{ns}:");
+                let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
                 // a title kept in memory only: after a restart it comes from the session's transcript (once)
                 let mut titles = self.titles.lock().unwrap();
                 for m in &metas {
@@ -880,7 +882,6 @@ impl Server {
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
-        self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -932,7 +933,7 @@ impl Server {
         out.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
         out.into_iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
     }
-    /// A conversation's session, kept in sids.json too: after a restart its broker still runs, the line is long gone.
+    /// A conversation's session, kept in sids.json too: after a restart its broker still runs, the line is long gone. It outlives the broker: a stopped conversation resumes from it.
     fn set_sid(&self, key: &str, sid: Option<&str>) {
         let mut sids = self.sids.lock().unwrap();
         let changed = match sid { Some(s) => sids.insert(key.into(), s.into()).as_deref() != Some(s), None => sids.remove(key).is_some() };

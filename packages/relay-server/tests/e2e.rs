@@ -38,7 +38,7 @@ fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
-    if tag == "start" || tag == "notify" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
+    if tag == "start" || tag == "notify" || tag == "keepsid" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
         .envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
@@ -361,6 +361,38 @@ fn a_waiting_conversation_nobody_follows_goes_to_ntfy() {
     assert!(body.starts_with("Claude finished on "), "{body}");
     // tapped on the phone, it opens the conversation: its key, without the device's namespace
     assert!(head.lines().any(|h| h == "Click: relay://conversation/n%3A1"), "{head}");
+}
+
+/// Stopping a conversation ends its agent, not its session: the list still carries the session id, so the next message
+/// resumes it (a phone has nothing else to resume from).
+#[cfg(unix)]
+#[test]
+fn a_stopped_conversation_keeps_its_session() {
+    let s = start("keepsid");
+    let fake = s.data.join("fake-claude");
+    let log = s.data.join("args.log");
+    std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> {}\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000002\"}}';;\nesac; done\n", log.display())).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+
+    let mut c = laptop.start("k:1", "K", "", "", None).unwrap();
+    assert!(next(&mut c.frames).contains("session_id"));
+    let pid = c.agent.id();
+    laptop.kill("k:1", pid).unwrap();
+    drop(c);
+    // the agent is gone from the list's conversations, its session is not
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while laptop.list_sessions().unwrap().0.iter().any(|m| m.key == "k:1") && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(50)); }
+    let (metas, sids) = laptop.list_sessions().unwrap();
+    assert!(!metas.iter().any(|m| m.key == "k:1"));
+    let sid = sids.get("k:1").cloned();
+    assert_eq!(sid.as_deref(), Some("0b1e2c3d-0000-4000-8000-000000000002"));
+    // the next message starts the agent again on it
+    let _c = laptop.start("k:1", "K", "", "", sid.as_deref()).unwrap();
+    let args = std::fs::read_to_string(&log).unwrap();
+    assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
 }
 
 /// The server follows each conversation: the cards open in it and its running turn are listed with `pending` for a device
