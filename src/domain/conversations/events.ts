@@ -31,8 +31,16 @@ export type Effect =
   | { kind: "snapshot" }
   | { kind: "artifact"; key: string; url: string };
 
-export function push(state: Pick<ConversationsState, "messages">, key: string, item: Item) {
-  (state.messages[key] ||= []).push(item);
+/** The conversation's items; one not read yet starts as what the live events add, which the transcript read replaces. */
+function list(state: Pick<ConversationsState, "messages" | "partial">, key: string) {
+  if (!state.messages[key]) {
+    state.messages[key] = [];
+    state.partial.add(key);
+  }
+  return state.messages[key];
+}
+export function push(state: Pick<ConversationsState, "messages" | "partial">, key: string, item: Item) {
+  list(state, key).push(item);
 }
 // assistant text or thinking: a whole block, or a delta appended to the block before it
 function pushText(items: Item[], text: string, delta: boolean, kind: "ai" | "thinking" = "ai") {
@@ -179,6 +187,7 @@ export function applyAgentEvent(
     case "reset":
       delete state.suggestion[key];
       state.messages[key] = [];
+      state.partial.delete(key);
       delete state.context[key];
       delete state.recap[key];
       return [];
@@ -187,7 +196,7 @@ export function applyAgentEvent(
       return [];
     case "woke": {
       // the turn is in the conversation already: its note goes where its first activity landed
-      const items = (state.messages[key] ||= []);
+      const items = list(state, key);
       items.splice(Math.min(state.turnAt[key] ?? items.length, items.length), 0, {
         kind: "note",
         text: env.t("chat.woke"),
@@ -204,11 +213,13 @@ export function applyAgentEvent(
       return [];
     case "context":
       return setContext(state, key, event);
+    case "resync": // the application layer rereads the transcript, nothing to show
+      return [];
     case "text":
-      pushText((state.messages[key] ||= []), event.text, event.delta);
+      pushText(list(state, key), event.text, event.delta);
       return [];
     case "thinking":
-      pushText((state.messages[key] ||= []), event.text, event.delta, "thinking");
+      pushText(list(state, key), event.text, event.delta, "thinking");
       return [];
     case "tool_call":
       return onToolCall(state, key, event, env.now);
@@ -302,7 +313,7 @@ function onToolCall(state: ConversationsState, key: string, call: EventOf<"tool_
  * sent alone). The echo may carry more in front (mail text), so it matches on how it ends.
  */
 export function takeWaiting(
-  state: Pick<ConversationsState, "messages" | "waiting" | "taken">,
+  state: Pick<ConversationsState, "messages" | "partial" | "waiting" | "taken">,
   key: string,
   echoed = "",
 ) {
@@ -317,7 +328,10 @@ export function takeWaiting(
   }
 }
 /** Every waiting message into the conversation: the process that would take them up is gone. */
-export function releaseWaiting(state: Pick<ConversationsState, "messages" | "waiting" | "taken">, key: string) {
+export function releaseWaiting(
+  state: Pick<ConversationsState, "messages" | "partial" | "waiting" | "taken">,
+  key: string,
+) {
   for (const item of state.waiting[key] || []) push(state, key, item);
   delete state.waiting[key];
   delete state.taken[key];

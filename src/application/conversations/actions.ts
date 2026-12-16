@@ -807,6 +807,7 @@ export async function deleteChats(keys: string[]) {
     for (const key of list) {
       delete draft.chats[key];
       delete draft.messages[key];
+      draft.partial.delete(key);
     }
   });
   storage.set(DELETED, [...storage.get<string[]>(DELETED, []), ...list]);

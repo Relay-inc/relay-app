@@ -35,6 +35,7 @@ export type ConversationsState = {
   taken: Record<string, number>; // the messages the running turn took up, its turn end answers them all
   turnAt: Record<string, number>; // where in the conversation the running turn's first activity landed
   unseen: Set<string>;
+  partial: Set<string>; // conversations whose messages only hold live events: their transcript is not read yet
   dismissed: Set<string>; // "is this about project X?" answered no
   closing: Set<string>; // conversations being closed: the process stops and its worktrees go, which can take a while
   routeChoice: RouteChoice | null;
@@ -90,6 +91,7 @@ export const initialConversations = (stored: {
   taken: {},
   turnAt: {},
   unseen: new Set(),
+  partial: new Set(),
   dismissed: new Set(),
   closing: new Set(),
   commands: {},
