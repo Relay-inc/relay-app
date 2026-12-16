@@ -8,6 +8,9 @@ import fr from "../../shared/locales/fr.ts";
 import type { Card, CardView, Column } from "../board/types.ts";
 import type { Worker } from "../orchestrator/types.ts";
 import {
+  byPipeTone,
+  pipeKeepsProject,
+  pipeTone,
   askedIn,
   bare,
   briefOf,
@@ -751,4 +754,17 @@ test("Run pipelines is the stored global pause turned round; the projects it nam
   assert.equal(startsNow({ pipelines: { Acme: P }, pipelinesPaused: true }, "Acme"), pipelinesRun(true));
   assert.deepEqual(pipelineProjects({ Acme: P, Northwind: { ...P, on: false }, Orchard: P }), ["Acme", "Orchard"]);
   assert.deepEqual(pipelineProjects(undefined), []);
+});
+
+test("pipeTone: waits beat paused, paused keeps no project, sorted waits-run-paused", () => {
+  const s = (project: string, waits: number, paused: boolean) => ({ project, waits, running: 0, parallel: 1, paused });
+  assert.equal(pipeTone(s("a", 2, true)), "wait");
+  assert.equal(pipeTone(s("a", 0, false)), "run");
+  assert.equal(pipeTone(s("a", 0, true)), "paused");
+  assert.equal(pipeKeepsProject(s("a", 0, true)), false);
+  assert.equal(pipeKeepsProject(s("a", 1, true)), true);
+  assert.deepEqual(
+    byPipeTone([s("p", 0, true), s("r", 0, false), s("w", 1, false)]).map(x => x.project),
+    ["w", "r", "p"],
+  );
 });

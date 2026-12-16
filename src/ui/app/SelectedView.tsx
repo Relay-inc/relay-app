@@ -1,4 +1,5 @@
-import { ARCHIVE, AUTO, REM, USAGE } from "../../domain/navigation/views";
+import { ARCHIVE, AUTO, PIPES, REM, USAGE } from "../../domain/navigation/views";
+import { PipelinesView } from "../features/pipeline/PipelinesView";
 import { AutomationsView } from "../features/automations/AutomationsView";
 import { boardOf } from "../../application/navigation/navigation";
 import { useNavigationStore } from "../../application/navigation/store";
@@ -19,5 +20,6 @@ export function SelectedView() {
   if (selected === REM) return <RemindersView />;
   if (selected === ARCHIVE) return <ArchiveView />;
   if (selected === AUTO) return <AutomationsView />;
+  if (selected === PIPES) return <PipelinesView />;
   return <ConversationView />;
 }

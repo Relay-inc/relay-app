@@ -1,5 +1,6 @@
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 import type { Meta, Section, Trail } from "../../../domain/navigation/sidebar";
+import type { PipeTone } from "../../../domain/pipeline/rules";
 import { isImg } from "../../../shared/icons";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
@@ -43,6 +44,13 @@ type Props = Omit<ComponentProps<"div">, "className"> & {
   onClose?: () => void;
   onAdd?: () => void;
   onFold?: () => void; // a project folds from its icon: hovering the row turns the icon into the chevron
+  chip?: Chip; // a project's pipeline: a small button on its row that opens its conversation
+};
+export type Chip = { tone: PipeTone; label: string; title: string; selected: boolean; onClick: () => void };
+export const CHIP: Record<PipeTone, string> = {
+  wait: "bg-soon/15 text-soon",
+  run: "bg-accent-soft text-accent-text",
+  paused: "bg-fill-2 text-secondary",
 };
 
 function metaClass(meta: Meta) {
@@ -102,6 +110,7 @@ export function SidebarRow({
   onClose,
   onAdd,
   onFold,
+  chip,
   ...rest
 }: Props) {
   const { t } = useT();
@@ -221,6 +230,18 @@ export function SidebarRow({
         <span className="flex-none text-tertiary" title={mark}>
           <Icon name="agent" className="glyph size-3" />
         </span>
+      ) : null}
+      {chip ? (
+        <button
+          className={`flex-none h-4.5 px-1.75 rounded-full text-[11px] font-medium leading-none tabular-nums cursor-default ${CHIP[chip.tone]} ${chip.selected ? "ring-1 ring-accent" : ""}`}
+          title={chip.title}
+          aria-label={chip.title}
+          aria-pressed={chip.selected}
+          onPointerDown={e => e.stopPropagation()}
+          onClick={fromButton(chip.onClick)}
+        >
+          {chip.label}
+        </button>
       ) : null}
       {meta ? (
         <span title={meta.title ?? ""} className={metaClass(meta)}>

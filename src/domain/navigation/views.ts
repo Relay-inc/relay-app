@@ -13,6 +13,7 @@ export const {
   servers: SERVERS,
   archive: ARCHIVE,
   automations: AUTO,
+  pipelines: PIPES,
 } = VIEW;
 
 /** The id of the provider whose board a selection key opens (application/navigation's `boardOf` gives the provider). */

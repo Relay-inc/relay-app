@@ -22,6 +22,9 @@ import {
   manual,
   panelTickets,
   pausedOf,
+  byPipeTone,
+  pipelineProjects,
+  type PipeState,
   picks,
   pipelineAt,
   PREFLIGHT_PROMPT,
@@ -146,6 +149,16 @@ export function pipelineWaits(project: string) {
   const panel = pipelinePanel(project);
   return waiting(digestRows({ ...panel, paused: panel.paused || panel.all })).length;
 }
+/** A switched-on pipeline's state for the sidebar chip and the Pipelines view, undefined when the project has none. */
+export function pipeState(project: string): PipeState | undefined {
+  if (!settings().pipelines?.[project]?.on) return undefined;
+  const panel = pipelinePanel(project);
+  const paused = panel.paused || panel.all;
+  return { project, waits: pipelineWaits(project), running: panel.running, parallel: panel.parallel, paused };
+}
+/** Every switched-on pipeline, waits on you first, then running, then paused. */
+export const pipeStates = () =>
+  byPipeTone(pipelineProjects(settings().pipelines).flatMap(project => pipeState(project) ?? []));
 /** The pipeline's facts as they are now, for its conversation's `tickets` tool. */
 export function pipelineFacts(project: string) {
   const panel = pipelinePanel(project);

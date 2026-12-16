@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Changed
+
+- **Pipelines no longer take a row in the sidebar**: a pipeline is a chip on its project's row (tickets waiting on you,
+  busy of max agents, or Paused) that opens its conversation, and a project with only a paused pipeline leaves the
+  sidebar. Right-click a project for a Pipeline submenu (Pause or Resume, its conversation, its board, its settings),
+  and the new Pipelines view lists every pipeline with its own pause and Run pipelines for all of them.
+
 ### Fixed
 
 - **A conversation shows that it loads**: while its history is being read, a spinner and "Loading the conversation…"
