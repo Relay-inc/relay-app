@@ -16,6 +16,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A meeting's wrap-up reads the whole transcript**: it got only the first 20,000 characters (about 23 minutes of
+  talk), so the draft of a longer meeting left out the rest and said the recording stopped halfway. Claude now takes
+  up to 300,000 characters, on stdin instead of as an argument.
 - **A conversation shows that it loads**: while its history is being read, a spinner and "Loading the conversation…"
   show instead of the empty-conversation line, on the Mac and on the phone (#780).
 - **Archived conversations no longer come back after a restart**: a conversation whose saved record went missing is

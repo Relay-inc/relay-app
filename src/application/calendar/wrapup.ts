@@ -1,4 +1,4 @@
-import { WRITE_MAX } from "@relay/agent-core";
+import { CLAUDE_WRITE_MAX } from "@relay/agent-core";
 import { t } from "../../shared/i18n";
 import { briefingIn, meetingLanguage, meetingNoteName, withEvent, type Recording } from "../../domain/calendar/rules";
 import { notesIn, othersLabel } from "../../domain/calendar/meeting-view";
@@ -111,7 +111,7 @@ export async function generateDraft(meeting: Meeting, recording?: Recording | nu
       { notes, transcript, briefing: note ? (briefingIn(note.text) ?? "") : "" },
       today(),
       language,
-      WRITE_MAX,
+      CLAUDE_WRITE_MAX,
       { me: t("rec.me"), others: othersLabel(meeting.people, t("rec.others")), speaker: t("rec.speaker") },
     );
     const draft = parseDraft(await backend.aiWrite(system, text, "claude"));

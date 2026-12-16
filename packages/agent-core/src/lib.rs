@@ -17,6 +17,8 @@ use std::process::{Command, Stdio};
 /// The most characters of text a provider's `write` takes: it cuts the rest (the instruction does not count).
 /// Callers budget from this so what matters is not what gets cut. Same value as `WRITE_MAX` in limits.ts.
 pub const WRITE_MAX: usize = 20_000;
+/// What Claude's `write` takes (on stdin): ~85k tokens, a meeting transcript of hours. Same value as in limits.ts.
+pub const CLAUDE_WRITE_MAX: usize = 300_000;
 pub mod discover;
 pub use discover::{discover_commands, discover_within, http_get, Probe};
 pub mod envelope;

@@ -479,8 +479,17 @@ impl AgentProvider for Claude {
     }
     /// Like `title`: one call outside the vault without settings, tools, MCP or a transcript, here on Sonnet.
     fn write(&self, env: &Env, system: &str, text: &str) -> Result<String, String> {
-        let text: String = text.chars().take(agent_core::WRITE_MAX).collect();
-        answered(finish(oneshot(env, OneShot { model: Some("sonnet"), system: Some(system), prompt: Some(&text), ..Default::default() }))?)
+        use std::io::Write;
+        // on stdin: as an argument it passes neither Linux (128 KiB for one) nor Windows (32k for the whole line)
+        let text: String = text.chars().take(agent_core::CLAUDE_WRITE_MAX).collect();
+        let mut cmd = oneshot(env, OneShot { model: Some("sonnet"), system: Some(system), ..Default::default() });
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let mut stdin = child.stdin.take().ok_or("no stdin")?;
+        // fed from a thread so a full stdout pipe cannot hold both ends
+        let fed = std::thread::spawn(move || stdin.write_all(text.as_bytes()));
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        fed.join().map_err(|_| "feeding the prompt panicked".to_string())?.map_err(|e| e.to_string())?;
+        answered(out)
     }
     fn limits(&self, env: &Env) -> usage::Limits { usage_log::fetch_limits(env.home, account(env)) }
     fn usage(&self, env: &Env, since: i64) -> Vec<usage::Record> {
@@ -498,6 +507,22 @@ mod tests {
     use super::*;
     use agent_core::{Grants, NO_GRANTS};
     fn env<'a>(p: &'a Path) -> Env<'a> { Env { home: "/Users/me", vault: "/Users/me/my vault", path: "/usr/bin", bin: "/Users/me/.local/bin/claude", pending: p, grants: &agent_core::NO_GRANTS, opts: &Value::Null } }
+    #[cfg(unix)]
+    #[test]
+    fn write_hands_a_long_text_over_whole_on_stdin() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("relay-write-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a stand-in for claude that answers what it read
+        let bin = dir.join("claude");
+        std::fs::write(&bin, "#!/bin/sh\ncat\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = format!("{}END", "word ".repeat(40_000)); // 200k, past Linux's 128 KiB for one argument
+        let e = Env { bin: bin.to_str().unwrap(), path: "/usr/bin:/bin", ..env(&dir) };
+        let got = Claude.write(&e, "sys", &text).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(got.len() == text.len() && got.ends_with("END"), "{} of {}", got.len(), text.len());
+    }
     #[test]
     fn task_control_lines() {
         let line = |s: Option<String>| serde_json::from_str::<Value>(&s.unwrap()).unwrap();
