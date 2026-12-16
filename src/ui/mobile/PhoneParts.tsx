@@ -106,7 +106,7 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   return (
     <div className="fixed inset-0 z-10 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div
-        className="flex max-h-full flex-col gap-4 overflow-y-auto rounded-t-3xl bg-bg px-5 pt-2 pb-[max(env(safe-area-inset-bottom),2rem)]"
+        className="flex max-h-full flex-col gap-4 overflow-y-auto rounded-t-3xl *:shrink-0 bg-bg px-5 pt-2 pb-[max(env(safe-area-inset-bottom),2rem)]"
         onClick={e => e.stopPropagation()}
       >
         <span className="h-1.25 w-9 flex-none self-center rounded-full bg-separator-strong" />
