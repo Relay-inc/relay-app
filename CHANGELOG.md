@@ -21,6 +21,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   own voice and listens again. Say "stop" to end. (#781)
 - Phone voice mode reads Claude Code's own one-line recap of the turn, and what it still needs from you, instead of
   the start of the answer; other agents, or a turn without a recap, still get the start of the answer. (#782)
+- Phone voice mode on Android listens to earbud and Bluetooth remote buttons: a tap sends what you said, or skips the
+  reading and listens; a double tap says the last answer again.
 
 ### Changed
 

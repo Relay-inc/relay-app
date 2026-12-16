@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earText, freshRecap, isStopWord, lastReply, sayable, spokenDone } from "./voice-mode.ts";
+import { earText, freshRecap, isStopWord, pressAction, lastReply, sayable, spokenDone } from "./voice-mode.ts";
 
 test("the reply is the agent's text after the user's last message", () => {
   const items = [
@@ -51,4 +51,12 @@ test("the turn's recap is read when it is new since the message was sent", () =>
   assert.equal(freshRecap({ ...recap, needs: "" }, "PR 328 is open, CI running"), "");
   assert.equal(freshRecap({ detail: "Done.", needs: "" }, "x"), "Done.");
   assert.equal(freshRecap(undefined, ""), "");
+});
+
+test("a tap sends while listening and talks otherwise, next repeats", () => {
+  assert.equal(pressAction("play", "listening"), "send");
+  assert.equal(pressAction("play", "speaking"), "talk");
+  assert.equal(pressAction("play", "working"), "talk");
+  assert.equal(pressAction("next", "working"), "repeat");
+  assert.equal(pressAction("previous", "listening"), "");
 });

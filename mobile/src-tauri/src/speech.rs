@@ -32,7 +32,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, cmd: &str, args: Value) -> Result<Value, 
 }
 #[cfg(not(mobile))]
 fn run<R: Runtime>(_app: &AppHandle<R>, cmd: &str, _args: Value) -> Result<Value, String> {
-    if cmd == "start" || cmd == "speak" { Err("unavailable".into()) } else { Ok(json!({"text": "", "listening": false, "error": "", "speaking": false})) }
+    if cmd == "start" || cmd == "speak" { Err("unavailable".into()) } else { Ok(json!({"text": "", "listening": false, "error": "", "speaking": false, "presses": []})) }
 }
 
 /// Start listening: Err "permission" when the microphone was not allowed yet (the phone asks now), "unavailable" when
@@ -55,6 +55,11 @@ pub fn speech_state(app: AppHandle) -> Result<Value, String> { run(&app, "state"
 /// Read `text` out loud with the phone's own voice (voice mode, beta); `speaking` in `speech_state` until it is said.
 #[tauri::command(async)]
 pub fn speech_speak(app: AppHandle, text: String) -> Result<(), String> { run(&app, "speak", json!({ "text": text })).map(|_| ()) }
+
+/// Hold (on) or let go of a media session, so earbud taps and a remote's buttons reach voice mode (Android; elsewhere an
+/// error the caller ignores). Presses come in `speech_state`'s `presses`.
+#[tauri::command(async)]
+pub fn speech_buttons(app: AppHandle, on: bool) -> Result<(), String> { run(&app, "buttons", json!({ "on": on })).map(|_| ()) }
 
 /// Stop reading out loud.
 #[tauri::command(async)]

@@ -1,8 +1,15 @@
 // Voice mode on the phone (beta, Settings › Labs on the phone): hands-free talk with the open conversation. Relay
 // listens, sends what was said once you stop talking, waits for the turn, reads the start of the answer out loud, and
 // listens again. One loop polled every 250 ms, like the composer's mic (voice.ts), so a lost callback can't stall it.
-import { earText, freshRecap, isStopWord, lastReply, spokenDone } from "../../domain/mobile/voice-mode";
-import { speechCancel, speechHush, speechSpeak, speechStart, speechState } from "../../infrastructure/mobile";
+import { earText, freshRecap, isStopWord, lastReply, pressAction, spokenDone } from "../../domain/mobile/voice-mode";
+import {
+  speechButtons,
+  speechCancel,
+  speechHush,
+  speechSpeak,
+  speechStart,
+  speechState,
+} from "../../infrastructure/mobile";
 import { useConversationsStore } from "../conversations/store";
 import { sendMsg } from "../conversations/actions";
 import { useNavigationStore } from "../navigation/store";
@@ -76,7 +83,10 @@ export async function startVoiceMode() {
   await cancelVoice(); // the composer's mic shares the recognizer
   set({ key, heard: "", said: "", problem: "" });
   announced = "";
-  if (await listen()) timer = window.setInterval(tick, POLL);
+  if (!(await listen())) return;
+  timer = window.setInterval(tick, POLL);
+  // earbud and remote buttons (Android); a phone without them just has the screen's buttons
+  await speechButtons(true).catch(() => {});
 }
 
 /** End voice mode: nothing more is heard or said; what was sent stays sent. */
@@ -85,7 +95,11 @@ export async function endVoiceMode() {
   timer = undefined;
   if (get().phase === "off") return;
   set({ phase: "off" });
-  await Promise.all([speechCancel().catch(() => {}), speechHush().catch(() => {})]);
+  await Promise.all([
+    speechCancel().catch(() => {}),
+    speechHush().catch(() => {}),
+    speechButtons(false).catch(() => {}),
+  ]);
 }
 
 /** Talk now: stop reading out loud, or skip waiting for the answer, and listen. */
@@ -133,26 +147,37 @@ function tick() {
     .finally(() => (busyTick = false));
 }
 
+type Heard = Awaited<ReturnType<typeof speechState>>;
+
 async function step() {
   const { phase, key } = get();
   // the conversation went (back to the list, another one): voice mode goes with it
   if (useNavigationStore.getState().selected !== key) return endVoiceMode();
-  if (phase === "listening") return stepListening();
-  if (phase === "working") return stepWorking(key);
-  if (phase === "speaking") {
-    const state = await speechState();
-    if (state.speaking || get().phase !== "speaking") return;
-    if (thenListen) await listen();
-    else set({ phase: "working" });
+  if (phase === "off") return;
+  const state = await speechState();
+  for (const press of state.presses ?? []) {
+    const action = pressAction(press, phase);
+    // a tap with words heard sends them now; with nothing heard yet it does nothing
+    if (action === "send" && state.text.trim()) changed = 0;
+    if (action === "talk") return talkNow();
+    if (action === "repeat" && get().said) {
+      // the recognizer would hear the answer: it stops, and listens again after
+      if (phase === "listening") await speechCancel().catch(() => {});
+      return say(get().said, phase !== "working");
+    }
   }
+  if (phase === "listening") return stepListening(state);
+  if (phase === "working") return stepWorking(key);
+  if (state.speaking || get().phase !== "speaking") return;
+  if (thenListen) await listen();
+  else set({ phase: "working" });
 }
 
-async function stepListening() {
-  const state = await speechState();
+async function stepListening(state: Heard) {
   if (get().phase !== "listening") return;
   if (state.text !== get().heard) {
     set({ heard: state.text });
-    changed = Date.now();
+    if (changed) changed = Date.now();
   }
   if (!state.listening && state.error) {
     set({ problem: { error: state.error } });
