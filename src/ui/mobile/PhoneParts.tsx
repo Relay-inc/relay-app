@@ -1,3 +1,4 @@
+import { useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
 import { ago } from "../../domain/mobile/rules";
@@ -119,7 +120,9 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
 /** Why dictation could not start or stopped, when it did not work. */
 export function VoiceProblem({ className = "" }: { className?: string }) {
   const { t } = useT();
-  const problem = useVoiceStore(s => s.problem);
+  const dictation = useVoiceStore(s => s.problem);
+  const voiceMode = useVoiceModeStore(s => s.problem);
+  const problem = voiceMode || dictation;
   if (!problem) return null;
   return (
     <p className={`phone-error ${className}`}>

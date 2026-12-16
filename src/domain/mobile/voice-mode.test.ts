@@ -1,0 +1,45 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { earText, isStopWord, lastReply, sayable, spokenDone } from "./voice-mode.ts";
+
+test("the reply is the agent's text after the user's last message", () => {
+  const items = [
+    { kind: "me", text: "first" },
+    { kind: "ai", text: "old answer" },
+    { kind: "me", text: "second" },
+    { kind: "tool", text: "Read" },
+    { kind: "ai", text: "Looking." },
+    { kind: "ai", text: "Done." },
+  ] as const;
+  assert.equal(lastReply([...items]), "Looking.\n\nDone.");
+  assert.equal(lastReply([]), "");
+});
+
+test("markdown is read without code, tables, link targets or marks", () => {
+  const md =
+    "## Result\n\nPR **328** is open: [link](https://x)\n\n```sh\nrm -rf /\n```\n| a | b |\n|---|---|\n- `main` is green\n- see [[Spardex|the note]]";
+  assert.equal(sayable(md), "Result. PR 328 is open: link. main is green. see the note.");
+});
+
+test("the spoken part stops at whole sentences near the limit", () => {
+  const long = "One two three. ".repeat(40);
+  const ear = earText(long, 60);
+  assert.ok(ear.length <= 60, ear);
+  assert.match(ear, /three\.$/);
+  assert.equal(earText("Short answer."), "Short answer.");
+  // one endless sentence is cut at a word, with an ellipsis
+  const run = earText("word ".repeat(200), 50);
+  assert.ok(run.endsWith("…") && run.length <= 51, run);
+});
+
+test("a spoken message is over after a quiet stretch with words", () => {
+  assert.equal(spokenDone("", 5000), false);
+  assert.equal(spokenDone("hello", 800), false);
+  assert.equal(spokenDone("hello", 1600), true);
+});
+
+test("stop words end voice mode, a sentence with stop in it does not", () => {
+  for (const word of ["stop", "Stop.", "stop voice mode", "klaar", "Stoppen"])
+    assert.equal(isStopWord(word), true, word);
+  assert.equal(isStopWord("stop the deploy"), false);
+});

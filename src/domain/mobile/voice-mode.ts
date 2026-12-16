@@ -1,0 +1,58 @@
+// Voice mode on the phone (beta, application/mobile/voice-mode.ts): what to read out of a finished turn, and when a
+// spoken message is over. Pure, so the hands-free loop stays testable.
+import type { Item } from "../conversations/types";
+
+/** The agent's words since the last message of the user's: what the turn answered. */
+export function lastReply(items: readonly Item[]): string {
+  let from = items.length - 1;
+  while (from >= 0 && items[from].kind !== "me") from--;
+  return items
+    .slice(from + 1)
+    .filter(item => item.kind === "ai")
+    .map(item => item.text)
+    .join("\n\n");
+}
+
+/** Markdown made sayable: no code, tables, links' targets or marks, each block one sentence-ending line. */
+export function sayable(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .split("\n")
+    .filter(line => !/^\s*\|/.test(line)) // table rows
+    .map(line =>
+      line
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
+        .replace(/`([^`]*)`/g, "$1")
+        .replace(/^\s*(#+|[-*+]|\d+[.)]|>)\s+/, "")
+        .replace(/[*_~]+/g, "")
+        .trim(),
+    )
+    .filter(Boolean)
+    .map(line => (/[.!?:;]$/.test(line) ? line : `${line}.`))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** What is read out: whole sentences of the answer up to about `max` characters, so it lasts some 15 seconds.
+ *  shortcut: the start of the answer, not a summary of it; a summary pass on the server is the next step. */
+export function earText(markdown: string, max = 260): string {
+  const text = sayable(markdown);
+  if (text.length <= max) return text;
+  const sentences = text.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [text];
+  let out = "";
+  for (const sentence of sentences) {
+    if (out && out.length + sentence.length > max) break;
+    out += sentence;
+  }
+  return (out.length > max * 1.5 ? `${out.slice(0, max).replace(/\s\S*$/, "")}…` : out).trim();
+}
+
+/** A spoken message is over once something was heard and it has not changed for `quiet` ms. */
+export const spokenDone = (text: string, unchangedFor: number, quiet = 1600) => !!text.trim() && unchangedFor >= quiet;
+
+/** Words that end voice mode instead of being sent, in the app's languages. */
+export const isStopWord = (text: string) =>
+  /^\s*(stop( voice( mode)?)?|end( voice( mode)?)?|stoppen|stopp|klaar)[.!]?\s*$/i.test(text);
