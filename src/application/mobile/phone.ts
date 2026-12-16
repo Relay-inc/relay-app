@@ -23,7 +23,7 @@ import {
   widgetMeetingSet,
   widgetSet,
 } from "../../infrastructure/mobile";
-import { sendMsg, sendOrStop, setTyped } from "../conversations/actions";
+import { sendMsg, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
@@ -404,7 +404,7 @@ export async function startConversation(text: string, title = text) {
   });
   await openConversation(key, false);
   setTyped(text);
-  await sendOrStop();
+  await sendMsg();
 }
 
 /** A first message into a new conversation (`where` null, `title` what it is called until the machine names it) or

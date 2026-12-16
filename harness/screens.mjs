@@ -489,6 +489,26 @@ const VIEWS = {
     await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("archived"));
     await settle(page);
   },
+  // the phone while a turn runs: the working line with its small Stop, and two messages queued on the composer
+  "phone-queue": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    await page.getByText("Invoice export columns").first().click();
+    await page.locator("textarea").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.autoReply = false;
+      h.emitAgent(h.keys.switchTo, { type: "tool_call", id: "q1", name: "Bash", input: { command: "cargo test" } });
+    });
+    for (const text of ["Also check the release branch", "And bump the changelog"]) {
+      await page.locator("textarea").fill(text);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+    }
+    await waitText("2 queued · tap one to edit");
+    await settle(page);
+  },
   // the phone's conversation with a subagent and a command still running after the turn (PR phone-tasks): the list
   // above the composer, and the conversation counts as Working in the list
   "phone-tasks": async () => {
@@ -1431,7 +1451,14 @@ const VIEWS = {
     await page.locator("textarea").locator("visible=true").last().click();
     await page.keyboard.type("Also check the release branch");
     await page.keyboard.press("Enter");
-    await waitText("Waiting until Claude Code reads it");
+    await waitText("Queued · sent when Claude Code finishes");
+    await settle(page, 300);
+  },
+  // the same, then Stop: the queue stays above the field, not sent, with Send and Clear
+  "conversation-stopped": async () => {
+    await VIEWS["conversation-unread"]();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await waitText("Not sent: stopped before Claude Code read these");
     await settle(page, 300);
   },
   // more than 10 models: the model pick opens on a filter field, "lla" leaves the Llama models (PR: searchable model pick)

@@ -166,6 +166,12 @@ export const formatDuration = (seconds: number) => {
   const total = Math.max(0, Math.round(seconds));
   return total < 60 ? `${total} s` : `${Math.floor(total / 60)} min ${total % 60} s`;
 };
+/** When the running turn started: with the user's last message, unless a turn ended after it (Claude started this one
+ *  itself, then nothing). */
+export const turnSince = (items: Item[] | undefined) => {
+  const last = [...(items || [])].reverse().find(item => item.kind === "me" || item.kind === "done");
+  return last?.kind === "me" ? last.at : undefined;
+};
 /** Seconds without output after which a running turn reads as quiet. */
 export const QUIET_AFTER = 90;
 /** How long a running turn has been silent, once that is QUIET_AFTER or more; 0 when nothing was heard yet. */

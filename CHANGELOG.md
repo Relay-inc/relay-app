@@ -26,6 +26,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Codex can send you files**: it hands a file over with `relay conversation.send_file path=…`, and the file shows in
   the conversation on the Mac and the phone as Claude's do, also after a reload. (#765)
 
+### Changed
+
+- The send button only sends. While Claude works, a message you send is queued above the field and goes out when the
+  turn ends; you can send one now, edit it or remove it. Stop moved to the working line above the field, and a stop
+  keeps the queue until you send or clear it. (#774)
+
 ### Fixed
 
 - **An answered question from a conversation on a server no longer stays on screen** until the server catches up:

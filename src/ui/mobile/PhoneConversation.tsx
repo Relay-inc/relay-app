@@ -7,11 +7,12 @@ import { filesOf } from "../../domain/conversations/files";
 import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
-import { attach, sendMsg, sendOrStop, setTyped, typeInto, unattach } from "../../application/conversations/actions";
+import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { showAgent } from "../../application/navigation/navigation";
 import { closeConversation, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { ConversationView } from "../features/conversations/ConversationView";
+import { QueueStack, WorkingRow } from "../features/conversations/WorkQueue";
 import { ImageThumbs } from "../components/ImageThumbs";
 import { Icon } from "../components/Icon";
 import { changeOf } from "../components/tool-change";
@@ -278,11 +279,17 @@ export function Conversation({ id }: { id: string }) {
             <span className="line-clamp-2">{suggestion}</span>
           </button>
         ) : null}
-        <div className="flex gap-1.5">
-          <PickPill kind="model" chat={id} disabled={busy || macAsleep} />
-          <PickPill kind="effort" chat={id} disabled={busy || macAsleep} />
-        </div>
+        {/* while a turn runs the picks can't change: the working line takes their place */}
+        {busy ? (
+          <WorkingRow phone className="pl-2" />
+        ) : (
+          <div className="flex gap-1.5">
+            <PickPill kind="model" chat={id} disabled={macAsleep} />
+            <PickPill kind="effort" chat={id} disabled={macAsleep} />
+          </div>
+        )}
         <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
+          <QueueStack phone />
           {attached.length ? (
             <ImageThumbs className="px-3 pt-3" urls={attached.map(image => image.url)} onRemove={unattach} />
           ) : null}
@@ -324,28 +331,18 @@ export function Conversation({ id }: { id: string }) {
             >
               <Icon name="mic" className={`glyph size-5 stroke-2 ${voice === "listening" ? "animate-pulse" : ""}`} />
             </button>
-            {/* during a turn a typed message is sent and waits its turn, as Enter does on the desktop; Stop only on an empty field */}
-            {busy && !typed.trim() && !attached.length ? (
-              <button
-                className="grid size-11 flex-none place-items-center rounded-full bg-label"
-                aria-label={t("phone.stop")}
-                onClick={sendOrStop}
-              >
-                <span className="size-3 rounded-xs bg-bg" />
-              </button>
-            ) : (
-              <button
-                className="grid size-11 flex-none place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
-                aria-label={t("phone.send")}
-                disabled={macAsleep || (!typed.trim() && !attached.length)}
-                onClick={() => {
-                  void cancelVoice();
-                  void sendMsg();
-                }}
-              >
-                <Icon name="send" className="glyph size-5 stroke-2" />
-              </button>
-            )}
+            {/* only sends: during a turn the message is queued, Stop is on the working line above */}
+            <button
+              className="grid size-11 flex-none place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
+              aria-label={t("phone.send")}
+              disabled={macAsleep || (!typed.trim() && !attached.length)}
+              onClick={() => {
+                void cancelVoice();
+                void sendMsg();
+              }}
+            >
+              <Icon name="send" className="glyph size-5 stroke-2" />
+            </button>
           </div>
         </div>
       </div>

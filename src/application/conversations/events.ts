@@ -14,6 +14,8 @@ import { saveChats } from "./chats";
 import { imageUrl } from "./images";
 import { captureWhenIdle } from "../today/capture";
 import { ensureHistory } from "./history";
+// actions import this file back: fine, each only calls the other from a function
+import { sendQueued } from "./actions";
 import { finishPrep } from "../calendar/prep";
 import { showArtifact } from "../artifacts/artifacts";
 
@@ -50,6 +52,7 @@ function run(effects: Effect[]) {
     if (effect.kind === "notify") {
       if (!digestReply(effect.key)) notify(effect.key, effect.body);
     } else if (effect.kind === "artifact") showArtifact(effect.key, effect.url);
+    else if (effect.kind === "send-held") sendQueued(effect.key);
     else if (!once.has(effect.kind)) {
       once.add(effect.kind);
       if (effect.kind === "save-chats") saveChats();
