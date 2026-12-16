@@ -28,6 +28,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Background work of a server conversation shows on the Mac**: subagents, shells and monitors that started while
+  the Mac did not follow the conversation (asleep, closed, another window) now show above its composer once the Mac
+  follows it again, as the phone already did.
+
 - **An answered question from a conversation on a server no longer stays on screen** until the server catches up:
   the Mac hides the server's copy of a question it already answered.
 - **Stopping a conversation that runs on a server** no longer makes its next message start a new conversation: it
