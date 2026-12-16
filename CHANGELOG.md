@@ -33,6 +33,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Stopping a conversation that runs on a server** no longer makes its next message start a new conversation: it
   continues the same one, stays in the phone's list and keeps its history. A conversation moved from the Mac to a
   server shows up on the phone too. (#771)
+- **A conversation shows everything that happened while you were away**, also after the Mac slept or the phone came
+  back mid-turn: the assistant's text and tool calls from the gap no longer go missing, and a conversation that got
+  live events before you opened it now reads its whole history. (#772)
 - **A message sent with only a picture no longer leaves the next ones waiting**: Claude Code echoes it without text, so
   the conversation now moves it, and any older message it passed, out of "Waiting until Claude Code reads it" when a
   later echo arrives.

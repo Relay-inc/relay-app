@@ -71,6 +71,7 @@ export type AgentEvent =
   | { type: "draft_saved"; folder: string; to: string[]; cc?: string[]; bcc?: string[] } // added by the app: a relay-mail draft (Claude Code only)
   | { type: "reload"; busy: boolean } // added by the app: the answer to a reload of skills and plugins (Claude Code); busy: refused, a turn runs
   | { type: "commands"; commands: { name: string; description: string; argumentHint?: string }[] } // added by the app: Claude Code's slash commands and skills
+  | { type: "resync" }                // added by the app: frames replayed from while the app was away ended, the transcript has what they said
   | { type: "exit" };                  // added by the app: the process ended
 
 /** A limit window; `label` is a key in the provider's strings, `name` fills its {name}. */

@@ -13,6 +13,7 @@ import { label } from "./selectors";
 import { saveChats } from "./chats";
 import { imageUrl } from "./images";
 import { captureWhenIdle } from "../today/capture";
+import { ensureHistory } from "./history";
 import { finishPrep } from "../calendar/prep";
 import { showArtifact } from "../artifacts/artifacts";
 
@@ -93,6 +94,12 @@ export function sawModel(key: string, model: string, provider: string) {
 export function onAgentEvent(key: string, event: AgentEvent, provider = "claude") {
   const learned = learnWindow(windows, models.get(key), event);
   if (learned !== windows) storage.set("windows", (windows = learned));
+  if (event.type === "resync") {
+    // what came while the app was away is only in the transcript (a conversation not opened yet reads it when it opens)
+    flush();
+    if (useConversationsStore.getState().messages[key]) void ensureHistory(key, true).catch(() => {});
+    return;
+  }
   if ((event.type === "text" || event.type === "thinking") && event.delta) {
     buffered.push([key, event, provider]);
     frame ||= requestAnimationFrame(flush);

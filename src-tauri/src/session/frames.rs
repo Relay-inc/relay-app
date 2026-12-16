@@ -102,9 +102,13 @@ impl Reader {
     /// Reads until the broker says the agent exited or the connection ends, then reports it to the sink.
     pub fn run(&mut self, sink: &dyn Sink, frames: impl BufRead) {
         let mut exited = false;
+        // the webview reads what the replayed frames said from the transcript: told once the backlog is through
+        let mut synced = self.backlog == 0;
         for (n, f) in frames.lines().map_while(Result::ok).enumerate() {
+            if !synced && n >= self.backlog { sink.emit(json!({"type": "resync"})); synced = true; }
             if let Flow::Exit = self.frame(sink, n, &f) { exited = true; break; }
         }
+        if !synced { sink.emit(json!({"type": "resync"})); }
         // stderr, collected for when it ends
         if !self.err.is_empty() { sink.emit(json!({"type": "stderr", "text": self.err.join("\n")})); }
         sink.closed(exited);

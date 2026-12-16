@@ -421,7 +421,10 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
     }
     let mut exited = false;
+    // the webview reads what the replayed frames said from the transcript: told once the backlog is through
+    let mut synced = backlog == 0;
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
+        if !synced && n >= backlog { emit(json!({"type": "resync"})); synced = true; }
         let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
@@ -449,6 +452,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             if !replay || matches!(ev, Event::TurnEnd { .. }) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
         }
     }
+    if !synced { emit(json!({"type": "resync"})); }
     st.live.lock().unwrap().remove(key);
     // the agent ended there: done with it; else only the connection went (the phone slept) and it is followed again
     if exited {

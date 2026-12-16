@@ -151,7 +151,7 @@ fn turns_are_written_to_the_file_when_they_change() {
     // ... and it ends while the app is away: its replayed turn end ends it
     run(&g, &[tool_result("t1"), done()], 2);
     assert_eq!(*g.saved.lock().unwrap(), [0]);
-    assert_eq!(g.types(), ["turn_end"]);
+    assert_eq!(g.types(), ["resync", "turn_end", "resync"], "each backlog ends with a resync");
 }
 
 // eb47d73: a finished turn in the backlog counts up and back down, the conversation is idle after it
@@ -171,7 +171,7 @@ fn a_replay_only_shows_the_turn_end_but_keeps_its_effects() {
     let f = Fake::running(1);
     run_with(&f, &frames, 4, &dir);
     assert_eq!(*f.sessions.lock().unwrap(), ["36099ce4-d17c-482a-8907-23790cc0e8db"]);
-    assert_eq!(f.types(), ["turn_end", "text"], "the replayed init and tool calls stay out, what is live after the backlog does not");
+    assert_eq!(f.types(), ["turn_end", "resync", "text"], "the replayed init and tool calls stay out, the webview is told to reread the transcript, what is live after the backlog is shown");
     assert!(f.committed.lock().unwrap().is_empty(), "no snapshots around replayed tool calls");
     // the replayed turn end is told as one, so the orchestrator does not flush what it queued for a live one
     assert!(f.ends.lock().unwrap()[0].4);
@@ -182,7 +182,7 @@ fn a_replay_only_shows_the_turn_end_but_keeps_its_effects() {
     let card: agent_core::Parser = Box::new(|_| vec![Event::Permission { request: pending::Request::new("tool", "Bash", json!({"command": "ls"})) }]);
     Reader::with_parser(card, 1, (false, false), dir).run(&g, Cursor::new("o {}\no {}\n"));
     assert_eq!(g.cards.lock().unwrap().len(), 2);
-    assert_eq!(g.types(), ["permission"], "the card is shown for the live one only");
+    assert_eq!(g.types(), ["resync", "permission"], "the card is shown for the live one only");
 }
 
 // 0aebdd0: a refused turn marks the account spent and tells retry the reset and that nothing was done
