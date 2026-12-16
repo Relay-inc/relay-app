@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Phone: voice mode (beta, switch it on under Labs in the phone's settings). The headphones button in a conversation
   starts it: Relay sends what you say once you stop talking, reads the start of the answer out loud with the phone's
-  own voice and listens again. Say "stop" to end.
+  own voice and listens again. Say "stop" to end. (#781)
 
 ### Changed
 
