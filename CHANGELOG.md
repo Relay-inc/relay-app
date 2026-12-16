@@ -30,7 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Phone voice mode: "hey relay, …" asks the Desk, a hidden conversation on the machine on a fast model, about all your
   conversations in your own words; it answers in a sentence or two and can move voice mode to the one you mean. (#788)
 - relay-server starts voice mode's Desk bare: no tools, none of your MCP servers, settings or hooks, and in a folder
-  of its own, so it answers faster and cannot touch the vault. (#PR)
+  of its own, so it answers faster and cannot touch the vault. (#790)
 
 ### Changed
 
