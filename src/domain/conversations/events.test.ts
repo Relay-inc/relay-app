@@ -533,3 +533,15 @@ test("another agent's message is its own line, not the user's words", () => {
   const { next } = run(fresh(), { type: "agent_message", from: "a1", text: "klaar" });
   assert.deepEqual(next.messages["c:1"]?.at(-1), { kind: "agent", text: "klaar", from: "a1" });
 });
+
+test("events before the conversation is read leave it partial, a reset or a resync does not", () => {
+  const { next } = run(fresh(), { type: "text", text: "tail", delta: false });
+  assert.ok(next.partial.has("c:1"), "its transcript still has to be read");
+  const read = produce(next, draft => {
+    draft.messages["c:1"] = [{ kind: "ai", text: "whole" }];
+    draft.partial.delete("c:1");
+  });
+  assert.ok(!run(read, { type: "resync" }).next.partial.has("c:1"));
+  assert.ok(!run(next, { type: "reset" }).next.partial.has("c:1"));
+  assert.deepEqual(run(read, { type: "resync" }).next.messages["c:1"], [{ kind: "ai", text: "whole" }]);
+});

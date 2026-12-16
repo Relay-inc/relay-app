@@ -146,7 +146,7 @@ export async function bootPhone() {
   // back on the phone: the open conversation may have gone on on the Mac, and a stream that resumes skips what it missed
   document.addEventListener("visibilitychange", () => {
     const key = useNavigationStore.getState().selected;
-    if (document.visibilityState === "visible" && key && useConversationsStore.getState().status[key] !== "busy")
+    if (document.visibilityState === "visible" && key)
       ensureHistory(key, true).catch(() => {});
   });
   useWorkStore.subscribe(backFollows);

@@ -30,19 +30,21 @@ export async function tailTerm(key: string): Promise<boolean> {
   });
   return fresh || added.length > 0;
 }
-/** The conversation's history from its transcript, once (`fresh` reads it again). */
+/** The conversation's history from its transcript, once (`fresh` reads it again). Messages only live events made
+ *  (`partial`) do not count as read. */
 export async function ensureHistory(key: string, fresh = false) {
   if (isTerminal(key)) {
     if (!cs().messages[key] || fresh) await tailTerm(key);
     return;
   }
-  if (cs().messages[key] && !fresh) return;
+  if (cs().messages[key] && !cs().partial.has(key) && !fresh) return;
   const history = await backend.history(key);
   const items = toItems(history, imageUrl, t);
   const context = contextOf(history, cs().chats[key]?.window);
   let retitled = false;
   set(draft => {
     draft.messages[key] = items;
+    draft.partial.delete(key);
     if (context) draft.context[key] = context;
     const firstMessage = items.find(item => item.kind === "me");
     const conversation = draft.chats[key];
@@ -58,7 +60,7 @@ export async function ensureHistory(key: string, fresh = false) {
  *  one sent from the composer, and the agent's events follow. */
 export async function relayWrote(key: string, text: string) {
   // a conversation not read yet gets its transcript first, the events that follow land on top of it
-  if (!cs().messages[key]) await ensureHistory(key).catch(() => {});
+  await ensureHistory(key).catch(() => {});
   flush();
   set(draft => {
     // the transcript just read may hold this turn already
@@ -83,7 +85,7 @@ export async function syncBusy() {
     ({ owned, adopted } = adoptOwnedTurns(draft, running));
   });
   // the events that follow land on top of the transcript
-  for (const key of adopted) if (!cs().messages[key]) await ensureHistory(key);
+  for (const key of adopted) await ensureHistory(key);
   for (const [key, conversation] of Object.entries(cs().chats)) {
     const session = cs().sidOf[key];
     if (conversation.closed || owned.has(key) || !session) continue;
@@ -99,6 +101,7 @@ async function adoptRunningTurn(key: string, provider: string, sid: string) {
   const transcript = await backend.historySid(sid, 0, provider);
   set(draft => {
     draft.messages[key] = toItems(transcript.items, imageUrl, t);
+    draft.partial.delete(key);
     draft.outside[key] = transcript.next;
     trackTimes(draft, key, transcript.items);
   });

@@ -28,7 +28,7 @@ export async function onRetryEvent(event: RetryEvent) {
   if (!isPrimary()) return; // sent once, by the main window
   const { key } = event;
   if (!useConversationsStore.getState().chats[key]) return; // closed meanwhile
-  if (!useConversationsStore.getState().messages[key]) await ensureHistory(key).catch(() => {});
+  await ensureHistory(key).catch(() => {});
   const mine = (useConversationsStore.getState().messages[key] || []).filter(item => item.kind === "me").pop()?.text;
   notify(key, t(event.switched ? "retry.switched" : "retry.started"));
   await sendMsg(event.fresh && mine ? mine : RESUME, key);
