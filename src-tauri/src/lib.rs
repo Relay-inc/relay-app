@@ -415,6 +415,8 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.repo_branch_out", ["{v} is checked out on this Mac: switch to another branch there first", "{v} is uitgecheckt op deze Mac: wissel daar eerst naar een andere branch", "{v} est extraite sur ce Mac : passez d'abord à une autre branche", "{v} ist auf diesem Mac ausgecheckt: wechsle dort zuerst auf einen anderen Branch"]),
     ("err.machine_shared_only", ["This machine is for workspaces only: no conversation runs there and this Mac's vault does not go there", "Deze machine is enkel voor workspaces: er loopt geen gesprek en de vault van deze Mac gaat er niet heen",
         "Cette machine sert uniquement aux espaces de travail : aucune conversation n'y tourne et le coffre de ce Mac n'y va pas", "Diese Maschine ist nur für Workspaces: Dort läuft kein Gespräch, und der Vault dieses Macs geht nicht dorthin"]),
+    ("err.machine_linked", ["This machine is linked to your account like a phone: its conversations cannot be moved from here", "Deze machine is zoals een telefoon aan je account gekoppeld: haar gesprekken kun je van hieruit niet verplaatsen",
+        "Cette machine est liée à votre compte comme un téléphone : ses conversations ne peuvent pas être déplacées d'ici", "Diese Maschine ist wie ein Telefon mit deinem Konto verknüpft: ihre Unterhaltungen lassen sich von hier aus nicht verschieben"]),
     ("err.machine_repair", ["This machine is already paired the other way: forget it first, then pair it again", "Deze machine is al op de andere manier gekoppeld: vergeet ze eerst en koppel ze dan opnieuw",
         "Cette machine est déjà appairée autrement : oubliez-la d'abord, puis appairez-la à nouveau", "Diese Maschine ist schon anders gekoppelt: Vergiss sie zuerst und kopple sie dann neu"]),
     ("err.mig_machine", ["{v} runs on a work machine: move it back to this Mac first, then try again", "{v} loopt op een werkmachine: zet het eerst terug op deze Mac en probeer dan opnieuw",
@@ -1661,7 +1663,7 @@ fn tell_mentions(h: &AppHandle, v: &shared_vaults::Shared) {
     for author in &told {
         notify::notify(h.clone(), String::new(), v.name.clone(), tr_v(lang, "ws.mentioned", &shared_vaults::name_of(&names, author)), Some(format!("mention:{}", v.id)));
     }
-    for m in machines::runners(&s) {
+    for m in machines::syncers(&s) {
         let Ok(key) = mirror::key(&data_dir(h), m["id"].as_str().unwrap_or("")) else { continue };
         let text = tr(lang, "ws.mentionedPush");
         std::thread::spawn(move || {
@@ -2301,6 +2303,9 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
     let from = state.machines.bind_of(key);
     if from.as_ref().map_or("", |b| b.machine.as_str()) == to { return Ok(()); }
     if machines::Machines::find(&state.settings.lock().unwrap(), to).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
+    // a linked machine's transcripts cannot be fetched or put from here
+    let linked = |id: &str| machines::Machines::find(&state.settings.lock().unwrap(), id).is_some_and(|m| machines::linked(&m));
+    if linked(to) || from.as_ref().is_some_and(|b| linked(&b.machine)) { return Err(trc("err.machine_linked")); }
     {
         let procs = state.procs.lock().unwrap();
         let x = procs.get(key);
@@ -2756,7 +2761,7 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
     // the work machines that answered the poller last: only Claude Code runs there (machines.rs)
     let remote: Vec<_> = {
         let (settings, seen) = (state.settings.lock().unwrap(), state.machines.seen.lock().unwrap());
-        machines::runners(&settings).filter(|m| m["id"].as_str().and_then(|id| seen.get(id)).is_some_and(|s| s.info.is_some() && s.error.is_none()))
+        machines::syncers(&settings).filter(|m| m["id"].as_str().and_then(|id| seen.get(id)).is_some_and(|s| s.info.is_some() && s.error.is_none()))
             .map(|m| state.machines.client(m)).collect()
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -2867,8 +2872,10 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // again changes that. Which ones this Mac keeps as a vault admin (`auto`) is the app's word too (shared_vaults::keepers).
     let only: Vec<Value> = state.settings.lock().unwrap()["machines"].as_array().into_iter().flatten().filter(|m| machines::shared_only(m)).map(|m| m["id"].clone()).collect();
     let auto: Vec<Value> = state.settings.lock().unwrap()["machines"].as_array().into_iter().flatten().filter(|m| m["auto"] == true).map(|m| m["id"].clone()).collect();
+    let linked: Vec<Value> = state.settings.lock().unwrap()["machines"].as_array().into_iter().flatten().filter(|m| machines::linked(m)).map(|m| m["id"].clone()).collect();
     for m in settings["machines"].as_array_mut().into_iter().flatten() {
         if only.contains(&m["id"]) { m["sharedOnly"] = json!(true); }
+        if linked.contains(&m["id"]) { m["linked"] = json!(true); }
         if auto.contains(&m["id"]) { m["auto"] = json!(true); } else if let Some(o) = m.as_object_mut() { o.remove("auto"); }
     }
     let mut s = norm(settings);
@@ -3608,19 +3615,23 @@ fn save_settings(app: &AppHandle, s: &Value) -> Result<(), String> {
 async fn machine_pair(app: AppHandle, state: State<'_, App>, line: String, name: String, shared_only: Option<bool>) -> Result<Value, String> {
     let shared_only = shared_only.unwrap_or(false);
     let fp = relay_remote::proto::PairLine::parse(&line).map(|l| l.fp).unwrap_or_default();
+    let (line, linked) = match machines::linked_line(&line).filter(|_| !shared_only) { Some(l) => (l, true), None => (line, false) };
     // one this Mac keeps as a vault admin (shared_vaults::keepers) has no mirror to lose: pairing replaces it
-    let other_way = |s: &Value| s["machines"].as_array().into_iter().flatten().any(|x| x["fp"] == fp.as_str() && x["auto"] != true && machines::shared_only(x) != shared_only);
+    let other_way = |s: &Value| s["machines"].as_array().into_iter().flatten().any(|x| x["fp"] == fp.as_str() && x["auto"] != true && (machines::shared_only(x) != shared_only || machines::linked(x) != linked));
     if other_way(&state.settings.lock().unwrap()) { return Err(trc("err.machine_repair")); }
     let (id, me) = (state.machines.id.clone(), sys_name());
     let (l, info) = tauri::async_runtime::spawn_blocking(move || relay_remote::client::pair(&line, &id, &me)).await.map_err(|e| e.to_string())??;
     let name: String = if name.trim().is_empty() { info.host.clone() } else { name.trim().chars().take(60).collect() };
     let mut m = json!({"id": &l.fp[..12], "name": name, "host": l.host, "port": l.port, "fp": l.fp});
     if shared_only { m["sharedOnly"] = json!(true); }
+    if linked { m["linked"] = json!(true); }
     let mut s = state.settings.lock().unwrap();
     if other_way(&s) { return Err(trc("err.machine_repair")); }
     let list = s["machines"].as_array_mut().unwrap();
     list.retain(|x| x["fp"] != m["fp"]);
     list.push(m.clone());
+    // this server is the machine to run conversations on, so the laptop and the phone see them: unless one was chosen
+    if linked && s["machines_default"] == "" { s["machines_default"] = m["id"].clone(); }
     save_settings(&app, &s)?;
     Ok(m)
 }
@@ -3632,6 +3643,7 @@ async fn machine_pair_phone(app: AppHandle, state: State<'_, App>, id: String) -
     let m = machines::Machines::find(&state.settings.lock().unwrap(), &id).ok_or_else(|| trc("err.no_machine"))?;
     // the phone gets the mirror's key and starts conversations there: neither exists on one for shared vaults only
     if machines::shared_only(&m) { return Err(trc("err.machine_shared_only")); }
+    if machines::linked(&m) { return Err(trc("err.machine_linked")); }
     let c = state.machines.client(&m);
     let key = mirror::key(&data_dir(&app), &id)?;
     let code = tauri::async_runtime::spawn_blocking(move || c.pair_device()).await.map_err(|e| e.to_string())??;
@@ -3672,7 +3684,11 @@ async fn machine_status(state: State<'_, App>, id: String) -> Result<Value, Stri
     let r = tauri::async_runtime::spawn_blocking(move || c.info_any()).await.map_err(|e| e.to_string())?;
     let proto = relay_remote::proto::PROTO;
     Ok(match r {
-        Ok(i) if i.proto == proto => json!({"ok": true, "host": i.host, "via": machines::via(&m), "version": i.version, "os": i.os, "update": i.update, "repos": !i.repos.is_empty(), "claude": i.claude_version}),
+        Ok(i) if i.proto == proto => {
+            // a linked device may not update the server, read its repos or sign in its Claude
+            let own = !machines::linked(&m);
+            json!({"ok": true, "host": i.host, "via": machines::via(&m), "version": i.version, "os": i.os, "update": i.update && own, "repos": own && !i.repos.is_empty(), "claude": i.claude_version})
+        }
         // it answers but speaks another protocol: the page says which side to update, with the commands
         Ok(i) => json!({"ok": false, "outdated": if i.proto < proto { "server" } else { "app" }, "version": i.version, "update": i.update,
             "error": format!("relay-server {} speaks protocol {}, this Relay {proto}", i.version, i.proto)}),
@@ -4083,7 +4099,7 @@ pub fn run() {
                 let st = h.state::<App>();
                 let s = st.settings.lock().unwrap().clone();
                 let vault = s["vault"].as_str().unwrap_or("").to_string();
-                for m in machines::runners(&s) {
+                for m in machines::syncers(&s) {
                     let id = m["id"].as_str().unwrap_or("");
                     let Some(info) = st.machines.seen.lock().unwrap().get(id).filter(|x| x.error.is_none()).and_then(|x| x.info.clone()) else { continue };
                     let client = st.machines.client(m);

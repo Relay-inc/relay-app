@@ -398,13 +398,17 @@ export function settings(fixture: string) {
     fixture === "mirror" ||
     fixture === "every" ||
     fixture === "addresses" ||
+    fixture === "linked" ||
     fixture === "nomirror"
       ? {
+          // linked: this Mac's own server, joined as a linked device of the account (runs conversations by default)
+          ...(fixture === "linked" ? { machines_default: "a1b2c3d4e5f6" } : {}),
           machines: [
             {
               id: "a1b2c3d4e5f6",
               name: fixture === "addresses" ? "LServer" : "Server",
-              host: fixture === "addresses" ? "192.168.1.20" : "192.168.1.2",
+              host: fixture === "addresses" ? "192.168.1.20" : fixture === "linked" ? "127.0.0.1" : "192.168.1.2",
+              ...(fixture === "linked" ? { linked: true } : {}),
               // addresses: the LAN one first, then Tailscale
               ...(fixture === "addresses" ? { hosts: ["192.168.1.20", "100.84.12.7"] } : {}),
               port: 47800,

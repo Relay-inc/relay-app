@@ -3887,6 +3887,10 @@ const en = {
   "srv.thisMacHelp": "Your notes, mail, calendar and reminders live here.",
   "srv.machineOwn": "Runs your conversations while this Mac sleeps. Only your devices can use it.",
   "srv.machineSharedOnly": "Keeps shared workspaces for you. No conversations run there.",
+  "srv.machineLinked":
+    "This Mac is linked to your account on this server, like your phone: its conversations show here, and new ones run there so your other devices see them too.",
+  "mc.linkedRow":
+    "Linked to your account here, like a phone. Conversations are listed and run on this server; there is no copy of this Mac's vault, GitHub or sign-in to set up.",
   "srv.kindOrgServer": "A server for an organisation",
   "srv.stepFor": "What it is for",
   "srv.stepWhere": "Where it runs",
@@ -4120,6 +4124,7 @@ const en = {
   "srv.listMacShared": "Your other devices can use it",
   "srv.listMachine": "Runs conversations while you're away",
   "srv.listMachineShared": "Keeps shared workspaces",
+  "srv.listMachineLinked": "This server, linked to your account",
   "srv.settingUpPlain": "Setting up",
   "srv.machineDoes": "What it does for you",
   "srv.machinePhone": "Your phone",

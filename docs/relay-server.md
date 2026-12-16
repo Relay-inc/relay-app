@@ -72,6 +72,15 @@ Tick Only for workspaces when this Mac should use the server for workspaces and 
 
 Everyone else joins through a workspace's invite link and needs no pairing line.
 
+### The server Mac's own window
+
+On a Mac that runs the server as "This Mac as a machine", Relay on that Mac can use its conversations as well, with the
+laptop shut down: on the laptop, the machine's page › Add phone, copy the line it shows; on the server Mac, paste it
+under Add or join › A machine of your own. Relay then pairs as a linked device of your account (a phone's kind: same
+conversations and cards, none of the mirror, GitHub, usage or logins), tries `127.0.0.1` before the line's addresses,
+marks the machine `linked` in its settings and makes it where new conversations run. A conversation started there goes
+through the server's `start`, from the profile the laptop put there, so the laptop must have been online once.
+
 Conversations on this machine need a Claude login, a server for workspaces only does not. On the machine's page in
 Relay (an organisation's server: its Server tab), Claude login › **Sign in…**: the server runs `claude auth login`,
 Relay shows its sign-in link, you sign in in your browser and paste the code the page shows back into Relay. The login

@@ -651,6 +651,17 @@ const VIEWS = {
     await waitText("Scan this with Relay on your phone");
     await page.getByText("ntfy.sh/relay-").scrollIntoViewIfNeeded();
   },
+  // the page of this Mac's own server, joined as a linked device of the account: what it is, nothing to update or sync
+  "settings-machines-linked": async () => {
+    await machinePage("linked");
+    await waitText("linked to your account");
+  },
+  // Organisations and servers: the list row of that machine ("This server, linked to your account")
+  "settings-machines-linked-list": async () => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await serversWindow("linked");
+    await waitText("This server, linked to your account");
+  },
   // Add or join › A machine of your own › Pair, for workspaces only: the line pasted and recognised, the box ticked
   "settings-machines-pair-shared": async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });

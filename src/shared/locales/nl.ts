@@ -3915,6 +3915,10 @@ export default {
   "srv.thisMacHelp": "Je notities, mail, agenda en herinneringen staan hier.",
   "srv.machineOwn": "Voert je gesprekken uit terwijl deze Mac slaapt. Alleen je eigen toestellen kunnen hem gebruiken.",
   "srv.machineSharedOnly": "Bewaart gedeelde workspaces voor je. Er lopen geen gesprekken.",
+  "srv.machineLinked":
+    "Deze Mac is op deze server aan je account gekoppeld, zoals je telefoon: de gesprekken staan hier en nieuwe lopen er, zodat je andere toestellen ze ook zien.",
+  "mc.linkedRow":
+    "Hier aan je account gekoppeld, zoals een telefoon. Gesprekken staan en lopen op deze server; een kopie van de vault van deze Mac, GitHub of inloggen hoef je niet in te stellen.",
   "srv.kindOrgServer": "Een server voor een organisatie",
   "srv.stepFor": "Waarvoor",
   "srv.stepWhere": "Waar hij draait",
@@ -4158,6 +4162,7 @@ export default {
   "srv.listMacShared": "Je andere toestellen kunnen hem gebruiken",
   "srv.listMachine": "Voert gesprekken uit terwijl je weg bent",
   "srv.listMachineShared": "Bewaart gedeelde workspaces",
+  "srv.listMachineLinked": "Deze server, aan je account gekoppeld",
   "srv.settingUpPlain": "Wordt ingesteld",
   "srv.machineDoes": "Wat hij voor je doet",
   "srv.machinePhone": "Je telefoon",

@@ -3956,6 +3956,10 @@ export default {
   "srv.thisMacHelp": "Vos notes, mails, agenda et rappels sont ici.",
   "srv.machineOwn": "Fait tourner vos conversations pendant que ce Mac dort. Seuls vos appareils peuvent l'utiliser.",
   "srv.machineSharedOnly": "Conserve des espaces partagés pour vous. Aucune conversation n'y tourne.",
+  "srv.machineLinked":
+    "Ce Mac est lié à votre compte sur ce serveur, comme votre téléphone : ses conversations s'affichent ici et les nouvelles y tournent, pour que vos autres appareils les voient aussi.",
+  "mc.linkedRow":
+    "Lié ici à votre compte, comme un téléphone. Les conversations sont listées et tournent sur ce serveur ; aucune copie du coffre de ce Mac, de GitHub ni de connexion à configurer.",
   "srv.kindOrgServer": "Un serveur pour une organisation",
   "srv.stepFor": "À quoi il sert",
   "srv.stepWhere": "Où il tourne",
@@ -4200,6 +4204,7 @@ export default {
   "srv.listMacShared": "Vos autres appareils peuvent l'utiliser",
   "srv.listMachine": "Fait tourner les conversations pendant votre absence",
   "srv.listMachineShared": "Conserve des espaces partagés",
+  "srv.listMachineLinked": "Ce serveur, lié à votre compte",
   "srv.settingUpPlain": "En cours de configuration",
   "srv.machineDoes": "Ce qu'elle fait pour vous",
   "srv.machinePhone": "Votre téléphone",

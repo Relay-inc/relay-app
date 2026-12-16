@@ -119,6 +119,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, project, resume.is_some(), machine) } else { None };
     // a work machine has logins of its own: the account is one of them (account.rs account_there), never this Mac's
     let account = match &remote {
+        Some((m, _)) if machines::linked(m) => String::new(), // the server's own login, as for a phone
         Some((_, b)) if account::machine_of(account).is_some_and(|(id, _)| id == b.machine) => account.to_string(),
         Some((_, b)) => account::account_there(state, p, project, &opts.0, &b.machine),
         None if account::machine_of(account).is_some() => account::account_here(state, p, project, &opts.0),
@@ -128,10 +129,17 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     // the server gets its own folder for the login ("" its own login), this Mac keeps it with the machine's id
     let there = account::machine_of(account).map_or(account, |(_, d)| d);
     let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn) };
-    let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
+    // a linked machine (machines.rs) starts the conversation itself from the account's profile, as for a phone
+    let linked_start = remote.as_ref().is_some_and(|(m, _)| machines::linked(m));
+    let (c, mail_on, remote) = 'run: { if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
         let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
         bind.cwd = machines::cwd_or_vault(bind.cwd, &info);
+        if linked_start {
+            let c = state.machines.client(&m).start(project, name, &opts.0, &opts.1, resume.as_deref()).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
+            state.machines.set_bind(project, bind);
+            break 'run (c, false, true);
+        }
         let mut eb = env_of(app, state, p);
         // that machine's paths and its claude; no mail tools there, and the mode comes with the mirrored settings
         eb.grants = agent_core::Grants { mail: false, machine: true, ..eb.grants };
@@ -168,10 +176,10 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
         cmd.current_dir(&dir).env("PATH", format!("{bin}{}", state.path)).env(actions::CONVERSATION, project);
         (broker::launch(&meta, &cmd).map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
-    };
+    } };
     let broker::Conn { agent, mut stdin, frames, backlog } = c;
     // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
-    if caps.control {
+    if caps.control && !linked_start {
         let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
         if let Some(line) = p.control_init(&servers) { writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| format!("{} start: {e}", p.id()))?; }
     }

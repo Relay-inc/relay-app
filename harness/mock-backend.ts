@@ -787,6 +787,8 @@ function handle(cmd: string, a: Args): unknown {
       }
       if (fixture === "phone" || fixture === "mirror" || fixture === "every" || fixture === "nomirror" || shared)
         return { ok: true, version: "0.0.14", os: "linux", host: "server", update: true };
+      // linked: a linked device may not update the server
+      if (fixture === "linked") return { ok: true, version: "0.0.14", os: "linux", host: "server", update: false };
       if (fixture === "github")
         return {
           ok: true,

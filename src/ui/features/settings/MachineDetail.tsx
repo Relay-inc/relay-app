@@ -34,7 +34,9 @@ export function MachineDetail({ machine }: { machine: Machine }) {
         </span>
         <div className="grid min-w-0 flex-1 gap-1">
           <h1 className="truncate text-xl font-semibold text-s-fg">{machine.name}</h1>
-          <p className="text-xs text-s-muted">{t(machine.sharedOnly ? "srv.machineSharedOnly" : "srv.machineOwn")}</p>
+          <p className="text-xs text-s-muted">
+            {t(machine.sharedOnly ? "srv.machineSharedOnly" : machine.linked ? "srv.machineLinked" : "srv.machineOwn")}
+          </p>
         </div>
         <div className="flex flex-none items-center gap-2">
           <MachineStatus machine={machine} />
@@ -44,8 +46,8 @@ export function MachineDetail({ machine }: { machine: Machine }) {
         </div>
       </header>
       <MachineUses machine={machine} />
-      <MachineUpdate machine={machine} />
-      <MachineVaults machine={machine} vaults={on} />
+      {machine.linked ? null : <MachineUpdate machine={machine} />}
+      {machine.linked ? null : <MachineVaults machine={machine} vaults={on} />}
       <MachineTechnical machine={machine} />
       {/* a workspaces-only server this Mac is a workspace admin of: it can become an organisation in place */}
       {machine.sharedOnly && on?.some(v => v.role === "admin") ? <OrgConvert machine={machine} /> : null}

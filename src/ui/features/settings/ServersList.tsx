@@ -41,7 +41,13 @@ export function ServersList({ item }: { item: string }) {
                 key={machine.id}
                 icon="server"
                 name={machine.name}
-                sub={t(machine.sharedOnly ? "srv.listMachineShared" : "srv.listMachine")}
+                sub={t(
+                  machine.sharedOnly
+                    ? "srv.listMachineShared"
+                    : machine.linked
+                      ? "srv.listMachineLinked"
+                      : "srv.listMachine",
+                )}
                 dot={state}
                 picked={item === `machine:${machine.id}`}
                 onClick={() => pickServer(`machine:${machine.id}`)}

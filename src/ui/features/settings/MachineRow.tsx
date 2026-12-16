@@ -70,10 +70,10 @@ export function MachineUses({ machine }: { machine: Machine }) {
     return () => clearTimeout(timer);
   }, [phone, machine.id]);
   const online = !!status?.ok;
-  if (machine.sharedOnly)
+  if (machine.sharedOnly || machine.linked)
     return (
       <Section title={t("srv.machineDoes")} rows>
-        <p className={SUB}>{t(machine.auto ? "mc.keeperRow" : "mc.sharedOnlyRow")}</p>
+        <p className={SUB}>{t(machine.linked ? "mc.linkedRow" : machine.auto ? "mc.keeperRow" : "mc.sharedOnlyRow")}</p>
       </Section>
     );
   return (

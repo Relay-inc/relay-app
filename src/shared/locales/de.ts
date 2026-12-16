@@ -3955,6 +3955,10 @@ export default {
   "srv.thisMacHelp": "Deine Notizen, Mail, Kalender und Erinnerungen liegen hier.",
   "srv.machineOwn": "Führt deine Unterhaltungen aus, während dieser Mac schläft. Nur deine Geräte können ihn nutzen.",
   "srv.machineSharedOnly": "Bewahrt geteilte Arbeitsbereiche für dich. Dort laufen keine Unterhaltungen.",
+  "srv.machineLinked":
+    "Dieser Mac ist auf diesem Server mit deinem Konto verknüpft, wie dein Telefon: seine Unterhaltungen erscheinen hier, neue laufen dort, damit deine anderen Geräte sie auch sehen.",
+  "mc.linkedRow":
+    "Hier mit deinem Konto verknüpft, wie ein Telefon. Unterhaltungen werden auf diesem Server gelistet und ausgeführt; eine Kopie des Vaults dieses Macs, GitHub oder Anmeldung sind nicht einzurichten.",
   "srv.kindOrgServer": "Ein Server für eine Organisation",
   "srv.stepFor": "Wofür er gedacht ist",
   "srv.stepWhere": "Wo er läuft",
@@ -4200,6 +4204,7 @@ export default {
   "srv.listMacShared": "Deine anderen Geräte können ihn nutzen",
   "srv.listMachine": "Führt Unterhaltungen aus, während du weg bist",
   "srv.listMachineShared": "Bewahrt geteilte Arbeitsbereiche",
+  "srv.listMachineLinked": "Dieser Server, mit deinem Konto verknüpft",
   "srv.settingUpPlain": "Wird eingerichtet",
   "srv.machineDoes": "Was er für dich tut",
   "srv.machinePhone": "Dein Telefon",

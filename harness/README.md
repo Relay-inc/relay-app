@@ -114,6 +114,8 @@ new Tauri command (`generate_handler!` in `src-tauri/src/lib.rs`) gets its answe
 
 ## Views (`screens.mjs`)
 
+The `linked` fixture is this Mac's own server joined as a linked device: settings-machines-linked (its page), settings-machines-linked-list (its row).
+
 118 views. Automations (#714, fixture automations(-dark): four automations in three projects, kept in the settings, with their runs): automations, automations-dark (the list with Triage new issues open), automations-sheet (its Edit sheet), automations-new (a new one on Weekly). Conversation: conversation-tasks (background tasks above the composer, a command's output unfolded), conversation-tasks-folded (the same list folded under its header), waiting, waiting-calendar (meetings about to start and a calendar that failed), conversation-long-top, conversation-long-bottom (after `liveTail`),
 conversation-permission, conversation-plan (ExitPlanMode: the plan next to Allow and Deny), conversation-action (an agent action's card), conversation-code (a code block and its header),
 conversation-steps (a tool group unfolded), composer-slash (`/` completion), composer-resolved (the pickers name the CLI's

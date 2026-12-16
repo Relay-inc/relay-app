@@ -49,6 +49,7 @@ export type Machine = {
   // exclude: vault folders that stay on this Mac, out of the machine's mirror; every: minutes between rounds (0 = all the time)
   mirror?: { exclude: string[]; every?: number };
   sharedOnly?: boolean; // paired for shared vaults only: no mirror and no conversations there
+  linked?: boolean; // paired as a linked device of the account (a phone's line): its conversations only, no mirror
   auto?: boolean; // shared vaults only, added because this Mac is admin of a vault there: goes again with that role
 };
 /** A machine in the composer's pick (`machines_list`): `default` when the project runs there without a pick. */

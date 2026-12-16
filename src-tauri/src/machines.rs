@@ -74,6 +74,18 @@ pub fn valid(m: &Value) -> bool {
         && crate::mirror::valid(m)
 }
 
+/// A machine this Mac is a linked device of (like a phone: the account's conversations on it, nothing else): this
+/// Mac's own server, or one paired from a phone's line. The server refuses it the mirror, profile, sessions, GitHub,
+/// usage and logins, so none of those are asked of it, and a conversation there starts with `start`.
+pub fn linked(m: &Value) -> bool { m["linked"] == true }
+/// A line made for a phone (it carries the mirror's key) as this Mac pairs it: as a linked device, with this Mac's own
+/// address first and the line's after it, for a server that runs on this same Mac. None for any other line.
+pub fn linked_line(line: &str) -> Option<String> {
+    let l = relay_remote::proto::PairLine::parse(line).filter(|l| l.key.is_some() && !l.is_invite())?;
+    Some(relay_remote::proto::PairLine { alts: l.hosts(), host: "127.0.0.1".into(), ..l }.format())
+}
+/// The runners this Mac mirrors its vault to and asks for sessions, usage and logins: not a linked one.
+pub fn syncers(settings: &Value) -> impl Iterator<Item = &Value> { runners(settings).filter(|m| !linked(m)) }
 /// A machine paired for shared vaults only: no mirror, no conversations.
 pub fn shared_only(m: &Value) -> bool { m["sharedOnly"] == true }
 /// The machines that get this Mac's mirror and may run its conversations: every one but those for shared vaults only.
@@ -176,7 +188,7 @@ impl Machines {
     /// The machines that run conversations, answer, and whose logins are due a read.
     pub fn logins_due(&self, settings: &Value) -> Vec<String> {
         let (seen, logins) = (self.seen.lock().unwrap(), self.logins.lock().unwrap());
-        runners(settings).filter_map(|m| m["id"].as_str()).filter(|id| seen.get(*id).is_some_and(|s| s.info.is_some() && s.error.is_none()))
+        syncers(settings).filter_map(|m| m["id"].as_str()).filter(|id| seen.get(*id).is_some_and(|s| s.info.is_some() && s.error.is_none()))
             .filter(|id| logins.get(*id).is_none_or(|(t, _)| t.elapsed() > LOGINS_EVERY)).map(String::from).collect()
     }
     /// Every machine's open cards, as the poller last saw them.
@@ -237,6 +249,24 @@ fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_phones_line_pairs_this_mac_as_a_linked_device_on_its_own_address_first() {
+        let (fp, code, key) = ("a".repeat(64), "b".repeat(32), "c".repeat(64));
+        let phone = format!("relay://join?server=192.168.1.2:47800&fp={fp}&code={code}&key={key}&also=100.64.0.2");
+        let l = relay_remote::proto::PairLine::parse(&linked_line(&phone).unwrap()).unwrap();
+        assert_eq!((l.host.as_str(), l.port, l.hosts()), ("127.0.0.1", 47800, vec!["127.0.0.1".into(), "192.168.1.2".into(), "100.64.0.2".into()]));
+        // a plain pairing line (`relay-server pair`) is a machine of its own, not a linked device
+        assert_eq!(linked_line(&format!("relay://join?server=192.168.1.2:47800&fp={fp}&code={code}")), None);
+    }
+    #[test]
+    fn a_linked_machine_runs_conversations_but_is_never_mirrored_or_asked_for_sessions() {
+        let m = |id: &str, extra: Value| { let mut v = json!({"id": id}); v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); v };
+        let s = json!({"machines": [m("own", json!({})), m("here", json!({"linked": true})), m("ws", json!({"sharedOnly": true}))], "machines_default": "here"});
+        let ids = |it: Vec<&Value>| it.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(runners(&s).collect()), ["own", "here"]);
+        assert_eq!(ids(syncers(&s).collect()), ["own"]);
+        assert_eq!(Machines::default_for(&s).unwrap()["id"], "here");
+    }
     #[test]
     fn an_answered_request_hides_only_its_twin() {
         let a = [(json!("c:1"), json!("r1"))];

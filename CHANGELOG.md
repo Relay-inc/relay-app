@@ -16,6 +16,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Use your server's conversations in the Relay window on the server itself**: on a Mac that is your Relay server
+  ("This Mac as a machine"), Relay can join it as a linked device of your account, like your phone does. The window
+  lists the server's conversations, running and stopped, shows their turns live and lets you continue them, and new
+  ones run on the server so your laptop and phone see them too, with the laptop shut down. On your laptop, Add phone
+  on the server's page gives a line; paste it on the server Mac under Add or join › A machine of your own.
 - **Update the server from the phone**: when your Linux server runs an older Relay than the phone, the phone's
   settings offer to update it. The server now downloads the official, signed release from GitHub itself, also when
   the Mac updates it, so the Mac no longer needs the GitHub CLI for it. (#769)

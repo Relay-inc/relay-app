@@ -38,7 +38,7 @@ fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
-    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
+    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" || tag == "window" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
         .envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
@@ -534,6 +534,61 @@ fn a_linked_device_shares_its_devices_conversations_and_nothing_more() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("Revoked phone"));
     assert!(phone.info().is_err());
     assert!(other.info().is_ok());
+}
+
+/// The server Mac's own Relay window joins its server as a linked device of the account (a phone's line, with the
+/// server's own address first): it lists, follows and continues what the laptop or phone started, starts conversations
+/// the others then list, and is refused what a linked device never gets.
+#[cfg(unix)]
+#[test]
+fn the_server_macs_window_is_a_linked_device_of_the_account() {
+    let s = start("window");
+    let fake = s.data.join("fake-claude");
+    std::fs::write(&fake, "#!/bin/sh\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000005\"}';;\n *) echo \"got $l\";;\nesac; done\n").unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+    // the phone starts a conversation while the laptop is closed
+    let phone = linked(&laptop, "phone");
+    let mut p = phone.start("w:1", "From the phone", "", "", None).unwrap();
+    assert!(next(&mut p.frames).contains("session_id"));
+
+    // the window pairs with the line made for a phone, the server's own address first and the line's after it
+    let code = laptop.pair_device().unwrap();
+    let (host, port) = laptop.addr.rsplit_once(':').unwrap();
+    let line = relay_remote::proto::PairLine { host: "127.0.0.1".into(), alts: vec![host.into()], port: port.parse().unwrap(), fp: laptop.fp.clone(), code, key: Some("b".repeat(64)), link: Some("c".repeat(64)), ..Default::default() }.format();
+    let id = device("window");
+    let (l, _) = client::pair(&line, &id, "window").unwrap();
+    let window = Client::with_hosts(&l.hosts(), l.port, &l.fp, id);
+
+    // it lists the phone's conversation with its session, attaches to it and continues it, and the phone follows
+    let (metas, sids) = window.list_sessions().unwrap();
+    assert!(metas.iter().any(|m| m.key == "w:1" && m.pid != 0));
+    assert!(sids.contains_key("w:1"));
+    let mut w = window.attach("w:1").unwrap().unwrap();
+    writeln!(w.stdin, "from the window").unwrap();
+    w.stdin.flush().unwrap();
+    assert_eq!(next(&mut w.frames), "got from the window");
+    assert_eq!(next(&mut p.frames), "got from the window");
+
+    // stopped: listed with pid 0 and nothing to attach to
+    phone.kill("w:1", p.agent.id()).unwrap();
+    drop((w, p));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while window.list().unwrap().iter().any(|m| m.key == "w:1") && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(50)); }
+    assert_eq!(window.list_sessions().unwrap().0.iter().find(|m| m.key == "w:1").map(|m| m.pid), Some(0));
+    assert!(window.attach("w:1").unwrap().is_none());
+
+    // it starts one itself, as the profile of the account says: the laptop and the phone list it
+    let _c = window.start("w:2", "From the window", "", "", None).unwrap();
+    assert!(laptop.list().unwrap().iter().any(|m| m.key == "w:2"));
+    assert!(phone.list().unwrap().iter().any(|m| m.key == "w:2"));
+
+    // and nothing else: no mirror, profile, sessions, accounts, GitHub or usage
+    for op in ["sync_manifest", "profile_put", "session_get", "claude_accounts", "github_status", "usage"] {
+        assert!(window.call(serde_json::json!({"op": op})).unwrap_err().contains("not allowed from a linked device"), "{op}");
+    }
 }
 
 /// Two connected ends: a socket pair, on Windows (no socket pairs there) a loopback TCP connection.
