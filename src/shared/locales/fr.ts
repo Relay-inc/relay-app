@@ -1139,6 +1139,7 @@ export default {
   "home.prsWaiting_one": "{n} attend votre réponse",
   "home.prsWaiting_other": "{n} attendent votre réponse",
   "chat.emptyGeneral": "Conversation générale. Si vous citez un projet, la conversation y sera rangée.",
+  "chat.loading": "Chargement de la conversation…",
   "tool.read": "Lecture de {file}",
   "tool.artifact": "{name} publié",
   "tool.artifactNew": "Publication de {file}",

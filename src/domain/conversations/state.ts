@@ -39,6 +39,7 @@ export type ConversationsState = {
   turnAt: Record<string, number>; // where in the conversation the running turn's first activity landed
   unseen: Set<string>;
   partial: Set<string>; // conversations whose messages only hold live events: their transcript is not read yet
+  loading: Set<string>; // conversations whose transcript is being read: the view shows it loads, not that it is empty
   dismissed: Set<string>; // "is this about project X?" answered no
   closing: Set<string>; // conversations being closed: the process stops and its worktrees go, which can take a while
   routeChoice: RouteChoice | null;
@@ -96,6 +97,7 @@ export const initialConversations = (stored: {
   turnAt: {},
   unseen: new Set(),
   partial: new Set(),
+  loading: new Set(),
   dismissed: new Set(),
   closing: new Set(),
   commands: {},

@@ -38,7 +38,14 @@ export async function ensureHistory(key: string, fresh = false) {
     return;
   }
   if (cs().messages[key] && !cs().partial.has(key) && !fresh) return;
-  const history = await backend.history(key);
+  set(draft => {
+    draft.loading.add(key);
+  });
+  const history = await backend.history(key).finally(() =>
+    set(draft => {
+      draft.loading.delete(key);
+    }),
+  );
   const items = toItems(history, imageUrl, t);
   const context = contextOf(history, cs().chats[key]?.window);
   let retitled = false;

@@ -10,6 +10,7 @@ import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { ConversationItem } from "./ConversationItem";
 import { NoteLine } from "./NoteLine";
+import { Icon } from "../../components/Icon";
 import { ProjectHome } from "./ProjectHome";
 import { PendingRequest } from "./PendingRequest";
 import { RouteChoice } from "./RouteChoice";
@@ -52,6 +53,7 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   });
   const pendingList = useConversationsStore(s => s.pendingList);
   const unread = useConversationsStore(s => s.waiting[selected]);
+  const loading = useConversationsStore(s => s.loading.has(selected));
   const routeHits = useConversationsStore(s => (s.routeChoice?.key === selected ? s.routeChoice.hits : null));
   const askHits = useConversationsStore(s => s.chats[selected]?.ask);
   // the project it is under (for the empty line), whether a terminal session is writing, and the agent's name
@@ -82,6 +84,11 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
             <ConversationItem key={entry.item.id ?? entry.at} item={entry.item} />
           ),
         )
+      ) : loading ? (
+        <div className="flex items-center justify-center gap-2 text-sm text-secondary" role="status">
+          <Icon name="refresh" className="glyph size-3.5 animate-spin" />
+          {t("chat.loading")}
+        </div>
       ) : where.home && empty === undefined && !busy && !unread?.length ? (
         <ProjectHome name={where.home} />
       ) : (
