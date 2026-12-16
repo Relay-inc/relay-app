@@ -104,7 +104,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
 /// (`update_release`), which the phone of the server's owner may ask.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -466,9 +466,17 @@ impl Server {
             "repo_push" => reply(&mut w, self.github.push(ns, req["name"].as_str().unwrap_or("")).map(|r| json!({"repo": r}))),
             "repo_snapshot" => reply(&mut w, self.github.snapshot(ns, req["name"].as_str().unwrap_or(""), req["branch"].as_str().unwrap_or("")).map(|s| json!({"snapshot": s}))),
             "list" => {
-                let metas = metas(ns);
+                let mut metas = metas(ns);
                 let sids = self.sids.lock().unwrap();
-                let of: serde_json::Map<String, Value> = metas.iter().filter_map(|m| sids.get(&format!("{ns}:{}", m.key)).map(|s| (m.key.clone(), json!(s)))).collect();
+                // every conversation's session, running or not: a stopped one is resumed from it
+                let pre = format!("{ns}:");
+                // a stopped conversation stays in the list, with pid 0 (nothing runs): the sessions are Claude's
+                for k in sids.keys().filter_map(|k| k.strip_prefix(&pre)) {
+                    if !metas.iter().any(|m| m.key == k) {
+                        metas.push(Meta { key: k.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0 });
+                    }
+                }
+                let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
                 // a title kept in memory only: after a restart it comes from the session's transcript (once)
                 let mut titles = self.titles.lock().unwrap();
                 for m in &metas {
@@ -481,6 +489,8 @@ impl Server {
                 if parent.is_some() { self.list_shared(ns, &mut v); }
                 reply(&mut w, Ok(v))
             }
+            // a conversation the user got rid of: its agent stops (when one runs) and its session leaves the list
+            "forget" => reply(&mut w, Ok(self.forget(&key(&req["key"])))),
             "kill" => reply(&mut w, kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
@@ -828,7 +838,19 @@ impl Server {
         while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
         let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
         relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
+        // a moved conversation: the phone finds and resumes it by its key (older clients send none)
+        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) { self.set_sid(&format!("{ns}:{k}"), Some(sid)); }
         Ok(json!({}))
+    }
+
+    fn forget(&self, key: &str) -> Value {
+        if let Some(m) = broker::load_meta(&broker::meta_path(key)) { kill(key, m.pid).ok(); }
+        self.set_sid(key, None);
+        self.titles.lock().unwrap().remove(key);
+        self.cards.lock().unwrap().remove(key);
+        self.busy.lock().unwrap().remove(key);
+        self.tasks.lock().unwrap().remove(key);
+        json!({})
     }
 
     /// A device follows a conversation while this lives.
@@ -880,7 +902,6 @@ impl Server {
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
-        self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -932,7 +953,7 @@ impl Server {
         out.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
         out.into_iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
     }
-    /// A conversation's session, kept in sids.json too: after a restart its broker still runs, the line is long gone.
+    /// A conversation's session, kept in sids.json too: after a restart its broker still runs, the line is long gone. It outlives the broker: a stopped conversation resumes from it.
     fn set_sid(&self, key: &str, sid: Option<&str>) {
         let mut sids = self.sids.lock().unwrap();
         let changed = match sid { Some(s) => sids.insert(key.into(), s.into()).as_deref() != Some(s), None => sids.remove(key).is_some() };

@@ -2337,7 +2337,7 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         let info = up(&m)?;
         let cwd = machines::cwd_or_vault(String::new(), &info);
         let text = machines::rewrite(&text, &roots, &machines::roots_on(&info));
-        state.machines.client(&m).session_put(&sess.sid, &cwd, text.as_bytes())?;
+        state.machines.client(&m).session_put(key, &sess.sid, &cwd, text.as_bytes())?;
         state.machines.set_bind(key, machines::Bind { machine: to.into(), cwd });
     }
     Ok(())
