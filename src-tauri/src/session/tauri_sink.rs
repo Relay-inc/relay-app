@@ -17,6 +17,21 @@ impl TauriSink {
 }
 
 impl Sink for TauriSink {
+    /// A work machine's conversation: Claude lists its background tasks (subagents, shells, monitors) only when the set
+    /// changes, so ones that started while this Mac did not follow never came. The server keeps the last set; asked
+    /// after the replay, so an older replayed set does not cover it (the phone does the same, mobile read()).
+    fn caught_up(&self) {
+        if self.with_proc(|x| x.remote) != Some(true) { return; }
+        let st = self.app.state::<App>();
+        let Some(m) = st.machines.bind_of(&self.key).and_then(|b| crate::machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return };
+        // an older server has no `tasks`; a conversation missing from it has none running
+        let Ok(mut all) = st.machines.client(&m).tasks() else { return };
+        if !all.is_object() { return; }
+        let tasks = match all[self.key.as_str()].take() { Value::Null => json!([]), t => t };
+        for ev in (self.p.parser())(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) {
+            self.emit(serde_json::to_value(&ev).unwrap_or_default());
+        }
+    }
     fn emit(&self, ev: Value) { self.app.emit("agent", json!({"project": self.key, "provider": self.p.id(), "event": ev})).ok(); }
     fn spend(&self) { self.app.state::<App>().spent.lock().unwrap().insert(limit_key(self.p, &self.account)); }
     fn control(&self, id: &Value, server: Option<&str>, message: &Value) { pipe::control(&self.app, self.p, &self.key, self.pid, id, server, message); }

@@ -29,6 +29,8 @@ struct Fake {
     worktrees: Mutex<Vec<Vec<String>>>,
     ends: Mutex<Vec<Ended>>,
     closed: Mutex<Vec<bool>>,
+    /// how many events the webview had heard each time the replay was through
+    caught: Mutex<Vec<usize>>,
     /// what the "agent" does on the disk while the webview hears an event, to be seen by the next snapshot
     on_emit: Mutex<Option<Hook>>,
 }
@@ -59,6 +61,7 @@ impl Sink for Fake {
     fn worktrees(&self, made: Vec<String>) { self.worktrees.lock().unwrap().push(made); }
     fn after_turn(&self, e: &TurnEnd) { self.ends.lock().unwrap().push((e.model.clone(), e.limited, e.hint, e.fresh, e.replay, e.last.into())); }
     fn closed(&self, exited: bool) { self.closed.lock().unwrap().push(exited); }
+    fn caught_up(&self) { let n = self.events.lock().unwrap().len(); self.caught.lock().unwrap().push(n); }
 }
 
 // ---- frames as the broker sends them: "o <stdout line>", "e <stderr line>", anything else is the exit
@@ -152,6 +155,21 @@ fn turns_are_written_to_the_file_when_they_change() {
     run(&g, &[tool_result("t1"), done()], 2);
     assert_eq!(*g.saved.lock().unwrap(), [0]);
     assert_eq!(g.types(), ["resync", "turn_end", "resync"], "each backlog ends with a resync");
+}
+
+// a work machine's task set is asked once the replay is through, so it lands after the replayed one; without a backlog at once
+#[test]
+fn the_reader_is_caught_up_once_after_the_backlog() {
+    let f = Fake::running(1);
+    run(&f, &[init(), text("m1", "hi"), text("m2", "live")], 2);
+    assert_eq!(f.types(), ["resync", "text"]);
+    assert_eq!(*f.caught.lock().unwrap(), [1], "right after the resync, before the live text");
+    let g = Fake::running(1);
+    run(&g, &[text("m1", "hi")], 0);
+    assert_eq!(*g.caught.lock().unwrap(), [0]);
+    let h = Fake::running(1);
+    run(&h, &[init()], 5);
+    assert_eq!(*h.caught.lock().unwrap(), [1], "a backlog the frames never get past: at the end, after its resync");
 }
 
 // eb47d73: a finished turn in the backlog counts up and back down, the conversation is idle after it

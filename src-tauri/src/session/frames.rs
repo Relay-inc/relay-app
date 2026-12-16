@@ -52,6 +52,8 @@ pub(crate) trait Sink {
     /// The frames ended: `exited` the agent said so, else the connection dropped. Takes the slot back, or goes on
     /// reading through a reconnect.
     fn closed(&self, exited: bool);
+    /// The replayed frames are through (or there were none): what the frames could not bring can be asked now.
+    fn caught_up(&self) {}
 }
 
 enum Flow { Next, Exit }
@@ -104,11 +106,12 @@ impl Reader {
         let mut exited = false;
         // the webview reads what the replayed frames said from the transcript: told once the backlog is through
         let mut synced = self.backlog == 0;
+        if synced { sink.caught_up(); }
         for (n, f) in frames.lines().map_while(Result::ok).enumerate() {
-            if !synced && n >= self.backlog { sink.emit(json!({"type": "resync"})); synced = true; }
+            if !synced && n >= self.backlog { sink.emit(json!({"type": "resync"})); sink.caught_up(); synced = true; }
             if let Flow::Exit = self.frame(sink, n, &f) { exited = true; break; }
         }
-        if !synced { sink.emit(json!({"type": "resync"})); }
+        if !synced { sink.emit(json!({"type": "resync"})); sink.caught_up(); }
         // stderr, collected for when it ends
         if !self.err.is_empty() { sink.emit(json!({"type": "stderr", "text": self.err.join("\n")})); }
         sink.closed(exited);
