@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Updating a 0.0.94 server from the Mac stopped at "update_release is not allowed from a device that only shares vaults"; the Mac now sends the release itself, as for older servers.
+
 ## [0.0.95] - 2026-12-16
 
 ### Added

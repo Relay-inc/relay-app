@@ -3746,7 +3746,8 @@ async fn update_server(state: &App, c: relay_remote::client::Client) -> Result<V
         // shortcut: the gh fallback below (and err.no_gh) only serves servers older than 0.0.95, the first release with
         // update_release; remove it once 0.0.95 is out and the servers in use run 0.0.95 or later
         match c.update_release(version) {
-            Err(e) if e.contains("unknown request") => {}
+            // a 0.0.94 server refuses the unknown op to a device that only shares vaults instead of saying "unknown request"
+            Err(e) if e.contains("unknown request") || e.contains("only shares vaults") => {}
             done => { done?; return server_back(&c, version); }
         }
         let gh = gh.ok_or_else(|| trc("err.no_gh"))?;
