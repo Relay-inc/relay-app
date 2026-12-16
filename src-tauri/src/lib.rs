@@ -355,7 +355,6 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.no_gh", ["gh not found. Install it with `brew install gh`.", "gh niet gevonden. Installeer het met `brew install gh`.", "gh introuvable. Installez-le avec `brew install gh`.", "gh nicht gefunden. Installiere es mit `brew install gh`."]),
     ("err.update_dev", ["A development build has no release to update a machine from: use the commands below.", "Een ontwikkelbuild heeft geen release om een machine mee bij te werken: gebruik de commando's hieronder.", "Une version de développement n'a pas de release pour mettre une machine à jour : utilisez les commandes ci-dessous.", "Ein Entwicklungsbuild hat kein Release, um eine Maschine zu aktualisieren: nutze die Befehle unten."]),
     ("err.update_old", ["This relay-server cannot update from Relay yet: update it once with the commands below, after that it can.", "Deze relay-server kan nog niet bijgewerkt worden vanuit Relay: werk hem één keer bij met de commando's hieronder, daarna wel.", "Ce relay-server ne se met pas encore à jour depuis Relay : mettez-le à jour une fois avec les commandes ci-dessous, ensuite oui.", "Dieser relay-server lässt sich noch nicht aus Relay aktualisieren: aktualisiere ihn einmal mit den Befehlen unten, danach schon."]),
-    ("err.update_download", ["The binary for {v} could not be downloaded from the release", "De binary voor {v} kon niet gedownload worden uit de release", "Le binaire pour {v} n'a pas pu être téléchargé depuis la release", "Die Binärdatei für {v} konnte nicht aus dem Release geladen werden"]),
     ("err.update_back", ["Updated, but the machine does not answer with the new version yet. Try Refresh in a moment.", "Bijgewerkt, maar de machine antwoordt nog niet met de nieuwe versie. Probeer zo dadelijk Vernieuwen.", "Mis à jour, mais la machine ne répond pas encore avec la nouvelle version. Réessayez Actualiser dans un instant.", "Aktualisiert, aber die Maschine antwortet noch nicht mit der neuen Version. Versuch gleich Aktualisieren."]),
     ("err.gh_login", ["Not signed in to gh. Run `gh auth login` in the terminal.", "Niet ingelogd bij gh. Voer `gh auth login` uit in de terminal.", "Pas connecté à gh. Lancez `gh auth login` dans le terminal.", "Nicht bei gh angemeldet. Führe `gh auth login` im Terminal aus."]),
     ("err.no_gcloud", ["gcloud not found. Install the Google Cloud CLI with `brew install --cask gcloud-cli`.", "gcloud niet gevonden. Installeer de Google Cloud CLI met `brew install --cask gcloud-cli`.", "gcloud introuvable. Installez la CLI Google Cloud avec `brew install --cask gcloud-cli`.", "gcloud nicht gefunden. Installiere die Google Cloud CLI mit `brew install --cask gcloud-cli`."]),
@@ -3687,21 +3686,20 @@ async fn machine_status(state: State<'_, App>, id: String) -> Result<Value, Stri
         Err(e) => json!({"ok": false, "error": e}),
     })
 }
-/// Update a machine's relay-server to this Relay's version from here: the Linux binary for its CPU from this version's
-/// GitHub release (with gh, the repo is private), sent over the connection. The server checks it and goes on in it;
-/// this waits until it answers with the new version.
+/// Update a machine's relay-server to this Relay's version from here: the server fetches this version's official
+/// release itself and goes on in it; this waits until it answers with the new version.
 #[tauri::command]
 async fn machine_update(state: State<'_, App>, id: String) -> Result<Value, String> {
     let m = machines::Machines::find(&state.settings.lock().unwrap(), &id).ok_or_else(|| trc("err.no_machine"))?;
     let c = state.machines.client(&m);
-    update_server(&state, c).await
+    update_server(c).await
 }
 /// An organisation's server (team server `fp`) brought to this Relay's version, as `machine_update` does a machine:
 /// the server takes it from an organisation admin only, an official signed release only.
 #[tauri::command]
 async fn team_server_update(state: State<'_, App>, fp: String) -> Result<Value, String> {
     let c = team::client_for(&state, &fp)?;
-    update_server(&state, c).await
+    update_server(c).await
 }
 /// What an organisation admin's Relay knows of the organisation's server (team server `fp`): its relay-server version
 /// and whether it takes an update from here. A member gets the server's refusal.
@@ -3741,38 +3739,18 @@ async fn team_server_claude_update(state: State<'_, App>, fp: String) -> Result<
     tauri::async_runtime::spawn_blocking(move || c.claude_update()).await.map_err(|e| e.to_string())?
 }
 /// A relay-server (a machine, an organisation's server) updated to this Relay's version over `c`.
-async fn update_server(state: &App, c: relay_remote::client::Client) -> Result<Value, String> {
+async fn update_server(c: relay_remote::client::Client) -> Result<Value, String> {
     if cfg!(debug_assertions) { return Err(trc("err.update_dev")); }
-    let gh = in_path(state, "gh");
-    let path = state.path.clone();
     let version = env!("CARGO_PKG_VERSION");
     tauri::async_runtime::spawn_blocking(move || {
         let info = c.info_any()?;
         if !info.update || info.os != "linux" { return Err(trc("err.update_old")); }
         // the server fetches the official release itself (relay-server upgrade.rs install_release), as for the phone;
-        // one from before that gets the binary from here.
-        // shortcut: the gh fallback below (and err.no_gh) only serves servers older than 0.0.95, the first release with
-        // update_release; remove it once 0.0.95 is out and the servers in use run 0.0.95 or later
+        // one from before 0.0.95 doesn't know the request (a 0.0.94 one refuses it to a vaults-only device): by hand once
         match c.update_release(version) {
-            // a 0.0.94 server refuses the unknown op to a device that only shares vaults instead of saying "unknown request"
-            Err(e) if e.contains("unknown request") || e.contains("only shares vaults") => {}
-            done => { done?; return server_back(&c, version); }
+            Err(e) if e.contains("unknown request") || e.contains("only shares vaults") => Err(trc("err.update_old")),
+            done => { done?; server_back(&c, version) }
         }
-        let gh = gh.ok_or_else(|| trc("err.no_gh"))?;
-        let dir = std::env::temp_dir().join(format!("relay-update-{}", std::process::id()));
-        let asset = format!("relay-server-linux-{}", info.arch);
-        // and its release signature, which a server this Mac keeps as a vault admin requires (releases before it have none)
-        let out = std::process::Command::new(&gh).env("PATH", &path)
-            .args(["release", "download", &format!("v{version}"), "-R", "Relay-inc/relay-app", "-p", &asset, "-p", &format!("{asset}.sig"), "-D"]).arg(&dir).arg("--clobber")
-            .output().map_err(|e| e.to_string())?;
-        let (bin, sig) = (fs::read(dir.join(&asset)), fs::read_to_string(dir.join(format!("{asset}.sig"))).ok());
-        fs::remove_dir_all(&dir).ok();
-        let bin = match bin {
-            Ok(b) if out.status.success() => b,
-            _ => return Err(format!("{}: {}", trc_v("err.update_download", version), String::from_utf8_lossy(&out.stderr).trim())),
-        };
-        c.update(version, &bin, sig.as_deref())?;
-        server_back(&c, version)
     }).await.map_err(|e| e.to_string())?
 }
 /// Once an updated server answers with `version`: {version}; it restarts after the update, a few seconds.
