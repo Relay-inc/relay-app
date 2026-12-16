@@ -419,7 +419,7 @@ export function Composer({ className }: { className: string }) {
           : t("ph.general");
   return (
     <div className={`relay-composer flex-none ${className}`}>
-      <WorkingRow className="px-1.5 pb-1.5" />
+      <WorkingRow className="px-1 pb-2" />
       <div
         className={`relative rounded-[14px] bg-raised border pt-3 pr-3 pb-2 pl-3.5 shadow-md focus-within:border-accent ${dropping ? "border-accent" : "border-separator-strong"}`}
       >

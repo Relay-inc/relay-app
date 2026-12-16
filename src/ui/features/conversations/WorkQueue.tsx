@@ -82,24 +82,23 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
   return (
     // bleeds over the card's padding to sit flush at its top edge
     <div
-      className={`overflow-hidden bg-well ${phone ? "rounded-t-[calc(1.5rem-1px)]" : "-mt-3 -mr-3 -ml-3.5 mb-2.5 rounded-t-[13px]"}`}
+      className={`overflow-hidden border-b border-separator bg-well ${phone ? "rounded-t-[calc(1.5rem-1px)] pb-1" : "-mt-3 -mr-3 -ml-3.5 mb-2.5 rounded-t-[13px] pb-0.5"}`}
     >
-      <div className={`flex items-center gap-2 px-3.5 text-xs text-tertiary ${phone ? "min-h-11" : "min-h-7"}`}>
+      <div
+        className={`flex items-center gap-2 pr-1.5 text-[11px] font-semibold text-secondary ${phone ? "pt-2.5 pl-4" : "min-h-7 pt-1 pl-3.5"}`}
+      >
         <span className="min-w-0 flex-1 truncate">
           {busy
             ? t(phone ? "queue.labelPhone" : "queue.label", { n: held.length, agent: name })
             : t("queue.stopped", { agent: name })}
         </span>
-        {busy ? null : (
+        {busy || phone ? null : (
           <>
-            <button
-              className={`${pill} ${phone ? "min-h-11 bg-transparent px-2" : "h-6 px-2.5"}`}
-              onClick={sendAllHeld}
-            >
+            <button className={`${pill} h-6 px-2.5`} onClick={sendAllHeld}>
               {t("queue.send")}
             </button>
             <button
-              className={`${phone ? "min-h-11 px-2" : "h-6 px-2.5"} rounded-full border-0 bg-transparent text-xs text-secondary hover:bg-fill-2`}
+              className="h-6 rounded-full border-0 bg-transparent px-2.5 text-xs text-secondary hover:bg-fill-2"
               onClick={clearHeld}
             >
               {t("queue.clear")}
@@ -111,16 +110,19 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
         {held.map((item, i) => {
           const text = item.text.replace(/\s+/g, " ").trim() || t("queue.attachment");
           return (
-            <li key={i} className="flex items-center gap-1 border-t border-separator pr-1.5 pl-3.5">
+            <li
+              key={i}
+              className={`flex items-center gap-1.5 ${i ? "border-t border-separator" : ""} ${phone ? "min-h-12 pr-1 pl-4" : "min-h-9 pr-1.5 pl-3.5"}`}
+            >
               {phone ? (
                 <button
-                  className="min-h-11 min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-sm"
+                  className="min-h-11 min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[15px] text-label"
                   onClick={() => editHeld(i)}
                 >
                   {text}
                 </button>
               ) : (
-                <span className="min-w-0 flex-1 truncate py-1.5 text-sm">{text}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{text}</span>
               )}
               {busy ? (
                 <button
@@ -128,7 +130,9 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
                   onClick={() => sendHeldNow(i)}
                 >
                   {phone ? (
-                    <span className="rounded-full bg-accent-soft px-3 py-1.5">{t("queue.sendNow")}</span>
+                    <span className="rounded-full bg-accent-soft px-3 py-1.5 text-[13px] font-semibold">
+                      {t("queue.sendNow")}
+                    </span>
                   ) : (
                     t("queue.sendNow")
                   )}
@@ -156,6 +160,22 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
           );
         })}
       </ul>
+      {phone && !busy ? (
+        <div className="flex gap-2 px-3 pt-1 pb-2">
+          <button
+            className="h-11 flex-1 rounded-xl border-0 bg-accent text-[15px] font-semibold text-white"
+            onClick={sendAllHeld}
+          >
+            {t("queue.send")}
+          </button>
+          <button
+            className="h-11 flex-1 rounded-xl border border-separator-strong bg-raised text-[15px] text-label"
+            onClick={clearHeld}
+          >
+            {t("queue.clear")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

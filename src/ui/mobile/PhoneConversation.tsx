@@ -279,11 +279,15 @@ export function Conversation({ id }: { id: string }) {
             <span className="line-clamp-2">{suggestion}</span>
           </button>
         ) : null}
-        <div className="flex gap-1.5">
-          <PickPill kind="model" chat={id} disabled={busy || macAsleep} />
-          <PickPill kind="effort" chat={id} disabled={busy || macAsleep} />
-        </div>
-        <WorkingRow phone className="px-2" />
+        {/* while a turn runs the picks can't change: the working line takes their place */}
+        {busy ? (
+          <WorkingRow phone className="pl-2" />
+        ) : (
+          <div className="flex gap-1.5">
+            <PickPill kind="model" chat={id} disabled={macAsleep} />
+            <PickPill kind="effort" chat={id} disabled={macAsleep} />
+          </div>
+        )}
         <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
           <QueueStack phone />
           {attached.length ? (
