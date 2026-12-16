@@ -664,6 +664,10 @@ async fn ui_state_init(app: AppHandle, state: serde_json::Map<String, Value>) ->
         Ok(Value::Object(state))
     }).await.map_err(|e| e.to_string())?
 }
+/// The ui-state.log line for a write of `chats` that left records out: who, how many, the first few keys.
+fn gone_line(who: &str, gone: &[String]) -> String {
+    format!("{who} wrote chats without {} records: {}", gone.len(), gone.iter().take(10).cloned().collect::<Vec<_>>().join(", "))
+}
 /// One key of it: read, change, write whole.
 #[tauri::command]
 async fn ui_state_set(app: AppHandle, window: tauri::WebviewWindow, key: String, value: String) -> Result<(), String> {
@@ -671,9 +675,13 @@ async fn ui_state_set(app: AppHandle, window: tauri::WebviewWindow, key: String,
     let changed = json!({"key": key, "value": value, "from": window.label()});
     let failed_key = key.clone();
     let wrote = tauri::async_runtime::spawn_blocking(move || uistate::set(&path, key, value)).await.map_err(|e| e.to_string()).and_then(|r| r);
-    if let Err(e) = wrote {
-        uilog::log(&app, window.label(), &format!("ui_state_set {failed_key} failed: {e}"));
-        return Err(e);
+    match wrote {
+        Err(e) => {
+            uilog::log(&app, window.label(), &format!("ui_state_set {failed_key} failed: {e}"));
+            return Err(e);
+        }
+        Ok(gone) if !gone.is_empty() => uilog::log(&app, window.label(), &gone_line("this window", &gone)),
+        Ok(_) => {}
     }
     app.emit("ui-state", changed).ok(); // the other windows follow (storage.ts)
     Ok(())
@@ -4042,7 +4050,10 @@ pub fn run() {
             watch::start(app.handle()); // the notes changed outside Relay: an open page merges them, the Pages tab redraws
             // another Relay on this machine changed the UI state (a development build next to the app): the windows follow
             let ui = app.handle().clone();
-            uistate::follow(data_dir(app.handle()).join("ui-state.json"), move |key, value| { ui.emit("ui-state", json!({"key": key, "value": value, "from": "outside"})).ok(); });
+            uistate::follow(data_dir(app.handle()).join("ui-state.json"), move |key, value, gone| {
+                if !gone.is_empty() { uilog::log(&ui, "outside", &gone_line("another process", &gone)); }
+                ui.emit("ui-state", json!({"key": key, "value": value, "from": "outside"})).ok();
+            });
             updater::start(app.handle());
             refresh_index(app.handle());
             #[cfg(feature = "selftest")]
