@@ -213,7 +213,7 @@ async function adoptLegacyKeys() {
   const keys = (await backend.chats()).filter(key => !deleted.has(key));
   const rebuilt = keys.filter(key => !cs().chats[key] && !isLegacyGeneral(key));
   // a conversation without a record is a sign the saved list was lost: log it (ui-state.log), and put those that name
-  // their project in their first message back under it
+  // their project in their first message back under it, archived
   const named = rebuilt.length ? await backend.chatProjects(rebuilt).catch(() => ({}) as Record<string, string>) : {};
   if (rebuilt.length)
     storage.log(`boot: ${rebuilt.length} conversations without a saved record, rebuilt: ${rebuilt.join(", ")}`);
@@ -234,6 +234,8 @@ async function adoptLegacyKeys() {
           project: adoptedProject(named[key], useWorkspaceStore.getState().snap.projects),
           title: "Gesprek",
           at: chatTime(key),
+          // into the Archive, not the sidebar: whether it was archived went with the record, and most are
+          closed: chatTime(key) || Date.now(),
         };
     }
   });

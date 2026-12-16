@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Archived conversations no longer come back after a restart**: a conversation whose saved record went missing is
+  put back in the Archive instead of the sidebar, and `ui-state.log` now notes every write that leaves conversation
+  records out, to find where they go missing.
+
 ## [0.0.95] - 2026-12-16
 
 ### Added
