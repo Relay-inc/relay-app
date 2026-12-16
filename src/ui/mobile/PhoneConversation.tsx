@@ -200,7 +200,8 @@ export function Conversation({ id }: { id: string }) {
   useEffect(
     () => () => {
       void cancelVoice();
-      void endVoiceMode();
+      // voice mode moved on with the Desk ("switch to …") keeps going in the next conversation
+      if (useVoiceModeStore.getState().key === id) void endVoiceMode();
     },
     [id],
   );

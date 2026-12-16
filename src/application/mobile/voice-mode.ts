@@ -2,6 +2,8 @@
 // listens, sends what was said once you stop talking, waits for the turn, reads the start of the answer out loud, and
 // listens again. One loop polled every 250 ms, like the composer's mic (voice.ts), so a lost callback can't stall it.
 import { earText, freshRecap, isStopWord, lastReply, pressAction, spokenDone } from "../../domain/mobile/voice-mode";
+import { cardWants, deskCommand, matchConversation } from "../../domain/mobile/desk";
+import { openConversation, titleOf, usePhoneStore } from "./phone";
 import {
   speechButtons,
   speechCancel,
@@ -15,7 +17,7 @@ import { sendMsg } from "../conversations/actions";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { cancelVoice } from "./voice";
-import { t } from "../../shared/i18n";
+import { t, tn } from "../../shared/i18n";
 
 const BETA_KEY = "relay.phone.voiceMode";
 const LAST_KEY = "relay.phone.voiceModeLast"; // the conversation voice mode last talked to, for the Quick Settings tile
@@ -202,6 +204,9 @@ async function stepListening(state: Heard) {
   const text = state.text.trim();
   await speechCancel().catch(() => {});
   if (isStopWord(text)) return endVoiceMode();
+  const desk = deskCommand(text);
+  if (desk?.kind === "waiting") return say(waitingText());
+  if (desk?.kind === "switch") return switchTo(desk.name);
   set({ phase: "working" });
   sentAt = Date.now();
   sawBusy = false;
@@ -229,4 +234,39 @@ async function stepWorking(key: string) {
   if (!recap && Date.now() - idleAt < RECAP_GRACE) return;
   const reply = recap || earText(lastReply(conversations.messages[key] ?? []));
   await say(reply || t("phone.voiceMode.noReply"));
+}
+
+// the Desk: what waits on you across every conversation, said in a few sentences (the first three cards by name)
+const WANTS = {
+  asks: "phone.desk.asks",
+  plan: "phone.desk.plan",
+  runs: "phone.desk.runs",
+  uses: "phone.desk.uses",
+} as const;
+function waitingText(): string {
+  const { list, closed } = usePhoneStore.getState();
+  const cards = useConversationsStore.getState().pendingList.filter(card => !closed.includes(card.project));
+  const working = list.filter(c => c.busy).length;
+  if (!cards.length && !working) return t("phone.desk.nothing");
+  const parts = cards.length ? [tn("phone.desk.need", cards.length)] : [];
+  for (const card of cards.slice(0, 3)) {
+    const wants = cardWants(card);
+    parts.push(t(WANTS[wants.kind], { title: titleOf(card.project), what: wants.what }));
+  }
+  if (cards.length > 3) parts.push(tn("phone.desk.more", cards.length - 3));
+  if (working) parts.push(tn("phone.desk.working", working));
+  return parts.join(" ");
+}
+
+// the Desk: voice mode moves to the conversation named, and goes on there
+async function switchTo(name: string) {
+  const rows = usePhoneStore.getState().list.map(c => ({ key: c.key, title: titleOf(c.key) }));
+  const target = matchConversation(name, rows);
+  if (!target) return say(t("phone.desk.notFound", { name }));
+  if (target !== get().key) {
+    // the key first: the old conversation's screen ends voice mode only while it is still its key
+    set({ key: target });
+    await openConversation(target, true);
+  }
+  return say(t("phone.desk.switched", { title: titleOf(target) }));
 }

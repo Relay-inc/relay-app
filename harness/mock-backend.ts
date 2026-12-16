@@ -483,7 +483,10 @@ const emitAgent = (project: string, event: unknown, provider = "claude") => emit
 // the background tasks `tasksLive` shows: a build, a watcher and a subagent (its task id is the agent id, as in Claude
 // Code: the agents list shows it and can stop it, the tasks list leaves it out)
 // what the phone's mock speech recognizer "hears", a word per poll
-const SPEECH = "check why the export skips archived orders and fix it".split(" ");
+const SPEECH_DEFAULT = "check why the export skips archived orders and fix it".split(" ");
+let SPEECH = SPEECH_DEFAULT;
+let hearNext: string[] | null = null; // `__harness.hear`: what the next start hears, once
+let speakingUntil = 0; // voice mode's answer read out: the mock "speaks" 3 s
 let speechWords = 0;
 let speechOn = false;
 // recording a meeting on the phone (record.rs): the recorder runs from record_start; `?phone=waiting` leaves a finished one
@@ -1731,6 +1734,8 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     // voice in the phone's composer (speech.rs): the words come in one by one while it listens, stop ends it
     case "speech_start":
+      SPEECH = hearNext ?? SPEECH_DEFAULT;
+      hearNext = null;
       speechWords = 0;
       speechOn = true;
       return null;
@@ -1740,7 +1745,11 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     // voice mode reads answers out loud (speech.rs): the mock is silent and done at once
     case "speech_speak":
+      speakingUntil = Date.now() + 3000;
+      return null;
     case "speech_hush":
+      speakingUntil = 0;
+      return null;
     case "speech_buttons":
       return null;
     case "speech_state": {
@@ -1749,7 +1758,7 @@ function handle(cmd: string, a: Args): unknown {
         text: SPEECH.slice(0, speechWords).join(" "),
         listening: speechOn,
         error: "",
-        speaking: false,
+        speaking: Date.now() < speakingUntil,
         presses: [],
       };
     }
@@ -3404,6 +3413,8 @@ const harness = {
   },
   /** a permission card that turns up in the next `pending` poll */
   addPending: (request: (typeof pending)[number]) => void pending.push(request),
+  // what the phone's mock recognizer hears next (voice mode's Desk commands)
+  hear: (text: string) => void (hearNext = text.split(" ")),
   /** files dragged in from Finder: Tauri's drag-enter, then drag-drop with the paths (the webview's onDragDropEvent) */
   dropPaths: async (paths: string[], at = { x: 400, y: 300 }) => {
     const position = physical(at);
