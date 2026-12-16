@@ -3741,7 +3741,9 @@ async fn update_server(state: &App, c: relay_remote::client::Client) -> Result<V
         let info = c.info_any()?;
         if !info.update || info.os != "linux" { return Err(trc("err.update_old")); }
         // the server fetches the official release itself (relay-server upgrade.rs install_release), as for the phone;
-        // one from before that gets the binary from here
+        // one from before that gets the binary from here.
+        // shortcut: the gh fallback below (and err.no_gh) only serves servers older than the first release with
+        // update_release; remove it once that release is out and the servers in use have updated past it
         match c.update_release(version) {
             Err(e) if e.contains("unknown request") => {}
             done => { done?; return server_back(&c, version); }
