@@ -2462,6 +2462,32 @@ const VIEWS = {
     await waitText(`Archived: ${titles.switchTo}`, 10000).catch(() => waitText("Archived:", 1000));
     await settle(page);
   },
+  // Pipelines (PR #789): the pipeline as a chip on its project's row (running, 0 of 2 agents), no row of its own
+  "pipeline-chip": async () => {
+    await open(page, server.url, { fixture: "pipeline-strip" });
+    await page.locator('[data-kind="proj"][data-project="Northwind Portal"]').waitFor();
+    await settle(page);
+  },
+  // the same pipeline paused: the chip says Paused while the project shows for its other conversations
+  "pipeline-chip-paused": async () => {
+    await open(page, server.url, { fixture: "pipeline-strip-paused" });
+    await settle(page);
+  },
+  // the project's right-click menu with its Pipeline submenu open
+  "pipeline-menu": async () => {
+    await open(page, server.url, { fixture: "pipeline-strip" });
+    await page.locator('[data-kind="proj"][data-project="Northwind Portal"]').click({ button: "right" });
+    await page.getByText("Pipeline", { exact: true }).last().hover();
+    await waitText("Pipeline settings…");
+    await settle(page, 300);
+  },
+  // the Pipelines view: every pipeline, its state, agents and its own pause
+  pipelines: async () => {
+    await open(page, server.url, { fixture: "pipeline-strip" });
+    await page.locator('[data-view="__pipes"]').click();
+    await waitText("Run pipelines");
+    await settle(page);
+  },
   // Automations (PR #714): the list per project, Triage new issues opened with its runs
   automations: async () => {
     await open(page, server.url, { fixture: "automations" });
