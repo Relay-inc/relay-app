@@ -50,6 +50,8 @@ use std::{fs, thread};
 const PAIR_SECS: u64 = 600;
 const PAIR_TRIES: u32 = 5;
 const HANDSHAKE: Duration = Duration::from_secs(10);
+/// The key of voice mode's Desk on the phone (a fresh one per voice session): started bare, see `start`.
+const DESK_PREFIX: &str = "c:desk-";
 /// A broker here keeps its agent this long without the app (the app's own brokers: 15 minutes). A turn always
 /// finishes; this is how long an idle conversation keeps its process for the next message.
 pub const GRACE_SECS: u64 = 24 * 3600;
@@ -987,18 +989,27 @@ impl Server {
             return bang(&mut w, "no way to start Claude here yet: open Relay on the laptop once while this machine is online");
         };
         let s = |k: &str| req[k].as_str().unwrap_or("");
-        let cwd = self.mirror.work_of(ns).join("vault").to_string_lossy().into_owned();
+        // voice mode's Desk (the phone's src/domain/mobile/desk.ts): it answers only from the state the phone sends with
+        // each question, so it runs in a folder of its own (none of the vault's CLAUDE.md to read first), with no tools,
+        // none of the user's MCP servers or settings, and not the laptop's extra arguments, whatever its profile allows
+        let desk = s("key").starts_with(DESK_PREFIX);
+        let cwd = if desk { self.data.join("desk") } else { self.mirror.work_of(ns).join("vault") };
+        if desk { fs::create_dir_all(&cwd)?; }
+        let cwd = cwd.to_string_lossy().into_owned();
         let pending = self.data.join("pending").join(ns);
         let opts = profile["opts"].clone();
         // no mail tools: those are answered by the laptop
         // a profile put by an app from before `grants` has them in `opts` under the same keys
         let given = if profile["grants"].is_object() { &profile["grants"] } else { &profile["opts"] };
-        let grants = agent_core::Grants { mail: false, ..serde_json::from_value(given.clone()).unwrap_or_default() };
+        let mut grants = agent_core::Grants { mail: false, ..serde_json::from_value(given.clone()).unwrap_or_default() };
+        // Claude in Chrome comes with its own switch, not an MCP config
+        if desk { grants.deny.push("mcp__claude-in-chrome".into()); }
         let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &grants, opts: &opts };
         let launch = agent_core::Launch { key: s("key"), name: s("name"), model: s("model"), effort: s("effort"), resume: Some(s("resume")).filter(|x| !x.is_empty()), fork: None, turn: None };
         let mut cmd = match agent_claude::PROVIDER.command(&env, &launch) { Ok(c) => c, Err(e) => return bang(&mut w, &e) };
         cmd.current_dir(&cwd).env("PATH", &self.info.path);
-        cmd.args(profile["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
+        if desk { cmd.args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""]); }
+        else { cmd.args(profile["args"].as_array().into_iter().flatten().filter_map(Value::as_str)); }
         for kv in profile["env"].as_array().into_iter().flatten() { if let (Some(k), Some(v)) = (kv[0].as_str(), kv[1].as_str()) { cmd.env(k, v); } }
         let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account: String::new(), turns: 0 };
         self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd)}), agent_claude::PROVIDER.control_init(&[]), r, w)

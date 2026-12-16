@@ -3,6 +3,7 @@
 // The fixed phrases answer at once; anything else said after "hey relay" goes to the Desk agent, a hidden Claude
 // conversation on the server that gets the state of every conversation with each question (deskPrompt) and answers
 // in a spoken sentence or two, ending with "SWITCH <n>" to move voice mode (deskReply).
+// relay-server starts a conversation keyed DESK_PREFIX bare (no tools, MCP servers or settings, a folder of its own).
 import type { Pending } from "../conversations/types";
 
 export type DeskCommand = { kind: "waiting" } | { kind: "switch"; name: string };
