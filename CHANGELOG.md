@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.95] - 2026-12-16
+
 ### Added
 
 - **Update the server from the phone**: when your Linux server runs an older Relay than the phone, the phone's
@@ -34,21 +36,21 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- **Background work of a server conversation shows on the Mac**: subagents, shells and monitors that started while
-  the Mac did not follow the conversation (asleep, closed, another window) now show above its composer once the Mac
-  follows it again, as the phone already did.
+- **Background work of a server conversation shows on the Mac**: subagents, shells and monitors that started while the
+  Mac did not follow the conversation (asleep, closed, another window) now show above its composer once the Mac
+  follows it again, as the phone already did. (#775)
 
-- **An answered question from a conversation on a server no longer stays on screen** until the server catches up:
-  the Mac hides the server's copy of a question it already answered.
+- **An answered question from a conversation on a server no longer stays on screen** until the server catches up: the
+  Mac hides the server's copy of a question it already answered. (#770)
 - **Stopping a conversation that runs on a server** no longer makes its next message start a new conversation: it
   continues the same one, stays in the phone's list and keeps its history. A conversation moved from the Mac to a
   server shows up on the phone too. (#771)
 - **A conversation shows everything that happened while you were away**, also after the Mac slept or the phone came
   back mid-turn: the assistant's text and tool calls from the gap no longer go missing, and a conversation that got
   live events before you opened it now reads its whole history. (#772)
-- **A message sent with only a picture no longer leaves the next ones waiting**: Claude Code echoes it without text, so
-  the conversation now moves it, and any older message it passed, out of "Waiting until Claude Code reads it" when a
-  later echo arrives.
+- **A message sent with only a picture no longer leaves the next ones waiting**: Claude Code echoes it without text,
+  so the conversation now moves it, and any older message it passed, out of "Waiting until Claude Code reads it" when
+  a later echo arrives. (#768)
 - **Claude no longer says a file it sent you failed**: in a conversation that runs on a server, Claude told you a file
   "could not be delivered" though Relay showed it; it now says the file is in the conversation. (#763)
 - **A conversation started on a server shows its first lines**: what Claude said before the device that started it
