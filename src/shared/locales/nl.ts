@@ -4177,6 +4177,8 @@ export default {
   "srv.machinePort": "Poort {port}",
   "srv.machineForget": "Deze machine vergeten",
   "srv.machineForgetHelp": "Deze Mac gebruikt hem niet meer. De kopie van deze Mac wordt verwijderd.",
+  "srv.machineForgetLinkedHelp":
+    "Deze Mac toont de gesprekken van de server niet meer. Ze lopen daar door, voor je andere toestellen.",
   "srv.gotLink": "Een link gekregen?",
   "srv.gotLinkHelp":
     "Een uitnodiging van je organisatie, een aanmeldlink of de regel die je eigen machine afdrukte. Op de link klikken doet hetzelfde.",

@@ -4219,6 +4219,8 @@ export default {
   "srv.machinePort": "Port {port}",
   "srv.machineForget": "Oublier cette machine",
   "srv.machineForgetHelp": "Ce Mac cesse de l'utiliser. Sa copie de ce Mac est supprimée.",
+  "srv.machineForgetLinkedHelp":
+    "Ce Mac n'affiche plus les conversations du serveur. Elles continuent là-bas, pour vos autres appareils.",
   "srv.gotLink": "Vous avez un lien ?",
   "srv.gotLinkHelp":
     "Une invitation de votre organisation, un lien de connexion ou la ligne affichée par votre propre machine. Cliquer sur le lien fait la même chose.",

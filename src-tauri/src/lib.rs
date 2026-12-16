@@ -3812,8 +3812,8 @@ async fn host_pair() -> Result<String, String> { tauri::async_runtime::spawn_blo
 fn machine_forget(app: AppHandle, state: State<App>, id: String) -> Result<(), String> {
     for k in state.machines.keys_on(&id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
     let mut s = state.settings.lock().unwrap();
-    // its mirror there goes too, when it still answers
-    if let Some(m) = machines::Machines::find(&s, &id) { state.machines.client(&m).wipe().ok(); }
+    // its mirror there goes too, when it still answers; a linked one has none of its own (the account's is the laptop's)
+    if let Some(m) = machines::Machines::find(&s, &id).filter(|m| !machines::linked(m)) { state.machines.client(&m).wipe().ok(); }
     s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id.as_str());
     if s["machines_default"] == id.as_str() { s["machines_default"] = json!(""); }
     state.mirrors.forget(&data_dir(&app), &id);

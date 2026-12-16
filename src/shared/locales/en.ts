@@ -4139,6 +4139,8 @@ const en = {
   "srv.machinePort": "Port {port}",
   "srv.machineForget": "Forget this machine",
   "srv.machineForgetHelp": "This Mac stops using it. Its copy of this Mac is removed.",
+  "srv.machineForgetLinkedHelp":
+    "This Mac stops showing the server's conversations. They keep running there, for your other devices.",
   "srv.gotLink": "Got a link?",
   "srv.gotLinkHelp":
     "An invite from your organisation, a sign-in link, or the line your own machine printed. Clicking the link does the same.",

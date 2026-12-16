@@ -214,7 +214,7 @@ export function MachineForget({ machine }: { machine: Machine }) {
       <div className="flex flex-wrap items-center gap-3">
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className={TITLE}>{t("srv.machineForget")}</span>
-          <span className={SUB}>{t("srv.machineForgetHelp")}</span>
+          <span className={SUB}>{t(machine.linked ? "srv.machineForgetLinkedHelp" : "srv.machineForgetHelp")}</span>
         </span>
         {confirming ? (
           <>
