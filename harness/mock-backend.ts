@@ -1888,6 +1888,8 @@ function handle(cmd: string, a: Args): unknown {
       // the switch-to conversation made one git worktree, removed when it closes
       return a.project === conv.SWITCH_KEY ? { removed: 1, kept: 0 } : { removed: 0, kept: 0 };
     case "history":
+      // fixture history-slow: a transcript that never arrives, the conversation shows it loads (fix/conversation-loading)
+      if (fixture.includes("history-slow")) return new Promise(() => {});
       if ((orchEmpty || orchClosed) && a.project === orch.ORCH) return [];
       return (
         (orchOn && orch.history(a.project)) ||
