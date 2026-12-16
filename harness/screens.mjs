@@ -803,7 +803,7 @@ const VIEWS = {
     await waitText("Sprint review Northwind Portal");
     await waitText(titles.permission);
   },
-  // a conversation whose transcript is still being read: a spinner and "Loading the conversation…", not the empty line (fix/conversation-loading)
+  // a conversation whose transcript is still being read: a spinner and "Loading the conversation…", not the empty line (#780)
   "conversation-loading": async () => {
     await open(page, server.url, { fixture: "history-slow", sel: keys.long });
     await waitText("Loading the conversation");
