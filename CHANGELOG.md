@@ -32,7 +32,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   the Mac hides the server's copy of a question it already answered.
 - **Stopping a conversation that runs on a server** no longer makes its next message start a new conversation: it
   continues the same one, stays in the phone's list and keeps its history. A conversation moved from the Mac to a
-  server shows up on the phone too.
+  server shows up on the phone too. (#771)
 - **A message sent with only a picture no longer leaves the next ones waiting**: Claude Code echoes it without text, so
   the conversation now moves it, and any older message it passed, out of "Waiting until Claude Code reads it" when a
   later echo arrives.
