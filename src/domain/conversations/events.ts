@@ -328,7 +328,10 @@ export function takeWaiting(
   }
 }
 /** Every waiting message into the conversation: the process that would take them up is gone. */
-export function releaseWaiting(state: Pick<ConversationsState, "messages" | "partial" | "waiting" | "taken">, key: string) {
+export function releaseWaiting(
+  state: Pick<ConversationsState, "messages" | "partial" | "waiting" | "taken">,
+  key: string,
+) {
   for (const item of state.waiting[key] || []) push(state, key, item);
   delete state.waiting[key];
   delete state.taken[key];
