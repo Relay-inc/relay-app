@@ -16,6 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A conversation shows that it loads**: while its history is being read, a spinner and "Loading the conversation…"
+  show instead of the empty-conversation line, on the Mac and on the phone (#780).
 - **Archived conversations no longer come back after a restart**: a conversation whose saved record went missing is
   put back in the Archive instead of the sidebar, and `ui-state.log` now notes every write that leaves conversation
   records out, to find where they go missing.

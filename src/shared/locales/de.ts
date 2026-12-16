@@ -1135,6 +1135,7 @@ export default {
   "home.prsWaiting_one": "{n} wartet auf dich",
   "home.prsWaiting_other": "{n} warten auf dich",
   "chat.emptyGeneral": "Allgemeines Gespräch. Nennst du ein Projekt, landet das Gespräch dort.",
+  "chat.loading": "Gespräch wird geladen…",
   "tool.read": "{file} gelesen",
   "tool.artifact": "{name} veröffentlicht",
   "tool.artifactNew": "{file} wird veröffentlicht",

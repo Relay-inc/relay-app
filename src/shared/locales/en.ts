@@ -1119,6 +1119,7 @@ const en = {
   "home.prsWaiting_one": "{n} waits for you",
   "home.prsWaiting_other": "{n} wait for you",
   "chat.emptyGeneral": "General conversation. Mention a project and the conversation moves under it.",
+  "chat.loading": "Loading the conversation…",
   "tool.read": "Read {file}",
   "tool.artifact": "Published {name}",
   "tool.artifactNew": "Publishing {file}",
