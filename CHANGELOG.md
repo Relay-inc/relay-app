@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- Updating a 0.0.94 server from the Mac stopped at "update_release is not allowed from a device that only shares vaults"; the Mac now sends the release itself, as for older servers.
 - **Archived conversations no longer come back after a restart**: a conversation whose saved record went missing is
   put back in the Archive instead of the sidebar, and `ui-state.log` now notes every write that leaves conversation
   records out, to find where they go missing.
