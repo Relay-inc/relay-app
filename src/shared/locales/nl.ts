@@ -3010,12 +3010,14 @@ export default {
   "phone.voiceStop": "Stop met dicteren",
   "phone.labs": "Labs",
   "phone.voiceMode.title": "Spraakmodus",
-  "phone.voiceMode.labsHelp": "Praat handenvrij met een gesprek: Relay stuurt wat je zegt zodra je stopt met praten en leest het antwoord voor. Start met de koptelefoonknop in een gesprek.",
+  "phone.voiceMode.labsHelp":
+    "Praat handenvrij met een gesprek: Relay stuurt wat je zegt zodra je stopt met praten en leest het antwoord voor. Start met de koptelefoonknop in een gesprek.",
   "phone.voiceMode.start": "Spraakmodus",
   "phone.voiceMode.listening": "Luistert…",
   "phone.voiceMode.working": "Bezig…",
   "phone.voiceMode.speaking": "Leest het antwoord voor",
-  "phone.voiceMode.help": "Stop met praten om te versturen. Zeg \"stop\" om te eindigen. Het volledige antwoord blijft in het gesprek.",
+  "phone.voiceMode.help":
+    'Stop met praten om te versturen. Zeg "stop" om te eindigen. Het volledige antwoord blijft in het gesprek.',
   "phone.voiceMode.talk": "Nu praten",
   "phone.voiceMode.end": "Spraakmodus stoppen",
   "phone.voiceMode.card": "Claude heeft een antwoord nodig op het scherm.",

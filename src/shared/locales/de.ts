@@ -3037,12 +3037,14 @@ export default {
   "phone.voiceStop": "Diktieren beenden",
   "phone.labs": "Labs",
   "phone.voiceMode.title": "Sprachmodus",
-  "phone.voiceMode.labsHelp": "Freihändig mit einer Unterhaltung sprechen: Relay sendet, was du sagst, sobald du aufhörst zu sprechen, und liest die Antwort vor. Startet mit dem Kopfhörer-Knopf in einer Unterhaltung.",
+  "phone.voiceMode.labsHelp":
+    "Freihändig mit einer Unterhaltung sprechen: Relay sendet, was du sagst, sobald du aufhörst zu sprechen, und liest die Antwort vor. Startet mit dem Kopfhörer-Knopf in einer Unterhaltung.",
   "phone.voiceMode.start": "Sprachmodus",
   "phone.voiceMode.listening": "Hört zu…",
   "phone.voiceMode.working": "Arbeitet daran…",
   "phone.voiceMode.speaking": "Liest die Antwort vor",
-  "phone.voiceMode.help": "Hör auf zu sprechen, um zu senden. Sag \"Stopp\" zum Beenden. Die ganze Antwort bleibt in der Unterhaltung.",
+  "phone.voiceMode.help":
+    'Hör auf zu sprechen, um zu senden. Sag "Stopp" zum Beenden. Die ganze Antwort bleibt in der Unterhaltung.',
   "phone.voiceMode.talk": "Jetzt sprechen",
   "phone.voiceMode.end": "Sprachmodus beenden",
   "phone.voiceMode.card": "Claude braucht eine Antwort auf dem Bildschirm.",

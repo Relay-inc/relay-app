@@ -3041,12 +3041,14 @@ export default {
   "phone.voiceStop": "Arrêter la dictée",
   "phone.labs": "Labs",
   "phone.voiceMode.title": "Mode vocal",
-  "phone.voiceMode.labsHelp": "Parlez à une conversation sans les mains : Relay envoie ce que vous dites dès que vous arrêtez de parler et lit la réponse à voix haute. Se lance avec le bouton casque dans une conversation.",
+  "phone.voiceMode.labsHelp":
+    "Parlez à une conversation sans les mains : Relay envoie ce que vous dites dès que vous arrêtez de parler et lit la réponse à voix haute. Se lance avec le bouton casque dans une conversation.",
   "phone.voiceMode.start": "Mode vocal",
   "phone.voiceMode.listening": "À l'écoute…",
   "phone.voiceMode.working": "En cours…",
   "phone.voiceMode.speaking": "Lit la réponse",
-  "phone.voiceMode.help": "Arrêtez de parler pour envoyer. Dites « stop » pour terminer. La réponse complète reste dans la conversation.",
+  "phone.voiceMode.help":
+    "Arrêtez de parler pour envoyer. Dites « stop » pour terminer. La réponse complète reste dans la conversation.",
   "phone.voiceMode.talk": "Parler",
   "phone.voiceMode.end": "Quitter le mode vocal",
   "phone.voiceMode.card": "Claude attend une réponse à l'écran.",
