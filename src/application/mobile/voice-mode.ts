@@ -1,7 +1,7 @@
 // Voice mode on the phone (beta, Settings › Labs on the phone): hands-free talk with the open conversation. Relay
 // listens, sends what was said once you stop talking, waits for the turn, reads the start of the answer out loud, and
 // listens again. One loop polled every 250 ms, like the composer's mic (voice.ts), so a lost callback can't stall it.
-import { earText, isStopWord, lastReply, spokenDone } from "../../domain/mobile/voice-mode";
+import { earText, freshRecap, isStopWord, lastReply, spokenDone } from "../../domain/mobile/voice-mode";
 import { speechCancel, speechHush, speechSpeak, speechStart, speechState } from "../../infrastructure/mobile";
 import { useConversationsStore } from "../conversations/store";
 import { sendMsg } from "../conversations/actions";
@@ -58,10 +58,14 @@ export function setVoiceModeBeta(on: boolean) {
 const POLL = 250;
 // a message that never shows the conversation busy (refused, or a turn shorter than a poll) still ends after this
 const NEVER_BUSY = 20_000;
+// Claude Code's recap of the turn comes just before its end; give a late one this long before reading the answer's start
+const RECAP_GRACE = 2500;
 let timer: number | undefined;
 let changed = 0; // when the heard text last changed
 let sentAt = 0;
 let sawBusy = false;
+let recapBefore = ""; // the recap's detail when the message was sent: a different one belongs to this turn
+let idleAt = 0; // when the turn was seen over
 let announced = ""; // the card already read out, so it is said once
 let thenListen = true; // after reading out: listen again, or (a card's notice) keep waiting for the turn
 
@@ -161,6 +165,8 @@ async function stepListening() {
   set({ phase: "working" });
   sentAt = Date.now();
   sawBusy = false;
+  idleAt = 0;
+  recapBefore = useConversationsStore.getState().recap[get().key]?.detail.trim() ?? "";
   await sendMsg(text);
 }
 
@@ -178,6 +184,9 @@ async function stepWorking(key: string) {
   const busy = conversations.status[key] === "busy";
   if (busy) sawBusy = true;
   if (busy || (!sawBusy && Date.now() - sentAt < NEVER_BUSY)) return;
-  const reply = earText(lastReply(conversations.messages[key] ?? []));
+  idleAt ||= Date.now();
+  const recap = freshRecap(conversations.recap[key], recapBefore);
+  if (!recap && Date.now() - idleAt < RECAP_GRACE) return;
+  const reply = recap || earText(lastReply(conversations.messages[key] ?? []));
   await say(reply || t("phone.voiceMode.noReply"));
 }
