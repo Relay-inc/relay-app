@@ -184,8 +184,8 @@ impl Client {
         self.call_bin(json!({"op": "session_get", "sid": sid}), None, Some(MAX_SESSION), Duration::ZERO).map(|(_, b)| b)
     }
     /// Put a session's transcript there, for a conversation that moves there and goes on in `cwd`.
-    pub fn session_put(&self, sid: &str, cwd: &str, data: &[u8]) -> Result<(), String> {
-        self.call_bin(json!({"op": "session_put", "sid": sid, "cwd": cwd, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO).map(|_| ())
+    pub fn session_put(&self, key: &str, sid: &str, cwd: &str, data: &[u8]) -> Result<(), String> {
+        self.call_bin(json!({"op": "session_put", "key": key, "sid": sid, "cwd": cwd, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO).map(|_| ())
     }
     /// Send relay-server's binary of `version` there, with the release's `.sig` of it when there is one (a vault admin's
     /// update needs it): it checks it and goes on in it once it has answered.
@@ -292,7 +292,8 @@ impl Client {
     }
     /// The brokers that run there, to take their conversations back after the app restarts.
     pub fn list(&self) -> Result<Vec<Meta>, String> {
-        serde_json::from_value(self.call(json!({"op": "list"}))?["metas"].clone()).map_err(|e| e.to_string())
+        let metas: Vec<Meta> = serde_json::from_value(self.call(json!({"op": "list"}))?["metas"].clone()).map_err(|e| e.to_string())?;
+        Ok(metas.into_iter().filter(|m| m.pid > 0).collect()) // the list also carries stopped ones (pid 0)
     }
     /// The same with each one's Claude session id where the server saw it: (metas, key -> session id).
     pub fn list_sessions(&self) -> Result<(Vec<Meta>, std::collections::HashMap<String, String>), String> {

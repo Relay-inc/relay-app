@@ -196,9 +196,10 @@ fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
 /// The conversations whose agent runs, with the turns each has in flight as this phone saw them (desktop: `running`).
 #[tauri::command(async)]
 fn running(app: AppHandle, state: State<App>) -> Result<HashMap<String, u32>, String> {
-    let (metas, _) = server(&app)?.list_sessions()?;
+    let (metas, _, _, shared) = server(&app)?.listing()?;
     let turns = state.turns.lock().unwrap();
-    Ok(metas.into_iter().map(|m| { let n = turns.get(&m.key).copied().unwrap_or(0); (m.key, n) }).collect())
+    // a stopped conversation is listed too, with pid 0; one shared from the Mac has none here either
+    Ok(metas.into_iter().filter(|m| m.pid > 0 || shared.contains(&m.key)).map(|m| { let n = turns.get(&m.key).copied().unwrap_or(0); (m.key, n) }).collect())
 }
 
 /// A message to a conversation: followed first (taken up again, or started on the server from the laptop's profile,
@@ -224,7 +225,7 @@ fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String
 fn stop(app: AppHandle, state: State<App>, project: String) -> Result<(), String> {
     let pid = state.live.lock().unwrap().remove(&project).map(|x| x.pid);
     state.wanted.lock().unwrap().remove(&project);
-    let pid = match pid { Some(p) => p, None => server(&app)?.list()?.into_iter().find(|m| m.key == project).map(|m| m.pid).ok_or("not running")? };
+    let pid = match pid { Some(p) => p, None => server(&app)?.list()?.into_iter().find(|m| m.key == project && m.pid > 0).map(|m| m.pid).ok_or("not running")? };
     server(&app)?.kill(&project, pid)
 }
 

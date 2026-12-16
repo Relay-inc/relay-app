@@ -382,17 +382,34 @@ fn a_stopped_conversation_keeps_its_session() {
     let pid = c.agent.id();
     laptop.kill("k:1", pid).unwrap();
     drop(c);
-    // the agent is gone from the list's conversations, its session is not
+    // the agent is gone, its session and its place in the list are not
     let deadline = Instant::now() + Duration::from_secs(3);
-    while laptop.list_sessions().unwrap().0.iter().any(|m| m.key == "k:1") && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(50)); }
+    while !laptop.list().unwrap().is_empty() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(50)); }
     let (metas, sids) = laptop.list_sessions().unwrap();
-    assert!(!metas.iter().any(|m| m.key == "k:1"));
+    // still listed for the phone, as stopped: pid 0
+    assert_eq!(metas.iter().find(|m| m.key == "k:1").map(|m| m.pid), Some(0));
+    assert!(laptop.list().unwrap().is_empty());
     let sid = sids.get("k:1").cloned();
     assert_eq!(sid.as_deref(), Some("0b1e2c3d-0000-4000-8000-000000000002"));
     // the next message starts the agent again on it
     let _c = laptop.start("k:1", "K", "", "", sid.as_deref()).unwrap();
     let args = std::fs::read_to_string(&log).unwrap();
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
+}
+
+/// A conversation moved from a Mac to the server arrives with its key: the phone lists it and resumes it from the session.
+#[cfg(unix)]
+#[test]
+fn a_moved_conversation_is_listed_with_its_session() {
+    let s = start("moved");
+    let laptop = paired(&s, "laptop");
+    let sid = "0b1e2c3d-0000-4000-8000-000000000003";
+    let cwd = s.data.join("proj");
+    std::fs::create_dir_all(&cwd).unwrap();
+    laptop.session_put("m:1", sid, cwd.to_str().unwrap(), b"{}\n").unwrap();
+    let (metas, sids) = laptop.list_sessions().unwrap();
+    assert_eq!(metas.iter().find(|m| m.key == "m:1").map(|m| m.pid), Some(0));
+    assert_eq!(sids.get("m:1").map(String::as_str), Some(sid));
 }
 
 /// The server follows each conversation: the cards open in it and its running turn are listed with `pending` for a device

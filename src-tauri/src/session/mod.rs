@@ -443,6 +443,8 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
                     app.emit("remote-chat", json!({"key": meta.key, "title": titles.get(&meta.key), "provider": meta.provider})).ok();
                 }
             }
+            // stopped there (listed for its session only): adopted above, nothing to attach to
+            if meta.pid == 0 { continue; }
             let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), c.attach(&meta.key)) else { continue };
             let broker::Conn { agent, stdin, frames, backlog } = conn;
             let pid = agent.id();

@@ -466,10 +466,16 @@ impl Server {
             "repo_push" => reply(&mut w, self.github.push(ns, req["name"].as_str().unwrap_or("")).map(|r| json!({"repo": r}))),
             "repo_snapshot" => reply(&mut w, self.github.snapshot(ns, req["name"].as_str().unwrap_or(""), req["branch"].as_str().unwrap_or("")).map(|s| json!({"snapshot": s}))),
             "list" => {
-                let metas = metas(ns);
+                let mut metas = metas(ns);
                 let sids = self.sids.lock().unwrap();
                 // every conversation's session, running or not: a stopped one is resumed from it
                 let pre = format!("{ns}:");
+                // a stopped conversation stays in the list, with pid 0 (nothing runs): the sessions are Claude's
+                for k in sids.keys().filter_map(|k| k.strip_prefix(&pre)) {
+                    if !metas.iter().any(|m| m.key == k) {
+                        metas.push(Meta { key: k.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0 });
+                    }
+                }
                 let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
                 // a title kept in memory only: after a restart it comes from the session's transcript (once)
                 let mut titles = self.titles.lock().unwrap();
@@ -830,6 +836,8 @@ impl Server {
         while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
         let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
         relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
+        // a moved conversation: the phone finds and resumes it by its key (older clients send none)
+        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) { self.set_sid(&format!("{ns}:{k}"), Some(sid)); }
         Ok(json!({}))
     }
 
