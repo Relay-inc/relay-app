@@ -2,6 +2,7 @@ import type { Key } from "../../shared/i18n";
 import type { MachineChoice } from "../settings/types";
 import type { RepoWork } from "../settings/machines";
 import type { SlashCommand } from "./commands";
+import type { Held } from "./queue";
 import type {
   AgentSession,
   BgTask,
@@ -32,6 +33,8 @@ export type ConversationsState = {
   queued: Record<string, number>; // messages sent but not answered yet: one turn end each, or one for all a turn took up
   // Claude Code's: messages sent that it has not taken up yet, shown below the conversation until it does
   waiting: Record<string, Item[]>;
+  // messages sent while a turn runs: Relay holds them and sends them as the next turn, or keeps them after a stop
+  held: Record<string, Held[]>;
   taken: Record<string, number>; // the messages the running turn took up, its turn end answers them all
   turnAt: Record<string, number>; // where in the conversation the running turn's first activity landed
   unseen: Set<string>;
@@ -88,6 +91,7 @@ export const initialConversations = (stored: {
   status: {},
   queued: {},
   waiting: {},
+  held: {},
   taken: {},
   turnAt: {},
   unseen: new Set(),

@@ -2,6 +2,7 @@ import type { Item } from "../../../domain/conversations/types";
 import { agent } from "../../../shared/plugins";
 import { useConversationsStore } from "../../../application/conversations/store";
 import { useNavigationStore } from "../../../application/navigation/store";
+import { turnSince } from "../../../domain/conversations/rules";
 import { chatBar } from "../../../application/conversations/selectors";
 import { answerAsk, routeTo } from "../../../application/conversations/actions";
 import { chatAgent } from "../../../application/agents/agents";
@@ -68,10 +69,8 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   });
   const waiting = pendingList.filter(request => request.project === selected);
   const working = t("work.working", { agent: where.agent });
-  // the running turn started with the user's last message, unless a turn ended after it (Claude started this one itself)
   // ponytail: a transcript has no turn ends, so a turn Claude starts itself after a reload counts from the last message
-  const last = busy ? [...(items || [])].reverse().find(item => item.kind === "me" || item.kind === "done") : undefined;
-  const since = last?.kind === "me" ? last.at : undefined;
+  const since = busy ? turnSince(items) : undefined;
   // a tool still running may be quiet for long (a build, a test run, a subagent)
   const toolRunning = busy && [...(items || [])].reverse().find(item => item.kind === "tool")?.state === "run";
   return (

@@ -29,6 +29,7 @@ export type Effect =
   | { kind: "save-chats" }
   | { kind: "notify"; key: string; body: string }
   | { kind: "snapshot" }
+  | { kind: "send-held"; key: string }
   | { kind: "artifact"; key: string; url: string };
 
 /** The conversation's items; one not read yet starts as what the live events add, which the transcript read replaces. */
@@ -369,7 +370,10 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
   const effects: Effect[] = [];
   endCompaction(state.messages[key], "err");
   delete state.taskLine[key];
+  // a turn that ended after a stop was over already: what is held then stays held
+  const ran = state.status[key] === "busy";
   finishTurnInQueue(state, key);
+  const next = ran && end.ok && !state.queued[key] && !!state.held[key]?.length;
   if (!end.ok) {
     const login = needsLogin(end.error);
     // the agent says the same in a message of its own: the card stands for both
@@ -384,7 +388,8 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
       at: env.now,
       receipt: receiptOf(state.messages[key], end.usage?.cost),
     });
-  if (!state.queued[key])
+  if (next) effects.push({ kind: "send-held", key });
+  else if (!state.queued[key])
     effects.push({
       kind: "notify",
       key,

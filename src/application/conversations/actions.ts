@@ -10,6 +10,7 @@ import {
   waitsForPickup,
 } from "../../domain/conversations/rules";
 import { push, releaseWaiting } from "../../domain/conversations/events";
+import { hold, joinHeld, takeHeld, type Held } from "../../domain/conversations/queue";
 import { outgoing, planSend, refusesImages, sendRequest } from "../../domain/conversations/send";
 import { fileName } from "../../domain/conversations/files";
 import { WAIT, isView } from "../../domain/navigation/views";
@@ -383,8 +384,25 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
       delete draft.attached[key];
       delete draft.files[key];
     });
+  // a turn is running: Relay holds the message, the agent hears it when the turn ends
+  if (cs().status[key] === "busy") return set(draft => hold(draft, key, { text, imgs: images, files }));
   queueMessage(key, text, images, files);
   await deliver(key, text, images, files);
+}
+// the held messages go to the agent as one message, the next turn
+async function sendHeld(key: string, items: Held[]) {
+  const { text, images, files } = joinHeld(items);
+  queueMessage(key, text, images, files);
+  await deliver(key, text, images, files);
+}
+/** A turn ended: what was held in the meantime is its successor. */
+export function sendQueued(key: string) {
+  const items = cs().held[key];
+  if (!items?.length) return;
+  set(draft => {
+    delete draft.held[key];
+  });
+  void sendHeld(key, items);
 }
 // `/btw`: the question goes to the agent's side channel at once, also while a turn runs. Its card keeps the earlier
 // pairs of the aside, which go along as history; nothing of it reaches the conversation
@@ -424,8 +442,8 @@ export const closeBtw = (key: string) =>
   set(draft => {
     delete draft.btw[key];
   });
-/** Stop the open conversation's running turn. */
-const stopChat = () => {
+/** Stop the open conversation's running turn. What is held stays held, until the user sends or clears it. */
+export const stopChat = () => {
   const key = selected();
   backend.stop(key);
   flush();
@@ -436,10 +454,61 @@ const stopChat = () => {
     push(draft, key, { kind: "note", text: t("note.stopped") });
   });
 };
-/** The send button: send, or stop the running turn. */
 /** Sign the conversation's agent in: the backend runs the agent's own login and answers once it is done. */
 export const signIn = (key: string) => backend.agentLogin(key);
-export const sendOrStop = () => (cs().status[selected()] === "busy" ? stopChat() : sendMsg());
+
+// ---------- the messages held while a turn runs, in the open conversation
+/** Stops the turn and sends this held message as the next one; the others stay held. */
+export function sendHeldNow(index: number) {
+  const key = selected();
+  const item = cs().held[key]?.[index];
+  if (!item) return;
+  set(draft => {
+    takeHeld(draft, key, index);
+  });
+  stopChat();
+  void sendHeld(key, [item]);
+}
+/** Back into the field, with its pictures and files; what is typed there already follows it. */
+export function editHeld(index: number) {
+  const key = selected();
+  const item = cs().held[key]?.[index];
+  if (!item) return;
+  set(draft => {
+    takeHeld(draft, key, index);
+  });
+  typeInto(key, [item.text, drafts().typed[key]].filter(Boolean).join("\n\n"));
+  setDrafts(draft => {
+    if (item.imgs.length) (draft.attached[key] ??= []).push(...item.imgs);
+    if (item.files.length) draft.files[key] = [...new Set([...(draft.files[key] ?? []), ...item.files])];
+  });
+}
+export function removeHeld(index: number) {
+  const key = selected();
+  const item = cs().held[key]?.[index];
+  if (!item) return;
+  releaseImages(item.imgs);
+  set(draft => {
+    takeHeld(draft, key, index);
+  });
+}
+/** After a stop: all of them as one message. */
+export function sendAllHeld() {
+  const key = selected();
+  const items = cs().held[key];
+  if (!items?.length) return;
+  set(draft => {
+    delete draft.held[key];
+  });
+  void sendHeld(key, items);
+}
+export function clearHeld() {
+  const key = selected();
+  cs().held[key]?.forEach(item => releaseImages(item.imgs));
+  set(draft => {
+    delete draft.held[key];
+  });
+}
 /** The agent of the open conversation, before it starts. */
 export function setAgent(id: string) {
   const key = selected();
@@ -697,6 +766,7 @@ async function hide(key: string, capture = true) {
     delete draft.status[key];
     delete draft.queued[key];
     delete draft.waiting[key];
+    delete draft.held[key];
     delete draft.taken[key];
   });
   saveChats();

@@ -37,7 +37,6 @@ import {
   dropSuggestion,
   pickAndAttach,
   sendMsg,
-  sendOrStop,
   setAgent,
   moveConversation,
   setMachine,
@@ -60,6 +59,7 @@ import { agent as plugin } from "../../../shared/plugins";
 import { ImageThumbs } from "../../components/ImageThumbs";
 import { allowOnlyCard } from "../../components/PermissionCard";
 import { PickMenu } from "./PickMenu";
+import { QueueStack, WorkingRow } from "./WorkQueue";
 import { ConversationMenu } from "./ConversationMenu";
 import { accountsOf } from "../../../domain/settings/accounts";
 import { FileChips } from "../../components/FileChips";
@@ -419,9 +419,11 @@ export function Composer({ className }: { className: string }) {
           : t("ph.general");
   return (
     <div className={`relay-composer flex-none ${className}`}>
+      <WorkingRow className="px-1.5 pb-1.5" />
       <div
         className={`relative rounded-[14px] bg-raised border pt-3 pr-3 pb-2 pl-3.5 shadow-md focus-within:border-accent ${dropping ? "border-accent" : "border-separator-strong"}`}
       >
+        <QueueStack />
         {count ? (
           <ul
             className="absolute bottom-full inset-x-0 mb-1.5 py-1 rounded-lg bg-bg border border-separator shadow-md overflow-hidden"
@@ -684,13 +686,14 @@ export function Composer({ className }: { className: string }) {
                 <Icon name="mic" className={`glyph size-4 ${dictation === "transcribing" ? "animate-pulse" : ""}`} />
               </button>
             ) : null}
-            {/* sends, or stops the running turn */}
+            {/* only sends: while a turn runs the message is queued, and Stop is on the working line above */}
             <button
-              className={`grid place-items-center size-7 rounded-full border-0 ${busy ? "bg-label text-bg" : "bg-accent hover:bg-accent-hover text-on-accent"}`}
-              aria-label={busy ? t("wait.stop") : t("composer.send")}
-              onClick={sendOrStop}
+              className="grid place-items-center size-7 rounded-full border-0 bg-accent hover:bg-accent-hover text-on-accent disabled:opacity-40 disabled:hover:bg-accent"
+              aria-label={t("composer.send")}
+              disabled={!typed.trim() && !attached.length && !files.length}
+              onClick={() => sendMsg()}
             >
-              <Icon name={busy ? "stop" : "send"} className="glyph size-3.75 stroke-2" />
+              <Icon name="send" className="glyph size-3.75 stroke-2" />
             </button>
           </span>
         </div>
