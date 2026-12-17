@@ -19,13 +19,13 @@
     clip-path: inset(0 100% 0 0);
   }
 }
-/* one ring in the ok colour around something that just went right */
+/* one ring in the ok colour around something that just went right (--dl-ring for another colour) */
 .dl-ring {
   animation: dl-ring 600ms ease-out;
 }
 @keyframes dl-ring {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dl-ring, var(--ok)) 45%, transparent);
   }
   to {
     box-shadow: 0 0 0 8px transparent;
@@ -44,14 +44,52 @@
     transform: translateY(0) rotate(3deg);
   }
 }
+
+/* Lists */
+/* a count that went down: the old number slides up out, the new one comes in from below */
+.dl-roll-in {
+  animation: dl-roll-in 240ms ease-out backwards;
+}
+@keyframes dl-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+.dl-roll-out {
+  opacity: 0;
+  animation: dl-roll-out 240ms ease-out;
+}
+@keyframes dl-roll-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+/* a line struck through what was just finished, drawn from its left */
+.dl-strike {
+  transform-origin: left;
+  animation: dl-strike 300ms 120ms ease-out backwards;
+}
+@keyframes dl-strike {
+  from {
+    transform: scaleX(0);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .dl-rise,
   .dl-wipe,
   .dl-ring,
-  .dl-hop {
+  .dl-hop,
+  .dl-roll-in,
+  .dl-roll-out,
+  .dl-strike {
     animation: none;
   }
 }
-:root[data-motion="off"] :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop) {
+:root[data-motion="off"] :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop, .dl-roll-in, .dl-roll-out, .dl-strike) {
   animation: none;
 }
