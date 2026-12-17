@@ -33,7 +33,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   of its own, so it answers faster and cannot touch the vault. (#790)
 - Phone voice mode on iPhone: "Hey Siri, talk to Relay" (or the shortcut, on the Action button) opens it listening;
   earbud and car buttons work as on Android; and it listens through AirPods or the car's microphone when connected,
-  as does dictation. (#PR)
+  as does dictation. (#791)
 
 ### Changed
 
