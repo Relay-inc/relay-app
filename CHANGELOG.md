@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.96] - 2026-12-18
+
 ### Added
 
 - Phone: voice mode (beta, switch it on under Labs in the phone's settings). The headphones button in a conversation
