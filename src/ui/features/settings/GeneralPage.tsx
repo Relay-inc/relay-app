@@ -4,6 +4,7 @@ import {
   changeAccent,
   changeLanguage,
   changeTheme,
+  saveMotion,
   saveWorkerCrabs,
   saveGitDrawer,
   saveSidebar,
@@ -39,6 +40,7 @@ export function GeneralPage() {
   const reordered = useSettingsStore(s => !!s.settings.sidebar?.order?.length);
   const views = useDerived(sidebarViews);
   const more = useSettingsStore(s => s.settings.sidebar?.more !== false);
+  const motion = useSettingsStore(s => s.settings.motion !== false);
   const workerCrabs = useSettingsStore(s => s.settings.workerCrabs !== false);
   const gitDrawer = useSettingsStore(s => s.settings.gitDrawer === true);
   // language names stay in their own language, so they are findable whatever the app is set to
@@ -85,6 +87,9 @@ export function GeneralPage() {
               </button>
             ))}
           </div>
+        </Field>
+        <Field label={t("set.motion")} id="motion" hint={t("set.motionHelp")}>
+          <Switch id="motion" on={motion} onToggle={saveMotion} />
         </Field>
         <Field label={t("set.workerCrabs")} id="crabs" hint={<Html html={th("set.workerCrabsHelp")} />}>
           <Switch id="crabs" on={workerCrabs} onToggle={saveWorkerCrabs} />

@@ -103,6 +103,10 @@ Shadows: the composer (`--shadow`), board cards (`--card-shadow`), popovers and 
 
 150ms `ease-out` on hover and selection, columns 260ms. Nothing loops except the spinner. Reduced motion: no fades.
 
+A finished action may play one ending of up to 600ms, once: a check that draws in, a line that rises into place, one
+ring in `--ok`, the worker crab's hop (`src/ui/styles/delight.css`). Only for what happened just now, never for
+history drawn again or a view opened later. Settings › General › Small animations and Reduce motion turn them off.
+
 ## Copy
 
 Dutch by default (nl, en, fr, de). Literal verbs: Toestaan, Weigeren, Openen in Terminal, Nieuw gesprek. Every

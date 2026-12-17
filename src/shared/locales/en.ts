@@ -1866,6 +1866,9 @@ const en = {
   "set.captureOnClose": "Write vault updates when a conversation closes or goes quiet",
   "set.captureOnCloseHelp":
     "Decisions and why, where a project stands, dated follow-ups. Skips chats under 3 messages.",
+  "set.motion": "Small animations",
+  "set.motionHelp":
+    "One short movement when something finishes: an Allowed check, a cleared list, a worker that is done. Reduce motion in macOS turns them off too.",
   "set.workerCrabs": "Crabs for the orchestrator's workers",
   "set.workerCrabsHelp": "A pixel crab per worker, walking while it works. Off: a status mark.",
   "set.gitDrawer": "Git button in project conversations",

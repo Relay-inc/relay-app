@@ -1,0 +1,57 @@
+/* Endings (DESIGN.md › Motion): one short movement when something finishes, played once. Off under Reduce motion and
+   with Settings › General › Small animations off (data-motion on the page). Each element's own style is its end
+   state, so with the animation off it simply shows. */
+.dl-rise {
+  animation: dl-rise 220ms ease-out backwards;
+}
+@keyframes dl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* a check or mark that draws in from its left edge */
+.dl-wipe {
+  animation: dl-wipe 260ms 80ms ease-out backwards;
+}
+@keyframes dl-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+/* one ring in the ok colour around something that just went right */
+.dl-ring {
+  animation: dl-ring 600ms ease-out;
+}
+@keyframes dl-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+/* a worker that is done: one hop, then it sits */
+.dl-hop {
+  animation: dl-hop 420ms ease-out;
+  transform-origin: 50% 100%;
+}
+@keyframes dl-hop {
+  40% {
+    transform: translateY(-6px) rotate(-6deg);
+  }
+  70% {
+    transform: translateY(0) rotate(3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-rise,
+  .dl-wipe,
+  .dl-ring,
+  .dl-hop {
+    animation: none;
+  }
+}
+:root[data-motion="off"] :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop) {
+  animation: none;
+}

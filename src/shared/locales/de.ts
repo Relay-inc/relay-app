@@ -1892,6 +1892,9 @@ export default {
   "set.captureOnClose": "Vault aktualisieren, wenn eine Unterhaltung schließt oder ruht",
   "set.captureOnCloseHelp":
     "Entscheidungen und warum, Projektstand, Folgeaufgaben mit Datum. Überspringt Unterhaltungen unter 3 Nachrichten.",
+  "set.motion": "Kleine Animationen",
+  "set.motionHelp":
+    "Eine kurze Bewegung, wenn etwas fertig ist: das Häkchen bei Erlaubt, eine geleerte Liste, ein fertiger Worker. „Bewegung reduzieren“ in macOS schaltet sie ebenfalls aus.",
   "set.workerCrabs": "Krabben für die Worker des Orchestrators",
   "set.workerCrabsHelp": "Eine Pixelkrabbe pro Worker, die läuft, solange er arbeitet. Aus: eine Statusmarke.",
   "set.gitDrawer": "Git-Knopf in Projektgesprächen",

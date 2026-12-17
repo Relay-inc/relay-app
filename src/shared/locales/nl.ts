@@ -1880,6 +1880,9 @@ export default {
   "set.captureOnClose": "Vault bijwerken als een gesprek sluit of stilvalt",
   "set.captureOnCloseHelp":
     "Beslissingen en waarom, waar een project staat, opvolging met datum. Slaat gesprekken onder 3 berichten over.",
+  "set.motion": "Kleine animaties",
+  "set.motionHelp":
+    "Eén korte beweging wanneer iets klaar is: een vinkje bij Toegestaan, een lege lijst, een worker die klaar is. Beweging verminderen in macOS zet ze ook uit.",
   "set.workerCrabs": "Krabben voor de workers van de orchestrator",
   "set.workerCrabsHelp": "Een pixelkrab per worker, die loopt terwijl hij werkt. Uit: een statusmarkering.",
   "set.gitDrawer": "Git-knop in projectgesprekken",
