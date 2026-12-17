@@ -14,6 +14,7 @@ export function CaptureWindow() {
   const text = useCaptureStore(s => s.text);
   const error = useCaptureStore(s => s.error);
   const saving = useCaptureStore(s => s.saving);
+  const saved = useCaptureStore(s => s.saved);
   const focus = useCaptureStore(s => s.focus);
   const phase = useDictationStore(s => s.phase);
   const failed = useDictationStore(s => s.error);
@@ -45,28 +46,35 @@ export function CaptureWindow() {
       {error || dictationError || note ? (
         <p className="text-xs text-secondary">{error || dictationError || note}</p>
       ) : null}
-      <div className="flex items-center gap-2">
-        <button
-          className={`size-7.5 grid place-items-center rounded-full border cursor-pointer disabled:opacity-50 ${
-            recording ? "border-late text-late" : "border-separator-strong text-secondary hover:bg-fill"
-          }`}
-          aria-label={recording ? t("capture.stop") : t("capture.dictate")}
-          aria-pressed={recording}
-          disabled={phase === "transcribing"}
-          onClick={() => void dictate()}
-        >
-          <Icon name={recording ? "stop" : "mic"} className="glyph size-3.5" />
-        </button>
-        <span className="flex-1 min-w-0 truncate font-mono text-[11px] text-tertiary">{captureName(new Date())}</span>
-        <button
-          className="btn btn-primary px-3 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-          disabled={!text.trim() || saving}
-          onClick={() => void save()}
-        >
-          {t("capture.save")}
-          <span className="text-[11px] opacity-80">{bindingLabel("mod+Enter")}</span>
-        </button>
-      </div>
+      {saved ? (
+        <div role="status" className="flex items-center justify-end gap-1.5 h-7.5 text-[13px] text-secondary">
+          <Icon name="check" className="glyph size-3.5 text-ok dl-wipe" />
+          {t("capture.saved")}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <button
+            className={`size-7.5 grid place-items-center rounded-full border cursor-pointer disabled:opacity-50 ${
+              recording ? "border-late text-late" : "border-separator-strong text-secondary hover:bg-fill"
+            }`}
+            aria-label={recording ? t("capture.stop") : t("capture.dictate")}
+            aria-pressed={recording}
+            disabled={phase === "transcribing"}
+            onClick={() => void dictate()}
+          >
+            <Icon name={recording ? "stop" : "mic"} className="glyph size-3.5" />
+          </button>
+          <span className="flex-1 min-w-0 truncate font-mono text-[11px] text-tertiary">{captureName(new Date())}</span>
+          <button
+            className="btn btn-primary px-3 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            disabled={!text.trim() || saving}
+            onClick={() => void save()}
+          >
+            {t("capture.save")}
+            <span className="text-[11px] opacity-80">{bindingLabel("mod+Enter")}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from "../../../application/calendar/wrapup";
 import { meetingProjectOf } from "../../../application/calendar/calendar";
 import { useT } from "../../hooks/useT";
+import { useJustTurned } from "../../hooks/useEnding";
 import { MarkerIcon } from "./MarkerIcon";
 
 const chip = (on: boolean, disabled = false) =>
@@ -45,6 +46,7 @@ function StepCard({
 }) {
   const { t, locale } = useT();
   const date = useRef<HTMLInputElement>(null);
+  const accepted = useJustTurned(step.status === "done");
   const board = ticketBoard(meeting);
   const on = (patch: Parameters<typeof editStep>[2]) => editStep(id, i, patch);
   const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(
@@ -57,7 +59,7 @@ function StepCard({
         {step.status === "busy" ? (
           <span className="spinner mt-1.25" />
         ) : (
-          <Icon name="check" className="glyph size-3.75 mt-0.75 flex-none text-add-fg" />
+          <Icon name="check" className={`glyph size-3.75 mt-0.75 flex-none text-add-fg ${accepted ? "dl-wipe" : ""}`} />
         )}
         <div className="flex-1 min-w-0 flex flex-col gap-0.5">
           <span className="text-sm leading-snug">{step.text}</span>
@@ -93,7 +95,7 @@ function StepCard({
           onChange={e => on({ text: e.target.value.replace(/\n/g, " ") })}
           className={`flex-1 min-w-0 resize-none bg-transparent outline-0 leading-snug ${step.on ? "" : "text-secondary line-through"}`}
         />
-        {step.status === "done" ? <span className="text-add-fg text-xs">✓</span> : null}
+        {step.status === "done" ? <span className={`text-add-fg text-xs ${accepted ? "dl-wipe" : ""}`}>✓</span> : null}
         {step.status === "busy" ? <span className="spinner mt-1" /> : null}
       </label>
       <div className="flex flex-wrap gap-1.25 mt-2 ml-6">

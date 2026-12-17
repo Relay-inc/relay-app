@@ -3634,6 +3634,7 @@ export default {
   "capture.title": "Snel vastleggen",
   "capture.placeholder": "Schrijf het op…",
   "capture.save": "Bewaar in Inbox",
+  "capture.saved": "Bewaard in Inbox",
   "capture.dictate": "Dicteren",
   "capture.stop": "Stop met dicteren",
   "capture.noModel": "Download eerst een spraakmodel in Instellingen › Spraak.",

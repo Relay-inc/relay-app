@@ -6,10 +6,17 @@ import { cancelDictation, startDictation, stopDictation, useDictationStore } fro
 
 // Quick capture (src-tauri/src/anywhere.rs opens the window): one text field, a mic, Save to Inbox. The text stays
 // when the window is put away with Esc, and goes once it is saved.
-export const useCaptureStore = makeStore<{ text: string; error: string; saving: boolean; focus: number }>(() => ({
+export const useCaptureStore = makeStore<{
+  text: string;
+  error: string;
+  saving: boolean;
+  saved: boolean;
+  focus: number;
+}>(() => ({
   text: "",
   error: "",
   saving: false,
+  saved: false,
   focus: 0,
 }));
 const set = useCaptureStore.setState;
@@ -29,12 +36,12 @@ export const opened = () =>
 export async function initCapture() {
   const saved = await backend.getSettings();
   await initLanguage();
-  applyTheme(saved.theme, saved.accent);
+  applyTheme(saved.theme, saved.accent, saved.motion !== false);
   await backend.onCaptureOpen(opened);
   opened();
 }
 
-/** Writes the note and puts the window away. Blank text is not saved. */
+/** Writes the note, says Saved to Inbox for a moment and puts the window away. Blank text is not saved. */
 export async function save() {
   const { text, saving } = useCaptureStore.getState();
   if (!text.trim() || saving) return;
@@ -46,7 +53,10 @@ export async function save() {
     await backend.quickCaptureSave(text);
     set(draft => {
       draft.text = "";
+      draft.saved = true;
     });
+    // long enough to see the check draw in (ui/styles/delight.css) before the window goes
+    await new Promise(done => setTimeout(done, 600));
     await backend.quickCaptureHide();
   } catch (e) {
     set(draft => {
@@ -55,6 +65,7 @@ export async function save() {
   } finally {
     set(draft => {
       draft.saving = false;
+      draft.saved = false;
     });
   }
 }

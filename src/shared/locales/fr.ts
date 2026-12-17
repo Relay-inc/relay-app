@@ -3668,6 +3668,7 @@ export default {
   "capture.title": "Capture rapide",
   "capture.placeholder": "Notez-le…",
   "capture.save": "Enregistrer dans la boîte",
+  "capture.saved": "Enregistré dans la boîte",
   "capture.dictate": "Dicter",
   "capture.stop": "Arrêter la dictée",
   "capture.noModel": "Téléchargez d’abord un modèle vocal dans Réglages › Voix.",
