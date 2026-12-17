@@ -1,10 +1,31 @@
 // Voice mode on the phone (beta, Settings › Labs on the phone): hands-free talk with the open conversation. Relay
 // listens, sends what was said once you stop talking, waits for the turn, reads the start of the answer out loud, and
-// listens again. One loop polled every 250 ms, like the composer's mic (voice.ts), so a lost callback can't stall it.
-import { earText, freshRecap, isStopWord, lastReply, pressAction, spokenDone } from "../../domain/mobile/voice-mode";
-import { cardWants, deskCommand, matchConversation } from "../../domain/mobile/desk";
+// listens again. "Hey relay, …" goes to the Desk agent instead (domain/mobile/desk.ts), which can move voice mode to
+// another conversation. One loop polled every 250 ms, like the composer's mic (voice.ts), so a lost callback can't stall it.
+import {
+  earText,
+  freshRecap,
+  isStopWord,
+  lastReply,
+  pressAction,
+  spokenDone,
+  turnReply,
+  turnsDone,
+} from "../../domain/mobile/voice-mode";
+import {
+  cardWants,
+  DESK_PREFIX,
+  deskAddress,
+  deskCommand,
+  deskPrompt,
+  deskReply,
+  matchConversation,
+  type DeskRow,
+} from "../../domain/mobile/desk";
 import { openConversation, titleOf, usePhoneStore } from "./phone";
 import {
+  phoneClose,
+  phoneSend,
   speechButtons,
   speechCancel,
   speechHush,
@@ -87,6 +108,15 @@ let recapBefore = ""; // the recap's detail when the message was sent: a differe
 let idleAt = 0; // when the turn was seen over
 let announced = ""; // the card already read out, so it is said once
 let thenListen = true; // after reading out: listen again, or (a card's notice) keep waiting for the turn
+// the Desk agent: its conversation on the server for this voice session ("" before the first "hey relay"), and while it
+// answers, the conversations its numbers mean
+let desk = "";
+let asked: string[] | null = null;
+let deskTurns = 0; // its turns ended when asked: the answer is the turn after them
+// a fast model: the Desk answers while you wait with nothing but the road in front of you
+const DESK_MODEL = "haiku";
+// a Desk that has not answered by then (no machine, a card it should not have asked) is given up on
+const DESK_LIMIT = 30_000;
 
 /** Start voice mode in the open conversation. */
 export async function startVoiceMode() {
@@ -110,6 +140,10 @@ export async function startVoiceMode() {
 export async function endVoiceMode() {
   clearInterval(timer);
   timer = undefined;
+  asked = null;
+  // the Desk's conversation goes with the voice session: forgotten on the server, its transcript stays
+  if (desk) void phoneClose(desk).catch(() => {});
+  desk = "";
   if (get().phase === "off") return;
   set({ phase: "off" });
   await Promise.all([
@@ -204,9 +238,11 @@ async function stepListening(state: Heard) {
   const text = state.text.trim();
   await speechCancel().catch(() => {});
   if (isStopWord(text)) return endVoiceMode();
-  const desk = deskCommand(text);
-  if (desk?.kind === "waiting") return say(waitingText());
-  if (desk?.kind === "switch") return switchTo(desk.name);
+  const command = deskCommand(text);
+  if (command?.kind === "waiting") return say(waitingText());
+  if (command?.kind === "switch") return switchTo(command.name);
+  const question = deskAddress(text);
+  if (question) return askDesk(question);
   set({ phase: "working" });
   sentAt = Date.now();
   sawBusy = false;
@@ -216,6 +252,7 @@ async function stepListening(state: Heard) {
 }
 
 async function stepWorking(key: string) {
+  if (asked) return stepDesk(asked);
   const conversations = useConversationsStore.getState();
   const card = conversations.pendingList.find(p => p.project === key);
   // a question or a permission waits on the screen: said once, then voice mode waits for it to be answered there
@@ -263,10 +300,68 @@ async function switchTo(name: string) {
   const rows = usePhoneStore.getState().list.map(c => ({ key: c.key, title: titleOf(c.key) }));
   const target = matchConversation(name, rows);
   if (!target) return say(t("phone.desk.notFound", { name }));
-  if (target !== get().key) {
-    // the key first: the old conversation's screen ends voice mode only while it is still its key
-    set({ key: target });
-    await openConversation(target, true);
-  }
+  await moveTo(target);
   return say(t("phone.desk.switched", { title: titleOf(target) }));
+}
+
+async function moveTo(target: string) {
+  if (target === get().key) return;
+  // the key first: the old conversation's screen ends voice mode only while it is still its key
+  set({ key: target });
+  await openConversation(target, true);
+}
+
+// what a waiting card wants, in words for the Desk agent
+const WAITS = {
+  asks: "asks: ",
+  plan: "a plan to approve",
+  runs: "permission to run a command",
+  uses: "permission to use ",
+};
+
+// "hey relay, …": the question goes to the Desk agent with the state of every conversation
+async function askDesk(question: string) {
+  const { list, closed } = usePhoneStore.getState();
+  const { pendingList, recap } = useConversationsStore.getState();
+  const rows = list.filter(c => !closed.includes(c.key));
+  const described: DeskRow[] = rows.map(c => {
+    const card = pendingList.find(p => p.project === c.key);
+    const wants = card && cardWants(card);
+    return {
+      title: titleOf(c.key),
+      busy: !!c.busy,
+      current: c.key === get().key,
+      waits: wants ? WAITS[wants.kind] + wants.what : "",
+      recap: recap[c.key]?.detail.trim().slice(0, 200) ?? "",
+    };
+  });
+  desk ||= `${DESK_PREFIX}${Date.now().toString(36)}`;
+  deskTurns = turnsDone(useConversationsStore.getState().messages[desk] ?? []);
+  asked = rows.map(c => c.key);
+  set({ phase: "working" });
+  sentAt = Date.now();
+  try {
+    await phoneSend(desk, deskPrompt(question, described), DESK_MODEL);
+  } catch {
+    asked = null;
+    await say(t("phone.desk.noAnswer"));
+  }
+}
+
+async function stepDesk(keys: string[]) {
+  const items = useConversationsStore.getState().messages[desk] ?? [];
+  if (Date.now() - sentAt > DESK_LIMIT) {
+    asked = null;
+    return say(t("phone.desk.noAnswer"));
+  }
+  if (turnsDone(items) <= deskTurns) return;
+  const reply = turnReply(items, deskTurns);
+  asked = null;
+  const answer = deskReply(reply, keys.length);
+  if (answer.to !== null) await moveTo(keys[answer.to]);
+  const words = earText(answer.say, 400);
+  await say(
+    words ||
+      (answer.to !== null ? t("phone.desk.switched", { title: titleOf(keys[answer.to]) }) : t("phone.desk.noAnswer")),
+  );
 }

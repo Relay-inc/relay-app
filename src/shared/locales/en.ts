@@ -2999,7 +2999,7 @@ const en = {
   "phone.voiceMode.working": "Working on it…",
   "phone.voiceMode.speaking": "Reading the answer",
   "phone.voiceMode.help":
-    'Stop talking to send. Ask "what\'s waiting?", say "switch to …" to move on, or "stop" to end.',
+    'Stop talking to send. Ask "what\'s waiting?", say "switch to …" to move on, "hey relay, …" to ask the Desk about any conversation, or "stop" to end.',
   "phone.voiceMode.talk": "Talk now",
   "phone.voiceMode.end": "End voice mode",
   "phone.voiceMode.card": "Claude needs an answer on the screen.",
@@ -3017,6 +3017,7 @@ const en = {
   "phone.desk.working_other": "{n} conversations are working.",
   "phone.desk.notFound": "I don't know a conversation called {name}.",
   "phone.desk.switched": "Now talking to {title}.",
+  "phone.desk.noAnswer": "The Desk did not answer. Say it again, or ask in the conversation.",
   "phone.voicePermission": "Allow the microphone, then tap the mic again.",
   "phone.voiceUnavailable": "This phone has no speech recognition.",
   "phone.voiceError": "Dictation stopped: {why}",

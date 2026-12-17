@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardWants, deskCommand, matchConversation } from "./desk.ts";
+import { cardWants, deskAddress, deskCommand, deskPrompt, deskReply, matchConversation } from "./desk.ts";
 
 test("what's waiting is a Desk command in English and Dutch, other sentences go to the agent", () => {
   for (const said of ["What's waiting?", "what is waiting", "Hey Relay, what needs me?", "Wat wacht er?"])
@@ -41,4 +41,31 @@ test("a card says what it wants", () => {
   assert.equal(cardWants({ tool_name: "Bash", input: {} } as never).kind, "runs");
   assert.equal(cardWants({ tool_name: "ExitPlanMode", input: {} } as never).kind, "plan");
   assert.deepEqual(cardWants({ tool_name: "Write", input: {} } as never), { kind: "uses", what: "Write" });
+});
+
+test("hey relay addresses the Desk agent; without it the words go to the conversation", () => {
+  assert.equal(deskAddress("Hey Relay, which one is about billing?"), "which one is about billing?");
+  assert.equal(deskAddress("hey relay what did the export do"), "what did the export do");
+  assert.equal(deskAddress("hey relay"), null);
+  assert.equal(deskAddress("hey relayer"), null);
+  assert.equal(deskAddress("ask relay about it"), null);
+});
+
+test("the Desk prompt numbers the conversations with their state", () => {
+  const prompt = deskPrompt("which one is stuck?", [
+    { title: "Billing sync", busy: true, current: true, waits: "", recap: "Import runs" },
+    { title: "Contact sync", busy: false, current: false, waits: "a plan to approve", recap: "" },
+  ]);
+  assert.match(prompt, /^1\. Billing sync \(voice mode is here\) · working · last turn: Import runs$/m);
+  assert.match(prompt, /^2\. Contact sync · idle · waits on the user: a plan to approve$/m);
+  assert.match(prompt, /The user said: which one is stuck\?$/);
+});
+
+test("the Desk reply says its words and moves on with SWITCH, a number out of range moves nowhere", () => {
+  assert.deepEqual(deskReply("Contact sync waits on your plan.\nSWITCH 2", 2), {
+    say: "Contact sync waits on your plan.",
+    to: 1,
+  });
+  assert.deepEqual(deskReply("Nothing is stuck.", 2), { say: "Nothing is stuck.", to: null });
+  assert.deepEqual(deskReply("Here.\nSWITCH: 9", 2), { say: "Here.", to: null });
 });

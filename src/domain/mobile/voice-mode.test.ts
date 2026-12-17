@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earText, freshRecap, isStopWord, pressAction, lastReply, sayable, spokenDone } from "./voice-mode.ts";
+import {
+  earText,
+  freshRecap,
+  isStopWord,
+  pressAction,
+  lastReply,
+  sayable,
+  spokenDone,
+  turnReply,
+  turnsDone,
+} from "./voice-mode.ts";
 
 test("the reply is the agent's text after the user's last message", () => {
   const items = [
@@ -59,4 +69,19 @@ test("a tap sends while listening and talks otherwise, next repeats", () => {
   assert.equal(pressAction("play", "working"), "talk");
   assert.equal(pressAction("next", "working"), "repeat");
   assert.equal(pressAction("previous", "listening"), "");
+});
+
+test("a turn's reply is what the agent said between the turn ends before and after it", () => {
+  const items = [
+    { kind: "ai", text: "Nothing waits." },
+    { kind: "done", text: "1s" },
+    { kind: "ai", text: "Nothing waits." },
+    { kind: "done", text: "1s" },
+    { kind: "ai", text: "Half" },
+  ] as const;
+  assert.equal(turnsDone([...items]), 2);
+  assert.equal(turnReply([...items], 0), "Nothing waits.");
+  assert.equal(turnReply([...items], 1), "Nothing waits.");
+  assert.equal(turnReply([...items], 2), "", "a turn still running has no reply yet");
+  assert.equal(turnsDone([...items, { kind: "err", text: "overloaded" }]), 3, "a failed turn ended too");
 });

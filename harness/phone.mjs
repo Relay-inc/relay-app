@@ -154,6 +154,44 @@ const SCREENS = {
     await page.clock.setFixedTime(now + 2000);
     await page.getByText(/^Now talking to/).waitFor({ timeout: 8000 });
   },
+  // the Desk agent: "hey relay, …" goes to a hidden conversation on the machine, whose SWITCH line moves voice mode
+  "voice-agent": async () => {
+    await go();
+    // the Desk's answer is the one below, not the mock's made-up reply
+    await page.evaluate(() => {
+      window.__harness.autoReply = false;
+      window.__harness.hear("hey relay which one waits on a plan");
+    });
+    await page.getByRole("button", { name: "Machine and settings", exact: true }).first().click();
+    await page.getByRole("switch", { name: /Voice mode/ }).check();
+    await tap("Done");
+    await tap("Chats");
+    await tap("Billing sync double balances");
+    await page.getByRole("button", { name: "Voice mode", exact: true }).click();
+    await page.getByText("hey relay which one waits on a plan", { exact: true }).waitFor();
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(now + 2000);
+    await page.waitForFunction(() => window.__harness.lastSend()?.project.startsWith("c:desk-"));
+    const sent = await page.evaluate(() => window.__harness.lastSend());
+    if (sent.model !== "haiku" || !sent.text.includes("The user said: which one waits on a plan"))
+      throw new Error(`the Desk got ${JSON.stringify(sent)}`);
+    const n = sent.text
+      .split("\n")
+      .find(l => /^\d+\. Contact sync/.test(l))
+      ?.split(".")[0];
+    await page.evaluate(
+      ([key, n]) => {
+        window.__harness.emitAgent(key, {
+          type: "text",
+          text: `Contact sync strategy has a question for you.\nSWITCH ${n}`,
+          delta: true,
+        });
+        window.__harness.emitAgent(key, { type: "turn_end", ok: true, error: null, usage: null, duration_ms: 900 });
+      },
+      [sent.project, n],
+    );
+    await page.getByText("Contact sync strategy has a question for you.", { exact: true }).waitFor({ timeout: 8000 });
+  },
   "voice-mode": async () => {
     await go();
     // the mock clears localStorage on load: switch it on in Labs, as a user does

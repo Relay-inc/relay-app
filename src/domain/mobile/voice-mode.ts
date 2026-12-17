@@ -13,6 +13,23 @@ export function lastReply(items: readonly Item[]): string {
     .join("\n\n");
 }
 
+// a turn ends with a "done" item, or an "err" one when it failed
+const ended = (item: Item) => item.kind === "done" || item.kind === "err";
+
+/** How many turns ended in a conversation. */
+export const turnsDone = (items: readonly Item[]) => items.filter(ended).length;
+
+/** What the agent said in its turn after the first `n` ended, "" while that turn has not ended. */
+export function turnReply(items: readonly Item[], n: number): string {
+  const ends = items.flatMap((item, i) => (ended(item) ? [i] : []));
+  if (ends.length <= n) return "";
+  return items
+    .slice(n ? ends[n - 1] + 1 : 0, ends[n])
+    .filter(item => item.kind === "ai")
+    .map(item => item.text)
+    .join("\n\n");
+}
+
 /** Markdown made sayable: no code, tables, links' targets or marks, each block one sentence-ending line. */
 export function sayable(markdown: string): string {
   return markdown

@@ -3044,7 +3044,7 @@ export default {
   "phone.voiceMode.working": "Arbeitet daran…",
   "phone.voiceMode.speaking": "Liest die Antwort vor",
   "phone.voiceMode.help":
-    'Hör auf zu sprechen, um zu senden. Frag "what\'s waiting?", sag "switch to …" zum Wechseln oder "Stopp" zum Beenden.',
+    'Hör auf zu sprechen, um zu senden. Frag "what\'s waiting?", sag "switch to …" zum Wechseln, "hey relay, …" für eine Frage an den Desk zu deinen Gesprächen oder "Stopp" zum Beenden.',
   "phone.voiceMode.talk": "Jetzt sprechen",
   "phone.voiceMode.end": "Sprachmodus beenden",
   "phone.voiceMode.card": "Claude braucht eine Antwort auf dem Bildschirm.",
@@ -3062,6 +3062,7 @@ export default {
   "phone.desk.working_other": "{n} Unterhaltungen arbeiten.",
   "phone.desk.notFound": "Ich kenne keine Unterhaltung namens {name}.",
   "phone.desk.switched": "Jetzt im Gespräch mit {title}.",
+  "phone.desk.noAnswer": "Der Desk hat nicht geantwortet. Sag es noch einmal oder frag im Gespräch.",
   "phone.voicePermission": "Erlaube das Mikrofon und tippe dann erneut auf das Mikrofon.",
   "phone.voiceUnavailable": "Dieses Telefon hat keine Spracherkennung.",
   "phone.voiceError": "Diktieren beendet: {why}",

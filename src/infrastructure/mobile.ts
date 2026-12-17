@@ -45,6 +45,8 @@ export const cancelScan = () => cancel();
 export const takeBack = (handler: () => void) => onBackButtonPress(() => handler()).then(l => () => l.unregister());
 /** Follow a conversation without writing to it: what it says from now on comes as `agent` events. */
 export const phoneOpen = (project: string) => invoke("open", { project });
+/** Write a message to a conversation on the server, started on `model` when it has no agent yet (voice mode's Desk). */
+export const phoneSend = (project: string, text: string, model: string) => invoke("send", { project, text, model });
 /** Register with the UnifiedPush distributor on the phone (ntfy); the endpoint comes a moment later. */
 export const phonePushRegister = () => invoke<PhonePush>("push_register");
 /** The endpoint the distributor gave (null before one did, or after it unregistered). */
