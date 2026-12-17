@@ -23,6 +23,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   the start of the answer; other agents, or a turn without a recap, still get the start of the answer. (#782)
 - Phone voice mode on Android listens to earbud and Bluetooth remote buttons: a tap sends what you said, or skips the
   reading and listens; a double tap says the last answer again. (#783)
+- Phone voice mode on Android has a Quick Settings tile, "Relay voice": a tap opens Relay in the conversation voice
+  mode last talked to and starts listening. (#784)
 
 ### Changed
 

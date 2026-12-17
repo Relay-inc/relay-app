@@ -29,14 +29,20 @@ export function widgetMeeting(today: PhoneToday, now: number): WidgetMeeting | n
 }
 
 /** Where a relay:// link goes: a conversation (a notification, the widget's count), Now, the Capture sheet (the Capture
- *  widget), or recording a meeting (the Next meeting widget); null for anything else. */
+ *  widget), recording a meeting (the Next meeting widget), or voice mode (the Quick Settings tile); null for anything
+ *  else. */
 export type Link =
-  { to: "conversation"; key: string } | { to: "now" } | { to: "capture" } | { to: "record"; meeting: string };
+  | { to: "conversation"; key: string }
+  | { to: "now" }
+  | { to: "capture" }
+  | { to: "record"; meeting: string }
+  | { to: "voice" };
 export function linkOf(url: string): Link | null {
   const conversation = /^relay:\/\/conversation\/(.+)$/.exec(url)?.[1];
   if (conversation) return { to: "conversation", key: decodeURIComponent(conversation) };
   if (/^relay:\/\/now\/?$/.test(url)) return { to: "now" };
   if (/^relay:\/\/capture\/?$/.test(url)) return { to: "capture" };
+  if (/^relay:\/\/voice\/?$/.test(url)) return { to: "voice" };
   const record = /^relay:\/\/record\?meeting=([^&]+)$/.exec(url)?.[1];
   if (record) return { to: "record", meeting: decodeURIComponent(record) };
   return null;

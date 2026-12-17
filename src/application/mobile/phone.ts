@@ -1,3 +1,4 @@
+import { lastVoiceConversation, startVoiceMode, useVoiceModeStore } from "./voice-mode";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../../domain/mobile/types";
 import { isLang, setLanguage } from "../../shared/i18n";
 import { urlOk } from "../../shared/markdown";
@@ -162,6 +163,15 @@ export async function bootPhone() {
         if (useNavigationStore.getState().selected) closeConversation();
         setTab("now");
         if (link.to === "capture") openCapture();
+        // the Quick Settings tile: voice mode where it was last used, else in the first conversation of the list
+        if (link.to === "voice" && useVoiceModeStore.getState().beta) {
+          const list = usePhoneStore.getState().list;
+          const last = lastVoiceConversation();
+          const key = list.some(c => c.key === last) ? last : list[0]?.key;
+          if (!key) return;
+          await openConversation(key, true);
+          await startVoiceMode();
+        }
         if (link.to === "record") {
           // the meeting from the snapshot (the widget only knows its id); gone from it, the Mac makes the meeting
           if (!meetingOf(useTodayStore.getState().data, link.meeting)) await refreshToday();

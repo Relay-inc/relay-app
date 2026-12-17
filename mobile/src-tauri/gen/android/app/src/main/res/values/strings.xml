@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">"Relay"</string>
     <string name="main_activity_title">"Relay"</string>
+    <string name="voice_tile">"Relay voice"</string>
 </resources>
