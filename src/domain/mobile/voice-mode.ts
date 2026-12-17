@@ -1,6 +1,6 @@
 // Voice mode on the phone (beta, application/mobile/voice-mode.ts): what to read out of a finished turn, and when a
 // spoken message is over. Pure, so the hands-free loop stays testable.
-import type { Item } from "../conversations/types";
+import type { Item, Recap } from "../conversations/types";
 
 /** The agent's words since the last message of the user's: what the turn answered. */
 export function lastReply(items: readonly Item[]): string {
@@ -56,3 +56,15 @@ export const spokenDone = (text: string, unchangedFor: number, quiet = 1600) => 
 /** Words that end voice mode instead of being sent, in the app's languages. */
 export const isStopWord = (text: string) =>
   /^\s*(stop( voice( mode)?)?|end( voice( mode)?)?|stoppen|stopp|klaar)[.!]?\s*$/i.test(text);
+
+/** The provider's one-line recap of the turn, read out when its detail is new since the message was sent (`before`,
+ *  the detail then): Claude Code writes one per turn (`post_turn_summary`), and what it still needs from you comes
+ *  after it. Only the detail is compared: a new turn clears the old recap's `needs`, which is no new recap. */
+export function freshRecap(recap: Recap | undefined, before: string): string {
+  const detail = recap?.detail.trim() ?? "";
+  if (!detail || detail === before) return "";
+  return [detail, recap?.needs.trim() ?? ""]
+    .filter(Boolean)
+    .map(part => (/[.!?]$/.test(part) ? part : `${part}.`))
+    .join(" ");
+}

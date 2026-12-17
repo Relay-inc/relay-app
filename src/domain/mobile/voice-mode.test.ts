@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earText, isStopWord, lastReply, sayable, spokenDone } from "./voice-mode.ts";
+import { earText, freshRecap, isStopWord, lastReply, sayable, spokenDone } from "./voice-mode.ts";
 
 test("the reply is the agent's text after the user's last message", () => {
   const items = [
@@ -42,4 +42,13 @@ test("stop words end voice mode, a sentence with stop in it does not", () => {
   for (const word of ["stop", "Stop.", "stop voice mode", "klaar", "Stoppen"])
     assert.equal(isStopWord(word), true, word);
   assert.equal(isStopWord("stop the deploy"), false);
+});
+
+test("the turn's recap is read when it is new since the message was sent", () => {
+  const recap = { detail: "PR 328 is open, CI running", needs: "Review the PR" };
+  assert.equal(freshRecap(recap, ""), "PR 328 is open, CI running. Review the PR.");
+  // the same detail as before sending: the turn wrote none (yet), even with its needs cleared since
+  assert.equal(freshRecap({ ...recap, needs: "" }, "PR 328 is open, CI running"), "");
+  assert.equal(freshRecap({ detail: "Done.", needs: "" }, "x"), "Done.");
+  assert.equal(freshRecap(undefined, ""), "");
 });
