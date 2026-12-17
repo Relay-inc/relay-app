@@ -123,6 +123,37 @@ const SCREENS = {
     await labs.scrollIntoViewIfNeeded();
     await labs.check();
   },
+  // the Desk: "what's waiting?" answered by voice mode itself, from the cards on Now
+  "voice-desk": async () => {
+    await go();
+    await page.evaluate(() => window.__harness.hear("what's waiting?"));
+    await page.getByRole("button", { name: "Machine and settings", exact: true }).first().click();
+    await page.getByRole("switch", { name: /Voice mode/ }).check();
+    await tap("Done");
+    await tap("Chats");
+    await tap("Billing sync double balances");
+    await page.getByRole("button", { name: "Voice mode", exact: true }).click();
+    await page.getByText("what's waiting?", { exact: true }).waitFor();
+    // the harness's clock stands still: move it past voice mode's quiet stretch, so the question counts as said
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(now + 2000);
+    await page.getByText(/things need you/).waitFor({ timeout: 8000 });
+  },
+  // the Desk: "switch to …" moves voice mode to another conversation, which opens under it
+  "voice-switch": async () => {
+    await go();
+    await page.evaluate(() => window.__harness.hear("switch to contact sync"));
+    await page.getByRole("button", { name: "Machine and settings", exact: true }).first().click();
+    await page.getByRole("switch", { name: /Voice mode/ }).check();
+    await tap("Done");
+    await tap("Chats");
+    await tap("Billing sync double balances");
+    await page.getByRole("button", { name: "Voice mode", exact: true }).click();
+    await page.getByText("switch to contact sync", { exact: true }).waitFor();
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(now + 2000);
+    await page.getByText(/^Now talking to/).waitFor({ timeout: 8000 });
+  },
   "voice-mode": async () => {
     await go();
     // the mock clears localStorage on load: switch it on in Labs, as a user does
