@@ -237,6 +237,13 @@ fn start_builds_claude_from_the_laptops_profile() {
     assert_eq!(next(&mut c.frames), "in hi");
     // the laptop sees the conversation its phone started
     assert_eq!(laptop.list().unwrap().iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["p:1"]);
+
+    // voice mode's Desk starts bare: no tools, MCP servers, settings or the laptop's arguments, in a folder of its own
+    let mut d = phone.start("c:desk-1", "c:desk-1", "haiku", "", None).unwrap();
+    let args = next(&mut d.frames);
+    assert!(args.contains("--tools  --strict-mcp-config --setting-sources") && !args.contains("--add-dir"), "{args}");
+    assert!(args.contains("--model haiku") && args.contains("mcp__claude-in-chrome"), "{args}");
+    assert!(next(&mut d.frames).ends_with("/desk"));
 }
 
 /// A file the phone shares lands in the mirrored vault, where the conversations' agents start: only on a linked device
