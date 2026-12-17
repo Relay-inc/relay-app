@@ -5,7 +5,7 @@
     <key>NSCameraUsageDescription</key>
     <string>Relay scans the pairing code your Mac shows.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Relay listens while you dictate a message.</string>
+    <string>Relay listens while you dictate a message or talk to it in voice mode.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Relay turns what you say into text in the message field.</string>
   </dict>
