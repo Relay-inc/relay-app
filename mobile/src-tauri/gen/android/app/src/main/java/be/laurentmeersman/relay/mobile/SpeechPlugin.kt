@@ -2,7 +2,8 @@ package be.laurentmeersman.relay.mobile
 
 // Voice in the phone's composer (mobile/src-tauri/src/speech.rs): Android's own SpeechRecognizer, on the device where
 // the phone has an offline model. It keeps listening across pauses (Android stops after a silence, this starts it
-// again) until stop or cancel; `state` gives what was heard so far, the composer polls it.
+// again) until stop or cancel; `state` gives what was heard so far, the composer polls it. Voice mode (beta) also has
+// it read answers out loud with the phone's own TextToSpeech: `speak`, `hush`, and `speaking` in `state`.
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -11,11 +12,19 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+
+@InvokeArg
+class SpeakArgs {
+    var text: String = ""
+}
 
 @TauriPlugin
 class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
@@ -25,6 +34,8 @@ class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
     private var error = ""
     private var listening = false
     private var wanted = false   // the user has not stopped: a pause starts it again
+    private var tts: TextToSpeech? = null
+    private var speaking = false
 
     /** Start listening; rejects "permission" (after asking for the microphone) or "unavailable". */
     @Command
@@ -74,8 +85,50 @@ class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
             ret.put("text", listOf(heard, partial).filter { it.isNotBlank() }.joinToString(" "))
             ret.put("listening", listening)
             ret.put("error", error)
+            ret.put("speaking", speaking)
         }
         invoke.resolve(ret)
+    }
+
+    /** Read the text out loud in the phone's language; rejects "unavailable" when the phone has no voice. */
+    @Command
+    fun speak(invoke: Invoke) {
+        val text = invoke.parseArgs(SpeakArgs::class.java).text
+        synchronized(this) { speaking = true }
+        val say = { engine: TextToSpeech -> engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "relay") }
+        val ready = tts
+        if (ready != null) {
+            say(ready)
+            invoke.resolve()
+            return
+        }
+        // the engine starts asynchronously: the first answer is said once it is up
+        lateinit var engine: TextToSpeech
+        engine = TextToSpeech(activity) { status ->
+            if (status != TextToSpeech.SUCCESS) {
+                synchronized(this) { speaking = false }
+                invoke.reject("unavailable")
+                return@TextToSpeech
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { synchronized(this@SpeechPlugin) { speaking = false } }
+                @Deprecated("the older callback, still called by some engines")
+                override fun onError(id: String?) { synchronized(this@SpeechPlugin) { speaking = false } }
+                override fun onStop(id: String?, interrupted: Boolean) { synchronized(this@SpeechPlugin) { speaking = false } }
+            })
+            tts = engine
+            say(engine)
+            invoke.resolve()
+        }
+    }
+
+    /** Stop reading out loud. */
+    @Command
+    fun hush(invoke: Invoke) {
+        tts?.stop()
+        synchronized(this) { speaking = false }
+        invoke.resolve()
     }
 
     // on the main thread, as SpeechRecognizer wants

@@ -11,6 +11,7 @@ import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application
 import { showAgent } from "../../application/navigation/navigation";
 import { closeConversation, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
+import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { ConversationView } from "../features/conversations/ConversationView";
 import { QueueStack, WorkingRow } from "../features/conversations/WorkQueue";
 import { ImageThumbs } from "../components/ImageThumbs";
@@ -22,6 +23,7 @@ import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
 import { FilesSheet } from "./PhoneSheets";
 import { PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
+import { PhoneVoiceMode } from "./PhoneVoiceMode";
 
 const NONE: never[] = [];
 const TASKS: BgTask[] = [];
@@ -190,10 +192,18 @@ export function Conversation({ id }: { id: string }) {
   const [filesOpen, setFilesOpen] = useState(false);
   const minutes = card?.at ? minutesSince(card.at) : 0;
   const voice = useVoiceStore(s => s.state);
+  const voiceModeBeta = useVoiceModeStore(s => s.beta);
+  const voiceMode = useVoiceModeStore(s => s.phase !== "off" && s.key === id);
   // Claude Code's guess at the next message (the desktop's Tab), once the turn is over and nothing is typed
   const suggestion = useConversationsStore(s => (busy || typed ? "" : (s.suggestion[id] ?? "")));
   // leaving the conversation stops the mic
-  useEffect(() => () => void cancelVoice(), [id]);
+  useEffect(
+    () => () => {
+      void cancelVoice();
+      void endVoiceMode();
+    },
+    [id],
+  );
   // the field grows with what is typed, to six lines
   useEffect(() => {
     const el = field.current;
@@ -214,6 +224,15 @@ export function Conversation({ id }: { id: string }) {
             {entry?.shared ? t("phone.onMac") : t("phone.server")}
           </span>
         </div>
+        {voiceModeBeta ? (
+          <RoundButton
+            label={t("phone.voiceMode.start")}
+            className="text-accent-text"
+            onClick={() => void startVoiceMode()}
+          >
+            <Icon name="headphones" className="glyph size-5.5" />
+          </RoundButton>
+        ) : null}
         {fileCount ? (
           <button
             className="flex h-11 min-w-11 flex-none items-center justify-center gap-1 text-accent-text"
@@ -228,6 +247,7 @@ export function Conversation({ id }: { id: string }) {
         )}
       </header>
       {filesOpen ? <FilesSheet onClose={() => setFilesOpen(false)} /> : null}
+      {voiceMode ? <PhoneVoiceMode title={title} /> : null}
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
         <div ref={content} className="flex flex-col gap-3">
           <CatchUp id={id} />
@@ -326,7 +346,7 @@ export function Conversation({ id }: { id: string }) {
               className={`grid size-11 flex-none place-items-center rounded-full ${voice === "off" ? "text-secondary" : "bg-late text-on-accent"}`}
               aria-label={t(voice === "off" ? "phone.voice" : "phone.voiceStop")}
               aria-pressed={voice !== "off"}
-              disabled={macAsleep || voice === "finishing"}
+              disabled={macAsleep || voice === "finishing" || voiceMode}
               onClick={() => void (voice === "off" ? startVoice() : stopVoice())}
             >
               <Icon name="mic" className={`glyph size-5 stroke-2 ${voice === "listening" ? "animate-pulse" : ""}`} />

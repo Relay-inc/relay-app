@@ -3,6 +3,7 @@
 // width are left to the CSS, so a row can colour its glyph the way it did with the hand-drawn ones
 import {
   Analytics01Icon,
+  HeadphonesIcon,
   Camera01Icon,
   Database01Icon,
   InformationCircleIcon,
@@ -170,6 +171,7 @@ const ICONS: Record<string, Icon> = {
   pause: PauseIcon,
   play: PlayIcon,
   mic: Mic01Icon,
+  headphones: HeadphonesIcon,
   camera: Camera01Icon,
   keyboard: KeyboardIcon,
   lock: LockIcon,

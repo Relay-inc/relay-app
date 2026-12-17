@@ -58,7 +58,12 @@ export const speechStop = () => invoke("speech_stop");
 /** Stop and drop what was heard. */
 export const speechCancel = () => invoke("speech_cancel");
 /** What was heard so far, whether it still listens, and the error that ended it ("" when none). */
-export const speechState = () => invoke<{ text: string; listening: boolean; error: string }>("speech_state");
+export const speechState = () =>
+  invoke<{ text: string; listening: boolean; error: string; speaking?: boolean }>("speech_state");
+/** Read `text` out loud with the phone's own voice (voice mode); `speechState().speaking` is true until it is said. */
+export const speechSpeak = (text: string) => invoke("speech_speak", { text });
+/** Stop reading out loud. */
+export const speechHush = () => invoke("speech_hush");
 /** What another app shared since the last call (Android's share sheet), as the plugin gives it; null when nothing. */
 export const sharePending = () => invoke<unknown>("share_pending");
 /** A shared file put in the mirrored vault on the machine: the path its agent reads it at. */

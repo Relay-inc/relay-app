@@ -1,5 +1,5 @@
 // The phone's screens (mobile.html, fixture "phone") in WebKit at an iPhone's size, light and dark:
-// node harness/phone.mjs [--label phone] [--only list,conversation] [--url http://127.0.0.1:1432]
+// node harness/phone.mjs [--label phone] [--only list,conversation] [--url http://127.0.0.1:1432] [--browser chromium]
 // PNGs go to harness/screens/<label>/phone-<screen>-<light|dark>.png.
 import { mkdirSync } from "node:fs";
 import { HERE, arg, launch, newPage, settle, startServer } from "./lib.mjs";
@@ -9,7 +9,7 @@ const only = arg("only", "")?.split(",").filter(Boolean);
 const dir = `${HERE}screens/${label}`;
 mkdirSync(dir, { recursive: true });
 const server = await startServer();
-const browser = await launch("webkit");
+const browser = await launch(arg("browser", "webkit"));
 const page = await newPage(browser, { scale: 3 });
 await page.setViewportSize({ width: 390, height: 844 });
 
@@ -115,6 +115,25 @@ const SCREENS = {
     await page.getByText("Will transcribe when your Mac is online").waitFor();
   },
   capture: () => capture(""),
+  // voice mode (beta): the Labs switch in the phone's settings, then hands-free in a conversation while it listens
+  "voice-labs": async () => {
+    await go();
+    await page.getByRole("button", { name: "Machine and settings", exact: true }).first().click();
+    const labs = page.getByRole("switch", { name: /Voice mode/ });
+    await labs.scrollIntoViewIfNeeded();
+    await labs.check();
+  },
+  "voice-mode": async () => {
+    await go();
+    // the mock clears localStorage on load: switch it on in Labs, as a user does
+    await page.getByRole("button", { name: "Machine and settings", exact: true }).first().click();
+    await page.getByRole("switch", { name: /Voice mode/ }).check();
+    await tap("Done");
+    await tap("Chats");
+    await tap("Billing sync double balances");
+    await page.getByRole("button", { name: "Voice mode", exact: true }).click();
+    await page.waitForTimeout(1200); // a few of the mock's words come in
+  },
   "capture-reminder": () => capture("Reminder"),
   // Now, the default: what needs you (a permission with Deny/Allow, a question with its options as chips, how long each
   // waited), then what runs

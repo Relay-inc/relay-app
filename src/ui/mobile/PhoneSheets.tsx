@@ -12,6 +12,9 @@ import {
 } from "../../application/mobile/phone";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
+import { Switch } from "../features/settings/Switch";
+import { BETA_PILL } from "../features/settings/blocks";
+import { setVoiceModeBeta, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { FilesCount, FilesList } from "../features/conversations/FilesList";
 import { useT } from "../hooks/useT";
 import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
@@ -116,6 +119,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     if (!failed) setInput("");
   };
   const push = usePhoneStore(s => s.push);
+  const voiceModeBeta = useVoiceModeStore(s => s.beta);
   const topic = machine?.ntfy ?? "";
   const turnOn = () => enableNotifications().catch(() => setProblem(t("phone.pushFailed")));
   const notify = () => openNotifications(topic).catch(() => setProblem(t("phone.ntfyMissing")));
@@ -238,6 +242,19 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : null}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label>{t("phone.labs")}</Label>
+        <label htmlFor="voicemode" className="flex min-h-11 items-center gap-3">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="inline-flex items-center gap-2 font-medium">
+              {t("phone.voiceMode.title")}
+              <span className={BETA_PILL}>{t("set.beta")}</span>
+            </span>
+            <span className="text-sm text-secondary">{t("phone.voiceMode.labsHelp")}</span>
+          </span>
+          <Switch id="voicemode" on={voiceModeBeta} onToggle={setVoiceModeBeta} />
+        </label>
       </div>
     </Sheet>
   );

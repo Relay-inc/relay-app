@@ -1,12 +1,17 @@
 // Voice in the phone's composer (mobile/src-tauri/src/speech.rs) on iOS: Apple's Speech framework on the microphone,
 // on the device when the phone has the model, in the phone's first language. The same commands as SpeechPlugin.kt:
 // start, stop (keeps what was heard, the last words arrive a moment later), cancel, and `state`, which the composer
-// polls. All state lives on the main queue: the commands hop there, and the recognizer calls back there.
+// polls. Voice mode (beta) also reads answers out loud: `speak`, `hush`, and `speaking` in `state` (AVSpeechSynthesizer,
+// in the phone's first language). All state lives on the main queue: the commands hop there, and the recognizer calls back there.
 import AVFoundation
 import Speech
 import Tauri
 
-class SpeechPlugin: Plugin {
+struct SpeakArgs: Decodable { let text: String }
+
+class SpeechPlugin: Plugin, AVSpeechSynthesizerDelegate {
+  private let voice = AVSpeechSynthesizer()
+  private var speaking = false
   private let engine = AVAudioEngine()
   private var recognizer: SFSpeechRecognizer?
   private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -74,9 +79,38 @@ class SpeechPlugin: Plugin {
   /// What was heard so far, whether it still listens, and the error that ended it ("" when none).
   @objc public func state(_ invoke: Invoke) {
     DispatchQueue.main.async { [self] in
-      invoke.resolve(["text": join(heard, partial), "listening": listening, "error": error])
+      invoke.resolve(["text": join(heard, partial), "listening": listening, "error": error, "speaking": speaking])
     }
   }
+
+  /// Read the text out loud in the phone's first language, through the earbuds or the car when connected.
+  @objc public func speak(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SpeakArgs.self) else { return invoke.reject("no text") }
+    DispatchQueue.main.async { [self] in
+      voice.delegate = self
+      voice.stopSpeaking(at: .immediate)
+      let audio = AVAudioSession.sharedInstance()
+      try? audio.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+      try? audio.setActive(true)
+      let utterance = AVSpeechUtterance(string: args.text)
+      utterance.voice = AVSpeechSynthesisVoice(language: Locale.preferredLanguages.first)
+      speaking = true
+      voice.speak(utterance)
+      invoke.resolve()
+    }
+  }
+
+  /// Stop reading out loud.
+  @objc public func hush(_ invoke: Invoke) {
+    DispatchQueue.main.async { [self] in
+      voice.stopSpeaking(at: .immediate)
+      speaking = false
+      invoke.resolve()
+    }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { speaking = false }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { speaking = false }
 
   private func listen() throws {
     guard let recognizer else { return }
