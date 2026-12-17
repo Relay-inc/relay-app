@@ -2,7 +2,8 @@ import { reloadChanges } from "./navigation/changes";
 import { inboxChanged } from "./inbox/inbox";
 import { opened, chatTime, isLegacyGeneral, LEGACY_BOARD, isTerminal, boardKey } from "../domain/navigation/keys";
 import { finishPendingPreps } from "./calendar/prep";
-import { WAIT, PRS, MAIL, AUTO, SERVERS, isView, pluginIdOf } from "../domain/navigation/views";
+import { WAIT, PRS, MAIL, AUTO, PIPES, SERVERS, isView, pluginIdOf } from "../domain/navigation/views";
+import { pipelineProjects } from "../domain/pipeline/rules";
 import { shownPlugins } from "../domain/plugins/rules";
 import type { Settings } from "../domain/settings/types";
 import * as backend from "../infrastructure/backend";
@@ -98,6 +99,7 @@ async function settingsChanged(next: Settings) {
   if (was.pipelinesPaused && !next.pipelinesPaused) runPipelines();
   if (pluginDown(selected())) select(WAIT);
   if (!automationsOn() && selected() === AUTO) select(WAIT); // Automations switched off in Labs
+  if (selected() === PIPES && !pipelineProjects(next.pipelines).length) select(WAIT); // the last pipeline switched off
   checkBoards().then(() => {
     if (boardDown(selected())) select(WAIT);
     loadSnapshot();
@@ -275,7 +277,8 @@ const selectedIsGone = () => {
     pluginDown(key) ||
     (key === PRS && !ghOn()) ||
     (key === MAIL && !mailOn()) ||
-    (key === AUTO && !automationsOn())
+    (key === AUTO && !automationsOn()) ||
+    (key === PIPES && !pipelineProjects(settings().pipelines).length)
   );
 };
 

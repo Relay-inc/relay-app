@@ -5,6 +5,7 @@ import type { MapKey, VaultMap, VaultStatus } from "../../domain/workspace/types
 import { arranged, isHidden, withHidden } from "../../domain/navigation/sidebar-order";
 import { viewItems } from "../../domain/navigation/sidebar-views";
 import { shownPlugins } from "../../domain/plugins/rules";
+import { pipelineProjects } from "../../domain/pipeline/rules";
 import { applyTheme } from "../../infrastructure/window";
 import { pickVault, pickMapped, checkMapping } from "../workspace/vault-setup";
 import { initLanguage } from "./settings";
@@ -91,7 +92,15 @@ export function sidebarViews() {
   const boards = PROVIDERS.filter(board => settings.integrations[board.id]?.on);
   const plugins = shownPlugins(settings.plugins);
   return arranged(
-    viewItems(boards, !!settings.github?.on, !!settings.mail?.on, t, plugins, automationsOn(settings)),
+    viewItems(
+      boards,
+      !!settings.github?.on,
+      !!settings.mail?.on,
+      t,
+      plugins,
+      automationsOn(settings),
+      pipelineProjects(settings.pipelines).length > 0,
+    ),
     cfg,
   ).map(item => ({
     ...item,

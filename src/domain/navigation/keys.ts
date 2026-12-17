@@ -13,6 +13,7 @@ export const VIEW = {
   collection: "__coll", // a collection of notes as a table or a board (the view itself is in the collections store)
   servers: "__servers",
   automations: "__auto", // the vault projects' automations: their schedules and runs
+  pipelines: "__pipes", // every board pipeline: its state, its pause, its conversation
   archive: "__archive", // every closed conversation: search, reopen, delete // Organisations and servers: this Mac, the machines, the team servers (the item in the settings store)
 } as const;
 type ViewKey = (typeof VIEW)[keyof typeof VIEW];

@@ -497,3 +497,15 @@ export function usedUp(limits: ProvLimits[], provider: string) {
   // ponytail: all accounts spent, not the one a run would get; a spent active account with auto-switch off still claims
   return p.accounts?.length ? p.accounts.every(a => spent(a.limits)) : spent(p.limits);
 }
+
+/** A pipeline's state as the sidebar and the Pipelines view show it: tickets wait on you, it runs, or it is paused. */
+export type PipeState = { project: string; waits: number; running: number; parallel: number; paused: boolean };
+export type PipeTone = "wait" | "run" | "paused";
+export const pipeTone = (p: PipeState): PipeTone => (p.waits ? "wait" : p.paused ? "paused" : "run");
+/** A paused pipeline with nothing waiting does not keep its project in the sidebar; one that runs or waits on you does. */
+export const pipeKeepsProject = (p: PipeState) => pipeTone(p) !== "paused";
+/** Waits on you first, then running, then paused; the settings' order within each. */
+export const byPipeTone = (all: PipeState[]) => {
+  const rank: Record<PipeTone, number> = { wait: 0, run: 1, paused: 2 };
+  return [...all].sort((a, b) => rank[pipeTone(a)] - rank[pipeTone(b)]);
+};

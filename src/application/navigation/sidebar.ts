@@ -19,13 +19,14 @@ import {
 } from "../../domain/navigation/sidebar";
 import { ORCH, listedInSidebar, pipeKey } from "../../domain/orchestrator/rules";
 import { useOrchestratorStore } from "../orchestrator/store";
-import { pipelineWaits } from "../pipeline/runner";
+import { pipeState, pipeStates } from "../pipeline/runner";
+import { pipeKeepsProject, pipeTone, pipelineProjects, type PipeState } from "../../domain/pipeline/rules";
 import { arranged, isHidden, withHidden } from "../../domain/navigation/sidebar-order";
 import { byFolder, newFolderId } from "../../domain/navigation/sidebar-folders";
 import type { SidebarCfg } from "../../domain/settings/types";
 import { viewItems } from "../../domain/navigation/sidebar-views";
 import { shownPlugins } from "../../domain/plugins/rules";
-import { WAIT, REM, PRS, MAIL, AUTO } from "../../domain/navigation/views";
+import { WAIT, REM, PRS, MAIL, AUTO, PIPES } from "../../domain/navigation/views";
 import { useAutomationsStore } from "../automations/automations";
 import { counts as automationCounts } from "../../domain/automations/rules";
 import type { Chat, TerminalSession } from "../../domain/conversations/types";
@@ -181,17 +182,23 @@ const isOpenDraft = (conversation: Chat, project: string | null) =>
   conversation.project === project &&
   (conversation.key === nav().selected || !!typedOf(conversation.key));
 // the open draft shows as "Nieuw gesprek" under its project, its title follows what is typed
-// a pipeline's conversation and its workers are not rows here: the conversation has its own row on top (pipeRow)
+// a pipeline's conversation and its workers are not rows here: the project's row carries it as a chip (pipeChip)
 const listed = (project: string | null): Chat[] => [
   ...Object.values(cs().chats).filter(conversation => isOpenDraft(conversation, project)),
   ...chatsOf(project).filter(conversation => listedInSidebar(conversation, useOrchestratorStore.getState().workers)),
 ];
-// the project's pipeline conversation, on top of its group, with what waits on the user
-function pipeRow(project: string): ConvRow[] {
-  const conversation = cs().chats[pipeKey(project)];
-  if (!conversation || conversation.closed) return [];
-  const waits = pipelineWaits(project);
-  return [{ ...convRow(conversation), closable: false, pipe: { waits, title: waits ? tn("po.waits", waits) : "" } }];
+// the project's pipeline as a chip on its row: what waits on you, else busy/max agents, else paused
+function pipeChip(state: PipeState | undefined): ProjectBlock["pipe"] {
+  if (!state) return undefined;
+  const key = pipeKey(state.project);
+  const tone = pipeTone(state);
+  const [label, title] =
+    tone === "wait"
+      ? [t("nav.pipeWait", { n: state.waits }), tn("po.waits", state.waits)]
+      : tone === "run"
+        ? [`${state.running}/${state.parallel}`, t("nav.pipeRunning", { n: state.running, max: state.parallel })]
+        : [t("pp.paused"), t("nav.pipePaused")];
+  return { key, tone, label, title, selected: nav().selected === key };
 }
 const trailOf = (keys: string[]): Trail => {
   if (keys.some(isWaiting) || keys.some(needsYou)) return "dot";
@@ -332,8 +339,8 @@ function projectBlock(project: Project, allSessions: TerminalSession[], pins: Pi
     emoji: icon?.icon,
     folders: folderBlocks(project.name, inside),
     // what is in progress on Today first, then the sessions and conversations in the user's order
+    pipe: pipeChip(pipeState(project.name)),
     convs: [
-      ...pipeRow(project.name),
       ...workOf(project.name).map(workRow),
       ...ordered(
         [...sessions.map(termRow), ...shownConversations.map(conversation => convRow(conversation))],
@@ -374,6 +381,11 @@ const orchMeta = (): Meta | undefined => {
   const running = runningWorkers();
   return running ? { kind: "count", n: running, title: tn("nav.orchRunning", running) } : undefined;
 };
+// pipelines: a badge for the tickets that wait on you, over every pipeline
+const pipelinesMeta = (): Meta | undefined => {
+  const waits = pipeStates().reduce((n, state) => n + state.waits, 0);
+  return waits ? { kind: "badge", n: waits, title: tn("po.waits", waits) } : undefined;
+};
 // automations: a badge for the ones whose last run needs you
 const automationsMeta = (): Meta | undefined => {
   const { need } = automationCounts(useAutomationsStore.getState().list);
@@ -381,6 +393,7 @@ const automationsMeta = (): Meta | undefined => {
 };
 const META: Record<string, () => Meta | undefined> = {
   [AUTO]: automationsMeta,
+  [PIPES]: pipelinesMeta,
   [ORCH]: orchMeta,
   [WAIT]: waitingMeta,
   [REM]: remindersMeta,
@@ -394,7 +407,15 @@ export const moreOn = () => sidebarCfg().more !== false;
 /** Every view there is now, in the user's order, the switched-off ones included. */
 const allViews = () =>
   arranged(
-    viewItems(readyBoards(), ghOn(), mailOn(), t, shownPlugins(settings().plugins), automationsOn()),
+    viewItems(
+      readyBoards(),
+      ghOn(),
+      mailOn(),
+      t,
+      shownPlugins(settings().plugins),
+      automationsOn(),
+      pipelineProjects(settings().pipelines).length > 0,
+    ),
     sidebarCfg(),
   );
 export const hiddenViews = () => allViews().filter(view => isHidden(view.key, sidebarCfg()));
@@ -485,9 +506,16 @@ function generalSection(query: string, sessions: TerminalSession[], workspace: s
 }
 
 // an app conversation stays until the user closes it, a terminal session as long as it is open
+// its pipeline counts only while it runs or waits on you: a paused one alone lets the project go (its row's menu, the
+// Pipelines view and search still reach it)
+const pipeOpen = (project: string) => {
+  const state = pipeState(project);
+  return !!state && pipeKeepsProject(state);
+};
 const hasOpenWork = (project: Project, sessions: TerminalSession[]) =>
   sessions.some(session => session.project === project.name) ||
-  chatsOf(project.name).length > 0 ||
+  chatsOf(project.name).some(conversation => conversation.key !== pipeKey(project.name)) ||
+  pipeOpen(project.name) ||
   workOf(project.name).length > 0;
 const lastActivity = (name: string, sessions: TerminalSession[]) =>
   Math.max(

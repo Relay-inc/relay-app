@@ -1,4 +1,5 @@
 import type { ViewItem } from "./sidebar-views";
+import type { PipeTone } from "../pipeline/rules";
 
 export { place, ordered } from "./sidebar-order.ts";
 
@@ -29,7 +30,6 @@ export type ConvRow = {
   vault?: string; // a general conversation in another vault than the main one: that vault's name, a hint after the title
   work?: boolean; // Today's work in progress (domain/today/work.ts): opens Today on it, not draggable, no menu
   icon?: string; // a work row's icon: a review, a mail, a meeting
-  pipe?: { waits: number; title: string }; // its project's pipeline conversation, on top: what waits on the user
   pinnedIn?: string; // shown in Pinned: its project's name (or "General"), a hint after the title
 };
 /** A folder with its conversations, under a project or Algemeen (`project` ""). Shut, it shows its count. */
@@ -57,6 +57,8 @@ export type ProjectBlock = {
   folders: FolderBlock[];
   convs: ConvRow[];
   fold: string;
+  // its pipeline as a chip on its row (no row of its own): waits on you, running (busy/max agents) or paused
+  pipe?: { key: string; tone: PipeTone; label: string; title: string; selected: boolean };
 };
 /** `tint` is the colour of a vault context, `add` the project a new conversation from the header is about ("" for general). */
 export type Section = {

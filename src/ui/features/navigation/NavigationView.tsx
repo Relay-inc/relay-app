@@ -10,13 +10,16 @@ import {
 } from "../../../domain/navigation/sidebar";
 import { USAGE } from "../../../domain/navigation/views";
 import { isTerminal } from "../../../domain/navigation/keys";
-import { isCoordKey } from "../../../domain/orchestrator/rules";
+import { isCoordKey, pipeKey } from "../../../domain/orchestrator/rules";
+import { pipeTone } from "../../../domain/pipeline/rules";
+import { pausePipeline, pipeState } from "../../../application/pipeline/runner";
 import { projectName } from "../../../application/workspace/vault";
 import { agentOf, chatAgent } from "../../../application/agents/agents";
 import { useNavigationStore } from "../../../application/navigation/store";
 import {
   select,
   openProjectBoard,
+  openProjectSettings,
   openProjectPanel,
   openArchive,
   openSettings,
@@ -249,9 +252,31 @@ export function NavigationView({ className }: { className: string }) {
       { id: "", label: t(mode === "move" ? "mig.moveTo" : "mig.copyTo"), head: true },
       ...others.map(w => ({ id: `${mode}:${w.folder}`, label: w.name })),
     ];
+    // its pipeline's state and actions, also for a project the sidebar no longer lists (reached from search)
+    const pipe = target.project ? pipeState(target.project) : undefined;
+    const pipeMenu: MenuItem[] = pipe
+      ? [
+          {
+            id: "",
+            label: t("pc.pipeline"),
+            icon: "workflow",
+            hint: pipeTone(pipe) === "paused" ? t("pp.paused") : "",
+            sub: [
+              pipe.paused
+                ? { id: "pipe:resume", label: t("pp.resume"), icon: "play" }
+                : { id: "pipe:pause", label: t("pp.pause"), icon: "pause" },
+              { id: "pipe:open", label: t("po.open"), icon: "chat" },
+              { id: "pipe:board", label: t("ps.board"), icon: "board" },
+              { id: "", label: "", sep: true },
+              { id: "pipe:settings", label: t("nav.pipeSettings"), icon: "gear" },
+            ],
+          },
+        ]
+      : [];
     return [
       { id: "new", label: t("nav.newChat") },
       { id: "newfolder", label: t("nav.newFolder") },
+      ...pipeMenu,
       ...(anyOpen ? [{ id: "archiveall", label: t("ctx.archiveAll") }] : []),
       ...(others.length ? [...to("move"), ...to("copy")] : []),
       ...recent,
@@ -286,6 +311,7 @@ export function NavigationView({ className }: { className: string }) {
       if (error) toast(error);
     } else if (itemId === "new") select(newChatHere(target.project));
     else if (itemId === "newfolder") addFolder(target.project ?? "");
+    else if (itemId.startsWith("pipe:") && target.project) pickPipe(target.project, itemId.slice("pipe:".length));
     else if (itemId === "archiveall") archiveAll(target.project);
     else if (itemId === "archive") openArchive(target.project);
     else if (/^(move|copy):/.test(itemId) && target.project)
@@ -297,6 +323,12 @@ export function NavigationView({ className }: { className: string }) {
     else reopen(itemId.slice("reopen:".length));
   };
 
+  const pickPipe = (project: string, action: string) => {
+    if (action === "pause" || action === "resume") void pausePipeline(project, action === "pause");
+    else if (action === "open") void select(pipeKey(project));
+    else if (action === "board") void openProjectBoard(project);
+    else void openProjectSettings(project);
+  };
   const pickFolder = (target: MenuTarget, itemId: string) => {
     if (itemId === "new") select(newChatHere(target.project, target.chatKey));
     else if (itemId === "renamefolder") editFolder(target.chatKey);
@@ -362,28 +394,7 @@ export function NavigationView({ className }: { className: string }) {
       </>
     );
   const renderConversation = (row: ConvRow, indent: boolean, nested = false) =>
-    row.pipe ? (
-      // the project's pipeline conversation: on top, not dragged or closed, with what waits on the user
-      <SidebarRow
-        key={row.key}
-        kind="conv"
-        data-kind="pipe"
-        data-key={row.key}
-        icon="workflow"
-        name={row.title}
-        selected={row.selected}
-        unseen={row.unseen}
-        indent={indent}
-        closable={false}
-        closing={false}
-        trail={row.trail}
-        subs={0}
-        subsTitle=""
-        mark=""
-        meta={row.pipe.waits ? { kind: "badge", n: row.pipe.waits, title: row.pipe.title } : undefined}
-        onClick={() => select(row.key)}
-      />
-    ) : row.work ? (
+    row.work ? (
       // Today's work in progress: opens Today on it, closing discards it; not dragged, no conversation menu
       <SidebarRow
         key={row.key}
@@ -469,8 +480,8 @@ export function NavigationView({ className }: { className: string }) {
     </Fragment>
   );
   const renderProject = (project: ProjectBlock, tint: Section["tint"]) => {
-    // shut, the project's row carries what waits in its pipeline
-    const pipe = project.open ? undefined : project.convs.find(row => row.pipe)?.pipe;
+    // its pipeline is a chip on the row, open or shut: a click opens the pipeline's conversation
+    const pipe = project.pipe;
     return (
       <Fragment key={project.name}>
         <SidebarRow
@@ -486,7 +497,7 @@ export function NavigationView({ className }: { className: string }) {
           trail={project.trail}
           addTitle={project.addTitle}
           folded={!project.open}
-          meta={pipe?.waits ? { kind: "badge", n: pipe.waits, title: pipe.title } : undefined}
+          chip={pipe ? { ...pipe, onClick: () => void select(pipe.key) } : undefined}
           onFold={() => toggleProject(project.name)}
           {...dropzone("proj", project.name)}
           onPointerDown={press("proj", project.name, project.context)}

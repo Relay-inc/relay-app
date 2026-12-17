@@ -1,4 +1,5 @@
-import { t, type Key } from "../../shared/i18n";
+import { t, tn, type Key } from "../../shared/i18n";
+import { pipeStates } from "../pipeline/runner";
 import * as rules from "../../domain/conversations/rules";
 import type { Item } from "../../domain/conversations/types";
 import type { Project } from "../../domain/workspace/types";
@@ -15,6 +16,7 @@ import {
   SERVERS,
   ARCHIVE,
   AUTO,
+  PIPES,
   isView,
   pluginIdOf,
   reviewOf,
@@ -119,6 +121,7 @@ const VIEW_ICONS: Record<string, string> = {
   [ORCH]: "agent",
   [SERVERS]: "server",
   [AUTO]: "clock",
+  [PIPES]: "workflow",
 };
 
 // the phrase after the view's name in the title bar: what needs you now
@@ -159,6 +162,10 @@ function viewSummary(key: string) {
     const { need, on } = automationCounts(useAutomationsStore.getState().list);
     return need ? t("auto.summaryNeed", { need, on }) : t("auto.summary", { on });
   }
+  if (key === PIPES) {
+    const waits = pipeStates().reduce((n, state) => n + state.waits, 0);
+    return waits ? tn("po.waits", waits) : "";
+  }
   if (key === ORCH) {
     const counts = workerCounts();
     return counts.running + counts.need + counts.done ? t("orch.counts", counts) : t("bar.orchIdle");
@@ -193,6 +200,7 @@ export function chatBar(key: string) {
     [SERVERS]: "nav.servers",
     [ARCHIVE]: "nav.archive",
     [AUTO]: "nav.automations",
+    [PIPES]: "nav.pipelines",
   };
   // a review of Today's work in progress: named by its PR, under its project
   const review = reviewOf(key) ? useReviewStore.getState().reviews[reviewOf(key)] : undefined;
