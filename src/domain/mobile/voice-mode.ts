@@ -68,3 +68,14 @@ export function freshRecap(recap: Recap | undefined, before: string): string {
     .map(part => (/[.!?]$/.test(part) ? part : `${part}.`))
     .join(" ");
 }
+
+/** What an earbud or remote button does in voice mode: one tap sends what was said while it listens, else talks now
+ *  (skips the reading or the wait); next (a double tap on most earbuds) says the last answer again. */
+export function pressAction(
+  press: string,
+  phase: "listening" | "working" | "speaking",
+): "send" | "talk" | "repeat" | "" {
+  if (press === "play") return phase === "listening" ? "send" : "talk";
+  if (press === "next") return "repeat";
+  return "";
+}

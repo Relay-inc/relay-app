@@ -1741,10 +1741,17 @@ function handle(cmd: string, a: Args): unknown {
     // voice mode reads answers out loud (speech.rs): the mock is silent and done at once
     case "speech_speak":
     case "speech_hush":
+    case "speech_buttons":
       return null;
     case "speech_state": {
       if (speechOn) speechWords = Math.min(speechWords + 1, SPEECH.length);
-      return { text: SPEECH.slice(0, speechWords).join(" "), listening: speechOn, error: "", speaking: false };
+      return {
+        text: SPEECH.slice(0, speechWords).join(" "),
+        listening: speechOn,
+        error: "",
+        speaking: false,
+        presses: [],
+      };
     }
     case "record_start":
       recorder = { id: "20261206143201", started: Date.now() - 754_000 };

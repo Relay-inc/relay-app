@@ -3,11 +3,15 @@ package be.laurentmeersman.relay.mobile
 // Voice in the phone's composer (mobile/src-tauri/src/speech.rs): Android's own SpeechRecognizer, on the device where
 // the phone has an offline model. It keeps listening across pauses (Android stops after a silence, this starts it
 // again) until stop or cancel; `state` gives what was heard so far, the composer polls it. Voice mode (beta) also has
-// it read answers out loud with the phone's own TextToSpeech: `speak`, `hush`, and `speaking` in `state`.
+// it read answers out loud with the phone's own TextToSpeech: `speak`, `hush`, and `speaking` in `state`; and while
+// it runs, `buttons` holds a media session so earbud taps and a Bluetooth remote reach Relay (`presses` in `state`).
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.view.KeyEvent
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -20,6 +24,11 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+
+@InvokeArg
+class ButtonsArgs {
+    var on: Boolean = false
+}
 
 @InvokeArg
 class SpeakArgs {
@@ -36,6 +45,8 @@ class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
     private var wanted = false   // the user has not stopped: a pause starts it again
     private var tts: TextToSpeech? = null
     private var speaking = false
+    private var session: MediaSession? = null
+    private val presses = mutableListOf<String>() // since the last `state`: "play" (one tap), "next", "previous"
 
     /** Start listening; rejects "permission" (after asking for the microphone) or "unavailable". */
     @Command
@@ -86,6 +97,8 @@ class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
             ret.put("listening", listening)
             ret.put("error", error)
             ret.put("speaking", speaking)
+            ret.put("presses", org.json.JSONArray(presses.toList()))
+            presses.clear()
         }
         invoke.resolve(ret)
     }
@@ -119,6 +132,45 @@ class SpeechPlugin(private val activity: Activity) : Plugin(activity) {
             })
             tts = engine
             say(engine)
+            invoke.resolve()
+        }
+    }
+
+    /** Hold (on) or let go of a media session, so the earbuds' and a remote's buttons come to Relay while voice mode
+     *  runs. Android sends them to the session that last played: voice mode's answers make that Relay. */
+    @Command
+    fun buttons(invoke: Invoke) {
+        val on = invoke.parseArgs(ButtonsArgs::class.java).on
+        activity.runOnUiThread {
+            if (!on) {
+                session?.release()
+                session = null
+                synchronized(this) { presses.clear() }
+            } else if (session == null) {
+                session = MediaSession(activity, "relay-voice").apply {
+                    setCallback(object : MediaSession.Callback() {
+                        override fun onMediaButtonEvent(intent: Intent): Boolean {
+                            @Suppress("DEPRECATION")
+                            val key = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+                            if (key.action != KeyEvent.ACTION_DOWN || key.repeatCount > 0) return true
+                            val press = when (key.keyCode) {
+                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+                                KeyEvent.KEYCODE_HEADSETHOOK -> "play"
+                                KeyEvent.KEYCODE_MEDIA_NEXT -> "next"
+                                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previous"
+                                else -> return false
+                            }
+                            synchronized(this@SpeechPlugin) { presses.add(press) }
+                            return true
+                        }
+                    })
+                    setPlaybackState(PlaybackState.Builder()
+                        .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                        .setState(PlaybackState.STATE_PLAYING, 0, 1f)
+                        .build())
+                    isActive = true
+                }
+            }
             invoke.resolve()
         }
     }

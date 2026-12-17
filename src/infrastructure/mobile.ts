@@ -59,9 +59,11 @@ export const speechStop = () => invoke("speech_stop");
 export const speechCancel = () => invoke("speech_cancel");
 /** What was heard so far, whether it still listens, and the error that ended it ("" when none). */
 export const speechState = () =>
-  invoke<{ text: string; listening: boolean; error: string; speaking?: boolean }>("speech_state");
+  invoke<{ text: string; listening: boolean; error: string; speaking?: boolean; presses?: string[] }>("speech_state");
 /** Read `text` out loud with the phone's own voice (voice mode); `speechState().speaking` is true until it is said. */
 export const speechSpeak = (text: string) => invoke("speech_speak", { text });
+/** Hold a media session while voice mode runs, so earbud and remote buttons come in `speechState().presses` (Android). */
+export const speechButtons = (on: boolean) => invoke("speech_buttons", { on });
 /** Stop reading out loud. */
 export const speechHush = () => invoke("speech_hush");
 /** What another app shared since the last call (Android's share sheet), as the plugin gives it; null when nothing. */
