@@ -56,8 +56,8 @@ pub fn speech_state(app: AppHandle) -> Result<Value, String> { run(&app, "state"
 #[tauri::command(async)]
 pub fn speech_speak(app: AppHandle, text: String) -> Result<(), String> { run(&app, "speak", json!({ "text": text })).map(|_| ()) }
 
-/// Hold (on) or let go of a media session, so earbud taps and a remote's buttons reach voice mode (Android; elsewhere an
-/// error the caller ignores). Presses come in `speech_state`'s `presses`.
+/// Hold (on) or let go of the media buttons, so earbud taps and a remote's buttons reach voice mode (Android's media
+/// session, iOS's remote commands; elsewhere an error the caller ignores). Presses come in `speech_state`'s `presses`.
 #[tauri::command(async)]
 pub fn speech_buttons(app: AppHandle, on: bool) -> Result<(), String> { run(&app, "buttons", json!({ "on": on })).map(|_| ()) }
 

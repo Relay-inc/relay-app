@@ -2,12 +2,15 @@
 // on the device when the phone has the model, in the phone's first language. The same commands as SpeechPlugin.kt:
 // start, stop (keeps what was heard, the last words arrive a moment later), cancel, and `state`, which the composer
 // polls. Voice mode (beta) also reads answers out loud: `speak`, `hush`, and `speaking` in `state` (AVSpeechSynthesizer,
-// in the phone's first language). All state lives on the main queue: the commands hop there, and the recognizer calls back there.
+// in the phone's first language), and while it runs `buttons` takes the earbuds' and the car's play, next and previous
+// (`presses` in `state`). All state lives on the main queue: the commands hop there, and the recognizer calls back there.
 import AVFoundation
+import MediaPlayer
 import Speech
 import Tauri
 
 struct SpeakArgs: Decodable { let text: String }
+struct ButtonsArgs: Decodable { let on: Bool }
 
 class SpeechPlugin: Plugin, AVSpeechSynthesizerDelegate {
   private let voice = AVSpeechSynthesizer()
@@ -23,6 +26,8 @@ class SpeechPlugin: Plugin, AVSpeechSynthesizerDelegate {
   private var error = ""
   private var listening = false
   private var wanted = false   // the user has not stopped
+  private var presses: [String] = []  // earbud and remote buttons since the last `state`
+  private var targets: [(MPRemoteCommand, Any)] = []
 
   /// Start listening; rejects "permission" (after asking for speech recognition and the microphone) or "unavailable".
   @objc public func start(_ invoke: Invoke) {
@@ -79,7 +84,8 @@ class SpeechPlugin: Plugin, AVSpeechSynthesizerDelegate {
   /// What was heard so far, whether it still listens, and the error that ended it ("" when none).
   @objc public func state(_ invoke: Invoke) {
     DispatchQueue.main.async { [self] in
-      invoke.resolve(["text": join(heard, partial), "listening": listening, "error": error, "speaking": speaking])
+      invoke.resolve(["text": join(heard, partial), "listening": listening, "error": error, "speaking": speaking, "presses": presses])
+      presses = []
     }
   }
 
@@ -109,13 +115,46 @@ class SpeechPlugin: Plugin, AVSpeechSynthesizerDelegate {
     }
   }
 
+  /// Take (on) or let go of the remote commands, so an earbud tap, the car's buttons or a Bluetooth remote reach voice
+  /// mode: play and pause are "play", next track "next", previous track "previous", as on Android.
+  // shortcut: iOS sends these to the app that last played audio, so a tap may still reach the music app until Relay has
+  // read something out; claiming them while listening needs an audio session that plays, if testing shows it matters.
+  @objc public func buttons(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(ButtonsArgs.self) else { return invoke.reject("no on") }
+    DispatchQueue.main.async { [self] in
+      for (command, target) in targets { command.removeTarget(target) }
+      targets = []
+      presses = []
+      let center = MPRemoteCommandCenter.shared()
+      if args.on {
+        let pressed: [(MPRemoteCommand, String)] = [
+          (center.togglePlayPauseCommand, "play"), (center.playCommand, "play"), (center.pauseCommand, "play"),
+          (center.nextTrackCommand, "next"), (center.previousTrackCommand, "previous"),
+        ]
+        for (command, name) in pressed {
+          command.isEnabled = true
+          let target = command.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.presses.append(name) }
+            return .success
+          }
+          targets.append((command, target))
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Relay voice"]
+      } else {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+      }
+      invoke.resolve()
+    }
+  }
+
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { speaking = false }
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { speaking = false }
 
   private func listen() throws {
     guard let recognizer else { return }
     let audio = AVAudioSession.sharedInstance()
-    try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
+    // the earbuds' or the car's microphone when one is connected, not the phone's in a pocket
+    try audio.setCategory(.record, mode: .measurement, options: [.duckOthers, .allowBluetooth])
     try audio.setActive(true, options: .notifyOthersOnDeactivation)
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true

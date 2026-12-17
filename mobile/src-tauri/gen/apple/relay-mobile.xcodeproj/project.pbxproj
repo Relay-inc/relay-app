@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0223906D334F4C7B3CB6008C /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = B85A107F9A856C2582AB814C /* main.mm */; };
+		7A2E4C6B8D0F1A3C5E7B9D04 /* VoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1C0A7E2B9D4E6A8C3B1D02 /* VoiceIntent.swift */; };
 		046381FBFF515492327A33E7 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = F0277FFDF1DE13EC61D99CF2 /* assets */; };
 		13E137B23FC28D13E94116C0 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 87CC1F2BC5BB5EEE7B8CBF3C /* LaunchScreen.storyboard */; };
 		27A4D81B1C8E9C0455636926 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 90F9B16EEF56C9F44456F2B0 /* UIKit.framework */; };
@@ -35,6 +36,7 @@
 		AAC76CB4A5E7A7C63CD55251 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		AB30F572DC1C1033374B7ADE /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		B85A107F9A856C2582AB814C /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		5F1C0A7E2B9D4E6A8C3B1D02 /* VoiceIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIntent.swift; sourceTree = "<group>"; };
 		C447B3C323E1641CEAAAB102 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		CBF62E372A0120E186D6BA1F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		CCBBB3E02B08498C8C71F4AB /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				B85A107F9A856C2582AB814C /* main.mm */,
+				5F1C0A7E2B9D4E6A8C3B1D02 /* VoiceIntent.swift */,
 				B509ECA55AAE13FC3BF2087C /* bindings */,
 			);
 			path = "relay-mobile";
@@ -246,6 +249,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0223906D334F4C7B3CB6008C /* main.mm in Sources */,
+				7A2E4C6B8D0F1A3C5E7B9D04 /* VoiceIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

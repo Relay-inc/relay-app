@@ -31,6 +31,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   conversations in your own words; it answers in a sentence or two and can move voice mode to the one you mean. (#788)
 - relay-server starts voice mode's Desk bare: no tools, none of your MCP servers, settings or hooks, and in a folder
   of its own, so it answers faster and cannot touch the vault. (#790)
+- Phone voice mode on iPhone: "Hey Siri, talk to Relay" (or the shortcut, on the Action button) opens it listening;
+  earbud and car buttons work as on Android; and it listens through AirPods or the car's microphone when connected,
+  as does dictation. (#791)
 
 ### Changed
 
