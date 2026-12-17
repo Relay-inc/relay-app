@@ -27,7 +27,7 @@ export function CopyButton({
         setTimeout(() => setCopied(false), 1200);
       }}
     >
-      <Icon name={copied ? "check" : "link"} className={BUTTON_GLYPH} />
+      <Icon name={copied ? "check" : "link"} className={`${BUTTON_GLYPH} ${copied ? "dl-wipe" : ""}`} />
       {copied ? t("mc.copied") : label}
     </button>
   );

@@ -1552,6 +1552,8 @@ const en = {
   "work.working": "{agent} is working",
   "work.quiet": "no output for {d}",
   "work.machineOffline": "{machine} does not answer, the turn goes on there",
+  "work.machineBack": "{machine} is back",
+  "work.back": "Output again after {d}",
   "work.thinking": "Claude is thinking",
   "work.thought": "Thinking",
   "due.overdue": "{n} d overdue",
