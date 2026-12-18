@@ -178,8 +178,9 @@ export function snapshotBranch(name: string, id: string) {
 }
 
 /** Repo work on a machine that a move back to this Mac would leave behind: the folder there, its owner/repo, the
- *  machine's name and the branch Push and move puts it on. */
-export type RepoWork = { repo: string; name: string; branch: string; machine: string };
+ *  machine's name and the branch Push and move puts it on. `here`: the other way, work in a checkout on this Mac that a
+ *  move to a machine would leave behind (`repo` its owner/repo or folder), and `more` other checkouts with work. */
+export type RepoWork = { repo: string; name: string; branch: string; machine: string; here?: boolean; more?: number };
 /** The repo work a refused move names (the backend's "repo-work:" error), or null for any other error. */
 export function repoWorkOf(error: unknown): RepoWork | null {
   const text = String(error);

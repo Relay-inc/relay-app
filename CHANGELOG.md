@@ -59,6 +59,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Moving a conversation to a machine no longer leaves its repo work behind unnoticed**: when a checkout of its
+  project on this Mac, or one of that repo's worktrees, has changes or commits that are not pushed, Relay asks first:
+  push it to a `relay/<this Mac>` branch on GitHub and move, move anyway, or cancel. After a push the agent on the
+  machine is told which branches hold the work. (#PRNUM)
 - **A meeting's wrap-up reads the whole transcript**: it got only the first 20,000 characters (about 23 minutes of
   talk), so the draft of a longer meeting left out the rest and said the recording stopped halfway. Claude now takes
   up to 300,000 characters, on stdin instead of as an argument.

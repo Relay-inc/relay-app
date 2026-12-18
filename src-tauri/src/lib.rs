@@ -2296,7 +2296,9 @@ async fn history(app: AppHandle, state: State<'_, App>, project: String) -> Resu
 /// its agent stops, its transcript goes along with the vault's paths rewritten (machines::rewrite), and the next
 /// message resumes the session there. A conversation that read mail stays on this Mac. What is only on one side (work
 /// not committed in a repo there) does not move: back to this Mac, a repo there of the project it is `about` with work
-/// not pushed is refused first (machine_git::before_move), until `choice` says to push it or to move anyway.
+/// not pushed is refused first (machine_git::before_move), until `choice` says to push it or to move anyway. To a
+/// machine, the same for its checkouts on this Mac (machine_git::before_move_out_of); what was pushed is told to the
+/// agent at its next start there.
 #[tauri::command]
 async fn move_conversation(app: AppHandle, key: String, to: String, mail: bool, about: Option<String>, choice: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || move_to(&app, &key, &to, mail, about.as_deref(), choice.as_deref())).await.map_err(|e| e.to_string())?
@@ -2328,6 +2330,8 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         let m = find(&b.machine)?;
         machine_git::before_move(&state.machines.client(&m), &m, &up(&m)?, &machine_git::project_repos(&vault, a), choice)?;
     }
+    // the same from this Mac to a machine: its checkouts here and their worktrees
+    let pushed = if from.is_none() && !to.is_empty() { machine_git::before_move_out_of(&state, key, about, choice)? } else { vec![] };
     // the agent stops first, so the transcript is complete; a failed move leaves the conversation where it was
     if let Some(mut x) = state.procs.lock().unwrap().remove(key) { x.child.kill().ok(); }
     let (data, roots) = match &from {
@@ -2346,6 +2350,7 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         let text = machines::rewrite(&text, &roots, &machines::roots_on(&info));
         state.machines.client(&m).session_put(key, &sess.sid, &cwd, text.as_bytes())?;
         state.machines.set_bind(key, machines::Bind { machine: to.into(), cwd });
+        machine_git::moved(key, to, &pushed);
     }
     Ok(())
 }

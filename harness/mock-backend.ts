@@ -858,9 +858,15 @@ function handle(cmd: string, a: Args): unknown {
       if (repo && cmd === "machine_repo_push") repo.unpushed = 0;
       return structuredClone(repo);
     }
-    // back to this Mac from the machine (fixture "github"): harbor-crm has work there, until pushed or moved anyway
+    // back to this Mac from the machine (fixture "github"): harbor-crm has work there, until pushed or moved anyway;
+    // from this Mac to the machine: a worktree of harbor-crm and one more checkout here have work (machine_git.rs
+    // before_move_out)
     case "move_conversation":
-      if (fixture !== "github" || a.to !== "" || a.choice) return null;
+      if (fixture !== "github" || a.choice) return null;
+      if (a.to !== "")
+        return Promise.reject(
+          `repo-work:${JSON.stringify({ repo: "acme/harbor-crm", name: "harbor-crm-fix", branch: "relay/demo-mac-harbor-crm-fix", machine: "", here: true, more: 1 })}`,
+        );
       return Promise.reject(
         `repo-work:${JSON.stringify({ repo: "acme/harbor-crm", name: "harbor-crm", branch: "relay/server", machine: "Server" })}`,
       );

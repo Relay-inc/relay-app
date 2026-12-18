@@ -139,6 +139,8 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         // and a line saying where it is. The conversation itself stays in the vault, so the vault's rules load
         let repo = if resume.is_none() { machine_git::ready(project, &bind.machine) } else { None };
         if let Some(r) = &repo { eb.grants.system = Some(machine_git::repo_line(eb.grants.system.as_deref(), r)); }
+        // moved here from this Mac after its work was pushed: which branches hold it (machine_git::moved)
+        if let Some(s) = machine_git::moved_line(project, &bind.machine, eb.grants.system.as_deref()) { eb.grants.system = Some(s); }
         // the login there goes with the launch (meta.account), not as a folder of this Mac
         let mut opts = eb.opts;
         if p.caps().accounts && opts.is_object() { opts["account"] = json!(""); opts["accounts"] = json!([]); }

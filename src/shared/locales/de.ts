@@ -3355,6 +3355,12 @@ export default {
   "composer.repoChipHelp": "Der Agent bekommt {repo} auf dieser Maschine. Das Gespräch selbst läuft dort im Vault.",
   "move.repoWork": "<b>{repo}</b> hat Arbeit auf {machine}, die nicht gepusht ist",
   "move.repoPush": "Nach {branch} pushen und verschieben",
+  "move.repoWorkHere": "<b>{repo}</b> hat Arbeit auf diesem Mac, die nicht gepusht ist",
+  "move.repoWorkHereMore_one":
+    "<b>{repo}</b> und {n} weiterer Checkout haben Arbeit auf diesem Mac, die nicht gepusht ist",
+  "move.repoWorkHereMore_other":
+    "<b>{repo}</b> und {n} weitere Checkouts haben Arbeit auf diesem Mac, die nicht gepusht ist",
+  "move.repoPushAll": "Alles pushen und verschieben",
   "move.repoAnyway": "Trotzdem verschieben",
   "move.repoCancel": "Abbrechen",
   "note.repoNotReady": "{repo} konnte auf {machine} nicht bereitgestellt werden: {error}. Das Gespräch startet ohne.",

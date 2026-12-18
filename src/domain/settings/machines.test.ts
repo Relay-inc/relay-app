@@ -130,6 +130,8 @@ test("a refused move names the repo work it would leave behind", () => {
   assert.deepEqual(repoWorkOf(`repo-work:${JSON.stringify(work)}`), work);
   assert.equal(repoWorkOf("Work machine unreachable: timeout"), null);
   assert.equal(repoWorkOf("repo-work:{broken"), null);
+  const here = { repo: "acme/shop", name: "fix", branch: "relay/mac-fix", machine: "", here: true, more: 2 };
+  assert.deepEqual(repoWorkOf(`repo-work:${JSON.stringify(here)}`), here);
 });
 
 test("shared vaults go under the machine whose fingerprint pins their server, the rest to the members' section", () => {
