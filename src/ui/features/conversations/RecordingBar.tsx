@@ -10,6 +10,7 @@ import {
 import { sentAt } from "../../../shared/format";
 import { MODEL_NAMES } from "../../../domain/settings/voice";
 import { useT } from "../../hooks/useT";
+import { useFresh } from "../../hooks/useEnding";
 import { Icon } from "../../components/Icon";
 
 export const clock = (secs: number) =>
@@ -23,6 +24,16 @@ export const Meter = ({ label, level }: { label: string; level: number }) => (
     </span>
   </span>
 );
+
+/** The red dot of a recording: one ring when it has just started, not when a view opens on one already running. */
+export function RecDot({ className }: { className: string }) {
+  const fresh = useFresh(useRecordingStore(s => s.startedAt));
+  return (
+    <span className={`inline-flex rounded-full ${fresh ? "dl-ring-late" : ""}`}>
+      <span className={className} />
+    </span>
+  );
+}
 
 /** The recording being written out, on top of Today's queue: the transcription's progress (with a final model, its name
  *  and windows), or why it failed, or a kept recording to try again. */

@@ -3666,6 +3666,7 @@ export default {
   "capture.title": "Schnell erfassen",
   "capture.placeholder": "Schreib es auf…",
   "capture.save": "Im Eingang sichern",
+  "capture.saved": "Im Eingang gesichert",
   "capture.dictate": "Diktieren",
   "capture.stop": "Diktat beenden",
   "capture.noModel": "Lade zuerst ein Sprachmodell in Einstellungen › Sprache herunter.",

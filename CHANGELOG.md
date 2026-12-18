@@ -23,6 +23,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Lists move a little when they change**: a sidebar count rolls down when something is cleared, a new conversation
   rises in under its project, a conversation that needs you rings once when it stops working, a card's ring fills
   with one ring when it is done, and a reminder you tick gets its check and a line through it before it goes. (#794)
+- **Small animations on Today and in meetings**: Today's now line glides to its place the first time you open Today,
+  the minutes until the next meeting roll over, the red dot rings once when a recording starts, a next step's check
+  draws in when it is saved, and quick capture says Saved to Inbox before it closes. (#795)
 
 ## [0.0.96] - 2026-12-18
 

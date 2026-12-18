@@ -9,6 +9,8 @@ import { useT } from "../../hooks/useT";
 import { StageGlyph } from "./StageGlyph";
 
 const HOUR = 3_600_000;
+// the now line glides in once per app session, the first time Today shows it
+let glided = false;
 // literal classes, so Tailwind finds them: a meeting's block in its context's tint, and what has run of it
 const BLOCK = {
   "": "bg-fill-2 border-separator-strong text-label",
@@ -35,6 +37,10 @@ export function DayStrip({
   now: number;
 }) {
   const { t } = useT();
+  const [glide] = useState(!glided);
+  useEffect(() => {
+    glided = true;
+  }, []);
   // the strip's width in pixels: what a block shows depends on how wide it is
   const track = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(1000);
@@ -143,7 +149,7 @@ export function DayStrip({
       {inside ? (
         <div
           aria-label={t("today.d.now", { time: timeOf(iso(now)) })}
-          className="absolute top-3 bottom-0 w-0.5 -ml-px bg-accent"
+          className={`absolute top-3 bottom-0 w-0.5 -ml-px bg-accent ${glide ? "dl-glide" : ""}`}
           style={{ left: `${nowAt}%` }}
         >
           <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 h-4 px-1.25 rounded-lg bg-accent text-on-accent text-[10.5px] font-semibold leading-4 tabular-nums">

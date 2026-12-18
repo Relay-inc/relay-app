@@ -79,6 +79,30 @@
     transform: scaleX(0);
   }
 }
+
+/* Today and meetings */
+/* a recording that just started: its red dot rings once */
+.dl-ring-late {
+  animation: dl-ring-late 600ms ease-out;
+}
+@keyframes dl-ring-late {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--late) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+/* Today's now line, the first time Today shows in a session: from the left edge to its place */
+.dl-glide {
+  animation: dl-glide 600ms ease-out backwards;
+}
+@keyframes dl-glide {
+  from {
+    left: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dl-rise,
   .dl-wipe,
@@ -86,10 +110,13 @@
   .dl-hop,
   .dl-roll-in,
   .dl-roll-out,
-  .dl-strike {
+  .dl-strike,
+  .dl-ring-late,
+  .dl-glide {
     animation: none;
   }
 }
-:root[data-motion="off"] :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop, .dl-roll-in, .dl-roll-out, .dl-strike) {
+:root[data-motion="off"]
+  :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop, .dl-roll-in, .dl-roll-out, .dl-strike, .dl-ring-late, .dl-glide) {
   animation: none;
 }

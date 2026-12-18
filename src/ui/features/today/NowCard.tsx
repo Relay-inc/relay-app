@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { MeetingStage } from "../../../domain/calendar/rules";
 import { briefingIn, joinable } from "../../../domain/calendar/rules";
 import { parseBriefing } from "../../../domain/calendar/briefing";
@@ -12,6 +12,7 @@ import { useCalendarStore } from "../../../application/calendar/store";
 import { projectChip } from "../../../application/today/today";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
+import { RecDot } from "../conversations/RecordingBar";
 import { initials } from "./parts";
 import { StageGlyph } from "./StageGlyph";
 
@@ -41,6 +42,27 @@ const People = ({ meeting }: { meeting: Meeting }) => (
     ) : null}
   </div>
 );
+
+/** A line with its number of minutes, the number rolling in when the minute changes (not when the line first shows). */
+function Roll({ text, n }: { text: (n: string) => string; n: number }) {
+  const [shown, setShown] = useState(n);
+  const [turns, setTurns] = useState(0);
+  if (n !== shown) {
+    setShown(n);
+    setTurns(turns + 1);
+  }
+  // a mark the number's place is found by, so the line stays one translation
+  const [before, after] = text("\u0001").split("\u0001");
+  return (
+    <>
+      {before}
+      <span key={turns} className={`inline-block ${turns ? "dl-rise" : ""}`}>
+        {n}
+      </span>
+      {after}
+    </>
+  );
+}
 
 /** The briefing of the next meeting, compact: its goal, what is left from last time and my points, ticks written back
  *  into the note; a meeting without one offers Prep with Claude instead. */
@@ -136,7 +158,7 @@ export function NowCard({
     return (
       <div className="mt-3.5 flex-none flex items-center gap-3 h-14 pl-4 pr-2.5 rounded-xl border border-late/35 bg-raised shadow-sm">
         <span className="inline-flex items-center gap-1.5 font-semibold text-late">
-          <span className="size-2 rounded-full bg-late" />
+          <RecDot className="size-2 rounded-full bg-late" />
           {t("today.d.live", { n: Math.floor(secs / 60) })}
         </span>
         <span className="font-semibold text-sm truncate">{meeting.title || t("wait.meetingUntitled")}</span>
@@ -180,7 +202,7 @@ export function NowCard({
         <span className="text-secondary">{t("today.d.next")}</span>
         <span className="font-semibold truncate">{meeting.title || t("wait.meetingUntitled")}</span>
         <span className="text-secondary whitespace-nowrap">
-          {t("today.d.nextLine", { time: timeOf(iso(start)), n: card.minutes })}
+          <Roll n={card.minutes} text={n => t("today.d.nextLine", { time: timeOf(iso(start)), n })} />
         </span>
         <span className="inline-flex items-center h-5 px-2 rounded-[10px] bg-fill-2 text-xs">{stageName}</span>
         <span className="flex-1" />
@@ -196,9 +218,11 @@ export function NowCard({
       <div className="w-82 flex-none flex flex-col gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-accent-text">
           <StageGlyph glyph={glyph} />
-          {card.running
-            ? t("today.d.running", { n: Math.max(1, Math.floor((now - start) / 60_000)), stage: stageName })
-            : t("today.d.soon", { n: card.minutes, stage: stageName })}
+          {card.running ? (
+            t("today.d.running", { n: Math.max(1, Math.floor((now - start) / 60_000)), stage: stageName })
+          ) : (
+            <Roll n={card.minutes} text={n => t("today.d.soon", { n, stage: stageName })} />
+          )}
         </div>
         <div className="text-lg font-semibold leading-tight">{meeting.title || t("wait.meetingUntitled")}</div>
         <div className="text-secondary">

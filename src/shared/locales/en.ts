@@ -3610,6 +3610,7 @@ const en = {
   "capture.title": "Quick capture",
   "capture.placeholder": "Jot it down…",
   "capture.save": "Save to Inbox",
+  "capture.saved": "Saved to Inbox",
   "capture.dictate": "Dictate",
   "capture.stop": "Stop dictating",
   "capture.noModel": "Download a speech model in Settings › Voice first.",
