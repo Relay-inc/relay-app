@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Answer Claude's questions in phone voice mode**: a question card is read out loud with its options numbered, and
+  you answer with a number ("two", "de tweede"), an option's name, several for a question that takes more ("one and
+  three"), or your own words. Several questions on one card are asked one after the other; "repeat" asks again.
+  Permissions and plans still wait on the screen.
+
 ## [0.0.96] - 2026-12-18
 
 ### Added

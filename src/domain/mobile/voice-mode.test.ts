@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   earText,
   freshRecap,
+  heardChoice,
   isStopWord,
   pressAction,
+  questionAloud,
   lastReply,
   sayable,
   spokenDone,
@@ -84,4 +86,44 @@ test("a turn's reply is what the agent said between the turn ends before and aft
   assert.equal(turnReply([...items], 1), "Nothing waits.");
   assert.equal(turnReply([...items], 2), "", "a turn still running has no reply yet");
   assert.equal(turnsDone([...items, { kind: "err", text: "overloaded" }]), 3, "a failed turn ended too");
+});
+
+const meeting = { question: "Create a note?", options: [{ label: "Yes, create note" }, { label: "No note" }] };
+const kinds = {
+  question: "Which?",
+  multiSelect: true,
+  options: [{ label: "Bugs" }, { label: "Security" }, { label: "Speed" }],
+};
+
+test("a question is read with its options numbered", () => {
+  const say = { option: (n: number, label: string) => `${n}: ${label}.`, other: "Or say your own answer." };
+  assert.equal(questionAloud(meeting, say), "Create a note? 1: Yes, create note. 2: No note. Or say your own answer.");
+});
+
+test("an option is picked by its number, in English or Dutch", () => {
+  assert.deepEqual(heardChoice("Two", meeting), { picked: ["No note"], other: "" });
+  assert.deepEqual(heardChoice("option 1 please", meeting), { picked: ["Yes, create note"], other: "" });
+  assert.deepEqual(heardChoice("De tweede.", meeting), { picked: ["No note"], other: "" });
+  assert.deepEqual(heardChoice("één", meeting), { picked: ["Yes, create note"], other: "" });
+  // a number past the options is no pick: it is the answer in its own words
+  assert.deepEqual(heardChoice("three", meeting), { picked: [], other: "three" });
+});
+
+test("an option is picked by its label, also within a longer answer", () => {
+  assert.deepEqual(heardChoice("no note", meeting), { picked: ["No note"], other: "" });
+  assert.deepEqual(heardChoice("Yes create note please", meeting), { picked: ["Yes, create note"], other: "" });
+});
+
+test("a multi-select takes several options, a single select only one", () => {
+  assert.deepEqual(heardChoice("one and three", kinds), { picked: ["Bugs", "Speed"], other: "" });
+  assert.deepEqual(heardChoice("security en bugs", kinds), { picked: ["Bugs", "Security"], other: "" });
+  assert.deepEqual(heardChoice("one and two", meeting), { picked: [], other: "one and two" });
+});
+
+test("anything else is the answer in its own words; silence or 'repeat' asks again", () => {
+  assert.deepEqual(heardChoice("Only on Mondays", meeting), { picked: [], other: "Only on Mondays" });
+  assert.deepEqual(heardChoice("een andere aanpak", meeting), { picked: [], other: "een andere aanpak" });
+  assert.equal(heardChoice("  ", meeting), null);
+  assert.equal(heardChoice("Repeat that", meeting), null);
+  assert.equal(heardChoice("nog eens", meeting), null);
 });
