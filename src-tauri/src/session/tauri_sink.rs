@@ -29,6 +29,7 @@ impl Sink for TauriSink {
         if !all.is_object() { return; }
         let tasks = match all[self.key.as_str()].take() { Value::Null => json!([]), t => t };
         for ev in (self.p.parser())(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) {
+            if let agent_core::Event::Tasks { tasks } = &ev { self.tasks(tasks); }
             self.emit(serde_json::to_value(&ev).unwrap_or_default());
         }
     }
@@ -38,6 +39,8 @@ impl Sink for TauriSink {
     fn working(&self) { orch::alive(&self.key); self.with_proc(|x| x.working()); }
     fn picked(&self) -> bool { self.with_proc(|x| x.turns.picked()).unwrap_or(true) }
     fn turn_ended(&self) -> String { self.with_proc(|x| { x.turn_ended(); x.opts.0.clone() }).unwrap_or_default() }
+    fn tasks(&self, tasks: &[agent_core::Task]) { self.with_proc(|x| x.tasks.set(tasks)); }
+    fn task_ended(&self, id: &str) { self.with_proc(|x| x.tasks.ended(id)); }
     fn session(&self, sid: &str) {
         let st = self.app.state::<App>();
         let mut sids = st.sids.lock().unwrap();

@@ -547,14 +547,16 @@ export const onPipeTool = (handler: (call: PipeToolCall) => void) =>
 export const chatMachines = () => invoke<Record<string, { machine: string; id: string; cwd: string }>>("chat_machines");
 /** Moves a conversation, between two turns, to another place: "" this Mac, or a machine id. Back to this Mac, a repo
  *  of the project it is `about` with work not pushed on the machine refuses it (an error starting with "repo-work:"),
- *  until `choice` says to push that work first ("push") or to move anyway ("move"). */
+ *  until `choice` says to push that work first ("push") or to move anyway ("move"). Background tasks still running
+ *  refuse it too (an error starting with "bg-tasks:"), until `stopTasks` says to stop them. */
 export const moveConversation = (
   key: string,
   to: string,
   mail: boolean,
   about: string | null,
   choice: "push" | "move" | null = null,
-) => invoke("move_conversation", { key, to, mail, about, choice });
+  stopTasks = false,
+) => invoke("move_conversation", { key, to, mail, about, choice, stopTasks });
 /** Every paired machine as the backend last heard it, no network: for the composer's pick. */
 export const machinesList = () => invoke<MachineChoice[]>("machines_list");
 /** Pairs with the line `relay-server pair` printed; the backend saves the machine and emits settings-changed. */

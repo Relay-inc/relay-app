@@ -1,6 +1,6 @@
 import type { Key } from "../../shared/i18n";
 import type { MachineChoice } from "../settings/types";
-import type { RepoWork } from "../settings/machines";
+import type { BgTasks, RepoWork } from "../settings/machines";
 import type { SlashCommand } from "./commands";
 import type { Held } from "./queue";
 import type {
@@ -54,7 +54,9 @@ export type ConversationsState = {
   machines: Record<string, { machine: string; id: string; cwd: string }>; // conversation key: the machine it runs on (`chat_machines`)
   machineList: MachineChoice[]; // the composer's machine pick, `machines_list`
   // a move back to this Mac that would leave repo work on the machine: where it was going, asked under the log
-  repoWork: Record<string, RepoWork & { to: string; busy?: boolean }>;
+  repoWork: Record<string, RepoWork & { to: string; busy?: boolean; stopTasks?: boolean }>;
+  // a move refused while background tasks still run: where it was going, the repo answer it carried, asked under the log
+  bgTasks: Record<string, BgTasks & { to: string; choice: "push" | "move" | null; busy?: boolean }>;
   // app conversations whose turn runs in a process this page gets no events from (it outlived an app restart):
   // the transcript offset read so far. The page follows the transcript until the provider's sessions say the turn ended
   outside: Record<string, number>;
@@ -111,6 +113,7 @@ export const initialConversations = (stored: {
   machines: {},
   machineList: [],
   repoWork: {},
+  bgTasks: {},
   outside: {},
   outsideAt: {},
   heardAt: {},

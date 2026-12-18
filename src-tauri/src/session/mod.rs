@@ -15,7 +15,7 @@ pub(crate) use account::{account_of, here, limit_key, list_there, machine_of, re
 pub(crate) use pipe::pipe_reply;
 
 use crate::{actions, agents, broker, env_of, machine_git, machines, mirror, need_vault, orch, provider_of, tr, trc, trc_v, ui_lang_of, App, EnvBuf};
-use agent_core::{AgentProvider, Image, Launch, Turn, IMAGE_TYPES};
+use agent_core::{AgentProvider, Image, Launch, Task, Turn, IMAGE_TYPES};
 use plan::{Running, Step};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -46,10 +46,22 @@ impl Turns {
     pub fn sent(&mut self) -> Option<u32> { self.set(self.running + 1) }
 }
 
+/// The background tasks (subagents, shells, monitors) a process still runs, also after its turn ended: the last set
+/// Claude listed (Event::Tasks), less the ones it said ended since (Event::TaskEnded). A move asks about them first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Background(Vec<Task>);
+impl Background {
+    /// The whole set after a change: it replaces what was there.
+    pub fn set(&mut self, tasks: &[Task]) { self.0 = tasks.to_vec(); }
+    pub fn ended(&mut self, id: &str) { self.0.retain(|t| t.id != id); }
+    pub fn live(&self) -> &[Task] { &self.0 }
+}
+
 /// A conversation's agent. opts: the model and effort it runs with. tainted: it holds mail text (see mark_tainted),
 /// kept in its broker file for after a restart. account: the config folder it runs on ("" the CLI's own), see
 /// agents::accounts. remote: on a work machine (machines.rs), stopped and taken back through its relay-server.
-pub(crate) struct Proc { pub child: broker::Agent, pub stdin: Box<dyn Write + Send>, pub opts: (String, String), pub provider: &'static str, pub tainted: bool, pub key: String, pub turns: Turns, pub account: String, pub remote: bool }
+/// tasks: its background tasks still running (Background).
+pub(crate) struct Proc { pub child: broker::Agent, pub stdin: Box<dyn Write + Send>, pub opts: (String, String), pub provider: &'static str, pub tainted: bool, pub key: String, pub turns: Turns, pub account: String, pub remote: bool, pub tasks: Background }
 impl Proc {
     fn save(&self, turns: Option<u32>) { if let Some(n) = turns { broker::save_turns(&self.key, self.child.id(), n); } }
     pub fn working(&mut self) { let n = self.turns.working(); self.save(n); }
@@ -58,7 +70,7 @@ impl Proc {
     fn running(&self) -> Running<'_> { Running { provider: self.provider, account: &self.account, remote: self.remote, opts: &self.opts, busy: self.turns.busy() } }
     /// A process the app takes back after a restart: the turns its broker file says are running, not one assumed.
     fn of_meta(agent: broker::Agent, stdin: Box<dyn Write + Send>, m: broker::Meta, provider: &'static str) -> Proc {
-        Proc { child: agent, stdin, opts: (m.model, m.effort), provider, tainted: m.tainted, key: m.key, turns: Turns::new(m.turns), account: m.account, remote: false }
+        Proc { child: agent, stdin, opts: (m.model, m.effort), provider, tainted: m.tainted, key: m.key, turns: Turns::new(m.turns), account: m.account, remote: false, tasks: Background::default() }
     }
     /// Marks a session that holds mail text: it stays on this Mac (see send) and a worker's report says so. Its
     /// permissions do not change, it runs in the user's own mode.
@@ -179,7 +191,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let fresh = resume.is_none() && fork.is_none();
     let inherit = (fresh && opts.0.is_empty(), fresh && opts.1.is_empty());
     let pid = agent.id();
-    let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.into(), remote };
+    let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.into(), remote, tasks: Background::default() };
     tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit }, account, extra);
     // a chat about a mail, or one that read mail before a restart, starts restricted
     if from_mail { proc.mark_tainted(); }
@@ -206,6 +218,9 @@ pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
     // the user's own words, before the envelope: a pipeline coordinator acts only on a ticket they name (orch.rs gate)
     let said = text.clone();
     let told = told.filter(|t| !t.is_empty()).map(|t| if about.as_deref() == Some(t.as_str()) { crate::project_home(state, &t).map_or(t, |(_, n)| n) } else { t });
+    // a move stopped its background tasks: the agent hears so with the next message (stop_for_move)
+    let note = note_for(app, &project);
+    let text = match &note { Some(n) => agent_core::envelope::note(n, &text), None => text };
     let text = match told { Some(t) => agent_core::envelope::wrap(&t, context.as_deref().unwrap_or(""), &text), None => text };
     // pasted images, only the types the webview allows, for a provider that takes them
     let images: Vec<Image> = if !p.caps().images { vec![] } else {
@@ -233,6 +248,7 @@ pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
         // one process per turn: the next message waits for this one
         if procs.contains_key(&project) { return Err(trc("err.agent_busy")); }
         let x = spawn(app, state, p, Start { project: &project, name: &name, fork: fork.as_deref(), opts, turn: Some(&turn), from_mail: false, account: &account, machine: machine.as_deref(), about: about.as_deref(), vault: vault.as_deref() })?;
+        if note.is_some() { note_sent(app, &project); }
         procs.insert(project, x);
         return Ok(());
     }
@@ -258,6 +274,7 @@ pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
     if !x.turns.busy() { orch::turn_started(&project, Some(&said)); }
     writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
     x.sent();
+    if note.is_some() { note_sent(app, &project); }
     Ok(())
 }
 
@@ -317,6 +334,74 @@ pub(crate) fn side_question(app: &AppHandle, state: &App, r: Msg, id: &str, hist
     }
     let x = procs.get_mut(&project).unwrap();
     writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
+}
+
+/// A move refused for the background tasks the conversation still runs: this, then `{"count", "tasks"}` (what each was
+/// asked), for the bar that offers to wait or to stop them (machines.ts bgTasksOf).
+pub(crate) const BG_TASKS: &str = "bg-tasks:";
+
+/// What a background task is, in a line: what it was asked, else its kind.
+fn task_label(t: &Task) -> String {
+    let what = if t.description.trim().is_empty() { t.agent.clone().unwrap_or_else(|| t.kind.clone()) } else { t.description.trim().to_string() };
+    if what.is_empty() { t.id.clone() } else { what }
+}
+
+/// A move with background tasks still running is refused, unless the user chose to stop them (`stop`): they would
+/// be cut off mid-call and the conversation there would wait for them forever.
+pub(crate) fn tasks_in_the_way(live: &[Task], stop: bool) -> Result<(), String> {
+    if live.is_empty() || stop { return Ok(()); }
+    Err(format!("{BG_TASKS}{}", json!({"count": live.len(), "tasks": live.iter().map(task_label).collect::<Vec<_>>()})))
+}
+
+/// What the agent hears with the first message after a move that stopped its background tasks (`to`: where it went).
+pub(crate) fn stopped_note(to: &str, stopped: &[Task]) -> String {
+    let list: String = stopped.iter().map(|t| format!("\n- {}", task_label(t))).collect();
+    format!("Before this conversation moved to {to}, these background tasks were stopped and will not report back:{list}\nRelaunch them if still needed.")
+}
+
+/// Stops a conversation's agent for a move, gently, so its transcript ends cleanly: its background tasks are asked
+/// to stop and the turn running is interrupted, each given until `wait` to end before the process is killed. The
+/// background tasks that were running, for the note the agent gets after the move.
+pub(crate) fn stop_for_move(state: &App, key: &str, wait: std::time::Duration) -> Vec<Task> {
+    let say = |lines: &dyn Fn(&dyn AgentProvider, &Proc) -> Vec<String>| -> Option<u32> {
+        let mut procs = state.procs.lock().unwrap();
+        let x = procs.get_mut(key)?;
+        let p = agents::get(x.provider).ok()?;
+        for l in lines(p, x) { writeln!(x.stdin, "{l}").ok(); }
+        x.stdin.flush().ok();
+        Some(x.child.id())
+    };
+    // until the process is gone or `done` says so, at most `wait`
+    let settle = |pid: u32, done: &dyn Fn(&Proc) -> bool| {
+        let until = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < until {
+            if state.procs.lock().unwrap().get(key).filter(|x| x.child.id() == pid).map_or(true, done) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let tasks = state.procs.lock().unwrap().get(key).map(|x| x.tasks.live().to_vec()).unwrap_or_default();
+    if !tasks.is_empty() {
+        if let Some(pid) = say(&|p, x| x.tasks.live().iter().filter_map(|t| p.stop_task(&t.id)).collect()) { settle(pid, &|x| x.tasks.live().is_empty()); }
+    }
+    // a stopped task may start a turn of its own (its notification): interrupted too
+    if let Some(pid) = say(&|p, _| p.interrupt().into_iter().collect()) { settle(pid, &|x| !x.turns.busy()); }
+    if let Some(mut x) = state.procs.lock().unwrap().remove(key) { x.child.kill().ok(); }
+    tasks
+}
+
+/// The note a moved conversation's next message carries (stopped_note), kept until a message takes it, also over a restart.
+fn notes_file(app: &AppHandle) -> PathBuf { crate::data_dir(app).join("move-notes.json") }
+pub(crate) fn leave_note(app: &AppHandle, key: &str, note: &str) {
+    let mut all: serde_json::Map<String, Value> = crate::util::read_json(&notes_file(app));
+    all.insert(key.into(), json!(note));
+    fs::write(notes_file(app), Value::Object(all).to_string()).ok();
+}
+fn note_for(app: &AppHandle, key: &str) -> Option<String> {
+    crate::util::read_json::<serde_json::Map<String, Value>>(&notes_file(app)).get(key).and_then(|n| n.as_str()).map(String::from)
+}
+fn note_sent(app: &AppHandle, key: &str) {
+    let mut all: serde_json::Map<String, Value> = crate::util::read_json(&notes_file(app));
+    if all.remove(key).is_some() { fs::write(notes_file(app), Value::Object(all).to_string()).ok(); }
 }
 
 pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {
@@ -450,7 +535,7 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
             let pid = agent.id();
             // the login it runs on there ("" its own, also for one the phone started), as this Mac names it
             let account = if p.caps().accounts { account::on_machine(&id, &meta.account) } else { String::new() };
-            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true };
+            let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true, tasks: Background::default() };
             st.procs.lock().unwrap().insert(meta.key.clone(), x);
             tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
         }

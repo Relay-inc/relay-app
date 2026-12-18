@@ -13,6 +13,7 @@ import {
   newerVersion,
   repoState,
   repoWorkOf,
+  bgTasksOf,
   snapshotBranch,
   vaultsByMachine,
   withAddress,
@@ -130,6 +131,13 @@ test("a refused move names the repo work it would leave behind", () => {
   assert.deepEqual(repoWorkOf(`repo-work:${JSON.stringify(work)}`), work);
   assert.equal(repoWorkOf("Work machine unreachable: timeout"), null);
   assert.equal(repoWorkOf("repo-work:{broken"), null);
+});
+test("a refused move names the background tasks it would cut off", () => {
+  const bg = { count: 2, tasks: ["Review the PR", "Fix the tests"] };
+  assert.deepEqual(bgTasksOf(`bg-tasks:${JSON.stringify(bg)}`), bg);
+  assert.equal(bgTasksOf(`repo-work:${JSON.stringify({ repo: "a/b", branch: "x" })}`), null);
+  assert.equal(bgTasksOf("bg-tasks:{broken"), null);
+  assert.equal(bgTasksOf(`bg-tasks:${JSON.stringify({ count: 1 })}`), null);
 });
 
 test("shared vaults go under the machine whose fingerprint pins their server, the rest to the members' section", () => {

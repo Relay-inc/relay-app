@@ -39,6 +39,9 @@ pub(crate) trait Sink {
     /// An echo of a message the agent took up: whether Relay sent it (see Turns::picked).
     fn picked(&self) -> bool;
     fn turn_ended(&self) -> String;
+    /// The background tasks still running, as Claude listed them after a change, and one of them that ended (see Background).
+    fn tasks(&self, tasks: &[agent_core::Task]);
+    fn task_ended(&self, id: &str);
     /// The provider's session id, kept for resume.
     fn session(&self, sid: &str);
     /// A permission card or question raised in the provider's own protocol.
@@ -152,7 +155,9 @@ impl Reader {
             // the control pipe's traffic stays between the CLI and the app, the webview only hears the commands and the failures
             Event::Control { id, server, message } => { sink.control(id, server.as_deref(), message); return; }
             // the set of background tasks is a level: replayed after a restart, the last one is right
-            Event::Stderr { .. } | Event::Commands { .. } | Event::Tasks { .. } | Event::SideAnswer { .. } => { sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
+            Event::Tasks { tasks } => { sink.tasks(tasks); sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
+            Event::TaskEnded { id, .. } => sink.task_ended(id),
+            Event::Stderr { .. } | Event::Commands { .. } | Event::SideAnswer { .. } => { sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
             // raised in the provider's own protocol: a card like any other, answered through respond()
             Event::Permission { request } => sink.permission(request),
             Event::Resolved { model, effort } => {

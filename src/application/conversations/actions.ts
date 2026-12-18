@@ -17,7 +17,7 @@ import { WAIT, isView } from "../../domain/navigation/views";
 import { isTerminal, termSid } from "../../domain/navigation/keys";
 import { ORCH, isCoordKey } from "../../domain/orchestrator/rules";
 import type { Settings } from "../../domain/settings/types";
-import { repoWorkOf } from "../../domain/settings/machines";
+import { bgTasksOf, repoWorkOf } from "../../domain/settings/machines";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { useNavigationStore } from "../navigation/store";
@@ -520,19 +520,22 @@ export function setAgent(id: string) {
 }
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the
- *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. */
-export async function moveConversation(to: string, choice: "push" | "move" | null = null) {
+ *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. With background tasks still running, a bar
+ *  asks whether to wait or to stop them (`answerBgTasks`); `stopTasks` is that answer. */
+export async function moveConversation(to: string, choice: "push" | "move" | null = null, stopTasks = false) {
   const key = selected();
   const conversation = cs().chats[key];
   if (!conversation) return;
   const place = to ? (cs().machineList.find(machine => machine.id === to)?.name ?? to) : t("composer.thisMac");
   try {
-    await backend.moveConversation(key, to, !!conversation.fromMail, conversation.project, choice);
+    await backend.moveConversation(key, to, !!conversation.fromMail, conversation.project, choice, stopTasks);
     note(key, t("note.movedTo", { name: place }));
   } catch (error) {
     const work = repoWorkOf(error);
+    const bg = bgTasksOf(error);
     set(draft => {
-      if (work) draft.repoWork[key] = { ...work, to };
+      if (work) draft.repoWork[key] = { ...work, to, stopTasks };
+      else if (bg) draft.bgTasks[key] = { ...bg, to, choice };
       else push(draft, key, { kind: "err", text: String(error) });
     });
   }
@@ -550,10 +553,27 @@ export async function answerRepoWork(choice: "push" | "move" | null) {
   set(draft => {
     draft.repoWork[key].busy = true;
   });
-  await moveConversation(work.to, choice);
+  await moveConversation(work.to, choice, !!work.stopTasks);
   // moved, or failed with the error under the log: the bar goes, unless the move was refused again (a new bar)
   set(draft => {
     if (draft.repoWork[key]?.busy) delete draft.repoWork[key];
+  });
+}
+/** The bar's answer for the open conversation's background tasks: stop them and move (true), or wait (false): the bar
+ *  goes and the user moves it again later. */
+export async function answerBgTasks(stop: boolean) {
+  const key = selected();
+  const bg = cs().bgTasks[key];
+  if (!bg || !stop)
+    return set(draft => {
+      delete draft.bgTasks[key];
+    });
+  set(draft => {
+    draft.bgTasks[key].busy = true;
+  });
+  await moveConversation(bg.to, bg.choice, true);
+  set(draft => {
+    if (draft.bgTasks[key]?.busy) delete draft.bgTasks[key];
   });
 }
 /** The vault the open general conversation is to run in, before it starts (a vault folder). A project's conversation
