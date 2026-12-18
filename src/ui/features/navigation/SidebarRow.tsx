@@ -1,4 +1,4 @@
-import type { ComponentProps, MouseEvent, ReactNode } from "react";
+import { useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import type { Meta, Section, Trail } from "../../../domain/navigation/sidebar";
 import type { PipeTone } from "../../../domain/pipeline/rules";
 import { isImg } from "../../../shared/icons";
@@ -45,6 +45,7 @@ type Props = Omit<ComponentProps<"div">, "className"> & {
   onAdd?: () => void;
   onFold?: () => void; // a project folds from its icon: hovering the row turns the icon into the chevron
   chip?: Chip; // a project's pipeline: a small button on its row that opens its conversation
+  rise?: boolean; // it just appeared: it rises into place (ui/styles/delight.css)
 };
 export type Chip = { tone: PipeTone; label: string; title: string; selected: boolean; onClick: () => void };
 export const CHIP: Record<PipeTone, string> = {
@@ -74,6 +75,27 @@ function dropLineClass(drop: Drop, tile: boolean) {
 // a view icon carries no number, only a dot: something new (blue), or something late (red); a plain count none.
 // The number is in the tooltip
 const TILE_DOT: Record<Meta["kind"], string> = { badge: "bg-accent", late: "bg-late", soon: "bg-accent", count: "" };
+
+/** A row's number; when it goes down while shown, the old one slides up out and the new one comes in. */
+function Count({ n }: { n: number }) {
+  const [shown, setShown] = useState(n);
+  const [from, setFrom] = useState<number | null>(null);
+  if (n !== shown) {
+    setShown(n);
+    setFrom(n < shown ? shown : null);
+  }
+  if (from === null) return n;
+  return (
+    <span className="relative inline-block overflow-hidden align-top">
+      <span key={`${from}-${n}`} className="block dl-roll-in">
+        {n}
+      </span>
+      <span key={`${from}>${n}`} className="absolute inset-0 text-center dl-roll-out" aria-hidden>
+        {from}
+      </span>
+    </span>
+  );
+}
 
 /** One row of the sidebar: a view, a project, a folder, a conversation or terminal session, or the "n more" fold; or a view as a
  *  square icon (`tile`) when the views are shown as a row of icons. The click, press and context menu are the
@@ -111,9 +133,17 @@ export function SidebarRow({
   onAdd,
   onFold,
   chip,
+  rise = false,
   ...rest
 }: Props) {
   const { t } = useT();
+  // the spinner that just gave way to the "needs you" dot: the dot rings once
+  const [lastTrail, setLastTrail] = useState(trail);
+  const [rang, setRang] = useState(false);
+  if (trail !== lastTrail) {
+    setLastTrail(trail);
+    setRang(lastTrail === "spin" && trail === "dot");
+  }
   const fromButton = (action?: () => void) => (e: MouseEvent) => {
     e.stopPropagation();
     action?.();
@@ -206,7 +236,7 @@ export function SidebarRow({
       onKeyDown={clickOnKey}
       aria-busy={closing}
       {...rest}
-      className={`group flex ${sub ? "min-h-9 py-1" : indent ? "h-7.5" : "h-8"} ${indent ? "gap-2" : "gap-2.5"} items-center px-2 rounded-md cursor-default transition-colors duration-150 ease-out ${rowClass} ${nested ? "ml-9" : indent ? "ml-4.5" : ""} ${dropLineClass(drop, false)} ${dragging ? "opacity-40" : ""} ${closing ? "pointer-events-none animate-skel" : ""}`}
+      className={`group flex ${sub ? "min-h-9 py-1" : indent ? "h-7.5" : "h-8"} ${indent ? "gap-2" : "gap-2.5"} items-center px-2 rounded-md cursor-default transition-colors duration-150 ease-out ${rowClass} ${nested ? "ml-9" : indent ? "ml-4.5" : ""} ${dropLineClass(drop, false)} ${dragging ? "opacity-40" : ""} ${closing ? "pointer-events-none animate-skel" : ""} ${rise ? "dl-rise" : ""}`}
     >
       {lead}
       <span className="flex-1 min-w-0">
@@ -245,7 +275,7 @@ export function SidebarRow({
       ) : null}
       {meta ? (
         <span title={meta.title ?? ""} className={metaClass(meta)}>
-          {meta.n}
+          <Count n={meta.n} />
         </span>
       ) : null}
       {subs ? (
@@ -256,7 +286,11 @@ export function SidebarRow({
           {subs}
         </span>
       ) : null}
-      {trail === "dot" ? <span className="size-2 flex-none rounded-full bg-accent group-hover:hidden" /> : null}
+      {trail === "dot" ? (
+        <span
+          className={`size-2 flex-none rounded-full bg-accent group-hover:hidden ${rang ? "dl-ring [--dl-ring:var(--accent)]" : ""}`}
+        />
+      ) : null}
       {trail === "spin" ? <span className="spinner group-hover:hidden" /> : null}
       {closable && !closing ? (
         <button

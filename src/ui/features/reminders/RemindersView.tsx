@@ -22,6 +22,9 @@ const GROUPS: [Key, (days: number) => boolean, string][] = [
   ["rem.later", days => days > 7, "text-tertiary"],
 ];
 
+const still = () =>
+  document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** The reminders view: the new-reminder form, then the reminders grouped by when they are due. */
 export function RemindersView() {
   const { t, th, locale } = useT();
@@ -38,12 +41,19 @@ export function RemindersView() {
   const draftTint = useDerived(() => projectTint(draft.project || null));
   const [calendarRow, setCalendarRow] = useState<string | null>(null); // the row whose date picker is open
   const [busyRow, setBusyRow] = useState<string | null>(null); // the row whose action is running
+  const [doneRow, setDoneRow] = useState<string | null>(null); // the row just ticked, shown done until it goes
 
   const runAction = async (reminder: Reminder, action: "done" | "push", date?: string) => {
     setBusyRow(reminder.id);
     setCalendarRow(null);
+    if (action === "done") {
+      setDoneRow(reminder.id);
+      // the tick and the strike play out before the row goes, unless animations are off
+      if (!still()) await new Promise(resolve => setTimeout(resolve, 450));
+    }
     await reminderAction(reminder, action, date); // never throws: a failure is logged and the vault read again
     setBusyRow(null);
+    setDoneRow(null);
   };
 
   const groups = () => {
@@ -66,6 +76,7 @@ export function RemindersView() {
               tint={tints[reminder.id] ?? ""}
               urgency={urgency(reminder.days)}
               busy={busyRow === reminder.id}
+              done={doneRow === reminder.id}
               cal={calendarRow === reminder.id}
               onChat={() => chatAboutReminder(reminder.id)}
               onDone={() => runAction(reminder, "done")}

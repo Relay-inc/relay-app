@@ -20,6 +20,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   place, Today's empty state settles in with one ring when you clear the last item, and a worker's crab hops once
   when it is done. Only for what just happened; Settings › General › Small animations and Reduce motion turn them off.
   (#793)
+- **Lists move a little when they change**: a sidebar count rolls down when something is cleared, a new conversation
+  rises in under its project, a conversation that needs you rings once when it stops working, a card's ring fills
+  with one ring when it is done, and a reminder you tick gets its check and a line through it before it goes. (#794)
 
 ## [0.0.96] - 2026-12-18
 

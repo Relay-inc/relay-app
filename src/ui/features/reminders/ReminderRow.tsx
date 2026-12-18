@@ -30,6 +30,7 @@ export function ReminderRow({
   tint,
   urgency,
   busy,
+  done,
   cal,
   onChat,
   onDone,
@@ -42,6 +43,7 @@ export function ReminderRow({
   tint: Section["tint"]; // its context's colour
   urgency: "late" | "soon" | "";
   busy: boolean; // an action of this row is running
+  done: boolean; // just ticked: the check draws in and a line strikes the title before it goes
   cal: boolean; // its date picker is open
   onChat: () => void;
   onDone: () => void;
@@ -88,20 +90,26 @@ export function ReminderRow({
   );
 
   // the round button in front of the title: hover shows the tick
-  const ring = urgency === "late" ? "border-late" : "border-separator-strong";
+  const ring = done ? "border-ok! bg-ok! text-bg!" : urgency === "late" ? "border-late" : "border-separator-strong";
   return (
     <div className="flex items-center gap-3 py-2.5 border-b border-separator">
       <button
-        className={`group size-5 flex-none grid place-items-center rounded-full border-[1.5px] ${ring} bg-transparent p-0 text-transparent cursor-pointer hover:bg-add-bg hover:border-ok hover:text-ok disabled:opacity-50`}
+        className={`group size-5 flex-none grid place-items-center rounded-full border-[1.5px] ${ring} bg-transparent p-0 text-transparent cursor-pointer hover:bg-add-bg hover:border-ok hover:text-ok ${done ? "" : "disabled:opacity-50"}`}
         disabled={busy}
         onClick={onDone}
         title={t("rem.done")}
         aria-label={t("rem.done")}
       >
-        <Icon name="check" className="glyph size-3 stroke-current! stroke-[2.5]" />
+        <Icon name="check" className={`glyph size-3 stroke-current! stroke-[2.5] ${done ? "dl-wipe" : ""}`} />
       </button>
       <div className="min-w-0 flex-1">
-        <Markdown text={reminder.title} className={`${TITLE} ${reminder.days < 0 ? "font-semibold" : ""}`} />
+        <div className="relative w-fit max-w-full">
+          <Markdown
+            text={reminder.title}
+            className={`${TITLE} ${reminder.days < 0 ? "font-semibold" : ""} ${done ? "text-tertiary" : ""}`}
+          />
+          {done && <span className="absolute inset-x-0 top-1/2 h-px bg-current text-tertiary dl-strike" />}
+        </div>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-secondary mt-0.5">
           {reminder.project && (
             <span className="inline-flex items-center gap-1">
