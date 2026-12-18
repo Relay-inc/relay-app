@@ -1563,6 +1563,8 @@ export default {
   "work.working": "{agent} werkt",
   "work.quiet": "geen uitvoer sinds {d}",
   "work.machineOffline": "{machine} antwoordt niet, de beurt loopt daar verder",
+  "work.machineBack": "{machine} is terug",
+  "work.back": "Weer uitvoer na {d}",
   "work.thinking": "Claude denkt na",
   "work.thought": "Redenering",
   "due.overdue": "{n} d vervallen",

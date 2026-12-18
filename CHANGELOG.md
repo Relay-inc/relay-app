@@ -26,6 +26,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Small animations on Today and in meetings**: Today's now line glides to its place the first time you open Today,
   the minutes until the next meeting roll over, the red dot rings once when a recording starts, a next step's check
   draws in when it is saved, and quick capture says Saved to Inbox before it closes. (#795)
+- **Relay says when things recover**: a working line that went quiet says "Output again after 2 min 10 s" for a moment
+  when output comes back, a machine that stopped answering is announced as back, and the check on a copy button draws in.
+  (#796)
 
 ## [0.0.96] - 2026-12-18
 

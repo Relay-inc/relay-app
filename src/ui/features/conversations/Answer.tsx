@@ -22,7 +22,7 @@ export function Answer({ text }: { text: string }) {
         aria-label={t("copy")}
         onClick={copy}
       >
-        <Icon name={copied ? "check" : "copy"} className="glyph size-3.5" />
+        <Icon name={copied ? "check" : "copy"} className={`glyph size-3.5 ${copied ? "dl-wipe" : ""}`} />
       </button>
     </div>
   );

@@ -1572,6 +1572,8 @@ export default {
   "work.working": "{agent} arbeitet",
   "work.quiet": "seit {d} keine Ausgabe",
   "work.machineOffline": "{machine} antwortet nicht, der Zug läuft dort weiter",
+  "work.machineBack": "{machine} ist wieder da",
+  "work.back": "Wieder Ausgabe nach {d}",
   "work.thinking": "Claude denkt nach",
   "work.thought": "Überlegung",
   "due.overdue": "{n} T überfällig",

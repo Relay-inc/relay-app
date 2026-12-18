@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { Item } from "../../../domain/conversations/types";
 import { agent } from "../../../shared/plugins";
 import { useConversationsStore } from "../../../application/conversations/store";
@@ -51,6 +52,18 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
     const machine = id ? s.machineList.find(m => m.id === id) : undefined;
     return machine && !machine.online ? machine.name : null;
   });
+  // that machine answering again while this conversation shows: said for a moment instead of silently going on
+  const [seen, setSeen] = useState({ selected, offline });
+  const [back, setBack] = useState<string | null>(null);
+  if (seen.selected !== selected || seen.offline !== offline) {
+    setSeen({ selected, offline });
+    setBack(seen.selected === selected && !offline ? seen.offline : null);
+  }
+  useEffect(() => {
+    if (!back) return;
+    const timer = window.setTimeout(() => setBack(null), 4000);
+    return () => clearTimeout(timer);
+  }, [back]);
   const pendingList = useConversationsStore(s => s.pendingList);
   const unread = useConversationsStore(s => s.waiting[selected]);
   const loading = useConversationsStore(s => s.loading.has(selected));
@@ -108,11 +121,17 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
       {cards ? waiting.map(request => <PendingRequest key={request.id} request={request} />) : null}
       {/* the composer's working line says it runs and since when; this one only for what that line doesn't say.
           Permission cards take its place while waiting */}
-      {busy && !waiting.length && (offline || outside || line) ? (
+      {busy && !waiting.length && (offline || back || outside || line) ? (
         <Working
           label={working}
           text={
-            offline ? t("work.machineOffline", { machine: offline }) : outside ? t("work.outside") : (line ?? working)
+            offline
+              ? t("work.machineOffline", { machine: offline })
+              : back
+                ? t("work.machineBack", { machine: back })
+                : outside
+                  ? t("work.outside")
+                  : (line ?? working)
           }
           heard={toolRunning ? undefined : heard}
           alert={!!offline}
