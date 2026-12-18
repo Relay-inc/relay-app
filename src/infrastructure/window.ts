@@ -6,14 +6,18 @@ import type { Accent, Theme } from "../domain/settings/types";
 // The window around the page: its colour scheme, title, focus, and the page's language.
 
 /** The colour scheme for this window: the native window follows it (the sidebar material, the title bar), and so does
- * the css through data-theme on the page. System leaves both to macOS. The accent is data-accent on the page.
+ * the css through data-theme on the page. System leaves both to macOS. The accent is data-accent on the page, the
+ * small animations' switch data-motion.
  * A change after the first one goes through a view transition, so everything shows in one frame. WebKit draws text
  * differently in light and dark and repaints it only once the appearance reaches the page, so the web view gets it
  * first (webview_theme) and the new frame waits for it. The window, and its sidebar material, follows when that frame
  * shows. Resolves when the switch is over: save after it, a save blocks the main thread the window draws on. */
 let applied = false;
-export function applyTheme(theme: Theme = "system", accent: Accent = "relay"): Promise<void> {
+export function applyTheme(theme: Theme = "system", accent: Accent = "relay", motion = true): Promise<void> {
   const root = document.documentElement;
+  // Settings › General › Small animations: off stops every ending (ui/styles/delight.css), no transition needed
+  if (motion) delete root.dataset.motion;
+  else root.dataset.motion = "off";
   const apply = () => {
     if (theme === "system") delete root.dataset.theme;
     else root.dataset.theme = theme;

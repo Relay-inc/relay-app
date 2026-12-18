@@ -5,6 +5,7 @@ import "./ui/styles/base.css";
 import "./ui/styles/settings-theme.css";
 import "./ui/styles/md-defaults.css";
 import "./ui/styles/app.css";
+import "./ui/styles/delight.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./ui/app/App";
 import { boot } from "./application/boot";

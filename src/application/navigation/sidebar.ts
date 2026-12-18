@@ -445,7 +445,7 @@ export const isDark = () => {
 /** The footer's toggle: flips light and dark, shown at once, saved once the switch is over. */
 export function toggleTheme() {
   const next = { ...settings(), theme: isDark() ? ("light" as const) : ("dark" as const) };
-  const shown = applyTheme(next.theme, next.accent);
+  const shown = applyTheme(next.theme, next.accent, next.motion !== false);
   setSettingsState(next);
   void shown.then(() => saveMainSettings(next));
 }

@@ -24,6 +24,7 @@ import { usePullRequestsStore } from "../../../application/pull-requests/store";
 import { cardKey } from "../../../domain/navigation/keys";
 import { useDismiss } from "../../hooks/useDismiss";
 import { useT } from "../../hooks/useT";
+import { useJustTurned } from "../../hooks/useEnding";
 import { Icon } from "../../components/Icon";
 import { MailComposer } from "./sections/MailSection";
 import { prTabs } from "./sections/PrSection";
@@ -56,12 +57,16 @@ export function TodayDetail({ model }: { model: TodayModel }) {
     if (entry) sectionOf(entry).load?.(entry);
   });
   useEffect(() => load(), [entryId]);
+  // the last item just left: the empty state settles in, its check rings once (not when Today opened empty)
+  const cleared = useJustTurned(!entry);
   if (!entry) {
     const next = model.meetings.find(meeting => Date.parse(meeting.start) > model.now);
     return (
-      <div className="flex flex-col items-center gap-2 py-18">
-        <span className="grid place-items-center size-11 rounded-full bg-add-bg text-add-fg">
-          <Icon name="check" className="glyph size-5.5" />
+      <div className={`flex flex-col items-center gap-2 py-18 ${cleared ? "dl-rise" : ""}`}>
+        <span
+          className={`grid place-items-center size-11 rounded-full bg-add-bg text-add-fg ${cleared ? "dl-ring" : ""}`}
+        >
+          <Icon name="check" className={`glyph size-5.5 ${cleared ? "dl-wipe" : ""}`} />
         </span>
         <span className="text-[17px] font-semibold">{t("today.cleared")}</span>
         <span className="text-secondary">

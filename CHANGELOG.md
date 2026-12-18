@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Small animations when something finishes**: the check on an Allowed line draws in, the end of a turn rises into
+  place, Today's empty state settles in with one ring when you clear the last item, and a worker's crab hops once
+  when it is done. Only for what just happened; Settings › General › Small animations and Reduce motion turn them off.
+  (#793)
+
 ## [0.0.96] - 2026-12-18
 
 ### Added

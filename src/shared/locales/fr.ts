@@ -1895,6 +1895,9 @@ export default {
   "set.captureOnClose": "Mettre à jour le coffre quand une conversation se ferme ou s'arrête",
   "set.captureOnCloseHelp":
     "Décisions et leur raison, état des projets, suivis datés. Ignore les conversations de moins de 3 messages.",
+  "set.motion": "Petites animations",
+  "set.motionHelp":
+    "Un court mouvement quand quelque chose se termine : la coche d’Autorisé, une liste vidée, un worker qui a fini. Réduire les animations dans macOS les coupe aussi.",
   "set.workerCrabs": "Des crabes pour les workers de l'orchestrateur",
   "set.workerCrabsHelp":
     "Un crabe en pixels par worker, qui marche pendant qu'il travaille. Désactivé : un indicateur d'état.",

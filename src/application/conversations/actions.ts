@@ -667,6 +667,7 @@ export async function answer(request: Pending, choice: CardChoice) {
       push(draft, request.project, {
         kind: choice === "deny" ? "denied" : "allowed",
         text: String(command ?? file_path ?? request.tool_name),
+        at: Date.now(),
       });
     }
     draft.pendingList = draft.pendingList.filter(x => x.id !== request.id);
