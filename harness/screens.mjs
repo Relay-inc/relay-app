@@ -794,7 +794,7 @@ const VIEWS = {
     await waitText("has work on Server that is not pushed");
   },
   // a conversation on This Mac moved to Server while a worktree of harbor-crm and one more checkout here have work
-  // that is not pushed: the same bar, the other way (PR #MOVEPR)
+  // that is not pushed: the same bar, the other way (PR #800)
   "conversation-repo-work-here": async () => {
     await open(page, server.url, { fixture: "github", sel: keys.long });
     await waitText(markers.longEnd);
