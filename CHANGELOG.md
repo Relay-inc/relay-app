@@ -21,6 +21,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   three"), or your own words. Several questions on one card are asked one after the other; "repeat" asks again.
   Permissions and plans still wait on the screen. (#797)
 
+### Fixed
+
+- **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
+  Desk's name, so the question no longer goes to the open conversation as a message. (#797)
+
 ## [0.0.96] - 2026-12-18
 
 ### Added
