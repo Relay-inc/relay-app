@@ -23,6 +23,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Conversations land in the Archive after a restart**: the saved conversation list could stop being written for
+  days without an error, so every conversation started in that time came back archived and untitled at the next
+  start. A write now goes out within a second however often the list changes, no longer waits behind other work, and
+  one that hangs is noted in `ui-state.log`. (#802)
 - **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
   Desk's name, so the question no longer goes to the open conversation as a message. (#797)
 - **Small animations when something finishes**: the check on an Allowed line draws in, the end of a turn rises into
