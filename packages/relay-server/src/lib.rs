@@ -1046,8 +1046,17 @@ impl Server {
         }
         if let Some(cwd) = spec.cwd.as_deref().filter(|d| !Path::new(d).is_dir()) { return bang(&mut w, &format!("folder {cwd} does not exist on {}", self.info.host)); }
         // its broker still runs (the app asked before it had taken the conversation back after a restart): that one
-        // goes on, a second agent on the same session would write the transcript twice
-        if UnixStream::connect(sock_of(&meta.key)).is_ok() { return attach(&meta.key, r, w); }
+        // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
+        // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
+        // stopped and a new one starts on the login asked for (launch_spec clears the socket's path)
+        if UnixStream::connect(sock_of(&meta.key)).is_ok() {
+            let running = broker::load_meta(&broker::meta_path(&meta.key));
+            let busy = self.busy.lock().unwrap().contains(&meta.key);
+            match running.filter(|m| replaces(m, &meta.account, busy)) {
+                Some(m) => { kill(&meta.key, m.pid).ok(); }
+                None => return attach(&meta.key, r, w),
+            }
+        }
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
         match broker::launch_spec(&meta, &spec, &fp[..16]) {
             Ok(mut c) => {
@@ -1124,6 +1133,10 @@ fn metas(ns: &str) -> Vec<Meta> {
 /// A Claude session id: a UUID, so it is safe in a file name.
 fn sid_ok(s: &str) -> bool { s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') }
 fn sock_of(key: &str) -> PathBuf { broker::meta_path(key).with_extension("sock") }
+/// A launch for a conversation whose agent still runs here: it replaces that agent when it asks for another login
+/// (`asked`, "" the own one) and no turn runs. Attaching would send the next turn to the old login, which a switch at
+/// its limit has just left: refused again.
+fn replaces(running: &Meta, asked: &str, busy: bool) -> bool { running.account != asked && !busy }
 /// After a crash or a restart the brokers are gone but their files are not: a socket nobody answers on, and its
 /// meta, would list a dead conversation as running. Swept at start.
 pub fn sweep_brokers() {
@@ -1298,6 +1311,24 @@ mod windows_tests {
     #[test]
     fn the_private_folder_is_the_users_alone() {
         assert_eq!(dacl_sddl("S-1-5-21-1-2-3-1001"), "D:P(A;OICI;FA;;;S-1-5-21-1-2-3-1001)");
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
+    // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
+    // old login: every turn was refused again on the account it had just left
+    #[test]
+    fn another_login_replaces_an_idle_agent() {
+        assert!(replaces(&on(""), "/Users/k/claude-cti", false));
+        assert!(replaces(&on("/Users/k/claude-cti"), "", false));
+        // the same login: the app taking its conversation back after a restart attaches, as before
+        assert!(!replaces(&on(""), "", false));
+        assert!(!replaces(&on("/Users/k/claude-cti"), "/Users/k/claude-cti", false));
+        // a turn running is never cut off
+        assert!(!replaces(&on(""), "/Users/k/claude-cti", true));
     }
 }
 
