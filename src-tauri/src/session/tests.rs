@@ -28,6 +28,8 @@ struct Fake {
     committed: Mutex<Vec<Vec<PathBuf>>>,
     worktrees: Mutex<Vec<Vec<String>>>,
     ends: Mutex<Vec<Ended>>,
+    /// the background tasks the process would keep as running (Proc::tasks)
+    tasks: Mutex<super::Background>,
     closed: Mutex<Vec<bool>>,
     /// how many events the webview had heard each time the replay was through
     caught: Mutex<Vec<usize>>,
@@ -54,6 +56,8 @@ impl Sink for Fake {
     fn working(&self) { let n = self.turns.lock().unwrap().working(); self.save(n); }
     fn picked(&self) -> bool { self.turns.lock().unwrap().picked() }
     fn turn_ended(&self) -> String { let n = self.turns.lock().unwrap().ended(); self.save(n); "opus".into() }
+    fn tasks(&self, tasks: &[agent_core::Task]) { self.tasks.lock().unwrap().set(tasks); }
+    fn task_ended(&self, id: &str) { self.tasks.lock().unwrap().ended(id); }
     fn session(&self, sid: &str) { self.sessions.lock().unwrap().push(sid.into()); }
     fn permission(&self, req: &pending::Request) { self.cards.lock().unwrap().push(req.clone()); }
     fn close_cards(&self, closes: &dyn Fn(&pending::Request) -> bool, _: &Value) { self.cards.lock().unwrap().retain(|c| !closes(c)); }
@@ -333,7 +337,7 @@ fn a_worktree_made_by_a_tool_call_is_the_conversations() {
 // a process replaced for an account or effort switch exits quietly: its successor keeps the slot
 #[test]
 fn an_old_process_does_not_take_the_slot_of_its_successor() {
-    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new()), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false };
+    let proc = |pid: u32| Proc { child: broker::Agent::from(pid), stdin: Box::new(std::io::sink()), opts: (String::new(), String::new()), provider: "claude", tainted: false, key: "k".into(), turns: Turns::new(0), account: String::new(), remote: false, tasks: Default::default() };
     let mut procs = std::collections::HashMap::from([("k".to_string(), proc(2))]);
     assert!(!release(&mut procs, "k", 1));
     assert!(procs.contains_key("k"));
@@ -396,4 +400,72 @@ fn only_an_idle_local_agent_stops_at_quit() {
     assert!(super::dies_at_quit(&mk(0, false)));
     assert!(!super::dies_at_quit(&mk(1, false)), "a running turn keeps its agent");
     assert!(!super::dies_at_quit(&mk(0, true)), "a work machine's agents stay");
+}
+
+fn bg_tasks(ids: &[(&str, &str)]) -> String {
+    let tasks: Vec<Value> = ids.iter().map(|(id, d)| json!({"task_id": id, "task_type": "local_agent", "subagent_type": "general-purpose", "description": d})).collect();
+    o(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}))
+}
+fn task_done(id: &str, status: &str) -> String { o(json!({"type": "system", "subtype": "task_updated", "task_id": id, "patch": {"status": status}})) }
+fn live(f: &Fake) -> Vec<String> { f.tasks.lock().unwrap().live().iter().map(|t| t.description.clone()).collect() }
+
+// background tasks outlive the turn that started them: the process keeps the ones still running, which a move asks about
+#[test]
+fn the_process_keeps_its_background_tasks_past_the_turn_end() {
+    let f = Fake::running(1);
+    run(&f, &[bg_tasks(&[("a1", "Review the PR"), ("a2", "Fix the tests")]), text("m1", "started two"), done()], 0);
+    assert_eq!(f.count(), 0, "the turn ended");
+    assert_eq!(live(&f), ["Review the PR", "Fix the tests"], "the tasks still run");
+    run(&f, &[task_done("a1", "completed")], 0);
+    assert_eq!(live(&f), ["Fix the tests"]);
+    // a progress line or a status that is not an end changes nothing; a new set replaces the old one
+    run(&f, &[task_done("a2", "running")], 0);
+    assert_eq!(live(&f), ["Fix the tests"]);
+    run(&f, &[bg_tasks(&[("a3", "Watch the build")])], 0);
+    assert_eq!(live(&f), ["Watch the build"]);
+    run(&f, &[task_done("a3", "killed")], 0);
+    assert!(live(&f).is_empty());
+}
+
+// after a restart the replayed sets count too: the last one is right
+#[test]
+fn replayed_task_sets_leave_the_last_one() {
+    let f = Fake::default();
+    run(&f, &[bg_tasks(&[("a1", "One")]), bg_tasks(&[("a1", "One"), ("a2", "Two")]), task_done("a1", "failed")], 3);
+    assert_eq!(live(&f), ["Two"]);
+}
+
+fn task(id: &str, description: &str, agent: Option<&str>) -> agent_core::Task {
+    agent_core::Task { id: id.into(), kind: "local_agent".into(), agent: agent.map(String::from), description: description.into(), run: None }
+}
+
+// moved with background tasks running, they were hard-killed and the conversation there waited for them forever:
+// the move is refused with what runs, until the user chose to stop them
+#[test]
+fn a_move_with_background_tasks_running_is_refused_until_they_may_be_stopped() {
+    assert_eq!(super::tasks_in_the_way(&[], false), Ok(()));
+    let live = [task("a1", "Review the PR", None), task("a2", " ", Some("Explore"))];
+    let err = super::tasks_in_the_way(&live, false).unwrap_err();
+    let body: Value = serde_json::from_str(err.strip_prefix(super::BG_TASKS).expect("the bar's prefix")).unwrap();
+    assert_eq!(body, json!({"count": 2, "tasks": ["Review the PR", "Explore"]}), "a task without a description by its kind");
+    assert_eq!(super::tasks_in_the_way(&live, true), Ok(()), "stop them and move");
+}
+
+#[test]
+fn the_note_after_a_move_names_the_stopped_tasks() {
+    let note = super::stopped_note("macbook-server", &[task("a1", "Review the PR", None), task("a2", "Fix the tests", None)]);
+    assert!(note.starts_with("Before this conversation moved to macbook-server, these background tasks were stopped and will not report back:"));
+    assert!(note.contains("\n- Review the PR\n- Fix the tests\n"));
+    assert!(note.ends_with("Relaunch them if still needed."));
+}
+
+#[test]
+fn background_tasks_are_the_last_set_less_the_ended() {
+    let mut b = super::Background::default();
+    b.set(&[task("a1", "One", None), task("a2", "Two", None)]);
+    b.ended("a1");
+    b.ended("nope");
+    assert_eq!(b.live(), [task("a2", "Two", None)]);
+    b.set(&[]);
+    assert!(b.live().is_empty());
 }

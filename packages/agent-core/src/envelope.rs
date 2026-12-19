@@ -9,6 +9,8 @@ const PROJECT_LINE: &str = include_str!("../../../prompts/conversation/project-l
 
 const OPEN: &str = "<relay-project>";
 const CLOSE: &str = "</relay-project>";
+const NOTE_OPEN: &str = "<relay-note>";
+const NOTE_CLOSE: &str = "</relay-note>";
 
 /// `text` with the project line in front: the agent only hears the project through the message.
 pub fn wrap(project: &str, context: &str, text: &str) -> String {
@@ -16,10 +18,16 @@ pub fn wrap(project: &str, context: &str, text: &str) -> String {
     format!("{OPEN}{}{CLOSE}\n\n{text}", crate::prompt::fill(crate::prompt::text(PROJECT_LINE), &[("project", project), ("context", &context)]))
 }
 
-/// A user text from a transcript without the project line [`wrap`] put in front of it: what the user typed.
+/// `text` with a note of Relay's in front, for the agent only (what happened to the conversation outside it, such as
+/// a move that stopped its background tasks). [`wrap`] goes around it, the project line stays first.
+pub fn note(note: &str, text: &str) -> String { format!("{NOTE_OPEN}{note}{NOTE_CLOSE}\n\n{text}") }
+
+/// A user text from a transcript without the project line [`wrap`] and the [`note`] put in front of it: what the user typed.
 pub fn strip(text: &str) -> &str {
-    let Some(rest) = text.strip_prefix(OPEN) else { return text };
-    rest.split_once(CLOSE).map_or(text, |(_, typed)| typed.trim_start())
+    fn past<'a>(t: &'a str, open: &str, close: &str) -> &'a str {
+        t.strip_prefix(open).and_then(|rest| rest.split_once(close)).map_or(t, |(_, typed)| typed.trim_start())
+    }
+    past(past(text, OPEN, CLOSE), NOTE_OPEN, NOTE_CLOSE)
 }
 
 /// The project name `wrap` put in a user text's first line, if it starts with one.
@@ -42,6 +50,15 @@ mod tests {
         assert_eq!(strip("<command-name>/clear</command-name>"), "<command-name>/clear</command-name>"); // not ours: the provider decides
         assert_eq!(strip("<relay-project>no end"), "<relay-project>no end");
         assert_eq!(strip("gewoon"), "gewoon");
+    }
+    #[test]
+    fn a_note_goes_to_the_agent_not_into_what_the_user_typed() {
+        let sent = wrap("Relay", "", &note("Two tasks were stopped.", "verder"));
+        assert!(sent.starts_with("<relay-project>"), "the project line stays first");
+        assert!(sent.contains("<relay-note>Two tasks were stopped.</relay-note>"));
+        assert_eq!(strip(&sent), "verder");
+        assert_eq!(strip(&note("n", "zonder project")), "zonder project");
+        assert_eq!(strip("<relay-note>no end"), "<relay-note>no end");
     }
     #[test]
     fn project_of_a_wrapped_text() {

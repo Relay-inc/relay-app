@@ -383,6 +383,9 @@ impl AgentProvider for Claude {
     fn stop_task(&self, id: &str) -> Option<String> {
         Some(json!({"type": "control_request", "request_id": format!("task-stop:{id}"), "request": {"subtype": "stop_task", "task_id": id}}).to_string())
     }
+    fn interrupt(&self) -> Option<String> {
+        Some(json!({"type": "control_request", "request_id": "interrupt", "request": {"subtype": "interrupt"}}).to_string())
+    }
     fn task_output(&self, id: &str) -> Option<String> {
         Some(json!({"type": "control_request", "request_id": format!("task-out:{id}"), "request": {"subtype": "get_task_output", "task_id": id}}).to_string())
     }

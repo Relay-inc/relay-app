@@ -358,6 +358,9 @@ pub trait AgentProvider: Sync {
     fn set_model(&self, _model: &str) -> Option<String> { None }
     /// The stdin lines that stop a background task, and ask for what it printed (answered as [`Event::TaskOutput`]).
     fn stop_task(&self, _id: &str) -> Option<String> { None }
+    /// The stdin line that interrupts the turn running, as Esc does in the terminal: it ends with its turn end. Sent
+    /// before a process is stopped for a move, so the transcript ends cleanly.
+    fn interrupt(&self) -> Option<String> { None }
     fn task_output(&self, _id: &str) -> Option<String> { None }
     /// The stdin line that has a running process pick up skills and plugins changed on disk, refused while it is busy.
     /// Its answer is [`Event::Reload`] and a fresh [`Event::Commands`].

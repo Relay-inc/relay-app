@@ -30,6 +30,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   when output comes back, a machine that stopped answering is announced as back, and the check on a copy button draws in.
   (#796)
 
+### Fixed
+
+- **Moving a conversation with background tasks running**: moving it to or from a machine cut its subagents and
+  shells off mid-call, and the conversation there kept waiting for them. Relay now asks first: wait, or stop them and
+  move. Claude hears which tasks were stopped with the next message, and the subagents panel no longer shows this
+  Mac's stopped subagents as running for a conversation on a machine (#799).
+
 ## [0.0.96] - 2026-12-18
 
 ### Added
