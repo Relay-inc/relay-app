@@ -58,11 +58,11 @@ export async function changeLanguage(language: string) {
   showTitle();
 }
 export async function changeTheme(theme: Theme) {
-  await applyTheme(theme, current().accent);
+  await applyTheme(theme, current().accent, current().motion !== false);
   await save({ ...current(), theme });
 }
 export async function changeAccent(accent: Accent) {
-  await applyTheme(current().theme, accent);
+  await applyTheme(current().theme, accent, current().motion !== false);
   await save({ ...current(), accent });
 }
 export const saveTerminal = (terminal: TerminalApp) => save({ ...current(), terminal });
@@ -71,6 +71,10 @@ export const saveAutoKeepChanges = (autoKeepChanges: boolean) => save({ ...curre
 export const saveAutoRetry = (autoRetry: boolean) => save({ ...current(), autoRetry });
 export const saveTimeFromSessions = (timeFromSessions: boolean) => save({ ...current(), timeFromSessions });
 export const saveGitDrawer = (gitDrawer: boolean) => save({ ...current(), gitDrawer });
+export async function saveMotion(motion: boolean) {
+  await applyTheme(current().theme, current().accent, motion);
+  await save({ ...current(), motion });
+}
 export const saveWorkerCrabs = (workerCrabs: boolean) => save({ ...current(), workerCrabs });
 export const saveCaptureOnClose = (captureOnClose: boolean) => save({ ...current(), captureOnClose });
 export const saveFiles = (files: boolean) => save({ ...current(), experimental: { ...current().experimental, files } });

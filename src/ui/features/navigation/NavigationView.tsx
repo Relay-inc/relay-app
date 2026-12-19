@@ -103,6 +103,14 @@ type MenuTarget = {
   kind: "conv" | "proj" | "folder" | "view" | "more" | "ctx"; // ctx: a context's heading, `chatKey` its name
 };
 
+// every conversation row's key, in folders and projects too, folded or not
+const convKeys = (sections: Section[]) =>
+  sections.flatMap(section =>
+    [section, ...section.folders, ...section.projects, ...section.projects.flatMap(p => p.folders)].flatMap(block =>
+      block.convs.map(row => row.key),
+    ),
+  );
+
 /** The whole left sidebar: search, the sections with their conversations, the footer buttons and the right-click menu.
  *  The rows come from the application (sidebarModel); the drag to reorder and the menu live here. */
 export function NavigationView({ className }: { className: string }) {
@@ -131,6 +139,10 @@ export function NavigationView({ className }: { className: string }) {
   const [migrating, setMigrating] = useState<{ project: string; to: string; mode: "move" | "copy" } | null>(null);
   const [projectAsk, setProjectAsk] = useState<ProjectAsk | null>(null);
   const { press, dropzone, unlessDragged, reordering } = useReorder(root, layout === "icons");
+  // the conversations there were when the sidebar first showed: only one added after that rises into place
+  const [known] = useState(
+    () => new Set([...Object.keys(useConversationsStore.getState().chats), ...convKeys(sections)]),
+  );
 
   // the selected row stays in sight, also when it is selected from elsewhere
   useEffect(() => {
@@ -447,6 +459,7 @@ export function NavigationView({ className }: { className: string }) {
         onAuxClick={closeOnMiddleClick(row.key)}
         onContextMenu={openMenu({ chatKey: row.key, project: null, kind: "conv" })}
         closeTitle={t("ctx.archiveChat")}
+        rise={!known.has(row.key)}
         onClose={unlessDragged(() => archiveChat(row.key))}
       />
     );

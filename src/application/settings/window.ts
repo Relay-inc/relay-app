@@ -69,7 +69,7 @@ export async function initSettingsWindow() {
   const vaultStatus = await backend.vaultStatus();
   const extraVaults = await backend.extraVaultsStatus();
   await initLanguage();
-  applyTheme(saved.theme, saved.accent);
+  applyTheme(saved.theme, saved.accent, saved.motion !== false);
   // Relay › Check for Updates opens the window on Updates (src-tauri/src/lib.rs open_settings), else the last page
   const asked = (window as { __relayTab?: string | null }).__relayTab;
   const [first, firstRoute] = asked ? routeOf(asked) : [undefined, undefined];

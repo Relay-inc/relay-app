@@ -26,7 +26,11 @@ function allowAttachedReads(pending: Pending[]) {
     backend.answer(request.id, decisionOf(request, "allow")!).catch(() => autoAnswered.delete(request.id));
     flush();
     set(draft => {
-      push(draft, request.project, { kind: "allowed", text: String(request.input.file_path ?? request.input.path) });
+      push(draft, request.project, {
+        kind: "allowed",
+        text: String(request.input.file_path ?? request.input.path),
+        at: Date.now(),
+      });
     });
     return false;
   });

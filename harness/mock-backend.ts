@@ -858,8 +858,11 @@ function handle(cmd: string, a: Args): unknown {
       if (repo && cmd === "machine_repo_push") repo.unpushed = 0;
       return structuredClone(repo);
     }
-    // back to this Mac from the machine (fixture "github"): harbor-crm has work there, until pushed or moved anyway
+    // back to this Mac from the machine (fixture "github"): harbor-crm has work there, until pushed or moved anyway.
+    // To a machine: two background tasks still run, until the user stops them
     case "move_conversation":
+      if (fixture === "github" && a.to !== "" && !a.stopTasks)
+        return Promise.reject(`bg-tasks:${JSON.stringify({ count: 2, tasks: ["Review PR #412", "Fix the flaky sync tests"] })}`);
       if (fixture !== "github" || a.to !== "" || a.choice) return null;
       return Promise.reject(
         `repo-work:${JSON.stringify({ repo: "acme/harbor-crm", name: "harbor-crm", branch: "relay/server", machine: "Server" })}`,

@@ -8,7 +8,7 @@ import { MODEL_NAMES } from "../../../domain/settings/voice";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { isMac } from "../../../shared/platform";
-import { clock } from "../conversations/RecordingBar";
+import { RecDot, clock } from "../conversations/RecordingBar";
 import { Menu } from "./Menu";
 
 // a level as six thin bars, tall in the middle like the design's
@@ -59,7 +59,7 @@ export function MeetingBar({ meeting, note }: { meeting: Meeting; note: { path: 
       {mine && phase === "recording" ? (
         <div className="flex items-center gap-3.5">
           <span title={tip} className="inline-flex items-center gap-2 font-semibold text-late">
-            <span className="size-2.25 rounded-full bg-late animate-pulse ring-3 ring-late/20" />
+            <RecDot className="size-2.25 rounded-full bg-late animate-pulse ring-3 ring-late/20" />
             <span className="font-mono text-[13px] tabular-nums">{clock(secs)}</span>
           </span>
           <Level label={t("rec.me")} level={me} tone="bg-ok" />

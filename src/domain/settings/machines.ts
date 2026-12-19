@@ -180,6 +180,19 @@ export function snapshotBranch(name: string, id: string) {
 /** Repo work on a machine that a move back to this Mac would leave behind: the folder there, its owner/repo, the
  *  machine's name and the branch Push and move puts it on. */
 export type RepoWork = { repo: string; name: string; branch: string; machine: string };
+/** The background tasks a move would cut off: how many, and what each was asked (the backend's "bg-tasks:" error). */
+export type BgTasks = { count: number; tasks: string[] };
+/** The background tasks a refused move names, or null for any other error. */
+export function bgTasksOf(error: unknown): BgTasks | null {
+  const text = String(error);
+  if (!text.startsWith("bg-tasks:")) return null;
+  try {
+    const bg = JSON.parse(text.slice("bg-tasks:".length)) as BgTasks;
+    return typeof bg.count === "number" && Array.isArray(bg.tasks) ? bg : null;
+  } catch {
+    return null;
+  }
+}
 /** The repo work a refused move names (the backend's "repo-work:" error), or null for any other error. */
 export function repoWorkOf(error: unknown): RepoWork | null {
   const text = String(error);

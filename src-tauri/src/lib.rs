@@ -2296,12 +2296,15 @@ async fn history(app: AppHandle, state: State<'_, App>, project: String) -> Resu
 /// its agent stops, its transcript goes along with the vault's paths rewritten (machines::rewrite), and the next
 /// message resumes the session there. A conversation that read mail stays on this Mac. What is only on one side (work
 /// not committed in a repo there) does not move: back to this Mac, a repo there of the project it is `about` with work
-/// not pushed is refused first (machine_git::before_move), until `choice` says to push it or to move anyway.
+/// not pushed is refused first (machine_git::before_move), until `choice` says to push it or to move anyway. Background
+/// tasks still running refuse it too (session::tasks_in_the_way), until `stop_tasks`: they are stopped, and the agent
+/// hears which with its next message there.
 #[tauri::command]
-async fn move_conversation(app: AppHandle, key: String, to: String, mail: bool, about: Option<String>, choice: Option<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || move_to(&app, &key, &to, mail, about.as_deref(), choice.as_deref())).await.map_err(|e| e.to_string())?
+async fn move_conversation(app: AppHandle, key: String, to: String, mail: bool, about: Option<String>, choice: Option<String>, stop_tasks: Option<bool>) -> Result<(), String> {
+    let stop_tasks = stop_tasks.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || move_to(&app, &key, &to, mail, about.as_deref(), choice.as_deref(), stop_tasks)).await.map_err(|e| e.to_string())?
 }
-fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>, choice: Option<&str>) -> Result<(), String> {
+fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>, choice: Option<&str>, stop_tasks: bool) -> Result<(), String> {
     let state = app.state::<App>();
     let sess = state.sids.lock().unwrap().get(key).cloned().ok_or_else(|| trc("err.move_no_session"))?;
     let p = agents::get(&sess.provider).ok().filter(|p| p.caps().remote).ok_or_else(|| trc("err.move_only_claude"))?;
@@ -2315,6 +2318,7 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         if !to.is_empty() && !sess.vault.is_empty() { return Err(trc("err.machine_shared_vault")); }
         let card = pending::list(&pending_dir(app)).into_iter().chain(state.machines.pending()).any(|c| c["project"] == key);
         if x.is_some_and(|x| x.turns.busy()) || card { return Err(trc("err.move_busy")); }
+        session::tasks_in_the_way(x.map_or(&[], |x| x.tasks.live()), stop_tasks)?;
     }
     let settings = state.settings.lock().unwrap().clone();
     let vault = need_vault(&state)?;
@@ -2329,7 +2333,8 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         machine_git::before_move(&state.machines.client(&m), &m, &up(&m)?, &machine_git::project_repos(&vault, a), choice)?;
     }
     // the agent stops first, so the transcript is complete; a failed move leaves the conversation where it was
-    if let Some(mut x) = state.procs.lock().unwrap().remove(key) { x.child.kill().ok(); }
+    let stopped = session::stop_for_move(&state, key, std::time::Duration::from_secs(3));
+    let mut there = "the user's Mac".to_string();
     let (data, roots) = match &from {
         None => (p.read_session(&here().env(), &sess.sid)?, mac.clone()),
         Some(b) => { let m = find(&b.machine)?; let info = up(&m)?; (state.machines.client(&m).session_get(&sess.sid)?, machines::roots_on(&info)) }
@@ -2346,7 +2351,9 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         let text = machines::rewrite(&text, &roots, &machines::roots_on(&info));
         state.machines.client(&m).session_put(key, &sess.sid, &cwd, text.as_bytes())?;
         state.machines.set_bind(key, machines::Bind { machine: to.into(), cwd });
+        there = m["name"].as_str().unwrap_or(to).to_string();
     }
+    if !stopped.is_empty() { session::leave_note(app, key, &session::stopped_note(&there, &stopped)); }
     Ok(())
 }
 
@@ -2450,7 +2457,8 @@ async fn trash_conversation(app: AppHandle, state: State<'_, App>, key: String) 
     }).await.map_err(|e| e.to_string())?
 }
 
-/// Subagents per conversation key, only for keys that ever spawned one.
+/// Subagents per conversation key, only for keys that ever spawned one. Read from this Mac's transcripts: a
+/// conversation that runs on a work machine has none here (those here are from before it moved, and ran no further).
 #[tauri::command]
 async fn subagents(app: AppHandle, keys: Vec<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || subagents_now(&app, &app.state::<App>(), keys)).await.map_err(|e| e.to_string())
@@ -2459,6 +2467,7 @@ fn subagents_now(app: &AppHandle, state: &App, keys: Vec<String>) -> Value {
     let mut out = serde_json::Map::new();
     for k in keys {
         let Some((p, sid)) = sid_of(state, &k).filter(|(p, _)| p.caps().subagents) else { continue };
+        if state.machines.bind_of(&k).is_some() { continue; }
         let list = p.subagents(&env_for(app, state, p, &k).env(), &sid);
         if !list.is_empty() { out.insert(k, json!(list)); }
     }

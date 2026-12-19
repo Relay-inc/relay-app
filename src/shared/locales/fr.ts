@@ -1575,6 +1575,8 @@ export default {
   "work.working": "{agent} travaille",
   "work.quiet": "aucune sortie depuis {d}",
   "work.machineOffline": "{machine} ne répond pas, le tour continue là-bas",
+  "work.machineBack": "{machine} est de retour",
+  "work.back": "De nouveau une sortie après {d}",
   "work.thinking": "Claude réfléchit",
   "work.thought": "Réflexion",
   "due.overdue": "{n} j de retard",
@@ -1895,6 +1897,9 @@ export default {
   "set.captureOnClose": "Mettre à jour le coffre quand une conversation se ferme ou s'arrête",
   "set.captureOnCloseHelp":
     "Décisions et leur raison, état des projets, suivis datés. Ignore les conversations de moins de 3 messages.",
+  "set.motion": "Petites animations",
+  "set.motionHelp":
+    "Un court mouvement quand quelque chose se termine : la coche d’Autorisé, une liste vidée, un worker qui a fini. Réduire les animations dans macOS les coupe aussi.",
   "set.workerCrabs": "Des crabes pour les workers de l'orchestrateur",
   "set.workerCrabsHelp":
     "Un crabe en pixels par worker, qui marche pendant qu'il travaille. Désactivé : un indicateur d'état.",
@@ -3360,6 +3365,10 @@ export default {
   "move.repoPush": "Pousser vers {branch} et déplacer",
   "move.repoAnyway": "Déplacer quand même",
   "move.repoCancel": "Annuler",
+  "move.tasks_one": "{n} tâche en arrière-plan tourne encore : <b>{list}</b>. Déplacer l'arrête",
+  "move.tasks_other": "{n} tâches en arrière-plan tournent encore : <b>{list}</b>. Déplacer les arrête",
+  "move.tasksWait": "Attendre",
+  "move.tasksStop": "Arrêter et déplacer",
   "note.repoNotReady": "{repo} n'a pas pu être préparé sur {machine} : {error}. La conversation démarre sans.",
   "mc.copy": "Copier",
   "mc.copied": "Copié",
@@ -3669,6 +3678,7 @@ export default {
   "capture.title": "Capture rapide",
   "capture.placeholder": "Notez-le…",
   "capture.save": "Enregistrer dans la boîte",
+  "capture.saved": "Enregistré dans la boîte",
   "capture.dictate": "Dicter",
   "capture.stop": "Arrêter la dictée",
   "capture.noModel": "Téléchargez d’abord un modèle vocal dans Réglages › Voix.",

@@ -79,7 +79,7 @@ async function settingsChanged(next: Settings) {
   const mailChanged = !sameJson(next.mail, was.mail);
   const calendarChanged = !sameJson(next.calendar, was.calendar);
   setSettingsState(next);
-  applyTheme(next.theme, next.accent);
+  applyTheme(next.theme, next.accent, next.motion !== false);
   // a new language applies without a restart. The board drops its cache: task labels are built in the language
   if (integrationsChanged || languageChanged) resetBoard();
   if (languageChanged) await initLanguage();
@@ -191,7 +191,7 @@ async function loadSettingsAndVault() {
     /* older backend */
   }
   await initLanguage();
-  applyTheme(settings().theme, settings().accent);
+  applyTheme(settings().theme, settings().accent, settings().motion !== false);
   // no vault yet, or the configured one is gone: choose one before anything reads it
   const vaultStatus = await backend.vaultStatus();
   if (!vaultStatus.ok) {

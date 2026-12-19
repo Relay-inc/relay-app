@@ -283,6 +283,8 @@ fn parse(ev: &Value) -> Vec<Event> {
                 let busy = r["subtype"] == "error";
                 if busy && r["error_code"] != "reload_plugins_busy" { out.push(Event::Stderr { text: format!("relay-mail ({}): {}", r["request_id"].as_str().unwrap_or(""), r["error"]) }); }
                 else { out.push(Event::Reload { busy }); }
+            } else if r["request_id"] == "interrupt" {
+                // the app's interrupt before a move: with no turn running there is nothing to interrupt, no failure
             } else if r["subtype"] == "error" { out.push(Event::Stderr { text: format!("relay-mail ({}): {}", r["request_id"].as_str().unwrap_or(""), r["error"]) }); }
             // the slash commands and skills this vault has, for the composer's completion
             if (r["request_id"] == "init" || reload) && r["response"]["commands"].is_array() { out.push(Event::Commands { commands: r["response"]["commands"].clone() }); }
@@ -560,6 +562,9 @@ mod tests {
         assert_eq!(parse_all(&[no]), [Event::Remote { on: false, url: None, state: Some("Remote Control cannot be enabled from inside a remote session".into()) }]);
         let err = json!({"type": "control_response", "response": {"subtype": "error", "request_id": "model", "error": "nope"}});
         assert_eq!(parse_all(&[err]), [Event::Stderr { text: "relay-mail (model): \"nope\"".into() }]);
+        // an interrupt with no turn running is refused: before a move, that is no failure to show
+        let idle = json!({"type": "control_response", "response": {"subtype": "error", "request_id": "interrupt", "error": "no turn"}});
+        assert!(parse_all(&[idle]).is_empty());
         // a side question's answer and failure are events of their own, never relay-mail's stderr
         let ok = json!({"type": "control_response", "response": {"subtype": "success", "request_id": "btw-1", "response": {"response": "Teal.", "synthetic": false}}});
         let bad = json!({"type": "control_response", "response": {"subtype": "error", "request_id": "btw-2", "error": "side_question_busy"}});

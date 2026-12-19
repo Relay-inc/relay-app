@@ -8,6 +8,7 @@ import { useSettingsStore } from "../../../application/settings/store";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
 import { Crab } from "./Crab";
+import { useJustTurned } from "../../hooks/useEnding";
 
 // What the workers column, a report in the thread and a worker's page share: its avatar, its state in words and
 // colour, and "5 min ago".
@@ -51,6 +52,8 @@ export function WorkerAvatar({
   size?: number;
 }) {
   const crabs = useSettingsStore(s => s.settings.workerCrabs !== false);
+  // a worker that just reached done hops once, then sits (ui/styles/delight.css)
+  const finished = useJustTurned(worker.state === "done");
   if (!crabs)
     return (
       <span className="grid place-items-center flex-none self-start" style={{ width: size, height: size }}>
@@ -58,7 +61,7 @@ export function WorkerAvatar({
       </span>
     );
   return (
-    <span className="relative inline-flex flex-none self-start">
+    <span className={`relative inline-flex flex-none self-start ${finished ? "dl-hop" : ""}`}>
       <Crab
         costume={costumeOf(worker.model, !!worker.ticket)}
         running={worker.state === "running"}

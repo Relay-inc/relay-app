@@ -793,6 +793,15 @@ const VIEWS = {
     await click("This Mac");
     await waitText("has work on Server that is not pushed");
   },
+  // a conversation on This Mac moved to Server while two background tasks still run: the bar with Wait and Stop and
+  // move (PR move-background-tasks)
+  "conversation-move-tasks": async () => {
+    await open(page, server.url, { fixture: "github", sel: keys.long });
+    await waitText(markers.longEnd);
+    await page.getByRole("button", { name: "Runs on" }).locator("visible=true").first().click();
+    await click("Server");
+    await waitText("background tasks still run");
+  },
   waiting: async () => {
     await open(page, server.url);
     await waitText(titles.permission);

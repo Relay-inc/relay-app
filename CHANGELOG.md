@@ -25,6 +25,23 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
   Desk's name, so the question no longer goes to the open conversation as a message. (#797)
+- **Small animations when something finishes**: the check on an Allowed line draws in, the end of a turn rises into
+  place, Today's empty state settles in with one ring when you clear the last item, and a worker's crab hops once
+  when it is done. Only for what just happened; Settings › General › Small animations and Reduce motion turn them off.
+  (#793)
+- **Lists move a little when they change**: a sidebar count rolls down when something is cleared, a new conversation
+  rises in under its project, a conversation that needs you rings once when it stops working, a card's ring fills
+  with one ring when it is done, and a reminder you tick gets its check and a line through it before it goes. (#794)
+- **Small animations on Today and in meetings**: Today's now line glides to its place the first time you open Today,
+  the minutes until the next meeting roll over, the red dot rings once when a recording starts, a next step's check
+  draws in when it is saved, and quick capture says Saved to Inbox before it closes. (#795)
+- **Relay says when things recover**: a working line that went quiet says "Output again after 2 min 10 s" for a moment
+  when output comes back, a machine that stopped answering is announced as back, and the check on a copy button draws in.
+  (#796)
+- **Moving a conversation with background tasks running**: moving it to or from a machine cut its subagents and
+  shells off mid-call, and the conversation there kept waiting for them. Relay now asks first: wait, or stop them and
+  move. Claude hears which tasks were stopped with the next message, and the subagents panel no longer shows this
+  Mac's stopped subagents as running for a conversation on a machine (#799).
 
 ## [0.0.96] - 2026-12-18
 
