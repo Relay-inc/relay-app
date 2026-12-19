@@ -280,7 +280,8 @@ pub fn main(sock: &str, spec: &str) {
         let code = { let c = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1); job.kill(); c };
         out.join().ok(); err.join().ok();
         #[cfg(unix)]
-        let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
+        // killed by a signal: 128 + its number, as a shell reports it, so a log tells a kill (137) from a crash
+        let code = child.wait().ok().and_then(|s| { use std::os::unix::process::ExitStatusExt; s.code().or(s.signal().map(|n| 128 + n)) }).unwrap_or(-1);
         st2.lock().unwrap().send(format!("x {code}"));
         remove_own(&sock2, ino);
         std::process::exit(0);
