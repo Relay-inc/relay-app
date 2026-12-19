@@ -23,6 +23,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **Long conversations open on the phone again**: a conversation full of screenshots no longer fails with "line too long".
+  The phone gets the newest pictures (about 8 MB) and shows older ones as a placeholder.
 - **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
   Desk's name, so the question no longer goes to the open conversation as a message. (#797)
 - **Small animations when something finishes**: the check on an Allowed line draws in, the end of a turn rises into
