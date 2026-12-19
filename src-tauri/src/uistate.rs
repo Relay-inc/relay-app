@@ -26,7 +26,12 @@ pub fn dropped(key: &str, old: Option<&Value>, new: &str) -> Vec<String> {
 /// One key of the file: read, change, write whole. The `chats` records the write dropped (`dropped`).
 pub fn set(file: &Path, key: String, value: String) -> Result<Vec<String>, String> {
     let mut seen = lock();
-    let mut state: State = crate::util::read_json(file);
+    // a file that is there but cannot be read is not written over with this one key: that would drop every other one
+    let mut state: State = match std::fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("ui-state.json unreadable, not written: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::new(),
+        Err(e) => return Err(format!("ui-state.json unreadable, not written: {e}")),
+    };
     let gone = dropped(&key, state.get(&key), &value);
     state.insert(key.clone(), Value::String(value.clone()));
     relay_remote::sync::write_atomic(file, serde_json::to_string(&state).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
@@ -82,6 +87,19 @@ mod tests {
         assert!(dropped("chats", Some(&old), r#"{"c:a":{},"c:b":{},"c:c":{},"c:d":{}}"#).is_empty());
         assert!(dropped("sel", Some(&old), "{}").is_empty());
         assert!(dropped("chats", None, "{}").is_empty());
+    }
+    #[test]
+    fn an_unreadable_file_is_not_written_over_with_one_key() {
+        let dir = std::env::temp_dir().join(format!("relay-uistate-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ui-state.json");
+        std::fs::write(&file, r#"{"chats":"{}","sel":"a""#).unwrap(); // cut off
+        assert!(set(&file, "sel".into(), "b".into()).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"chats":"{}","sel":"a""#);
+        std::fs::remove_file(&file).unwrap();
+        set(&file, "sel".into(), "b".into()).unwrap(); // no file yet: written
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sel":"b"}"#);
+        std::fs::remove_dir_all(dir).ok();
     }
     #[test]
     fn another_process_change_is_told_and_our_own_is_not() {
