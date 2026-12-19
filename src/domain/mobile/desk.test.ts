@@ -48,6 +48,18 @@ test("hey relay addresses the Desk agent; without it the words go to the convers
   assert.equal(deskAddress("hey relay what did the export do"), "what did the export do");
   assert.equal(deskAddress("hey relay"), null);
   assert.equal(deskAddress("hey relayer"), null);
+  // how speech recognition hears "relay"
+  for (const said of [
+    "Hey Riley, what's next?",
+    "hey rely what's next",
+    "Hey Reilly: what's next",
+    "hey re-lay what's next",
+    "Hey relais, what's next",
+  ])
+    assert.equal(deskAddress(said), said.includes("next?") ? "what's next?" : "what's next", said);
+  assert.equal(deskAddress("hey really what's next"), null);
+  assert.deepEqual(deskCommand("Hey Riley, what's waiting?"), { kind: "waiting" });
+  assert.deepEqual(deskCommand("hey riley switch to billing"), { kind: "switch", name: "billing" });
   assert.equal(deskAddress("ask relay about it"), null);
 });
 

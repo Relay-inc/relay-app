@@ -16,6 +16,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Answer Claude's questions in phone voice mode**: a question card is read out loud with its options numbered, and
+  you answer with a number ("two", "de tweede"), an option's name, several for a question that takes more ("one and
+  three"), or your own words. Several questions on one card are asked one after the other; "repeat" asks again.
+  Permissions and plans still wait on the screen. (#797)
+
+### Fixed
+
+- **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
+  Desk's name, so the question no longer goes to the open conversation as a message. (#797)
 - **Small animations when something finishes**: the check on an Allowed line draws in, the end of a turn rises into
   place, Today's empty state settles in with one ring when you clear the last item, and a worker's crab hops once
   when it is done. Only for what just happened; Settings › General › Small animations and Reduce motion turn them off.
@@ -29,9 +38,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Relay says when things recover**: a working line that went quiet says "Output again after 2 min 10 s" for a moment
   when output comes back, a machine that stopped answering is announced as back, and the check on a copy button draws in.
   (#796)
-
-### Fixed
-
 - **Moving a conversation with background tasks running**: moving it to or from a machine cut its subagents and
   shells off mid-call, and the conversation there kept waiting for them. Relay now asks first: wait, or stop them and
   move. Claude hears which tasks were stopped with the next message, and the subagents panel no longer shows this

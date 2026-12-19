@@ -16,9 +16,9 @@ const clean = (text: string) =>
     .trim();
 
 const WAITING =
-  /^(hey relay )?(what'?s waiting|what is waiting|what needs me|what needs my attention|anything for me|wat wacht er|wat wacht|wat moet ik doen)$/;
+  /^(hey (?:relay|riley|reilly|rely|relais|re lay) )?(what'?s waiting|what is waiting|what needs me|what needs my attention|anything for me|wat wacht er|wat wacht|wat moet ik doen)$/;
 const SWITCH =
-  /^(hey relay )?(switch to|go to|talk to|open the conversation|ga naar|wissel naar|praat met|open het gesprek) (.+)$/;
+  /^(hey (?:relay|riley|reilly|rely|relais|re lay) )?(switch to|go to|talk to|open the conversation|ga naar|wissel naar|praat met|open het gesprek) (.+)$/;
 
 /** A Desk command in what was said, or null when it goes to the agent. */
 export function deskCommand(said: string): DeskCommand | null {
@@ -63,7 +63,8 @@ export function cardWants(card: Pick<Pending, "tool_name" | "input">): {
 /** The Desk agent's conversations start with this: the phone hides them from its list. */
 export const DESK_PREFIX = "c:desk-";
 
-const ADDRESS = /^hey,? relay\b[\s,.:!?]*/i;
+// "relay" as phone speech recognition often hears it ("really" left out: "hey really…" can be meant for the agent)
+const ADDRESS = /^hey,? (relay|riley|reilly|rely|relais|re-?lay)\b[\s,.:!?]*/i;
 
 /** What was said to the Desk agent: the words after "hey relay", or null when it was not said to the Desk. */
 export function deskAddress(said: string): string | null {

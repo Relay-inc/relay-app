@@ -5,9 +5,11 @@
 import {
   earText,
   freshRecap,
+  heardChoice,
   isStopWord,
   lastReply,
   pressAction,
+  questionAloud,
   spokenDone,
   turnReply,
   turnsDone,
@@ -34,7 +36,9 @@ import {
   speechState,
 } from "../../infrastructure/mobile";
 import { useConversationsStore } from "../conversations/store";
-import { sendMsg } from "../conversations/actions";
+import { answer, sendMsg } from "../conversations/actions";
+import { isQuestion } from "../../domain/conversations/rules";
+import type { Pending } from "../../domain/conversations/types";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { cancelVoice } from "./voice";
@@ -108,6 +112,8 @@ let recapBefore = ""; // the recap's detail when the message was sent: a differe
 let idleAt = 0; // when the turn was seen over
 let announced = ""; // the card already read out, so it is said once
 let thenListen = true; // after reading out: listen again, or (a card's notice) keep waiting for the turn
+// a question card being answered by voice: the card, the question being asked, and what was answered so far
+let quiz: { card: Pending; at: number; picked: string[][]; other: string[] } | null = null;
 // the Desk agent: its conversation on the server for this voice session ("" before the first "hey relay"), and while it
 // answers, the conversations its numbers mean
 let desk = "";
@@ -130,6 +136,7 @@ export async function startVoiceMode() {
   }
   set({ key, heard: "", said: "", problem: "" });
   announced = "";
+  quiz = null;
   if (!(await listen())) return;
   timer = window.setInterval(tick, POLL);
   // earbud and remote buttons (Android); a phone without them just has the screen's buttons
@@ -141,6 +148,7 @@ export async function endVoiceMode() {
   clearInterval(timer);
   timer = undefined;
   asked = null;
+  quiz = null;
   // the Desk's conversation goes with the voice session: forgotten on the server, its transcript stays
   if (desk) void phoneClose(desk).catch(() => {});
   desk = "";
@@ -226,6 +234,8 @@ async function step() {
 
 async function stepListening(state: Heard) {
   if (get().phase !== "listening") return;
+  // a question answered on the screen (or gone) while it was being asked: what is said next is a message again
+  if (quiz && !useConversationsStore.getState().pendingList.some(p => p.id === quiz!.card.id)) quiz = null;
   if (state.text !== get().heard) {
     set({ heard: state.text });
     if (changed) changed = Date.now();
@@ -243,19 +253,60 @@ async function stepListening(state: Heard) {
   if (command?.kind === "switch") return switchTo(command.name);
   const question = deskAddress(text);
   if (question) return askDesk(question);
+  if (quiz) return answerAloud(quiz, text);
+  waitForTurn();
+  await sendMsg(text);
+}
+
+// what was sent (a message, a question's answer) starts the wait for the turn's end
+function waitForTurn() {
   set({ phase: "working" });
   sentAt = Date.now();
   sawBusy = false;
   idleAt = 0;
   recapBefore = useConversationsStore.getState().recap[get().key]?.detail.trim() ?? "";
-  await sendMsg(text);
+}
+
+const askAloud = (card: Pending, at: number) =>
+  say(
+    questionAloud(card.input.questions![at], {
+      option: (n, label) => t("phone.voiceMode.option", { n, label }),
+      other: t("phone.voiceMode.ownWords"),
+    }),
+  );
+
+// one question of the card answered: the next is asked, or after the last the card is answered as the screen would
+async function answerAloud(open: NonNullable<typeof quiz>, said: string) {
+  const { card, at } = open;
+  const choice = heardChoice(said, card.input.questions![at]);
+  if (!choice) return askAloud(card, at);
+  open.picked[at] = choice.picked;
+  open.other[at] = choice.other;
+  if (at + 1 < card.input.questions!.length) {
+    open.at = at + 1;
+    return askAloud(card, open.at);
+  }
+  quiz = null;
+  waitForTurn();
+  // refused, or nothing in it to send: the card stays on the screen, answerable there
+  const sent = await answer(card, { picked: open.picked, other: open.other }).catch(() => false);
+  if (!sent) return say(t("phone.voiceMode.answerFailed"), false);
+  const answers = open.picked.map((labels, i) => labels.join(", ") || open.other[i]);
+  await say(t("phone.voiceMode.answered", { answer: answers.join("; ") }), false);
 }
 
 async function stepWorking(key: string) {
   if (asked) return stepDesk(asked);
   const conversations = useConversationsStore.getState();
   const card = conversations.pendingList.find(p => p.project === key);
-  // a question or a permission waits on the screen: said once, then voice mode waits for it to be answered there
+  // a question is asked out loud and answered by voice (answerAloud); a permission or a plan waits on the screen: said
+  // once, then voice mode waits for it to be answered there
+  if (card && isQuestion(card) && card.input.questions?.length) {
+    if (announced === card.id) return; // being asked, or its answer is on its way
+    announced = card.id;
+    quiz = { card, at: 0, picked: [], other: [] };
+    return askAloud(card, 0);
+  }
   if (card) {
     if (announced !== card.id) {
       announced = card.id;
@@ -306,6 +357,7 @@ async function switchTo(name: string) {
 
 async function moveTo(target: string) {
   if (target === get().key) return;
+  quiz = null;
   // the key first: the old conversation's screen ends voice mode only while it is still its key
   set({ key: target });
   await openConversation(target, true);

@@ -96,3 +96,91 @@ export function pressAction(
   if (press === "next") return "repeat";
   return "";
 }
+
+// a question card answered by voice: an option by its number ("two", "de tweede", "optie 2") or its label, several on a
+// multi-select ("one and three"), anything else as the "other" answer. English and Dutch, like the Desk's phrases.
+const NUMBERS: Record<string, number> = {
+  one: 1,
+  first: 1,
+  een: 1,
+  één: 1,
+  eerste: 1,
+  two: 2,
+  second: 2,
+  twee: 2,
+  tweede: 2,
+  three: 3,
+  third: 3,
+  drie: 3,
+  derde: 3,
+  four: 4,
+  fourth: 4,
+  vier: 4,
+  vierde: 4,
+  five: 5,
+  fifth: 5,
+  vijf: 5,
+  vijfde: 5,
+  six: 6,
+  sixth: 6,
+  zes: 6,
+  zesde: 6,
+  seven: 7,
+  seventh: 7,
+  zeven: 7,
+  zevende: 7,
+  eight: 8,
+  eighth: 8,
+  acht: 8,
+  achtste: 8,
+  nine: 9,
+  ninth: 9,
+  negen: 9,
+  negende: 9,
+};
+// words around a number that say nothing: "option two please", "de tweede", "number one and three"
+const FILLER = new Set("option options optie opties number nummer the de het and en plus please graag".split(" "));
+const REPEAT =
+  /^\s*(repeat( that| the question)?|again|say (it|that) again|what\??|herhaal|nog eens|opnieuw|wat\??)[.!?]?\s*$/i;
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+/** The question read out loud: the question, each option with its number, then that your own words work too. */
+export function questionAloud(
+  question: { question: string; options?: { label: string }[] },
+  say: { option: (n: number, label: string) => string; other: string },
+): string {
+  const options = (question.options ?? []).map((option, i) =>
+    say.option(i + 1, sayable(option.label).replace(/[.!?:;]$/, "")),
+  );
+  return [sayable(question.question), ...options, say.other].join(" ");
+}
+
+/** What was said to a question: the options it picks (labels), or `other` for an answer in its own words; null when
+ *  nothing usable was said ("repeat", silence), so the question is asked again. */
+export function heardChoice(
+  said: string,
+  question: { multiSelect?: boolean; options?: { label: string }[] },
+): { picked: string[]; other: string } | null {
+  const text = said.trim();
+  if (!text || REPEAT.test(text)) return null;
+  const labels = (question.options ?? []).map(option => option.label);
+  const multi = !!question.multiSelect;
+  // only numbers (and filler): the options by number
+  const rest = words(text).filter(word => !FILLER.has(word));
+  const numbers = rest.map(word => (/^\d+$/.test(word) ? Number(word) : (NUMBERS[word] ?? 0)));
+  if (rest.length && numbers.every(n => n >= 1 && n <= labels.length) && (multi || numbers.length === 1))
+    return { picked: [...new Set(numbers)].sort((a, b) => a - b).map(n => labels[n - 1]), other: "" };
+  // the label said, or said within the answer: a single-select needs exactly one such label
+  const heard = ` ${words(text).join(" ")} `;
+  const named = labels.filter(label => {
+    const said = words(label).join(" ");
+    return !!said && heard.includes(` ${said} `);
+  });
+  if (named.length && (multi || named.length === 1)) return { picked: named, other: "" };
+  return { picked: [], other: text };
+}
