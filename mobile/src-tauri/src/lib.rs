@@ -30,8 +30,9 @@ mod speech;
 mod widget;
 mod sealed;
 
-/// A conversation this phone follows: what goes to its agent's stdin, and its pid there (for stop).
-struct Live { stdin: Box<dyn Write + Send>, pid: u32 }
+/// A conversation this phone follows: what goes to its agent's stdin, its pid there (for stop), and which connection
+/// this is (`gen`), so a replaced one ending does not drop its successor.
+struct Live { stdin: Box<dyn Write + Send>, pid: u32, gen: u64 }
 
 #[derive(Default)]
 struct App {
@@ -47,6 +48,8 @@ struct App {
     /// what the server saw at the last list: the cards open in ALL conversations (also those this phone does not
     /// follow) and the conversations whose turn runs
     remote: Mutex<(Vec<pending::Request>, HashSet<String>)>,
+    /// the last connection number handed out (Live::gen)
+    gen: std::sync::atomic::AtomicU64,
 }
 
 /// The cards the phone shows: the ones raised in conversations it follows (its own lines, the ones it can answer), plus
@@ -206,7 +209,7 @@ fn running(app: AppHandle, state: State<App>) -> Result<HashMap<String, u32>, St
 /// resuming its session when there is one), then written to its agent.
 #[tauri::command(async)]
 fn send(app: AppHandle, state: State<App>, project: String, text: String, images: Option<Vec<Value>>, model: Option<String>, effort: Option<String>) -> Result<(), String> {
-    follow(&app, &state, &project, model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""))?;
+    follow(&app, &state, &project, model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""), false)?;
     let images: Vec<Image> = images.unwrap_or_default().into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect();
     let line = PROVIDER.input(&Turn { text, images, human: true }).ok_or("no input")?;
     let mut live = state.live.lock().unwrap();
@@ -218,7 +221,7 @@ fn send(app: AppHandle, state: State<App>, project: String, text: String, images
 
 /// Follow a conversation without writing to it (opening it on the phone): what it says from now on comes as events.
 #[tauri::command(async)]
-fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String> { follow(&app, &state, &project, "", "") }
+fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String> { follow(&app, &state, &project, "", "", false) }
 
 /// Stop a conversation's agent on the server, as on the laptop.
 #[tauri::command(async)]
@@ -273,7 +276,7 @@ fn pending(state: State<App>) -> Vec<Value> {
 fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
     let r = find_card(&state.cards.lock().unwrap(), &state.remote.lock().unwrap().0, &id).ok_or("no such card")?;
     let line = PROVIDER.respond(&r, &decision).ok_or("no answer for this card")?;
-    follow(&app, &state, &r.project, "", "")?;
+    follow(&app, &state, &r.project, "", "", false)?;
     {
         let mut live = state.live.lock().unwrap();
         let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
@@ -386,10 +389,12 @@ fn kept(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     fs::canonicalize(path).ok().filter(|p| p.starts_with(&dir)).ok_or_else(|| "not found".into())
 }
 
-/// Follow a conversation unless this phone does already: attach to its agent, or start it when it has none.
-fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str) -> Result<(), String> {
+/// Follow a conversation unless this phone does already: attach to its agent, or start it when it has none. `again`:
+/// a connection that went (the phone slept, changed networks) is replaced, and the webview rereads the transcript,
+/// since what was on its way to the old one is lost; the server's broker drops the old one for the new.
+fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, again: bool) -> Result<(), String> {
     if key.trim().is_empty() { return Err("no conversation".into()); }
-    if state.live.lock().unwrap().contains_key(key) { return Ok(()); }
+    if !again && state.live.lock().unwrap().contains_key(key) { return Ok(()); }
     let c = server(app)?;
     let conn = match c.attach(key)? {
         Some(conn) => conn,
@@ -401,16 +406,40 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str) ->
         }
     };
     state.wanted.lock().unwrap().insert(key.into());
-    state.live.lock().unwrap().insert(key.into(), Live { stdin: conn.stdin, pid: conn.agent.id() });
+    let gen = state.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    state.live.lock().unwrap().insert(key.into(), Live { stdin: conn.stdin, pid: conn.agent.id(), gen });
     let (app, key, frames, backlog) = (app.clone(), key.to_string(), conn.frames, conn.backlog);
-    thread::spawn(move || read(&app, &key, frames, backlog));
+    thread::spawn(move || read(&app, &key, frames, backlog, gen, again));
     Ok(())
+}
+
+/// A followed conversation whose connection went while its agent runs on: followed again, first after a second and
+/// then less often, until it is or nobody wants it (stop, close). In the background this fails until `Resumed`.
+fn reconnect(app: AppHandle, key: String) {
+    thread::spawn(move || {
+        for wait in RETRY {
+            thread::sleep(std::time::Duration::from_secs(wait));
+            let st = app.state::<App>();
+            if !st.wanted.lock().unwrap().contains(&key) || st.live.lock().unwrap().contains_key(&key) { return; }
+            if follow(&app, &st, &key, "", "", true).is_ok() { return; }
+        }
+    });
+}
+/// The waits (seconds) between tries to follow a conversation again; after the last, `Resumed` or a message does.
+const RETRY: [u64; 6] = [1, 2, 4, 8, 15, 30];
+
+/// The connection numbered `gen` for `key` ended: no longer followed through it. False when a newer connection
+/// replaced it, which goes on (stop and close already took the conversation off, that is not a replacement).
+fn release(live: &mut HashMap<String, Live>, key: &str, gen: u64) -> bool {
+    if live.get(key).is_some_and(|l| l.gen != gen) { return false; }
+    live.remove(key);
+    true
 }
 
 /// One conversation's lines, as the laptop reads them (src-tauri's session/frames.rs, without the git snapshots of
 /// the laptop's checkouts): events to the webview, cards, turns. The first `backlog` came while this phone was away:
 /// their cards still count, the webview only hears their turn ends and reads the rest from the transcript.
-fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: usize) {
+fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: usize, gen: u64, again: bool) {
     let st = app.state::<App>();
     let mut parse = PROVIDER.parser();
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
@@ -423,6 +452,8 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     let mut exited = false;
     // the webview reads what the replayed frames said from the transcript: told once the backlog is through
     let mut synced = backlog == 0;
+    // followed again: lines on their way to the connection that went are in no backlog, only in the transcript
+    if again && synced { emit(json!({"type": "resync"})); }
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
         if !synced && n >= backlog { emit(json!({"type": "resync"})); synced = true; }
         let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
@@ -453,9 +484,13 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         }
     }
     if !synced { emit(json!({"type": "resync"})); }
-    st.live.lock().unwrap().remove(key);
-    // the agent ended there: done with it; else only the connection went (the phone slept) and it is followed again
-    if exited {
+    // replaced by a newer connection (back from the background): that one goes on
+    if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
+    // the agent ended there: done with it; else only the connection went (the phone slept, changed networks) and it is
+    // followed again
+    if !exited {
+        if st.wanted.lock().unwrap().contains(key) { reconnect(app.clone(), key.to_string()); }
+    } else {
         st.wanted.lock().unwrap().remove(key);
         st.turns.lock().unwrap().remove(key);
         st.cards.lock().unwrap().retain(|r| r.project != key);
@@ -487,11 +522,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {
-            // back from the background: the conversations followed before, again (the server kept what they said)
+            // back from the background: the conversations followed before, on a new connection each. The old one may
+            // look open and be dead (the OS closed it, the network changed), and nothing would ever arrive on it.
             if let RunEvent::Resumed = ev {
-                let st = app.state::<App>();
-                let keys: Vec<String> = st.wanted.lock().unwrap().iter().cloned().collect();
-                for k in keys { follow(app, &st, &k, "", "").ok(); }
+                let app = app.clone();
+                // off the main thread: connecting may take the server's timeout
+                thread::spawn(move || {
+                    let st = app.state::<App>();
+                    let keys: Vec<String> = st.wanted.lock().unwrap().iter().cloned().collect();
+                    for k in keys { follow(&app, &st, &k, "", "", true).ok(); }
+                });
             }
         });
 }
@@ -539,6 +579,20 @@ mod tests {
         assert_eq!(ids(&cards), ["c"]);
         close_cards(&mut cards, "c:2", &json!({"type": "result"}));
         assert!(cards.is_empty());
+    }
+
+    #[test]
+    fn a_replaced_connection_leaves_its_successor_alone() {
+        let live = |gen| Live { stdin: Box::new(std::io::sink()), pid: 1, gen };
+        let mut m = HashMap::from([("c:1".to_string(), live(2))]);
+        // the old connection (1) ends after the new one (2) took over: nothing to release, no reconnect
+        assert!(!release(&mut m, "c:1", 1));
+        assert!(m.contains_key("c:1"));
+        // the current one ends: released, so the conversation is followed again
+        assert!(release(&mut m, "c:1", 2));
+        assert!(m.is_empty());
+        // stopped or closed first (nothing followed any more): it still ends as before, its agent's exit included
+        assert!(release(&mut m, "c:1", 2));
     }
 
     #[test]
