@@ -880,8 +880,11 @@ impl Server {
     fn watch(&self, key: &str, c: broker::Conn) {
         let _stdin = c.stdin;
         let ns = key.split_once(':').map_or("", |x| x.0);
+        let mut exited = false;
         for l in c.frames.lines().map_while(Result::ok) {
-            let broker::Frame::Out(o) = broker::frame(&l) else { if l.starts_with('x') { break } else { continue } };
+            let broker::Frame::Out(o) = broker::frame(&l) else {
+                if let Some(code) = l.strip_prefix("x ") { eprintln!("relay-server: {} agent of {key} exited, code {code} (128+n: killed by signal n)", stamp()); exited = true; break } else { continue }
+            };
             let Ok(ev) = serde_json::from_str::<Value>(&o) else { continue };
             self.track_state(key, &ev);
             if let Some(sid) = ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
@@ -905,6 +908,7 @@ impl Server {
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
+        if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); }
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -1058,6 +1062,8 @@ impl Server {
                 None => return attach(&meta.key, r, w),
             }
         }
+        let resume = spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)).map_or("none", |s| s.as_str());
+        eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
         match broker::launch_spec(&meta, &spec, &fp[..16]) {
             Ok(mut c) => {
@@ -1070,6 +1076,9 @@ impl Server {
         }
     }
 }
+
+/// Now, for a log line: the server's stderr has no timestamps of its own.
+fn stamp() -> String { agent_core::usage::rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64, false) }
 
 /// A conversation's title from one of its lines: the text of a user message, on one line, at most 80 characters. A
 /// tool result (also a user message) has no text block and names nothing.
@@ -1151,6 +1160,7 @@ pub fn sweep_brokers() {
 fn kill(key: &str, pid: u32) -> Result<Value, String> {
     let m = broker::load_meta(&broker::meta_path(key)).ok_or("no such conversation")?;
     if pid == 0 || m.pid != pid { return Err("not that conversation's agent".into()); }
+    eprintln!("relay-server: {} a device stopped the agent of {key} (pid {pid})", stamp());
     broker::Agent::from(pid).kill().map_err(|e| e.to_string())?;
     broker::forget(key, pid);
     Ok(json!({}))
