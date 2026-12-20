@@ -71,7 +71,10 @@ export type AgentEvent =
   | { type: "draft_saved"; folder: string; to: string[]; cc?: string[]; bcc?: string[] } // added by the app: a relay-mail draft (Claude Code only)
   | { type: "reload"; busy: boolean } // added by the app: the answer to a reload of skills and plugins (Claude Code); busy: refused, a turn runs
   | { type: "commands"; commands: { name: string; description: string; argumentHint?: string }[] } // added by the app: Claude Code's slash commands and skills
-  | { type: "resync" }                // added by the app: frames replayed from while the app was away ended, the transcript has what they said
+  // added by the app: frames replayed from while the app was away ended, the transcript has what they said. `busy`
+  // (the phone, after a connection that went): whether the server still runs a turn there; false ends one shown as
+  // running whose end was lost with the old connection
+  | { type: "resync"; busy?: boolean | null }
   | { type: "exit" };                  // added by the app: the process ended
 
 /** A limit window; `label` is a key in the provider's strings, `name` fills its {name}. */

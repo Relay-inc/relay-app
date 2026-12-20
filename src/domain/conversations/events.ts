@@ -215,6 +215,12 @@ export function applyAgentEvent(
     case "context":
       return setContext(state, key, event);
     case "resync": // the application layer rereads the transcript, nothing to show
+      // the server runs no turn there: one still shown as running ended on a connection that went
+      if (event.busy === false && state.status[key] === "busy") {
+        state.queued[key] = 0;
+        delete state.taken[key];
+        state.status[key] = "idle";
+      }
       return [];
     case "text":
       pushText(list(state, key), event.text, event.delta);

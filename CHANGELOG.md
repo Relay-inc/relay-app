@@ -24,6 +24,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   data, or the laptop slept, a followed conversation kept waiting on a connection whose network was gone, for many
   minutes. Relay now checks a quiet connection to a server every few seconds and drops one that does not answer, so
   the conversation reconnects (#808)
+- **A conversation on the phone no longer stays on "working" after its turn ended**: when the end of a turn was on a
+  connection that went, the phone kept showing it as running, and a message sent then waited behind it. When the
+  phone follows a conversation again it asks the server whether a turn still runs there, and ends one that does not (#809)
 
 ## [0.0.97] - 2026-12-20
 
