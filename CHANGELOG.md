@@ -19,7 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **The phone keeps up with a conversation after it was away**: coming back to the app kept the old connection when
   it still looked open, though nothing arrived on it any more, so a conversation stopped updating until the app was
   closed. Now every followed conversation gets a new connection when the app comes back, one that drops is followed
-  again on its own, and what was on its way to the old one is read from the transcript
+  again on its own, and what was on its way to the old one is read from the transcript (#807)
 
 ## [0.0.97] - 2026-12-20
 
