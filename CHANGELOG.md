@@ -26,7 +26,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   the conversation reconnects (#808)
 - **A conversation on the phone no longer stays on "working" after its turn ended**: when the end of a turn was on a
   connection that went, the phone kept showing it as running, and a message sent then waited behind it. When the
-  phone follows a conversation again it asks the server whether a turn still runs there, and ends one that does not
+  phone follows a conversation again it asks the server whether a turn still runs there, and ends one that does not (#809)
 
 ## [0.0.97] - 2026-12-20
 
