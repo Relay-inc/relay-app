@@ -509,6 +509,30 @@ const VIEWS = {
     await waitText("2 queued · tap one to edit");
     await settle(page);
   },
+  // a conversation opening on the phone (PR mobile-conversation-loading): the header says the step it is at
+  "phone-opening": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() => window.__harness.phoneOpen("slow"));
+    await phoneChats();
+    await page.getByText("Invoice export columns").first().click();
+    await waitText("Connecting to Claude");
+    await settle(page);
+  },
+  // a conversation that did not open because the vault on the machine is locked: the fix, Try again, the machine's words
+  "phone-open-failed": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() =>
+      window.__harness.phoneOpen("the vault on 100.64.0.3 is locked: it opens when Relay on your laptop connects"),
+    );
+    await phoneChats();
+    await page.getByText("Invoice export columns").first().click();
+    await waitText("The vault on your machine is locked");
+    await settle(page);
+  },
   // the phone's conversation with a subagent and a command still running after the turn (PR phone-tasks): the list
   // above the composer, and the conversation counts as Working in the list
   "phone-tasks": async () => {

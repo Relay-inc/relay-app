@@ -27,6 +27,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   days without an error, so every conversation started in that time came back archived and untitled at the next
   start. A write now goes out within a second however often the list changes, no longer waits behind other work, and
   one that hangs is noted in `ui-state.log`. (#802)
+- **The phone says what happens when a conversation opens**: the header shows "Reading the conversation…" and then
+  "Connecting to Claude Code…" instead of nothing. A conversation that does not open says what to do (open Relay on
+  the laptop for a locked vault, check the connection, update the machine) with a Try again button, and the machine's
+  own words underneath. (#805)
 - **Long conversations open on the phone again**: a conversation full of screenshots no longer fails with "line too long".
   The phone gets the newest pictures (about 8 MB) and shows older ones as a placeholder (#804).
 - **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the

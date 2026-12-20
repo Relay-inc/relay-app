@@ -59,7 +59,10 @@ const text = (error: unknown) =>
 // runs on the desktop's stores and use cases (application/conversations), against the phone's backend.
 // named: the first message of a conversation started here, its title until the machine names it.
 // unreachable: why the last refresh failed ("" when it worked), the list then is what the phone saw last.
-// failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there
+// failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there;
+// `running` how it was opened, for Try again (absent when it is not an open that failed: a task that did not stop)
+// opening: the conversation being opened and the step it is at, shown in its header (reading what was said, then
+// reaching its agent, which may start it on the server)
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
 // closed: the conversations closed from the list, kept out of it until the machine stops listing them (or undo)
 // tab: the screen on the bottom bar (Now: what needs you and what runs; Chats: the list; Today: the Mac's day; Work: the Mac's pipelines)
@@ -75,7 +78,8 @@ type PhoneState = {
   named: Record<string, string>;
   error: string;
   unreachable: string;
-  failure: { key: string; mac: boolean; text: string } | null;
+  failure: { key: string; mac: boolean; text: string; running?: boolean } | null;
+  opening: { key: string; step: "history" | "agent" } | null;
   mac: "online" | "offline" | null;
   seen: number;
   closed: string[];
@@ -102,6 +106,7 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   error: "",
   unreachable: "",
   failure: null,
+  opening: null,
   mac: null,
   seen: 0,
   closed: [],
@@ -374,12 +379,20 @@ export async function scanToPair() {
 export async function openConversation(key: string, running: boolean) {
   set(draft => {
     draft.failure = null;
+    draft.opening = { key, step: "history" };
   });
   show(key);
+  const step = (next: "agent") =>
+    set(draft => {
+      if (draft.opening?.key === key) draft.opening.step = next;
+    });
   try {
     // always read again: turns taken on the Mac since the phone last had it are only in the transcript
     await ensureHistory(key, true);
-    if (running) await phoneOpen(key);
+    if (running) {
+      step("agent");
+      await phoneOpen(key);
+    }
     // a conversation shared from the Mac that opened: the Mac is there
     if (usePhoneStore.getState().list.find(c => c.key === key)?.shared)
       set(draft => {
@@ -389,10 +402,20 @@ export async function openConversation(key: string, running: boolean) {
     const why = text(error);
     const mac = macDoesNotAnswer(why);
     set(draft => {
-      draft.failure = { key, mac, text: why };
+      draft.failure = { key, mac, text: why, running };
       if (mac) draft.mac = "offline";
     });
+  } finally {
+    set(draft => {
+      if (draft.opening?.key === key) draft.opening = null;
+    });
   }
+}
+
+/** Try again to open the conversation that failed to, the way it was opened. */
+export function retryOpen() {
+  const failure = usePhoneStore.getState().failure;
+  if (failure?.running !== undefined) void openConversation(failure.key, failure.running);
 }
 
 /** Stop one of the open conversation's background tasks; why it could not shows under the conversation and its agent's
@@ -451,6 +474,7 @@ export function closeConversation() {
   const seen = useConversationsStore.getState().messages[key]?.length ?? 0;
   set(draft => {
     draft.failure = null;
+    draft.opening = null;
     if (key) draft.left = keepRecent({ ...draft.left, [key]: { at: Date.now(), seen } });
   });
   try {

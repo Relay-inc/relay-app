@@ -3083,6 +3083,17 @@ export default {
   "phone.alwaysAllow": "Immer erlauben",
   "phone.unreachable": "Rechner nicht erreichbar",
   "phone.unreachableHelp": "Prüfe, ob dein Telefon online ist und der Rechner läuft.",
+  "phone.opening.history": "Unterhaltung wird gelesen…",
+  "phone.opening.agent": "Verbinde mit {agent}…",
+  "phone.notConnected": "Nicht verbunden",
+  "phone.problem.locked": "Der Vault auf deinem Rechner ist gesperrt",
+  "phone.problem.lockedHelp":
+    "Öffne Relay auf deinem Laptop: Es entsperrt den Vault auf dem Rechner. Dann erneut versuchen.",
+  "phone.problem.update": "Telefon und Rechner haben verschiedene Relay-Versionen",
+  "phone.problem.updateHelp":
+    "Aktualisiere den Rechner unter Maschine und Einstellungen oder Relay auf diesem Telefon. Dann erneut versuchen.",
+  "phone.problem.other": "Diese Unterhaltung ließ sich nicht öffnen",
+  "phone.problem.otherHelp": "Versuch es erneut. Klappt es weiter nicht, sagt die Zeile darunter, was schiefging.",
   "phone.retry": "Erneut versuchen",
   "phone.offline": "Offline. Zuletzt gesehener Stand des Telefons.",
   "phone.onMac": "Auf deinem Mac",

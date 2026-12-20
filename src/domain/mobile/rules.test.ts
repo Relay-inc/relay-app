@@ -11,6 +11,7 @@ import {
   matches,
   needsNow,
   notPaired,
+  openProblem,
   planSteps,
   recentKeys,
   sectionsOf,
@@ -28,6 +29,15 @@ test("only an unpaired phone is not paired", () => {
 test("the Mac not answering is told from other errors", () => {
   assert.equal(macDoesNotAnswer("the Mac does not answer: is Relay open on it?"), true);
   assert.equal(macDoesNotAnswer("conversation is not running on the machine"), false);
+});
+
+test("a conversation that does not open says what fixes it", () => {
+  assert.equal(openProblem("the Mac does not answer: is Relay open on it?"), "mac");
+  assert.equal(openProblem("the vault on 10.0.0.2 is locked: it opens when Relay on your laptop connects"), "locked");
+  assert.equal(openProblem("relay-server 0.0.90 speaks protocol 7, this Relay 8: update one of them"), "update");
+  assert.equal(openProblem("100.64.0.3:7878: no answer"), "offline");
+  assert.equal(openProblem("Connection refused (os error 61)"), "offline");
+  assert.equal(openProblem("conversation is not running on the machine"), "other");
 });
 
 test("a title never falls back to the key", () => {

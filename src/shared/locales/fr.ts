@@ -3087,6 +3087,17 @@ export default {
   "phone.alwaysAllow": "Toujours autoriser",
   "phone.unreachable": "Machine injoignable",
   "phone.unreachableHelp": "Vérifiez que votre téléphone est en ligne et que la machine tourne.",
+  "phone.opening.history": "Lecture de la conversation…",
+  "phone.opening.agent": "Connexion à {agent}…",
+  "phone.notConnected": "Non connecté",
+  "phone.problem.locked": "Le coffre sur votre machine est verrouillé",
+  "phone.problem.lockedHelp":
+    "Ouvrez Relay sur votre portable : il déverrouille le coffre sur la machine. Puis réessayez.",
+  "phone.problem.update": "Le téléphone et la machine ont des versions de Relay différentes",
+  "phone.problem.updateHelp":
+    "Mettez la machine à jour dans Machine et réglages, ou mettez Relay à jour sur ce téléphone. Puis réessayez.",
+  "phone.problem.other": "Cette conversation ne s'est pas ouverte",
+  "phone.problem.otherHelp": "Réessayez. Si l'échec persiste, la ligne ci-dessous indique ce qui n'a pas marché.",
   "phone.retry": "Réessayer",
   "phone.offline": "Hors ligne. Dernier état connu du téléphone.",
   "phone.onMac": "Sur votre Mac",
