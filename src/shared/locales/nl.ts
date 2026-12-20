@@ -3056,6 +3056,17 @@ export default {
   "phone.alwaysAllow": "Altijd toestaan",
   "phone.unreachable": "Je machine is niet bereikbaar",
   "phone.unreachableHelp": "Controleer of je telefoon online is en de machine draait.",
+  "phone.opening.history": "Gesprek lezen…",
+  "phone.opening.agent": "Verbinden met {agent}…",
+  "phone.notConnected": "Niet verbonden",
+  "phone.problem.locked": "De vault op je machine is vergrendeld",
+  "phone.problem.lockedHelp":
+    "Open Relay op je laptop: die ontgrendelt de vault op de machine. Probeer het daarna opnieuw.",
+  "phone.problem.update": "Telefoon en machine draaien een andere versie van Relay",
+  "phone.problem.updateHelp":
+    "Werk de machine bij onder Machine en instellingen, of werk Relay op deze telefoon bij. Probeer het daarna opnieuw.",
+  "phone.problem.other": "Dit gesprek ging niet open",
+  "phone.problem.otherHelp": "Probeer het opnieuw. Blijft het mislukken, dan zegt de regel hieronder wat er misging.",
   "phone.retry": "Opnieuw proberen",
   "phone.offline": "Offline. Je ziet wat de telefoon het laatst zag.",
   "phone.onMac": "Op je Mac",

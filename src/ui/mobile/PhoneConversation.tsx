@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { BgTask, Item } from "../../domain/conversations/types";
-import { catchUp, changeSummary } from "../../domain/mobile/rules";
+import { catchUp, changeSummary, openProblem } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
 import { filesOf } from "../../domain/conversations/files";
@@ -9,7 +9,7 @@ import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { showAgent } from "../../application/navigation/navigation";
-import { closeConversation, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { closeConversation, retryOpen, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { ConversationView } from "../features/conversations/ConversationView";
@@ -169,6 +169,44 @@ function CatchUp({ id }: { id: string }) {
   );
 }
 
+// what fixes a conversation that did not open, per problem (the Mac's own card says it for a closed Mac)
+const FIX = {
+  locked: ["phone.problem.locked", "phone.problem.lockedHelp"],
+  offline: ["phone.unreachable", "phone.unreachableHelp"],
+  update: ["phone.problem.update", "phone.problem.updateHelp"],
+  other: ["phone.problem.other", "phone.problem.otherHelp"],
+} as const;
+
+/** A conversation that did not open: what to do about it, Try again, and the machine's own words underneath. */
+function OpenFailure({ text }: { text: string }) {
+  const { t } = useT();
+  const opening = usePhoneStore(s => !!s.opening);
+  const problem = openProblem(text);
+  const [title, help] = FIX[problem === "mac" ? "other" : problem];
+  return (
+    <section className="mx-3 mb-2 flex flex-none flex-col gap-2 rounded-2xl bg-well p-3.5" role="alert">
+      <span className="text-base font-medium">{t(title)}</span>
+      <p className="text-sm leading-snug text-secondary">{t(help)}</p>
+      <RetryButton busy={opening} />
+      <p className="text-xs break-words text-tertiary">{text}</p>
+    </section>
+  );
+}
+
+function RetryButton({ busy }: { busy: boolean }) {
+  const { t } = useT();
+  return (
+    <button
+      className="inline-flex h-11 items-center justify-center gap-2 self-start rounded-2xl bg-accent px-5 font-semibold text-on-accent disabled:opacity-50"
+      disabled={busy}
+      onClick={retryOpen}
+    >
+      {busy ? <span className="spinner" /> : null}
+      {t("phone.retry")}
+    </button>
+  );
+}
+
 /** One conversation: the desktop's own log, what changed, the card that waits, and the composer. */
 export function Conversation({ id }: { id: string }) {
   const { t, tn } = useT();
@@ -179,6 +217,7 @@ export function Conversation({ id }: { id: string }) {
   const attached = useDraftsStore(s => s.attached[id] ?? NONE);
   const entry = usePhoneStore(s => s.list.find(c => c.key === id));
   const failure = usePhoneStore(s => (s.failure?.key === id ? s.failure : null));
+  const opening = usePhoneStore(s => (s.opening?.key === id ? s.opening.step : null));
   const title = useDerived(() => titleOf(id));
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -220,9 +259,25 @@ export function Conversation({ id }: { id: string }) {
         </RoundButton>
         <div className="flex min-w-0 flex-1 flex-col items-center gap-0.5">
           <span className="max-w-full truncate text-base font-semibold">{title}</span>
-          <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
-            <span className={`size-1.75 rounded-full ${macAsleep ? "bg-soon" : "bg-ok"}`} />
-            {entry?.shared ? t("phone.onMac") : t("phone.server")}
+          {/* while it opens: the step it is at; when it did not open: not connected, the card below says why */}
+          <span className="inline-flex items-center gap-1.5 text-xs text-secondary" role="status">
+            {opening ? (
+              <>
+                <span className="spinner size-3" />
+                {opening === "history" ? t("phone.opening.history") : t("phone.opening.agent", { agent: name })}
+              </>
+            ) : (
+              <>
+                <span
+                  className={`size-1.75 rounded-full ${macAsleep ? "bg-soon" : failure?.running !== undefined ? "bg-late" : "bg-ok"}`}
+                />
+                {failure?.running !== undefined && !macAsleep
+                  ? t("phone.notConnected")
+                  : entry?.shared
+                    ? t("phone.onMac")
+                    : t("phone.server")}
+              </>
+            )}
           </span>
         </div>
         {voiceModeBeta ? (
@@ -270,7 +325,13 @@ export function Conversation({ id }: { id: string }) {
           ) : null}
         </div>
       </div>
-      {failure && !macAsleep ? <p className="phone-error mx-3 mb-2 flex-none">{failure.text}</p> : null}
+      {failure && !macAsleep ? (
+        failure.running !== undefined ? (
+          <OpenFailure text={failure.text} />
+        ) : (
+          <p className="phone-error mx-3 mb-2 flex-none">{failure.text}</p>
+        )
+      ) : null}
       {macAsleep ? (
         <section className="mx-3 mb-2 flex flex-none flex-col gap-2 rounded-2xl bg-well p-3.5">
           <div className="flex items-center gap-3">
@@ -283,6 +344,7 @@ export function Conversation({ id }: { id: string }) {
             </div>
           </div>
           <p className="text-sm leading-snug">{t("phone.macOffline")}</p>
+          {failure?.running !== undefined ? <RetryButton busy={!!opening} /> : null}
         </section>
       ) : null}
       <PhoneTasks id={id} />

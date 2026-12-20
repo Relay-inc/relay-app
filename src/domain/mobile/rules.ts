@@ -6,6 +6,18 @@ export const notPaired = (why: string) => why.includes("not paired");
 /** A conversation shared from the laptop's Mac, followed while the Mac is closed: the server cannot reach it. */
 export const macDoesNotAnswer = (why: string) => /mac does not answer/i.test(why);
 
+/** Why a conversation could not be opened, as the fix it needs: the Mac closed, the vault on the machine locked (the
+ *  laptop unlocks it), the machine not reached, the phone and the machine on different protocols, else something else. */
+export type OpenProblem = "mac" | "locked" | "offline" | "update" | "other";
+export function openProblem(why: string): OpenProblem {
+  if (macDoesNotAnswer(why)) return "mac";
+  if (/\blocked\b/i.test(why)) return "locked";
+  if (/speaks protocol|update one of them/i.test(why)) return "update";
+  if (/no answer|refused|unreachable|timed out|timeout|no route|failed to lookup|dns|network|connect/i.test(why))
+    return "offline";
+  return "other";
+}
+
 /** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else the
  *  fallback. Never its key (`c:mup164io`). */
 export const titleFor = (known: (string | null | undefined)[], fallback: string) =>

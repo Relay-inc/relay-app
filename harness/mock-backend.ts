@@ -862,7 +862,9 @@ function handle(cmd: string, a: Args): unknown {
     // To a machine: two background tasks still run, until the user stops them
     case "move_conversation":
       if (fixture === "github" && a.to !== "" && !a.stopTasks)
-        return Promise.reject(`bg-tasks:${JSON.stringify({ count: 2, tasks: ["Review PR #412", "Fix the flaky sync tests"] })}`);
+        return Promise.reject(
+          `bg-tasks:${JSON.stringify({ count: 2, tasks: ["Review PR #412", "Fix the flaky sync tests"] })}`,
+        );
       if (fixture !== "github" || a.to !== "" || a.choice) return null;
       return Promise.reject(
         `repo-work:${JSON.stringify({ repo: "acme/harbor-crm", name: "harbor-crm", branch: "relay/server", machine: "Server" })}`,
@@ -1868,6 +1870,8 @@ function handle(cmd: string, a: Args): unknown {
     case "open":
       if (phoneState === "asleep" && a.project === conv.SWITCH_KEY)
         return Promise.reject("the Mac does not answer: is Relay open on it?");
+      if (phoneOpenMode === "slow") return new Promise(() => {});
+      if (phoneOpenMode) return Promise.reject(phoneOpenMode);
       phoneFollowed.add(a.project);
       return null;
     // the Git drawer: Beacon Billing's two checkouts, staged, discarded and committed in memory
@@ -3332,6 +3336,7 @@ const eventNotes = new Map<string, string>(); // a calendar event's id -> the no
 let writes = 0;
 let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
+let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
@@ -3460,6 +3465,7 @@ const harness = {
   /** how a meeting's wrap-up draft goes: written, never finishing (the skeleton), or failing */
   wrapupMode: (mode: "ok" | "slow" | "fail") => void (wrapupMode = mode),
   fileFetch: (why: string) => void (fileFetchFails = why),
+  phoneOpen: (mode: string) => void (phoneOpenMode = mode),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
   /** a capture run finished (what capture_vault does): two notes edited, one entry in the Changes feed */
   capture: () =>
