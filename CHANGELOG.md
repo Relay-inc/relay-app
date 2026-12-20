@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.97] - 2026-12-20
+
 ### Added
 
 - **Answer Claude's questions in phone voice mode**: a question card is read out loud with its options numbered, and
