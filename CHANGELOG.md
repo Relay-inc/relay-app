@@ -20,6 +20,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   it still looked open, though nothing arrived on it any more, so a conversation stopped updating until the app was
   closed. Now every followed conversation gets a new connection when the app comes back, one that drops is followed
   again on its own, and what was on its way to the old one is read from the transcript (#807)
+- **A dead connection to a server is noticed within half a minute**: when the phone switched from Wi-Fi to mobile
+  data, or the laptop slept, a followed conversation kept waiting on a connection whose network was gone, for many
+  minutes. Relay now checks a quiet connection to a server every few seconds and drops one that does not answer, so
+  the conversation reconnects (#808)
 
 ## [0.0.97] - 2026-12-20
 
