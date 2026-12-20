@@ -117,10 +117,45 @@ pub fn connect(addr: &str, id: &Identity, server_fp: &str, timeout: Duration) ->
     cfg.resumption = rustls::client::Resumption::disabled();
     let mut last = io::Error::new(io::ErrorKind::InvalidInput, format!("{addr}: no address"));
     let tcp = addr.to_socket_addrs()?.find_map(|a| TcpStream::connect_timeout(&a, timeout).map_err(|e| last = e).ok()).ok_or(last)?;
+    keepalive(&tcp)?;
     // the name is a placeholder rustls needs, the pin is what authenticates the server
     let conn = rustls::ClientConnection::new(Arc::new(cfg), ServerName::try_from("relay-server").expect("static name")).map_err(tls_err)?;
     establish(conn.into(), tcp, timeout)
 }
+
+/// Probes on a connection that is quiet: idle seconds before the first, seconds between them, and how many go
+/// unanswered before it counts as gone. A connection stays open for as long as a conversation is followed, and one
+/// whose network went (a phone from Wi-Fi to mobile data, a laptop that slept) otherwise looks open for hours.
+const KEEP: (i32, i32, i32) = (10, 5, 3);
+/// Unacknowledged data on a connection that went fails it after this many milliseconds instead of the system's
+/// retransmissions (many minutes), where the system has the option (Linux, Android).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const UNACKED_MS: i32 = 30_000;
+
+/// A connection that goes without a word (its network changed or went) fails a reader blocked on it within about
+/// `KEEP.0 + KEEP.1 * KEEP.2` seconds, instead of leaving it waiting.
+#[cfg(unix)]
+fn keepalive(tcp: &TcpStream) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let fd = tcp.as_raw_fd();
+    let set = |level: libc::c_int, opt: libc::c_int, v: libc::c_int| {
+        // SAFETY: fd is open for the whole call (borrowed from tcp) and the value is a c_int of the size passed
+        let r = unsafe { libc::setsockopt(fd, level, opt, (&v as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t) };
+        if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    };
+    set(libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1)?;
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    set(libc::IPPROTO_TCP, libc::TCP_KEEPALIVE, KEEP.0)?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        set(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, KEEP.0)?;
+        set(libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, UNACKED_MS)?;
+    }
+    set(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, KEEP.1)?;
+    set(libc::IPPROTO_TCP, libc::TCP_KEEPCNT, KEEP.2)
+}
+#[cfg(not(unix))]
+fn keepalive(_: &TcpStream) -> io::Result<()> { Ok(()) }
 
 /// Server side: one per listener.
 pub struct Acceptor { id: Identity }
@@ -300,6 +335,26 @@ mod tests {
     use std::thread;
 
     const T: Duration = Duration::from_secs(5);
+
+    // a followed conversation's connection notices a network that went instead of waiting on it for hours
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_to_a_server_probes_when_quiet() {
+        use std::os::fd::AsRawFd;
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let tcp = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        keepalive(&tcp).unwrap();
+        let get = |level, opt| {
+            let (mut v, mut n): (libc::c_int, libc::socklen_t) = (0, std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+            assert_eq!(unsafe { libc::getsockopt(tcp.as_raw_fd(), level, opt, (&mut v as *mut libc::c_int).cast(), &mut n) }, 0);
+            v
+        };
+        assert_ne!(get(libc::SOL_SOCKET, libc::SO_KEEPALIVE), 0);
+        assert_eq!(get(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL), KEEP.1);
+        assert_eq!(get(libc::IPPROTO_TCP, libc::TCP_KEEPCNT), KEEP.2);
+        #[cfg(target_os = "macos")]
+        assert_eq!(get(libc::IPPROTO_TCP, libc::TCP_KEEPALIVE), KEEP.0);
+    }
 
     struct TempDir(PathBuf);
     impl TempDir {
