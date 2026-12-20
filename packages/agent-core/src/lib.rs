@@ -496,8 +496,45 @@ pub fn run_cached(bin: &str, path: &str, args: &[&str], ttl: Duration) -> Option
     out
 }
 
+/// What a transcript read over the network keeps of its pictures: about this much base64, the newest.
+pub const SENT_IMAGES: usize = 8 << 20;
+/// The pictures of a transcript, newest first, until `budget` bytes of base64; every older one is left out (a user's
+/// picture becomes a placeholder, a tool's thumbnails go). A long conversation full of screenshots then still fits one
+/// reply (the phone reads at most 64 MB) and opens fast on mobile data.
+pub fn keep_recent_images(items: &mut Vec<Event>, budget: usize) {
+    let mut left = budget;
+    // once one does not fit, none older does either
+    let mut fits = |img: &Image| { if img.data.len() <= left { left -= img.data.len(); true } else { left = 0; false } };
+    for item in items.iter_mut().rev() {
+        match item {
+            Event::User { images, .. } => for slot in images.iter_mut().rev() { if slot.as_ref().is_some_and(|i| !fits(i)) { *slot = None; } },
+            Event::ToolImages { images, .. } => { let kept: Vec<Image> = images.drain(..).rev().filter(|i| fits(i)).collect(); *images = kept.into_iter().rev().collect(); }
+            _ => {}
+        }
+    }
+    items.retain(|item| !matches!(item, Event::ToolImages { images, .. } if images.is_empty()));
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keeps_only_the_newest_pictures() {
+        let img = |n: usize| Image { media_type: "image/png".into(), data: "a".repeat(n) };
+        let mut items = vec![
+            Event::User { text: "old".into(), images: vec![Some(img(5))] },
+            Event::ToolImages { id: "t1".into(), images: vec![img(1)] },
+            Event::User { text: "mid".into(), images: vec![Some(img(4)), None] },
+            Event::ToolImages { id: "t2".into(), images: vec![img(3), img(3)] },
+        ];
+        keep_recent_images(&mut items, 7);
+        // t2's two fit (6), mid's 4 does not, and then the older 1 does not sneak in either
+        assert_eq!(items, vec![
+            Event::User { text: "old".into(), images: vec![None] },
+            Event::User { text: "mid".into(), images: vec![None, None] },
+            Event::ToolImages { id: "t2".into(), images: vec![img(3), img(3)] },
+        ]);
+    }
+
     use super::*;
     fn script(name: &str, body: &str) -> (PathBuf, PathBuf) {
         let d = std::env::temp_dir().join(format!("agent-core-{name}-{}", std::process::id()));

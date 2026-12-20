@@ -758,10 +758,11 @@ impl Server {
         let opts = json!({"accounts": dirs});
         let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
-        let (items, next) = match req["agent"].as_str() {
+        let (mut items, next) = match req["agent"].as_str() {
             Some(id) => agent_claude::PROVIDER.agent_history(&env, sid, id, from),
             None => agent_claude::PROVIDER.history(&env, sid, from),
         };
+        agent_core::keep_recent_images(&mut items, agent_core::SENT_IMAGES);
         Ok(json!({"items": items, "next": next}))
     }
     /// The session a linked device may read and where: one of its own laptop's conversations, by `key` (or a `sid` one
