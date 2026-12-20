@@ -452,10 +452,15 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     let mut exited = false;
     // the webview reads what the replayed frames said from the transcript: told once the backlog is through
     let mut synced = backlog == 0;
+    // followed again: a turn's end may have gone with the old connection, so whether the server still runs one goes
+    // with the resync (null when it does not say), and a turn this phone counted that ended there is over
+    let busy = if !again { None } else { server(app).and_then(|c| c.pending_state()).ok().map(|(_, b)| b.iter().any(|k| k == key)) };
+    if busy == Some(false) { st.turns.lock().unwrap().remove(key); }
+    let resync = json!({"type": "resync", "busy": busy});
     // followed again: lines on their way to the connection that went are in no backlog, only in the transcript
-    if again && synced { emit(json!({"type": "resync"})); }
+    if again && synced { emit(resync.clone()); }
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
-        if !synced && n >= backlog { emit(json!({"type": "resync"})); synced = true; }
+        if !synced && n >= backlog { emit(resync.clone()); synced = true; }
         let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
@@ -483,7 +488,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             if !replay || matches!(ev, Event::TurnEnd { .. }) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
         }
     }
-    if !synced { emit(json!({"type": "resync"})); }
+    if !synced { emit(resync); }
     // replaced by a newer connection (back from the background): that one goes on
     if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
     // the agent ended there: done with it; else only the connection went (the phone slept, changed networks) and it is

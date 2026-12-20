@@ -100,6 +100,7 @@ export function onAgentEvent(key: string, event: AgentEvent, provider = "claude"
   if (event.type === "resync") {
     // what came while the app was away is only in the transcript (a conversation not opened yet reads it when it opens)
     flush();
+    apply([[key, event, provider]]);
     if (useConversationsStore.getState().messages[key]) void ensureHistory(key, true).catch(() => {});
     return;
   }

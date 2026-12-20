@@ -529,6 +529,19 @@ test("a SendUserFile result puts the files and caption on its call", () => {
   assert.deepEqual(next.messages["c:1"][0].sent, { files: ["/work/chart.png"], caption: "The chart" });
 });
 
+test("a resync where the server runs no turn ends one whose end was lost, and leaves the others", () => {
+  const busy = produce(fresh(), draft => {
+    draft.status["c:1"] = "busy";
+    draft.queued["c:1"] = 1;
+  });
+  const ended = run(busy, { type: "resync", busy: false }).next;
+  assert.equal(ended.status["c:1"], "idle");
+  assert.equal(ended.queued["c:1"], 0);
+  assert.equal(run(busy, { type: "resync", busy: true }).next.status["c:1"], "busy");
+  // the desktop's resync says nothing about it
+  assert.equal(run(busy, { type: "resync" }).next.status["c:1"], "busy");
+});
+
 test("another agent's message is its own line, not the user's words", () => {
   const { next } = run(fresh(), { type: "agent_message", from: "a1", text: "klaar" });
   assert.deepEqual(next.messages["c:1"]?.at(-1), { kind: "agent", text: "klaar", from: "a1" });
