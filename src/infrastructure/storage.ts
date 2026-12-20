@@ -19,18 +19,30 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // quiet like localStorage was: without the backend (a test) nothing is kept beyond memory
 // a line in ui-state.log (src-tauri/src/uilog.rs), the evidence when a write goes missing; never throws
 const log = (text: string) => void invoke("ui_state_log", { text }).catch(() => {});
+// a write the backend has not answered after this long is logged: a write that never returns fails nowhere, and the
+// conversations made meanwhile lose their record at the next start (16-19 Dec 2026: three days, no line in the log)
+const STUCK_MS = 10_000;
 const write = async (key: string) => {
+  const stuck = setTimeout(() => log(`write ${key} still not done after ${STUCK_MS / 1000} s`), STUCK_MS);
   try {
     await invoke("ui_state_set", { key, value: state[key] });
   } catch (error) {
     log(`write ${key} failed: ${error}`); // without the backend (a test) this goes nowhere either
+  } finally {
+    clearTimeout(stuck);
   }
 };
 // the keys a not-active window skipped, logged once until it writes again (not per keystroke)
 const skipped = new Set<string>();
-// a burst of writes to one key (a draft being typed) goes out once, a quarter second after the last
+// a burst of writes to one key (a draft being typed) goes out once, a quarter second after the last, and at the latest
+// a second after the first: writes that keep coming faster than the quarter second (a throttled hidden window, a
+// stream of agent events) would otherwise put the write off for good
+const DEBOUNCE_MS = 250;
+const MAX_WAIT_MS = 1000;
+const since = new Map<string, number>();
 function put(key: string, value: string, now = false) {
   state[key] = value;
+  const waiting = timers.has(key) ? Date.now() - (since.get(key) ?? 0) : 0;
   clearTimeout(timers.get(key));
   timers.delete(key);
   if (!isActive()) {
@@ -40,12 +52,16 @@ function put(key: string, value: string, now = false) {
   }
   skipped.delete(key);
   if (now) return write(key);
+  if (!waiting) since.set(key, Date.now());
   timers.set(
     key,
-    setTimeout(() => {
-      timers.delete(key);
-      write(key);
-    }, 250),
+    setTimeout(
+      () => {
+        timers.delete(key);
+        write(key); // reads state[key] now: the latest value
+      },
+      Math.max(0, Math.min(DEBOUNCE_MS, MAX_WAIT_MS - waiting)),
+    ),
   );
   return Promise.resolve();
 }

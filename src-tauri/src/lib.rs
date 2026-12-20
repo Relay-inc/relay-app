@@ -673,7 +673,11 @@ async fn ui_state_set(app: AppHandle, window: tauri::WebviewWindow, key: String,
     let path = data_dir(&app).join("ui-state.json");
     let changed = json!({"key": key, "value": value, "from": window.label()});
     let failed_key = key.clone();
-    let wrote = tauri::async_runtime::spawn_blocking(move || uistate::set(&path, key, value)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    // a thread of its own, not the shared blocking pool: a pool full of calls that hang would hold this write back
+    // without an error, and the conversations made meanwhile lose their record at the next start
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || { tx.send(uistate::set(&path, key, value)).ok(); });
+    let wrote = rx.await.map_err(|e| e.to_string()).and_then(|r| r);
     match wrote {
         Err(e) => {
             uilog::log(&app, window.label(), &format!("ui_state_set {failed_key} failed: {e}"));
