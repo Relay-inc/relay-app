@@ -30,7 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **The phone says what happens when a conversation opens**: the header shows "Reading the conversation…" and then
   "Connecting to Claude Code…" instead of nothing. A conversation that does not open says what to do (open Relay on
   the laptop for a locked vault, check the connection, update the machine) with a Try again button, and the machine's
-  own words underneath.
+  own words underneath. (#805)
 - **Long conversations open on the phone again**: a conversation full of screenshots no longer fails with "line too long".
   The phone gets the newest pictures (about 8 MB) and shows older ones as a placeholder (#804).
 - **"Hey relay" when the phone hears "Hey Riley"**: voice mode also takes Riley, Reilly, Rely, Re-lay and Relais as the
