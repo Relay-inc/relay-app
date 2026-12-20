@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.98] - 2026-12-20
+
 ### Fixed
 
 - **The phone keeps up with a conversation after it was away**: coming back to the app kept the old connection when
