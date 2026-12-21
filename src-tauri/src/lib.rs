@@ -2527,22 +2527,26 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
     if req.is_none() && place == slack::approve::Place::Slack { return Err("answered already".into()); }
     // a card of a work machine: its permission tool waits for the answer file there
     if req.is_none() {
-        if let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
-            state.machines.client(&m).answer(id, decision)?;
-            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
-            return Ok(());
-        }
+        // no file here and no machine holds it: it was settled elsewhere, an answer file would only be left behind
+        let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) else { return Err("answered already".into()) };
+        state.machines.client(&m).answer(id, decision)?;
+        state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
+        return Ok(());
     }
-    pending::answer(&dir, id, decision)?;
-    if let Some(r) = &req { state.machines.answered_here(&json!(r)); }
-    if let Some(r) = req.filter(|r| r.relay) {
-        pending::take(&dir, id);
-        if let Some(line) = agents::get(&r.provider)?.respond(&r, decision) {
-            if let Some(x) = state.procs.lock().unwrap().get_mut(&r.project) {
+    match req.as_ref().filter(|r| r.relay) {
+        Some(r) => {
+            // the line goes first: a failed write leaves the card open to answer again
+            if let Some(line) = agents::get(&r.provider)?.respond(r, decision) {
+                let mut procs = state.procs.lock().unwrap();
+                // no agent: its request died with it, so the card goes too, and the user hears that nothing took the answer
+                let Some(x) = procs.get_mut(&r.project) else { pending::discard(&dir, id); return Err("the conversation is not running, so nothing received the answer".into()) };
                 writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
             }
+            pending::discard(&dir, id);
         }
+        None => pending::answer(&dir, id, decision)?,
     }
+    if let Some(r) = &req { state.machines.answered_here(&json!(r)); }
     slack::approve::settled(app, id, Some(decision["behavior"] == "allow"), place);
     Ok(())
 }

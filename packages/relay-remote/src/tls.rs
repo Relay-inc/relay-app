@@ -173,6 +173,7 @@ impl Acceptor {
             .with_client_cert_verifier(Arc::new(PinClient { allow, algs })).with_single_cert(certs, key).map_err(tls_err)?;
         cfg.send_tls13_tickets = 0;
         cfg.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+        keepalive(&tcp).ok();
         let d = establish(rustls::ServerConnection::new(Arc::new(cfg)).map_err(tls_err)?.into(), tcp, timeout)?;
         let fp = d.peer_fp();
         Ok((d, fp))

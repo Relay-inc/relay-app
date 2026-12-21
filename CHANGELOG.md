@@ -20,6 +20,31 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   agents on one session (#824).
 - **Stop never hits another program**: when a conversation's agent ends by itself, stopping or forgetting that
   conversation afterwards no longer signals the old process number, which the system may have given to something else (#824).
+- **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
+  the server deleted every sealed file of that device. Now an empty working copy deletes nothing (#823).
+- **The mirror's key and bookkeeping survive a crash**: a crash while the mirror wrote its key, its base manifest or
+  its store check could leave a half-written file. These files are now written whole or not at all, and a damaged key
+  file is reported instead of being replaced by a new key (#823).
+- **A phone that loses its connection notices and keeps reconnecting**: a dead connection to your laptop is closed
+  instead of hanging on, a device that stopped reading is dropped instead of holding its conversation open, and a
+  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up (#822).
+- **A stray line from the laptop no longer ends a conversation**: only the agent's own exit line ends its stream, any
+  other line is skipped (#822).
+- **An answer that could not be sent keeps its card**: when the conversation had stopped or the write to it failed, the
+  card was already gone and the answer lost. Now the card stays and you see the error, so you can answer again (#821).
+- **Answering a card that is already gone says so**: a card another device had answered or closed could still be
+  answered here, and the app reported success though nothing was sent. Now it tells you it was answered already (#821).
+- **Questions no longer vanish on a bad connection**: when a work machine did not answer once, its open questions and
+  permission requests disappeared and came back with a new notification. They now stay until it has failed to answer
+  three times in a row (#821).
+- **A question answered on your phone does not flash up again on the Mac**: after another device answered, the Mac
+  closed its card but could show the same question once more until the next refresh (#821).
+- **A question stays on the phone until you answer it**: a question or permission request vanished from the phone within
+  a second when a background subagent finished a tool call. Now only the result of the request's own tool call, or the
+  end of the turn, closes it (#820).
+- **A question that got lost on a dropped connection shows up again**: when the connection to a conversation dropped as
+  Claude asked something, the phone never showed it while the conversation was open. Now the phone also shows what the
+  server still has waiting, except what you just answered (#820).
 
 ## [0.0.99] - 2026-12-21
 
