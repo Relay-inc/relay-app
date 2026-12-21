@@ -162,14 +162,9 @@ impl Mirror {
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
         let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new() };
-        // Which working copy is this store's? One with its marker. One with another's or a damaged marker is rebuilt.
-        // One with no marker is from before markers (or a remounted, empty disk): kept only when it holds exactly the
-        // sealed paths (edits since the last flush are fine), else rebuilt. Rebuilding removes working files only, never blobs.
-        let clear = match sync::read_state(&self.work_of(ns).join(MARKER)) {
-            Ok(Some(m)) => m != o.id.as_bytes(),
-            Ok(None) => !self.is_this_store(ns, &store, &o.key),
-            Err(_) => true,
-        };
+        // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
+        // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
+        let clear = self.foreign_marker(ns, &o.id);
         self.load(ns, &mut o, clear)?;
         self.link_sessions(ns)?;
         self.open.lock().unwrap().insert(ns.into(), o);
@@ -203,21 +198,9 @@ impl Mirror {
         }
         sync::write_atomic(&self.work_of(ns).join(MARKER), o.id.as_bytes(), None).map_err(|e| e.to_string())
     }
-    /// A working copy with no marker: whether it holds exactly the sealed paths in every root, and at least one.
-    fn is_this_store(&self, ns: &str, store: &Path, key: &LessSafeKey) -> bool {
-        let mut any = false;
-        for root in SEALED {
-            let mut sealed = std::collections::HashSet::new();
-            for blob in fs::read_dir(store.join(root)).into_iter().flatten().flatten() {
-                let Some(plain) = fs::read(blob.path()).ok().and_then(|b| open(key, root.as_bytes(), &b)) else { continue };
-                if let Some((p, _)) = unpack(&plain) { sealed.insert(p); }
-            }
-            let Ok((now, _)) = Walker::default().scan(&self.work_of(ns).join(root), &Filter::for_root(root)) else { return false };
-            let now: std::collections::HashSet<String> = now.into_iter().filter(|(_, e)| e.size <= MAX_FILE).map(|(p, _)| p).collect();
-            if now != sealed { return false; }
-            any |= !now.is_empty();
-        }
-        any
+    /// Whether the working copy's marker names another store; none, or one that cannot be read, is not foreign.
+    fn foreign_marker(&self, ns: &str, id: &str) -> bool {
+        matches!(sync::read_state(&self.work_of(ns).join(MARKER)), Ok(Some(m)) if m != id.as_bytes())
     }
 
     /// The manifest of a root's working copy, as the app compares it.
@@ -352,11 +335,13 @@ impl Mirror {
     pub fn flush(&self, ns: &str) {
         let mut open = self.open.lock().unwrap();
         let Some(o) = open.get_mut(ns) else { return };
-        // Absence reads as "deleted" below, so only a working copy that proves it is this store's is trusted: a RAM disk
-        // that came back empty (or with another device's files) is rebuilt from the sealed store and removes nothing of it.
+        // Absence reads as "deleted" below, so only a working copy with its marker is trusted: one without (a RAM disk
+        // that came back empty) gets what it lacks restored from the sealed store, another store's is cleared first;
+        // neither round seals or removes anything.
         if sync::read_state(&self.work_of(ns).join(MARKER)).ok().flatten().as_deref() != Some(o.id.as_bytes()) {
-            eprintln!("relay-server: the working copy of {ns} is not this store's: rebuilding it from the sealed store");
-            if let Err(e) = self.load(ns, o, true) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
+            eprintln!("relay-server: the working copy of {ns} has no marker of this store: restoring it from the sealed store");
+            let clear = self.foreign_marker(ns, &o.id);
+            if let Err(e) = self.load(ns, o, clear) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
             return;
         }
         for root in SEALED {
@@ -369,7 +354,8 @@ impl Mirror {
                 if sealed.get(path) == Some(&e.hash) || e.size > MAX_FILE { continue; }
                 if let Ok(b) = fs::read(dir.join(path)) { self.seal_file(o, ns, root, path, &b).ok(); }
             }
-            for path in sealed.keys().filter(|p| !now.contains_key(*p)) {
+            // absence in the scan is not intent: the filter may have changed, so a blob goes only with its file
+            for path in sealed.keys().filter(|p| !now.contains_key(*p) && !dir.join(p).exists()) {
                 fs::remove_file(self.blob(o, ns, root, path)).ok();
                 o.sealed.get_mut(root).unwrap().remove(path);
             }
@@ -756,29 +742,28 @@ mod tests {
     fn marker(m: &Mirror) -> PathBuf { m.work_of("dev").join(MARKER) }
 
     #[test]
-    fn a_working_copy_with_a_foreign_or_damaged_marker_is_rebuilt_and_removes_nothing() {
+    fn a_foreign_marker_clears_the_copy_and_removes_nothing() {
         let m = mirror("foreign");
         m.unlock("dev", &hex(&RAW)).unwrap();
         m.put("dev", "vault", "a.md", b"alpha", 0, None).unwrap();
         let id = fs::read(m.store("dev").join(ID)).unwrap();
         assert_eq!(fs::read(marker(&m)).unwrap(), id, "written when the copy is built");
-        assert!(!names_in(&m.store("dev").join("vault")).iter().any(|n| n.contains("relay-store")), "never sealed");
-        for bad in [&b"another store"[..], b""] {
-            // another device's files in the working copy, under another store's marker
-            fs::write(marker(&m), bad).unwrap();
-            fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
-            fs::write(m.work_of("dev").join("vault/foreign.md"), b"not ours").unwrap();
-            m.flush("dev");
-            assert_eq!(blobs(&m, "vault"), 1, "nothing sealed, nothing removed");
-            assert!(!m.work_of("dev").join("vault/foreign.md").exists());
-            assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"alpha");
-            assert_eq!(fs::read(marker(&m)).unwrap(), id);
-        }
-        // no marker at all: the same
-        fs::remove_file(marker(&m)).unwrap();
+        // another device's files in the working copy, under another store's marker
+        fs::write(marker(&m), b"another store").unwrap();
         fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
+        fs::write(m.work_of("dev").join("vault/foreign.md"), b"not ours").unwrap();
         m.flush("dev");
-        assert_eq!((blobs(&m, "vault"), fs::read(marker(&m)).unwrap()), (1, id));
+        assert_eq!(blobs(&m, "vault"), 1, "nothing sealed, nothing removed");
+        assert!(!m.work_of("dev").join("vault/foreign.md").exists());
+        assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"alpha");
+        assert_eq!(fs::read(marker(&m)).unwrap(), id);
+        // the same at an unlock
+        fs::write(marker(&m), b"another store").unwrap();
+        fs::write(m.work_of("dev").join("vault/foreign.md"), b"not ours").unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(!m.work_of("dev").join("vault/foreign.md").exists());
+        assert_eq!(blobs(&m, "vault"), 1);
         // a copy with its marker is trusted: an agent's delete goes through
         fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
         fs::write(m.work_of("dev").join("vault/b.md"), b"beta").unwrap();
@@ -789,35 +774,41 @@ mod tests {
     }
 
     #[test]
-    fn a_working_copy_from_before_markers_is_kept_when_it_matches_else_rebuilt() {
-        let m = mirror("upgrade");
+    fn a_working_copy_without_a_marker_is_completed_never_cleared() {
+        let m = mirror("nomarker");
         m.unlock("dev", &hex(&RAW)).unwrap();
         m.put("dev", "vault", "a.md", b"alpha", 0, None).unwrap();
         m.put("dev", "vault", "b.md", b"beta", 0, None).unwrap();
-        let reopen = |m: &Mirror| { m.open.lock().unwrap().clear(); fs::remove_file(marker(m)).unwrap(); m.unlock("dev", &hex(&RAW)).unwrap(); };
-        // the same paths, one edited since the last flush: kept, and the edit is sealed
-        fs::write(m.work_of("dev").join("vault/a.md"), b"alpha 2").unwrap();
-        reopen(&m);
+        let w = m.work_of("dev").join("vault");
+        let restart = |m: &Mirror| { m.open.lock().unwrap().clear(); fs::remove_file(marker(m)).unwrap(); m.unlock("dev", &hex(&RAW)).unwrap(); };
+        // written during the restart: an edit and a new file survive and are sealed
+        fs::write(w.join("a.md"), b"alpha 2").unwrap();
+        fs::write(w.join("new.md"), b"new").unwrap();
+        restart(&m);
         assert_eq!(fs::read(marker(&m)).unwrap(), fs::read(m.store("dev").join(ID)).unwrap());
-        assert_eq!(blobs(&m, "vault"), 2);
-        assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"alpha 2");
-        // a file the store never had: not this store's copy, rebuilt
-        fs::write(m.work_of("dev").join("vault/extra.md"), b"x").unwrap();
-        reopen(&m);
-        assert!(!m.work_of("dev").join("vault/extra.md").exists());
-        assert_eq!((blobs(&m, "vault"), fs::read(m.work_of("dev").join("vault/b.md")).unwrap()), (2, b"beta".to_vec()));
-        // a file of the store missing: rebuilt, so the flush after cannot read it as deleted
-        fs::remove_file(m.work_of("dev").join("vault/b.md")).unwrap();
-        reopen(&m);
-        assert_eq!((blobs(&m, "vault"), fs::read(m.work_of("dev").join("vault/b.md")).unwrap()), (2, b"beta".to_vec()));
-        // an empty copy (a store of a wiped RAM disk): rebuilt
+        assert_eq!((fs::read(w.join("a.md")).unwrap(), fs::read(w.join("new.md")).unwrap()), (b"alpha 2".to_vec(), b"new".to_vec()));
+        m.flush("dev");
+        assert_eq!(blobs(&m, "vault"), 3, "sealed by the flush");
+        // one sealed file missing: restored, its blob kept
+        fs::remove_file(w.join("b.md")).unwrap();
+        restart(&m);
+        assert_eq!((blobs(&m, "vault"), fs::read(w.join("b.md")).unwrap()), (3, b"beta".to_vec()));
+        // an empty copy: everything restored, no blob removed
         fs::remove_dir_all(m.work_of("dev")).unwrap();
-        reopen_without_marker(&m);
-        assert_eq!(blobs(&m, "vault"), 2);
-        assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"alpha 2");
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!((blobs(&m, "vault"), fs::read(w.join("a.md")).unwrap()), (3, b"alpha 2".to_vec()));
+        // the marker lost mid-run, with an unsealed edit: the next flush restores, keeps the edit, removes nothing
+        fs::write(w.join("a.md"), b"alpha 3").unwrap();
+        fs::remove_file(w.join("b.md")).unwrap();
+        fs::remove_file(marker(&m)).unwrap();
+        m.flush("dev");
+        assert_eq!((blobs(&m, "vault"), fs::read(w.join("a.md")).unwrap(), fs::read(w.join("b.md")).unwrap()), (3, b"alpha 3".to_vec(), b"beta".to_vec()));
+        assert!(marker(&m).exists());
+        m.flush("dev");
+        assert_eq!(m.open.lock().unwrap()["dev"].sealed["vault"]["a.md"], sync::sha256_hex(b"alpha 3"));
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
-    fn reopen_without_marker(m: &Mirror) { m.open.lock().unwrap().clear(); m.unlock("dev", &hex(&RAW)).unwrap(); }
 
     #[test]
     fn a_damaged_state_file_is_an_error_not_an_empty_default() {
@@ -855,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn the_server_skips_what_devices_skip() {
+    fn the_server_skips_what_devices_skip_but_deletes_no_blob_for_it() {
         let m = mirror("filter");
         m.unlock("dev", &hex(&RAW)).unwrap();
         let w = m.work_of("dev");
@@ -864,16 +855,17 @@ mod tests {
             fs::write(w.join(p), b"x").unwrap();
         }
         m.flush("dev");
-        assert_eq!((blobs(&m, "vault"), blobs(&m, "plugins"), blobs(&m, "sessions")), (1, 1, 1));
+        assert_eq!((blobs(&m, "vault"), blobs(&m, "plugins"), blobs(&m, "sessions")), (1, 1, 1), "new files the filter skips are never sealed");
         assert_eq!(m.manifest("dev", "vault").unwrap().keys().collect::<Vec<_>>(), ["n.md"]);
-        // sealed before the filter existed: it goes from the store, the working copy keeps it
-        m.open.lock().unwrap().get_mut("dev").unwrap().sealed.get_mut("vault").unwrap().insert("app/node_modules/x/index.js".into(), "h".into());
-        let o = m.open.lock().unwrap();
-        let blob = m.blob(o.get("dev").unwrap(), "dev", "vault", "app/node_modules/x/index.js");
-        drop(o);
+        // sealed before the filter existed: the blob stays while its file does, and goes with it
+        let rel = "app/node_modules/x/index.js";
+        let blob = { let mut o = m.open.lock().unwrap(); let o = o.get_mut("dev").unwrap(); o.sealed.get_mut("vault").unwrap().insert(rel.into(), "h".into()); m.blob(o, "dev", "vault", rel) };
         fs::write(&blob, b"old").unwrap();
         m.flush("dev");
-        assert!(!blob.exists() && w.join("vault/app/node_modules/x/index.js").exists());
+        assert!(blob.exists() && w.join("vault").join(rel).exists());
+        fs::remove_file(w.join("vault").join(rel)).unwrap();
+        m.flush("dev");
+        assert!(!blob.exists());
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
