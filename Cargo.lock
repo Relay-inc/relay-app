@@ -4226,6 +4226,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relay-protocol"
+version = "0.0.100"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "relay-remote"
 version = "0.1.0"
 dependencies = [
