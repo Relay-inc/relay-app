@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- The mirror on a work server removes a file's sealed copy only after the file was gone in two checks in a row, writes each removal to a sealed delete journal first (kept 30 days), finishes an interrupted removal only while the file is still gone, and waits 10 minutes, with the folder still marked as the server's, before it removes more than a fifth of a folder at once. An agent that deletes a folder's last file now removes it from the mirror too.
+- The mirror on a work server removes a file's sealed copy only after the file was gone in two checks in a row, writes each removal to a sealed delete journal first (kept 30 days), finishes an interrupted removal only while the file is still gone, and waits 10 minutes, with the folder still marked as the server's, before it removes more than a fifth of a folder at once. An agent that deletes a folder's last file now removes it from the mirror too (#836).
 - A conversation that runs on a server now shows its questions and permission requests, and whether a turn runs, as the server holds them, so they no longer vanish or get lost; messages, answers and stop say whether the server took them, and an answer you give while the connection is down is sent when it is back (#834).
 - On a server on this version, answering a question or permission request from a second device now says it was answered already, instead of reporting success; stopping a conversation goes through the conversation itself (#833).
 - A conversation's title and session that first appeared while the server was down show up in the phone's list after the server is back (#833).
