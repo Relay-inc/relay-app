@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- A conversation that runs on a server now shows its questions and permission requests, and whether a turn runs, as the server holds them, so they no longer vanish or get lost; messages, answers and stop say whether the server took them, and an answer you give while the connection is down is sent when it is back.
+
 ## [0.0.101] - 2026-12-21
 
 ### Added

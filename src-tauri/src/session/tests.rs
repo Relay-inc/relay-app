@@ -31,6 +31,8 @@ struct Fake {
     /// the background tasks the process would keep as running (Proc::tasks)
     tasks: Mutex<super::Background>,
     closed: Mutex<Vec<bool>>,
+    /// the states a conversation's host said (whole or not)
+    states: Mutex<Vec<(Value, bool)>>,
     /// how many events the webview had heard each time the replay was through
     caught: Mutex<Vec<usize>>,
     /// what the "agent" does on the disk while the webview hears an event, to be seen by the next snapshot
@@ -65,6 +67,7 @@ impl Sink for Fake {
     fn worktrees(&self, made: Vec<String>) { self.worktrees.lock().unwrap().push(made); }
     fn after_turn(&self, e: &TurnEnd) { self.ends.lock().unwrap().push((e.model.clone(), e.limited, e.hint, e.fresh, e.replay, e.last.into())); }
     fn closed(&self, exited: bool) { self.closed.lock().unwrap().push(exited); }
+    fn state(&self, state: &Value, whole: bool) { self.states.lock().unwrap().push((state.clone(), whole)); }
     fn caught_up(&self) { let n = self.events.lock().unwrap().len(); self.caught.lock().unwrap().push(n); }
 }
 
@@ -468,4 +471,45 @@ fn background_tasks_are_the_last_set_less_the_ended() {
     assert_eq!(b.live(), [task("a2", "Two", None)]);
     b.set(&[]);
     assert!(b.live().is_empty());
+}
+
+// a conversation followed through its host: the state is what the cards, the turn and the tasks are; the lines in its events
+// still show and still bring a session, a limit and a turn end, but raise and close no card
+#[test]
+fn a_hosted_conversation_takes_its_cards_from_the_state_not_from_its_lines() {
+    use relay_remote::link::rp::Update;
+    let f = Fake::running(1);
+    let ask = json!({"type": "control_request", "request_id": "r2", "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {"file_path": "/v/a.md", "content": "x"}, "tool_use_id": "toolu_w"}});
+    let ev = |seq: u64, payload: Value| Update::Event(seq, payload);
+    let card = json!({"cards": [{"id": "a1"}], "turn": "running", "tasks": []});
+    let updates = vec![
+        Update::State(json!({"cards": [], "turn": "idle", "tasks": []})),
+        ev(1, json!({"out": ask.to_string(), "state": card})),
+        ev(2, json!({"out": text("m1", "Klaar.").strip_prefix("o ").unwrap(), "err": "a warning"})),
+        // a user line that would close a card by its tool call: the state decides, not this
+        ev(3, json!({"out": tool_result("toolu_w").strip_prefix("o ").unwrap(), "state": {"cards": [], "turn": "running", "tasks": []}})),
+        ev(4, json!({"out": done().strip_prefix("o ").unwrap(), "state": {"cards": [], "turn": "idle", "tasks": []}})),
+        ev(5, json!({"exit": 0})),
+        ev(6, json!({"out": "never read"})),
+    ];
+    let exited = Reader::new(agents::get("claude").unwrap(), 0, (false, false), PathBuf::from("/nonexistent")).hosted().run_host(&f, updates.into_iter());
+    assert!(exited);
+    assert!(f.cards.lock().unwrap().is_empty(), "no card from a line");
+    assert_eq!(f.types(), ["resync", "text", "tool_result", "turn_end", "stderr"]);
+    let states: Vec<bool> = f.states.lock().unwrap().iter().map(|(_, whole)| *whole).collect();
+    assert_eq!(states, [true, false, false, false]);
+    assert_eq!(f.states.lock().unwrap()[1].0["cards"][0]["id"], "a1");
+    assert_eq!(f.ends.lock().unwrap().len(), 1, "the turn end still reaches retry and the orchestrator");
+}
+
+#[test]
+fn a_hosts_turn_state_sets_the_count_and_idle_forgets_the_echoes() {
+    let mut t = Turns::new(0);
+    assert_eq!(t.hosted(true), Some(1), "a turn the Mac did not start (its phone did) is running");
+    assert_eq!(t.hosted(true), None, "the same turn again changes nothing");
+    t.sent();
+    assert_eq!(t.count(), 2, "a message sent to the running turn counts until the host says idle");
+    t.picked();
+    assert_eq!(t.hosted(false), Some(0));
+    assert_eq!(t, Turns::new(0), "and the echo counted for the turn is forgotten");
 }

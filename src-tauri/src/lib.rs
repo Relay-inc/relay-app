@@ -2535,8 +2535,14 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
     }
     match req.as_ref().filter(|r| r.relay) {
         Some(r) => {
+            // a conversation followed through its host: the answer is a command, applied or refused with its reason. Without a
+            // connection it is kept and sent when it is back, and the card stays open until the host's state drops it
+            if let Some(link) = state.machines.link(&r.project) {
+                let wait = if link.connected() { relay_remote::link::WAIT } else { std::time::Duration::ZERO };
+                relay_remote::link::told(link.run(wait, "answer", json!({"id": id, "decision": decision}), false), relay_remote::link::NO_ANSWER)?;
+            }
             // the line goes first: a failed write leaves the card open to answer again
-            if let Some(line) = agents::get(&r.provider)?.respond(r, decision) {
+            else if let Some(line) = agents::get(&r.provider)?.respond(r, decision) {
                 let mut procs = state.procs.lock().unwrap();
                 // no agent: its request died with it, so the card goes too, and the user hears that nothing took the answer
                 let Some(x) = procs.get_mut(&r.project) else { pending::discard(&dir, id); return Err("the conversation is not running, so nothing received the answer".into()) };
