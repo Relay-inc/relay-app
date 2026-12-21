@@ -882,6 +882,7 @@ impl Server {
     /// the conversation goes along (ntfy.sh is a public server), only that something waits.
     fn watch(&self, key: &str, c: broker::Conn) {
         let _stdin = c.stdin;
+        let pid = c.agent.id();
         let ns = key.split_once(':').map_or("", |x| x.0);
         let mut exited = false;
         for l in c.frames.lines().map_while(Result::ok) {
@@ -911,7 +912,7 @@ impl Server {
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
-        if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); }
+        if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); } else { mark_gone(key, pid); }
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -1163,6 +1164,12 @@ pub fn sweep_brokers() {
     }
 }
 
+/// The agent with this pid exited on its own: its meta says pid 0, as a stopped conversation's does, so a later stop
+/// signals nothing (the OS may have given the pid to another process). Not if a newer agent already wrote its own.
+fn mark_gone(key: &str, pid: u32) {
+    if let Some(m) = broker::load_meta(&broker::meta_path(key)).filter(|m| m.pid == pid) { broker::save_meta(&Meta { pid: 0, ..m }); }
+}
+
 /// Stop a conversation's agent: only the pid its broker file names, so a stale request never kills another process.
 fn kill(key: &str, pid: u32) -> Result<Value, String> {
     let m = broker::load_meta(&broker::meta_path(key)).ok_or("no such conversation")?;
@@ -1335,6 +1342,20 @@ mod windows_tests {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+    #[test]
+    fn an_agent_that_exited_leaves_pid_0_and_stops_nothing() {
+        fs::create_dir_all(broker::dir()).unwrap();
+        let key = format!("test-gone-{}", std::process::id());
+        let meta = |pid| Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid, account: String::new(), turns: 1 };
+        broker::save_meta(&meta(7));
+        mark_gone(&key, 8); // an exit line of another process of the conversation: not this file
+        assert_eq!(broker::load_meta(&broker::meta_path(&key)).unwrap().pid, 7);
+        mark_gone(&key, 7);
+        let m = broker::load_meta(&broker::meta_path(&key)).unwrap();
+        assert_eq!((m.pid, m.turns), (0, 1));
+        assert!(kill(&key, 7).is_err() && kill(&key, 0).is_err(), "nothing to signal");
+        fs::remove_file(broker::meta_path(&key)).ok();
+    }
     fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
     // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
     // old login: every turn was refused again on the account it had just left
