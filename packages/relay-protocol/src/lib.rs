@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const VERSION: u32 = 1;
-/// A host pings every subscriber this often; one that sent nothing for two intervals is dead.
+/// A host pings every subscriber this often; one that sent nothing for two intervals is dead. A subscriber needs no
+/// clock of its own: a read timeout of two intervals on its connection is the same check.
 pub const HEARTBEAT_MS: u64 = 15_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

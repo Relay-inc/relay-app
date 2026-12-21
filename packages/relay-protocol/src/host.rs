@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, VecDeque};
 const LEDGER: usize = 1024;
 
 struct Sub {
-    cursor: u64,
     acked: u64,
     passive: bool,
     seen: u64,
@@ -51,13 +50,7 @@ impl Host {
             self.ring.pop_front();
         }
         let seq = self.seq;
-        self.subs
-            .iter_mut()
-            .map(|(d, s)| {
-                s.cursor = seq;
-                (d.clone(), Frame::Event { seq, payload: payload.clone() })
-            })
-            .collect()
+        self.subs.keys().map(|d| (d.clone(), Frame::Event { seq, payload: payload.clone() })).collect()
     }
 
     /// Handles a frame from `device` and returns the frames to send back to it. `apply` runs a command that is
@@ -69,8 +62,9 @@ impl Host {
         match frame {
             Frame::Hello { epoch, cursor, passive, .. } => self.hello(device, epoch, cursor, passive, now),
             Frame::Ack { seq } => {
+                let top = self.seq;
                 if let Some(s) = self.subs.get_mut(device) {
-                    s.acked = s.acked.max(seq.min(s.cursor));
+                    s.acked = s.acked.max(seq.min(top));
                 }
                 vec![]
             }
@@ -115,7 +109,7 @@ impl Host {
         for (i, payload) in self.ring.iter().enumerate().skip((from - floor) as usize) {
             out.push(Frame::Event { seq: floor + 1 + i as u64, payload: payload.clone() });
         }
-        self.subs.insert(device.to_string(), Sub { cursor: self.seq, acked: from, passive, seen: now });
+        self.subs.insert(device.to_string(), Sub { acked: from, passive, seen: now });
         out
     }
 

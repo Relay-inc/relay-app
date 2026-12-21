@@ -63,7 +63,7 @@ impl Sim {
         let devs = (0..3)
             .map(|i| Dev {
                 name: format!("d{i}"),
-                sub: Subscriber::new(format!("d{i}"), i == 2),
+                sub: Subscriber::new(format!("d{i}"), i == 2, seed),
                 state: Value::Null,
                 seen: 0,
                 up: false,

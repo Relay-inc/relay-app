@@ -24,7 +24,7 @@ fn no_apply(_: &str, _: &Value) -> Outcome {
 #[test]
 fn resume_inside_the_ring_replays_exactly_the_missing_events() {
     let mut h = host_with(3, 16);
-    let mut s = Subscriber::new("a", false);
+    let mut s = Subscriber::new("a", false, 1);
     for f in h.receive("a", s.connect().remove(0), 0, no_apply) {
         s.receive(f);
     }
@@ -77,7 +77,7 @@ fn command_for_another_epoch_is_rejected_unapplied() {
 fn unknown_frame_kind_is_skipped() {
     let f = Frame::decode(r#"{"t":"from_the_future","x":1}"#).unwrap();
     assert_eq!(f, Frame::Unknown);
-    let mut s = Subscriber::new("a", false);
+    let mut s = Subscriber::new("a", false, 1);
     let step = s.receive(f);
     assert!(step.update.is_none() && step.reply.is_empty() && step.done.is_empty() && !step.reconnect);
 }
@@ -105,7 +105,7 @@ fn silent_subscriber_is_dead_after_two_missed_heartbeats() {
 
 #[test]
 fn subscriber_ignores_duplicates_and_asks_to_reconnect_on_a_gap() {
-    let mut s = Subscriber::new("a", false);
+    let mut s = Subscriber::new("a", false, 1);
     s.receive(Frame::State { epoch: 7, seq: 2, state: json!({}) });
     let dup = s.receive(Frame::Event { seq: 2, payload: ev(2) });
     assert!(dup.update.is_none() && !dup.reconnect);
@@ -119,7 +119,7 @@ fn subscriber_ignores_duplicates_and_asks_to_reconnect_on_a_gap() {
 
 #[test]
 fn outbox_resends_same_ids_after_reconnect_and_reports_each_outcome_once() {
-    let mut s = Subscriber::new("a", false);
+    let mut s = Subscriber::new("a", false, 1);
     s.receive(Frame::State { epoch: 7, seq: 0, state: json!({}) });
     let (id1, _) = s.command("add", json!({ "v": 1 }));
     let (id2, _) = s.command("add", json!({ "v": 2 }));
@@ -148,4 +148,20 @@ fn trim_follows_the_lowest_ack_of_non_passive_subscribers() {
     // a subscriber at cursor 4 can no longer resume
     let out = h.receive("b", hello(Some(7), Some(4)), 0, no_apply);
     assert!(matches!(&out[0], Frame::Reset { .. }));
+}
+
+#[test]
+fn a_restarted_subscriber_does_not_reuse_command_ids() {
+    let mut h = Host::new(7, json!({}), 8);
+    let mut applied = 0;
+    for nonce in [1, 2] {
+        let mut s = Subscriber::new("a", false, nonce);
+        s.receive(Frame::State { epoch: 7, seq: 0, state: json!({}) });
+        let (_, cmd) = s.command("add", json!({}));
+        h.receive("a", cmd, 0, |_, _| {
+            applied += 1;
+            Outcome::Applied
+        });
+    }
+    assert_eq!(applied, 2);
 }

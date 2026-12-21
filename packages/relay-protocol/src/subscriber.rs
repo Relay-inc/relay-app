@@ -24,12 +24,15 @@ pub struct Subscriber {
     epoch: Option<u64>,
     cursor: u64,
     outbox: Vec<Frame>,
+    nonce: u64,
     next: u64,
 }
 
 impl Subscriber {
-    pub fn new(device: impl Into<String>, passive: bool) -> Subscriber {
-        Subscriber { device: device.into(), passive, epoch: None, cursor: 0, outbox: vec![], next: 0 }
+    /// `nonce` is random per instance: the host answers a command id it saw before from its ledger, so an id
+    /// reused after an app restart would be reported applied without being applied.
+    pub fn new(device: impl Into<String>, passive: bool, nonce: u64) -> Subscriber {
+        Subscriber { device: device.into(), passive, epoch: None, cursor: 0, outbox: vec![], nonce, next: 0 }
     }
 
     pub fn epoch(&self) -> Option<u64> {
@@ -61,7 +64,7 @@ impl Subscriber {
     /// Keeps the command until its result arrives; the frame is for the live connection, if there is one.
     pub fn command(&mut self, kind: &str, body: Value) -> (String, Frame) {
         self.next += 1;
-        let id = format!("{}-{}", self.device, self.next);
+        let id = format!("{}-{:x}-{}", self.device, self.nonce, self.next);
         let frame = Frame::Cmd { id: id.clone(), kind: kind.into(), body, epoch: self.epoch.unwrap_or(0) };
         self.outbox.push(frame.clone());
         (id, frame)
