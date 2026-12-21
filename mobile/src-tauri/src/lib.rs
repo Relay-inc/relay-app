@@ -382,9 +382,13 @@ fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Res
     let remote = unhosted(&state.remote.lock().unwrap().0, &held(&state.links));
     let r = find_card(&state.cards.lock().unwrap(), &remote, &id).ok_or("no such card")?;
     let line = PROVIDER.respond(&r, &decision).ok_or("no answer for this card")?;
-    follow(&app, &state, &r.project, "", "", false)?;
-    // through its host the card goes away with the host's state, not here
-    if let Some(link) = state.link(&r.project) { return told(link.run(WAIT, "answer", json!({"id": id, "decision": decision}), false), NO_ANSWER); }
+    let followed = follow(&app, &state, &r.project, "", "", false);
+    // through its host the card goes away with the host's state, not here. Without a connection the answer is still kept
+    // for the next one (`reconnect` is on its way), with no wait for a result that cannot come
+    if let Some(link) = state.link(&r.project) {
+        return told(link.run(if followed.is_ok() { WAIT } else { Duration::ZERO }, "answer", json!({"id": id, "decision": decision}), false), NO_ANSWER);
+    }
+    followed?;
     {
         let mut live = state.live.lock().unwrap();
         let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
@@ -715,16 +719,14 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>,
     w.shutdown();
     // replaced by a newer connection (back from the background): that one goes on
     if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
-    if !exited {
-        if st.wanted.lock().unwrap().contains(key) { reconnect(app.clone(), key.to_string()); }
-    } else {
-        st.wanted.lock().unwrap().remove(key);
-        st.turns.lock().unwrap().remove(key);
-        st.cards.lock().unwrap().retain(|r| r.project != key);
-        st.remote.lock().unwrap().0.retain(|r| r.project != key);
-        held(&st.links).remove(key);
-        emit(json!({"type": "exit"}));
-    }
+    if !exited && st.wanted.lock().unwrap().contains(key) { return reconnect(app.clone(), key.to_string()); }
+    // ended, or stopped here on a connection that went before the exit came: its cards are nobody's truth any more
+    st.wanted.lock().unwrap().remove(key);
+    st.turns.lock().unwrap().remove(key);
+    st.cards.lock().unwrap().retain(|r| r.project != key);
+    st.remote.lock().unwrap().0.retain(|r| r.project != key);
+    held(&st.links).remove(key);
+    if exited { emit(json!({"type": "exit"})); }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
