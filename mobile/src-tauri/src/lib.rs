@@ -414,10 +414,10 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
 }
 
 /// A followed conversation whose connection went while its agent runs on: followed again, first after a second and
-/// then less often, until it is or nobody wants it (stop, close). In the background this fails until `Resumed`.
+/// then every 30 seconds, until it is or nobody wants it (stop, close). In the background this fails until `Resumed`.
 fn reconnect(app: AppHandle, key: String) {
     thread::spawn(move || {
-        for wait in RETRY {
+        for wait in RETRY.into_iter().chain(std::iter::repeat(30)) {
             thread::sleep(std::time::Duration::from_secs(wait));
             let st = app.state::<App>();
             if !st.wanted.lock().unwrap().contains(&key) || st.live.lock().unwrap().contains_key(&key) { return; }
@@ -425,7 +425,8 @@ fn reconnect(app: AppHandle, key: String) {
         }
     });
 }
-/// The waits (seconds) between tries to follow a conversation again; after the last, `Resumed` or a message does.
+/// The waits (seconds) between tries to follow a conversation again: these, then every 30 seconds until `Resumed` or a
+/// message gets through, or nobody wants the conversation any more.
 const RETRY: [u64; 6] = [1, 2, 4, 8, 15, 30];
 
 /// The connection numbered `gen` for `key` ended: no longer followed through it. False when a newer connection
@@ -464,7 +465,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     if again && synced { emit(resync.clone()); }
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
         if !synced && n >= backlog { emit(resync.clone()); synced = true; }
-        let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
+        let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) | Frame::Other => continue, Frame::Exit => { exited = true; break } };
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
         let raw = serde_json::from_str::<Value>(&line).ok();

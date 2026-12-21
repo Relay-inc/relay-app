@@ -105,7 +105,7 @@ impl Reader {
     }
 
     fn frame(&mut self, sink: &dyn Sink, n: usize, f: &str) -> Flow {
-        let line = match broker::frame(f) { broker::Frame::Out(l) => l, broker::Frame::Err(l) => { self.err.push(l); return Flow::Next; } broker::Frame::Exit => return Flow::Exit };
+        let line = match broker::frame(f) { broker::Frame::Out(l) => l, broker::Frame::Err(l) => { self.err.push(l); return Flow::Next; } broker::Frame::Other => return Flow::Next, broker::Frame::Exit => return Flow::Exit };
         let replay = n < self.backlog;
         // a card answered elsewhere (the phone) goes away; the desktop's own answer arrives here too, nothing left to close
         if let Ok(ev) = serde_json::from_str::<Value>(&line) {
