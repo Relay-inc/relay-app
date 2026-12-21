@@ -183,7 +183,8 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         // `relay` (actions.rs) first on the PATH, and which conversation it speaks for
         let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
         cmd.current_dir(&dir).env("PATH", format!("{bin}{}", state.path)).env(actions::CONVERSATION, project);
-        (broker::launch(&meta, &cmd).map_err(|e| format!("{} start: {e}", p.id()))?.into(), eb.grants.mail, false)
+        let c = if hosted_here(p, project) { host::dial_local(state, project, Some((&meta, &cmd))).and_then(|c| c.ok_or_else(|| "no broker".to_string())) } else { broker::launch(&meta, &cmd).map(Into::into) };
+        (c.map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
     };
     let host::Remote { agent, mut stdin, frames, backlog, host } = c;
     // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
@@ -201,6 +202,12 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     if from_mail { proc.mark_tainted(); }
     Ok(proc)
 }
+
+/// Whether a conversation of this Mac is followed through its broker's host (the reducer reads Claude's lines: its cards, turn,
+/// tasks and session). The orchestrator's conversations are read by their lines still: what they were sent while the app was
+/// away (a worker's turn end, a tool call on the control pipe) is replayed to the lines' reader, not to a new subscription.
+/// Other providers raise their requests in ways the reducer does not know.
+fn hosted_here(p: &dyn AgentProvider, key: &str) -> bool { p.id() == "claude" && !orch::is_orch(key) }
 
 /// A message for a conversation, as the webview's `send` command gives it.
 pub(crate) struct Msg {
@@ -480,17 +487,22 @@ pub(crate) fn quit(app: &AppHandle) {
     for (_, mut x) in app.state::<App>().procs.lock().unwrap().drain().filter(|(_, x)| dies_at_quit(x)) { x.child.kill().ok(); broker::forget(&x.key, x.child.id()); }
 }
 
-/// Take a work machine's conversation back after its connection dropped: every few seconds while its slot still holds
-/// this agent, for at most an hour. False when it is gone (it ended there, or was stopped).
+/// Take a conversation back after its connection dropped: a work machine's every few seconds while its slot still holds
+/// this agent, for at most an hour; one of this Mac's (followed through its host) for a minute, and at once not at all when
+/// its broker is gone, since it ended with it. False when it is gone (it ended, or was stopped).
 fn reconnect(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32) -> bool {
     let st = app.state::<App>();
+    let remote = st.machines.bind_of(key).is_some();
     // a conversation followed through its host is taken back for as long as it runs there (the host keeps what was missed)
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if st.machines.link(key).is_some() { u32::MAX as u64 } else { 3600 });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(match (remote, st.machines.link(key).is_some()) { (true, true) => u32::MAX as u64, (true, false) => 3600, _ => 60 });
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_secs(3));
         if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return true; } // stopped or replaced: nothing to do
-        let Some(m) = st.machines.bind_of(key).and_then(|b| machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return false };
-        match host::dial(&st, &m, key, None) {
+        let dialed = if remote {
+            let Some(m) = st.machines.bind_of(key).and_then(|b| machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return false };
+            host::dial(&st, &m, key, None)
+        } else { host::dial_local(&st, key, None) };
+        match dialed {
             Ok(Some(c)) if c.agent.id() == pid => {
                 let host::Remote { agent, stdin, frames, backlog, host } = c;
                 let account = st.procs.lock().unwrap().get_mut(key).map(|x| { x.stdin = stdin; x.child = agent; x.account.clone() }).unwrap_or_default();
@@ -554,14 +566,15 @@ pub(crate) fn reattach(app: &AppHandle) {
     let Ok(dir) = fs::read_dir(broker::dir()) else { return };
     for f in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
         let Some(m) = broker::load_meta(&f) else { fs::remove_file(&f).ok(); continue };
-        let (Ok(p), Some(c)) = (agents::get(&m.provider), broker::reattach(&m.key)) else { fs::remove_file(&f).ok(); continue };
-        let broker::Conn { agent, stdin, frames, backlog } = c;
+        let Ok(p) = agents::get(&m.provider) else { fs::remove_file(&f).ok(); continue };
+        let c = if hosted_here(p, &m.key) { host::dial_local(&app.state::<App>(), &m.key, None) } else { Ok(broker::reattach(&m.key).map(Into::into)) };
+        let Ok(Some(host::Remote { agent, stdin, frames, backlog, host })) = c else { fs::remove_file(&f).ok(); continue };
         let pid = agent.id();
         let (key, account) = (m.key.clone(), m.account.clone());
         let x = Proc::of_meta(agent, stdin, m, p.id());
         app.state::<App>().procs.lock().unwrap().insert(key.clone(), x);
         // the vault it runs in, as its session was saved before the restart
         let vault = app.state::<App>().sids.lock().unwrap().get(&key).map(|s| s.vault.clone()).unwrap_or_default();
-        tauri_sink::read_agent(app, &key, p, pid, Feed { frames, backlog, inherit: (false, false), host: None }, &account, &vault);
+        tauri_sink::read_agent(app, &key, p, pid, Feed { frames, backlog, inherit: (false, false), host }, &account, &vault);
     }
 }

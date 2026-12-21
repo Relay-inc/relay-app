@@ -3,34 +3,35 @@
 //! cursor, and the commands that got no result go out again with it. The app owns the reading loop (what it does with the
 //! state and the events is its own); this is the part both need: the handshake, the commands and their outcomes, the cards.
 
-use crate::tls;
 use agent_core::pending;
 pub use relay_protocol as rp;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::io::{BufRead, Write};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+pub fn held<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// How long a command waits for the host's answer.
 pub const WAIT: Duration = Duration::from_secs(10);
-pub const NO_ANSWER: &str = "There is no connection to the server right now: your answer will be sent when the connection is back.";
-pub const NO_MESSAGE: &str = "There is no connection to the server right now: your message was not sent.";
+pub const NO_ANSWER: &str = "There is no connection to the conversation right now: your answer will be sent when the connection is back.";
+pub const NO_MESSAGE: &str = "There is no connection to the conversation right now: your message was not sent.";
 
 pub struct Link { st: Mutex<LinkState>, changed: Condvar }
+/// The writing half of a connection (a TLS stream to a server, a socket to a broker on this machine).
+type Wire = Arc<Mutex<dyn Write + Send>>;
 struct LinkState {
     sub: rp::Subscriber,
-    /// the live connection (and its `gen`), once the hello is out
-    w: Option<(tls::Writer, u64)>,
+    /// the live connection (and its `gen`), once the hello is out. A lock of its own: frames from two threads never mix
+    w: Option<(Wire, u64)>,
     /// the commands someone waits for, with their result once it is in
     waiting: HashMap<String, Option<rp::Outcome>>,
 }
 
 /// What `Link::open` found on a connection.
 pub enum Opened {
-    /// the broker closed instead of answering: it has not heard of the protocol, follow it by its lines
+    /// the broker closed instead of answering: it has not heard of the protocol, follow it by its lines (the caller ends the connection)
     Old,
     /// the hello is out; the first line the host sent, when the state was awaited (a conversation not followed before)
     Host(Option<String>),
@@ -44,17 +45,18 @@ impl Link {
 
     /// The hello goes out (and each command without a result again). For a conversation not followed before its state is
     /// awaited, since a broker that closes instead has not heard of the protocol.
-    pub fn open(&self, r: &mut BufReader<tls::Reader>, w: &mut tls::Writer) -> Result<Opened, String> {
+    pub fn open(&self, r: &mut impl BufRead, w: &mut impl Write) -> Result<Opened, String> {
         let (hello, fresh) = { let g = held(&self.st); (g.sub.connect(), g.sub.epoch().is_none()) };
         for f in &hello { put(w, f).map_err(|e| e.to_string())?; }
         if !fresh { return Ok(Opened::Host(None)); }
         let mut l = String::new();
-        if r.read_line(&mut l).unwrap_or(0) == 0 { w.shutdown(); return Ok(Opened::Old); }
+        if r.read_line(&mut l).unwrap_or(0) == 0 { return Ok(Opened::Old); }
         Ok(Opened::Host(Some(l)))
     }
-    /// `w` is the connection numbered `gen` now: commands waiting for one go out on it.
-    pub fn attach(&self, w: &tls::Writer, gen: u64) {
-        held(&self.st).w = Some((w.clone(), gen));
+    /// `w` is the connection numbered `gen` now: commands waiting for one go out on it. A writer that shares its connection
+    /// with the caller's own (the replies `receive` writes) must share the lock too, else a large frame could be cut by a reply.
+    pub fn attach(&self, w: impl Write + Send + 'static, gen: u64) {
+        held(&self.st).w = Some((Arc::new(Mutex::new(w)), gen));
         self.changed.notify_all();
     }
     /// The connection numbered `gen` ended (a newer one stays).
@@ -92,10 +94,10 @@ impl Link {
         let out = loop {
             if let Some(o) = g.waiting.get_mut(&id).and_then(Option::take) { break Some(o); }
             // once on each connection (a reconnect's hello sends it too: the host answers a repeat from its ledger)
-            if let Some((mut w, n)) = g.w.clone().filter(|(_, n)| sent != Some(*n)) {
+            if let Some((w, n)) = g.w.clone().filter(|(_, n)| sent != Some(*n)) {
                 sent = Some(n);
                 drop(g);
-                put(&mut w, &frame).ok();
+                put(&mut *held(&w), &frame).ok();
                 g = held(&self.st);
                 continue;
             }
@@ -118,7 +120,7 @@ impl Link {
 }
 
 /// One frame is one write, so frames from two threads never mix.
-pub fn put(w: &mut impl Write, f: &rp::Frame) -> std::io::Result<()> { w.write_all(format!("{}\n", f.encode()).as_bytes()) }
+pub fn put(w: &mut (impl Write + ?Sized), f: &rp::Frame) -> std::io::Result<()> { w.write_all(format!("{}\n", f.encode()).as_bytes()) }
 
 /// What the user is told about a command: the host's answer, or `none` when it did not come in time.
 pub fn told(o: Option<rp::Outcome>, none: &str) -> Result<(), String> {
@@ -209,6 +211,31 @@ mod tests {
         });
         assert_eq!(l.run(Duration::from_secs(5), "answer", json!({}), false), Some(rp::Outcome::Rejected("answered already".into())));
         t.join().unwrap();
+    }
+
+    #[test]
+    fn the_hello_goes_out_on_any_stream_and_a_broker_that_closes_is_an_old_one() {
+        let (mut out, mut none) = (Vec::new(), std::io::empty());
+        assert!(matches!(Link::new("mac").open(&mut std::io::BufReader::new(&mut none), &mut out), Ok(Opened::Old)));
+        assert!(String::from_utf8(out).unwrap().contains("hello"));
+        let state = format!("{}\n", rp::Frame::State { epoch: 1, seq: 0, state: json!({}) }.encode());
+        let Ok(Opened::Host(Some(first))) = Link::new("mac").open(&mut state.as_bytes(), &mut Vec::new()) else { panic!("no state") };
+        assert_eq!(first.trim_end(), state.trim_end());
+    }
+
+    #[test]
+    fn a_command_goes_out_on_the_attached_writer() {
+        #[derive(Clone)]
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { held(&self.0).extend_from_slice(b); Ok(b.len()) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
+        let l = link_with_state();
+        let sink = Sink(Arc::default());
+        l.attach(sink.clone(), 1);
+        assert!(l.connected());
+        assert_eq!(l.run(Duration::from_millis(100), "stop", json!({}), false), None, "no result came");
+        assert!(String::from_utf8(held(&sink.0).clone()).unwrap().contains("\"stop\""));
+        l.detach(1);
+        assert!(!l.connected());
     }
 
     #[test]

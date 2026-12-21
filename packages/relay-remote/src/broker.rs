@@ -134,7 +134,7 @@ pub fn launch_spec(meta: &Meta, spec: &Spec, device: &str) -> Result<Conn, Strin
     launch_as(meta, spec, &format!("?{device}"), meta.key.split_once(':').map_or(&meta.key, |x| x.1))
 }
 // `project`: the card ids' namespace for the broker's host (see PROJECT_ENV)
-fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, String> {
+fn spawn_broker(meta: &Meta, spec: &Spec, project: &str) -> Result<PathBuf, String> {
     fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let sock = sock_path(&meta.key);
     fs::remove_file(&sock).ok();
@@ -158,6 +158,10 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, 
         b.creation_flags(flags | BREAKAWAY).spawn().or_else(|_| b.creation_flags(flags).spawn()).map_err(|e| format!("broker: {e}"))?
     };
     spawn(move || { b.wait().ok(); });
+    Ok(sock)
+}
+fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, String> {
+    let sock = spawn_broker(meta, spec, project)?;
     for _ in 0..100 {
         if let Ok(c) = connect(&sock, id) {
             if let Ok(c) = &c { save_meta(&Meta { pid: c.agent.id(), ..meta.clone() }); }
@@ -169,6 +173,40 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, 
 }
 /// A raw connection to a conversation's broker, for a client of the numbered protocol; None when there is none.
 pub fn dial(key: &str) -> Option<UnixStream> { UnixStream::connect(sock_path(key)).ok() }
+/// What a broker on this machine greets a client of the numbered protocol with.
+pub enum Greeted {
+    /// the broker's pid, and the connection with nothing said on it: its first line is the caller's `relay_protocol` hello
+    Numbered(u32, UnixStream),
+    /// it predates the numbered protocol (or is not there): follow it with `reattach`
+    Old,
+}
+/// `dial` and read the broker's greeting; a broker that is not there, or hangs up, is `Old`. Err with the broker's own words when it could not start its agent.
+pub fn greet(key: &str) -> Result<Greeted, String> {
+    let Some(s) = dial(key) else { return Ok(Greeted::Old) };
+    let Ok(c) = s.try_clone() else { return Ok(Greeted::Old) };
+    let mut first = String::new();
+    if BufReader::new(c).read_line(&mut first).is_err() { return Ok(Greeted::Old) }
+    let mut p = first.trim_end().splitn(3, ' ');
+    // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
+    match (p.next(), p.next(), p.next()) {
+        (Some("p"), Some(pid), Some("?")) => Ok(Greeted::Numbered(pid.parse().unwrap_or(0), s)),
+        (Some("!"), ..) => Err(first.get(2..).unwrap_or("").trim().to_string()),
+        _ => Ok(Greeted::Old),
+    }
+}
+/// `launch` for a client of the numbered protocol: the broker is started and waited for, its meta kept, the connection
+/// handed over as `greet` has it. 
+pub fn launch_host(meta: &Meta, cmd: &Command) -> Result<(u32, UnixStream), String> {
+    spawn_broker(meta, &Spec::of(cmd), "")?;
+    for _ in 0..100 {
+        if let Greeted::Numbered(pid, s) = greet(&meta.key)? {
+            save_meta(&Meta { pid, ..meta.clone() });
+            return Ok((pid, s));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err("broker: no socket".into())
+}
 /// Take back a conversation whose broker outlived the app. None when there is none (it ended, or its grace ran out).
 pub fn reattach(key: &str) -> Option<Conn> { connect(&sock_path(key), APP).ok()?.ok() }
 /// Follow a conversation as `id` beside the apps (a relay-server's notifications): every line from now on, and what
@@ -514,6 +552,22 @@ mod tests {
         save_turns(&key, 8, 3); // another process of the conversation: not this file
         assert_eq!(load_meta(&meta_path(&key)).unwrap().turns, 0);
         fs::remove_file(meta_path(&key)).ok();
+    }
+    // what a broker on this machine says first decides how it is followed: only `p <pid> ?` takes the numbered hello
+    #[test]
+    fn a_local_broker_is_followed_by_what_it_greets_with() {
+        fs::create_dir_all(dir()).unwrap();
+        let key = format!("test-greet-{}", std::process::id());
+        let sock = sock_path(&key);
+        for (said, numbered) in [("p 42 ?\n", true), ("p 42 3\n", false)] {
+            fs::remove_file(&sock).ok();
+            let l = UnixListener::bind(&sock).unwrap();
+            let t = thread::spawn(move || { let (mut c, _) = l.accept().unwrap(); c.write_all(said.as_bytes()).unwrap(); });
+            assert_eq!(matches!(greet(&key), Ok(Greeted::Numbered(42, _))), numbered, "{said}");
+            t.join().unwrap();
+        }
+        fs::remove_file(&sock).ok();
+        assert!(matches!(greet(&key), Ok(Greeted::Old)), "no socket: nothing to follow");
     }
     // only an "x" line ends the stream; anything else the broker writes is not an exit
     #[test]

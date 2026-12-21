@@ -37,17 +37,23 @@ impl Sink for TauriSink {
         }
     }
     /// What a conversation's host says: its open cards are the pending folder's for it (the ones it dropped were answered
-    /// elsewhere, the new ones are raised as the lines would), the turn is its turn, the background tasks its set.
+    /// elsewhere, the new ones are raised as the lines would), the turn is its turn, the background tasks its set. Cards the
+    /// host never had stay (see `dropped`).
     fn state(&self, state: &Value, whole: bool) {
         let open = relay_remote::link::open_cards(&self.key, self.p.id(), state);
-        let have: Vec<String> = pending::list(&self.pending).iter().filter(|v| v["project"] == self.key.as_str()).filter_map(|v| v["id"].as_str().map(String::from)).collect();
-        for id in have.iter().filter(|id| !open.iter().any(|r| r.id == **id)) {
-            pending::discard(&self.pending, id);
-            crate::slack::approve::settled(&self.app, id, None, crate::slack::approve::Place::Phone);
+        let folder = pending::list(&self.pending);
+        let have: Vec<String> = folder.iter().filter(|v| v["project"] == self.key.as_str()).filter_map(|v| v["id"].as_str().map(String::from)).collect();
+        for id in dropped(&folder, &self.key, &open) {
+            pending::discard(&self.pending, &id);
+            crate::slack::approve::settled(&self.app, &id, None, crate::slack::approve::Place::Phone);
         }
         for r in open.iter().filter(|r| !have.contains(&r.id)) {
             self.permission(r);
             self.emit(json!({"type": "permission", "request": r}));
+        }
+        // the session id comes with the state, a fresh subscription does not replay the line that carried it
+        if let Some(sid) = state["sid"].as_str().filter(|s| self.p.valid_session(s)) {
+            if self.app.state::<App>().sids.lock().unwrap().get(&self.key).is_none_or(|s| s.sid != sid) { self.session(sid); }
         }
         self.with_proc(|x| x.host_turn(state["turn"] == "running"));
         // Claude lists its background tasks only when the set changes: the state has the ones from before this Mac followed
@@ -117,18 +123,25 @@ impl Sink for TauriSink {
     }
     fn closed(&self, exited: bool) {
         // a work machine's connection that dropped without the agent ending (the Mac slept, the wifi went): its
-        // agent goes on there, take it back once the machine answers again
-        if !exited && self.app.state::<App>().machines.bind_of(&self.key).is_some() && reconnect(&self.app, &self.key, self.p, self.pid) { return; }
+        // agent goes on there, take it back once the machine answers again; a local broker's likewise while its socket is there
+        if !exited && (self.hosted || self.app.state::<App>().machines.bind_of(&self.key).is_some()) && reconnect(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
         if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
         // its host's cards are nobody's truth any more
         if self.hosted {
             self.app.state::<App>().machines.unhost(&self.key);
-            for r in pending::list(&self.pending).iter().filter(|v| v["project"] == self.key.as_str()).filter_map(|v| v["id"].as_str()) { pending::discard(&self.pending, r); }
+            for id in dropped(&pending::list(&self.pending), &self.key, &[]) { pending::discard(&self.pending, &id); }
         }
         if orch::is_worker(&self.key) { orch::exited(&self.app, &self.key); }
         self.emit(json!({"type": "exit"}));
     }
+}
+
+/// The cards in the folder (`folder`, as listed) of conversation `key` that its host's state (`open`) dropped: only the ones
+/// the host's state put there, answered through the host (`relay`). A card of the app's own (a `relay` action waiting
+/// for its answer file, any provider) is not in the host's state and stays.
+fn dropped(folder: &[Value], key: &str, open: &[pending::Request]) -> Vec<String> {
+    folder.iter().filter(|v| v["project"] == key && v["relay"] == true).filter_map(|v| v["id"].as_str()).filter(|id| !open.iter().any(|r| r.id == *id)).map(String::from).collect()
 }
 
 /// What retry hears of a turn end: the model, whether the limit refused it, the reset named, whether it did nothing.
@@ -141,12 +154,12 @@ pub(super) fn read_agent(app: &AppHandle, key: &str, p: &'static dyn AgentProvid
     let mut reader = Reader::new(p, feed.backlog, feed.inherit, PathBuf::from(home()).join("projects"));
     let Some(host) = feed.host else { std::thread::spawn(move || reader.run(&sink, feed.frames)); return };
     std::thread::spawn(move || {
-        let HostConn { link, first, r, mut w, gen } = host;
+        let HostConn { link, first, r, mut w, end, gen } = host;
         let lines = first.into_iter().chain(r.lines().map_while(Result::ok));
         let exited = reader.hosted().run_host(&sink, lines.map_while(|l| link.receive(&mut w, &l)).flatten());
         // the connection is gone before the app is told, so nothing is sent on it while it is taken back
         link.detach(gen);
-        w.shutdown();
+        end();
         sink.closed(exited);
     });
 }
@@ -154,6 +167,24 @@ pub(super) fn read_agent(app: &AppHandle, key: &str, p: &'static dyn AgentProvid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn card(id: &str, project: &str, relay: bool) -> Value {
+        let mut r = pending::Request::new("permission", "Bash", json!({}));
+        (r.id, r.project, r.relay) = (id.into(), project.into(), relay);
+        json!(r)
+    }
+
+    #[test]
+    fn the_host_drops_only_the_cards_it_put_there() {
+        // "a" came from the host and is not in its state any more, "b" still is, "f" is a card the app's own `relay` action
+        // wrote for the conversation (only the folder has it), "z" is another conversation's
+        let folder = [card("a", "c:1", true), card("b", "c:1", true), card("f", "c:1", false), card("z", "c:2", true)];
+        let open = relay_remote::link::open_cards("c:1", "claude", &json!({"cards": [serde_json::to_value(pending::Request { id: "b".into(), ..pending::Request::new("permission", "Bash", json!({})) }).unwrap()]}));
+        assert_eq!(dropped(&folder, "c:1", &open), ["a"]);
+        // the host's end drops its cards and leaves the folder-only one
+        assert_eq!(dropped(&folder, "c:1", &[]), ["a", "b"]);
+    }
+
     #[test]
     fn retry_hears_the_limit_the_reset_and_whether_the_turn_was_fresh() {
         let end = TurnEnd { model: "opus".into(), limited: true, hint: Some(5), fresh: false, replay: true, last: "x" };
