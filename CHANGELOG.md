@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Codex switches models without a restart**: picking another model in a Codex conversation no longer restarts
   Codex, the next message runs on the new one. Moving a Codex conversation to another machine stops its turn cleanly
-  first, and a new Codex conversation is titled by Codex itself, so without Claude Code on it still gets one (#PR)
+  first, and a new Codex conversation is titled by Codex itself, so without Claude Code on it still gets one (#813)
 
 ## [0.0.98] - 2026-12-20
 
