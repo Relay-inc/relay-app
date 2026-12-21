@@ -131,21 +131,26 @@ fn source(data: &Path, id: &str, root: &str, vault: &str) -> Option<PathBuf> {
 }
 fn filter(root: &str, m: &Value) -> Filter {
     match root {
-        "vault" => { let mut f = Filter::vault_default(); f.prefixes = excludes(m); f }
+        "vault" => { let mut f = Filter::for_root(root); f.prefixes = excludes(m); f }
         // a plugin can ship its node_modules or a git checkout: the plugin itself is enough
-        _ => Filter { names: vec![".git".into(), "node_modules".into(), ".DS_Store".into()], max_size: 20 << 20, ..Default::default() },
+        _ => Filter::for_root(root),
     }
 }
 
 impl Mirrors {
     fn base_path(data: &Path, id: &str, root: &str) -> PathBuf { data.join("mirror-base").join(id).join(format!("{root}.json")) }
-    fn load_base(data: &Path, id: &str, root: &str) -> Manifest {
-        crate::util::read_json(Self::base_path(data, id, root))
-    }
-    fn save_base(data: &Path, id: &str, root: &str, b: &Manifest) {
+    /// Empty when there is no base yet (a first round); an error when there is one and it is damaged: a round on an
+    /// empty base would treat every difference as new, so it does not run.
+    fn load_base(data: &Path, id: &str, root: &str) -> Result<Manifest, String> {
         let p = Self::base_path(data, id, root);
-        if let Some(d) = p.parent() { std::fs::create_dir_all(d).ok(); }
-        sync::write_atomic(&p, serde_json::to_string(b).unwrap_or_default().as_bytes(), None).ok();
+        match sync::read_state(&p)? {
+            None => Ok(Manifest::new()),
+            Some(b) => serde_json::from_slice(&b).map_err(|e| format!("the sync state {} is damaged ({e}): remove it to sync from scratch", p.display())),
+        }
+    }
+    fn save_base(data: &Path, id: &str, root: &str, b: &Manifest) -> Result<(), String> {
+        let p = Self::base_path(data, id, root);
+        sync::write_atomic(&p, &serde_json::to_vec(b).map_err(|e| e.to_string())?, None).map_err(|e| format!("saving the sync state {}: {e}", p.display()))
     }
 
     /// One round for a machine that answers: unlock its mirror when it is locked, then sync every root.
@@ -170,7 +175,7 @@ impl Mirrors {
             for (step, (root, mode)) in ROOTS.into_iter().enumerate() {
                 let Some(src) = source(data, &id, root, vault) else { continue };
                 if mode == Mode::TwoWay { std::fs::create_dir_all(&src).ok(); }
-                let base = Self::load_base(data, &id, root);
+                let base = match Self::load_base(data, &id, root) { Ok(b) => b, Err(e) => { st.errors.push(format!("{root}: {e}")); continue } };
                 // a round with nothing to send stays quiet; only a first round shows its (long) comparing
                 let first = base.is_empty();
                 let progress = |done, total| { if total > 0 || first { self.progress.lock().unwrap().insert(id.clone(), Progress { root, step: step + 1, done, total }); } };
@@ -182,7 +187,7 @@ impl Mirrors {
                 let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, w, &filter(root, m), &client.root(root), &copy, &mergeable, &guard, &progress);
                 drop(walkers);
                 // only a round that changed something writes: the manifests are megabytes and a round comes every few seconds
-                if next != base { Self::save_base(data, &id, root, &next); }
+                if next != base { if let Err(e) = Self::save_base(data, &id, root, &next) { st.errors.push(format!("{root}: {e}")); } }
                 st.pushed += r.pushed.len() + r.deleted_remote.len();
                 st.pulled += r.pulled.len() + r.deleted_local.len() + r.merged.len();
                 st.conflicts.extend(r.conflicts.into_iter().map(|c| format!("{root}/{c}")));
@@ -219,10 +224,10 @@ impl Mirrors {
     pub fn restore_held(&self, data: &Path, id: &str) {
         let Some(st) = self.status.lock().unwrap().get_mut(id).map(|s| std::mem::take(&mut s.held)) else { return };
         for (root, _) in ROOTS {
-            let mut base = Self::load_base(data, id, root);
+            let Ok(mut base) = Self::load_base(data, id, root) else { continue }; // damaged: the next round reports it
             let n = base.len();
             for p in st.iter().filter_map(|h| h.strip_prefix(root)?.strip_prefix('/')) { base.remove(p); }
-            if base.len() != n { Self::save_base(data, id, root, &base); }
+            if base.len() != n { Self::save_base(data, id, root, &base).ok(); }
         }
         self.ask(id);
     }
@@ -284,14 +289,34 @@ mod tests {
     fn restoring_held_deletes_takes_them_out_of_the_base() {
         let data = std::env::temp_dir().join(format!("relay-mirror-restore-{}", std::process::id()));
         let e = |p: &str| (p.to_string(), sync::Entry { path: p.into(), size: 1, mtime: 0, hash: "h".into() });
-        Mirrors::save_base(&data, "m", "vault", &[e("a.md"), e("b.md")].into_iter().collect());
-        Mirrors::save_base(&data, "m", "memory", &[e("a.md")].into_iter().collect());
+        Mirrors::save_base(&data, "m", "vault", &[e("a.md"), e("b.md")].into_iter().collect()).unwrap();
+        Mirrors::save_base(&data, "m", "memory", &[e("a.md")].into_iter().collect()).unwrap();
         let ms = Mirrors::default();
         ms.status.lock().unwrap().insert("m".into(), Status { held: vec!["vault/a.md".into()], ..Default::default() });
         ms.restore_held(&data, "m");
-        assert_eq!(Mirrors::load_base(&data, "m", "vault").keys().collect::<Vec<_>>(), ["b.md"]);
-        assert_eq!(Mirrors::load_base(&data, "m", "memory").len(), 1, "the same path in another root stays");
+        assert_eq!(Mirrors::load_base(&data, "m", "vault").unwrap().keys().collect::<Vec<_>>(), ["b.md"]);
+        assert_eq!(Mirrors::load_base(&data, "m", "memory").unwrap().len(), 1, "the same path in another root stays");
         assert!(ms.status.lock().unwrap()["m"].held.is_empty());
+        std::fs::remove_dir_all(&data).ok();
+    }
+    #[test]
+    fn a_damaged_sync_base_or_key_is_an_error_not_a_reset() {
+        let data = std::env::temp_dir().join(format!("relay-mirror-damaged-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        assert!(Mirrors::load_base(&data, "m", "vault").unwrap().is_empty(), "no file: a first round");
+        let p = Mirrors::base_path(&data, "m", "vault");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"{\"a.md\": tru").unwrap();
+        assert!(Mirrors::load_base(&data, "m", "vault").unwrap_err().contains("damaged"));
+        assert_eq!(std::fs::read(&p).unwrap(), b"{\"a.md\": tru", "left for a person to look at");
+        // the key: made once, never replaced by a new one
+        let k = key(&data, "m").unwrap();
+        assert_eq!(key(&data, "m").unwrap(), k);
+        std::fs::write(data.join("mirror-m.key"), b"short").unwrap();
+        assert!(key(&data, "m").unwrap_err().contains("damaged"));
+        assert_eq!(std::fs::read(data.join("mirror-m.key")).unwrap(), b"short");
+        std::fs::write(data.join("mirror-m.key"), b"").unwrap();
+        assert!(key(&data, "m").is_err());
         std::fs::remove_dir_all(&data).ok();
     }
     #[test]
