@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- A protocol library for numbered, acknowledged conversation streams (`relay-protocol`); nothing uses it yet.
+- A protocol library for numbered, acknowledged conversation streams (`relay-protocol`); nothing uses it yet (#826).
 
 ## [0.0.100] - 2026-12-21
 
