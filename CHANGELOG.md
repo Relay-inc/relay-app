@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- The mirror on a work server no longer reads a missing file as a delete when its working copy is not the one it built (a RAM disk that came back empty, or another device's files): it rebuilds the working copy from the sealed store instead and removes nothing from it.
+- A damaged mirror state file (the sealed store's check or id, this Mac's sync state or key) now shows as an error in the mirror status instead of silently starting from empty; a new key is only made when there is no key file.
+- The server no longer seals an agent's `node_modules` or other folders the app skips.
+
 ## [0.0.101] - 2026-12-21
 
 ### Added
