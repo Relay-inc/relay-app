@@ -3,6 +3,7 @@
 //! a few milliseconds.
 
 use crate::broker::{self, Conn, Meta, Spec, Stop};
+use crate::mux;
 use crate::proto::{self, DeviceCode, Github, Info, PairLine, RepoStatus, Snapshot, Switch, MAX_REPLY, MAX_SESSION, PROTO};
 use crate::share;
 use crate::sync::{self, Manifest};
@@ -12,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read};
 use std::collections::BTreeMap;
-use std::sync::{mpsc, Mutex};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// Connecting and the handshake; a work machine is in the LAN, so this is generous.
 const CONNECT: Duration = Duration::from_secs(4);
@@ -483,8 +484,35 @@ impl Client {
     pub fn start_host(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
         self.stream_host(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}))
     }
+    /// The numbered stream of a conversation: on the device's session to this server when it has one (mux.rs), else on a
+    /// connection of its own, as an older server takes it. The shared path (`numbered`) signs every line it sends and
+    /// stays on its own connection.
     fn stream_host(&self, req: Value) -> Result<Host, String> {
-        let (mut r, mut w) = self.open()?;
+        if req["numbered"] != true {
+            if let Some(m) = self.session() {
+                // a session that ended since `session` looked is the connection's own path again
+                if let Ok((sr, sw)) = m.open(&req.to_string()) {
+                    // `shared`: a conversation its Mac shares, which a connection of its own reaches, signed
+                    if let Some(h) = self.session_host(sr, sw)? { return Ok(h); }
+                }
+            }
+        }
+        self.stream_alone(req)
+    }
+    fn session_host(&self, sr: mux::StreamReader, sw: mux::StreamWriter) -> Result<Option<Host>, String> {
+        // the server pings every heartbeat: a stream silent for two is dead
+        sr.set_read_timeout(Duration::from_millis(2 * relay_protocol::HEARTBEAT_MS)).map_err(|e| e.to_string())?;
+        let (mut r, w) = (BufReader::new(HostReader::Stream(sr)), HostWriter::Stream(sw));
+        let mut first = String::new();
+        // the end before the greeting is the session's: the caller follows again, it is not an older broker
+        if r.read_line(&mut first).map_err(|e| e.to_string())? == 0 { return Err("the session ended".into()); }
+        if first.trim_end() == "! shared" { w.shutdown(); return Ok(None); }
+        greeting(first, r, w).map(Some)
+    }
+    fn stream_alone(&self, req: Value) -> Result<Host, String> {
+        let (r, mut w) = self.open()?;
+        // nothing was read yet: the buffer is empty
+        let mut r = BufReader::new(HostReader::Tls(r.into_inner()));
         // the host pings every heartbeat: a connection silent for two is dead, and a write that stalls is too
         r.get_ref().set_read_timeout(Duration::from_millis(2 * relay_protocol::HEARTBEAT_MS)).map_err(|e| e.to_string())?;
         w.set_write_timeout(ANSWER).map_err(|e| e.to_string())?;
@@ -503,19 +531,61 @@ impl Client {
             // the Mac refused the request (a key it never paired, a conversation no longer shared)
             if let Some(why) = serde_json::from_str::<Value>(&first).ok().filter(|v| v["ok"] == false) { w.shutdown(); return Err(why["error"].as_str().unwrap_or("refused").into()); }
         }
-        // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
-        let mut p = first.trim_end().splitn(3, ' ');
-        let host = match (p.next(), p.next(), p.next()) {
-            (Some("p"), Some(pid), Some("?")) => return Ok(Host::Numbered { pid: pid.parse().unwrap_or(0), r, w }),
-            (Some("!"), Some("gone"), None) => Host::Gone,
-            // a Mac whose broker does not speak it
-            (Some("!"), Some("old"), None) => Host::Old,
-            (Some("!"), ..) => { w.shutdown(); return Err(first.get(2..).unwrap_or("").trim().to_string()) }
-            // an older broker: the caller follows it the old way
-            _ => Host::Old,
+        greeting(first, r, HostWriter::Tls(w))
+    }
+
+    // ---------- the session (mux.rs): one connection per server and device that every conversation's stream shares
+    /// The session to this server, made on first use and again once it has ended. None: use a connection of its own, now
+    /// (an older server that has no sessions, which is not asked again for OLD_FOR; a server that cannot be reached, which is
+    /// asked again after a wait that doubles up to 30 s; or one that is being connected to for longer than a request waits).
+    fn session(&self) -> Option<mux::Mux> {
+        let slot = self.slot();
+        let mut g = slot.state.lock().unwrap_or_else(|e| e.into_inner());
+        let fails = loop {
+            match &*g {
+                Ses::Up(m) if m.alive() => return Some(m.clone()),
+                Ses::Connecting => {
+                    let (n, t) = slot.cv.wait_timeout(g, CONNECT * 2).unwrap_or_else(|e| e.into_inner());
+                    g = n;
+                    if t.timed_out() && matches!(&*g, Ses::Connecting) { return None; }
+                }
+                Ses::Old(t) if t.elapsed() < OLD_FOR => return None,
+                Ses::Down(until, _) if Instant::now() < *until => return None,
+                Ses::Down(_, f) => break *f,
+                _ => break 0,
+            }
         };
-        w.shutdown();
-        Ok(host)
+        *g = Ses::Connecting;
+        drop(g);
+        let made = self.connect_session();
+        let mut g = slot.state.lock().unwrap_or_else(|e| e.into_inner());
+        let out = match made {
+            Ok(m) => { *g = Ses::Up(m.clone()); Some(m) }
+            Err(Refused::Old) => { *g = Ses::Old(Instant::now()); None }
+            Err(Refused::Failed) => { *g = Ses::Down(Instant::now() + Duration::from_secs(1 << fails.min(5)), fails + 1); None }
+        };
+        slot.cv.notify_all();
+        out
+    }
+    fn slot(&self) -> Arc<SessionSlot> {
+        SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).entry(format!("{}/{}", self.fp, self.id.fingerprint())).or_default().clone()
+    }
+    fn up(&self) -> Option<mux::Mux> { match &*self.slot().state.lock().unwrap_or_else(|e| e.into_inner()) { Ses::Up(m) if m.alive() => Some(m.clone()), _ => None } }
+    /// How many conversation streams the session to this server carries now; None without a session.
+    pub fn session_streams(&self) -> Option<usize> { self.up().map(|m| m.streams()) }
+    /// End the session to this server, and every stream on it (a network that changed: the streams follow again on a new one).
+    pub fn close_session(&self) { if let Some(m) = self.up() { m.close(); } }
+    fn connect_session(&self) -> Result<mux::Mux, Refused> {
+        let (mut r, mut w) = self.open().map_err(|_| Refused::Failed)?;
+        let beat = Duration::from_millis(relay_protocol::HEARTBEAT_MS);
+        r.get_ref().set_read_timeout(ANSWER).map_err(|_| Refused::Failed)?;
+        w.set_write_timeout(ANSWER).map_err(|_| Refused::Failed)?;
+        proto::write_json(&mut w, &json!({"op": "session"})).map_err(|_| Refused::Failed)?;
+        // a server without sessions answers any request it does not know with an error and closes
+        match proto::read_json(&mut r, MAX_REPLY) { Ok(v) if v["ok"] == true => {} Ok(_) => { w.shutdown(); return Err(Refused::Old) } Err(_) => { w.shutdown(); return Err(Refused::Failed) } }
+        r.get_ref().set_read_timeout(2 * beat).map_err(|_| Refused::Failed)?;
+        let kill = w.clone();
+        Ok(mux::Mux::start(r, w, beat, move || kill.shutdown(), None))
     }
 
     fn stream(&self, req: Value, key: &str) -> Result<Option<Conn>, String> {
@@ -549,8 +619,58 @@ pub enum Host {
     Old,
     /// the broker's pid and the connection, whose first line is the caller's `relay_protocol` hello. A broker that
     /// does not know the protocol (also `p <pid> ?`) closes after it: nothing ever comes back on the connection.
-    Numbered { pid: u32, r: BufReader<tls::Reader>, w: tls::Writer },
+    Numbered { pid: u32, r: BufReader<HostReader>, w: HostWriter },
 }
+
+/// What the broker said first, and what the connection becomes: only a broker that says `p <pid> ?` takes a numbered hello
+/// as its first line, any other would write it to its agent.
+fn greeting(first: String, r: BufReader<HostReader>, w: HostWriter) -> Result<Host, String> {
+    let mut p = first.trim_end().splitn(3, ' ');
+    let host = match (p.next(), p.next(), p.next()) {
+        (Some("p"), Some(pid), Some("?")) => return Ok(Host::Numbered { pid: pid.parse().unwrap_or(0), r, w }),
+        (Some("!"), Some("gone"), None) => Host::Gone,
+        // a Mac whose broker does not speak it
+        (Some("!"), Some("old"), None) => Host::Old,
+        (Some("!"), ..) => { w.shutdown(); return Err(first.get(2..).unwrap_or("").trim().to_string()) }
+        // an older broker: the caller follows it the old way
+        _ => Host::Old,
+    };
+    w.shutdown();
+    Ok(host)
+}
+
+/// A conversation's stream as the follow loops read it: a connection's reader or a stream of the session.
+pub enum HostReader { Tls(tls::Reader), Stream(mux::StreamReader) }
+impl Read for HostReader {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { match self { HostReader::Tls(r) => r.read(b), HostReader::Stream(r) => r.read(b) } }
+}
+impl HostReader {
+    /// A read that waits longer than `d` fails, for a peer that may go silent.
+    pub fn set_read_timeout(&self, d: Duration) -> std::io::Result<()> { match self { HostReader::Tls(r) => r.set_read_timeout(d), HostReader::Stream(r) => r.set_read_timeout(d) } }
+}
+/// The write half of `HostReader`'s: clones share the stream, `shutdown` ends it (and the reader's wait with it).
+#[derive(Clone)]
+pub enum HostWriter { Tls(tls::Writer), Stream(mux::StreamWriter) }
+impl std::io::Write for HostWriter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { match self { HostWriter::Tls(w) => w.write(b), HostWriter::Stream(w) => w.write(b) } }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+impl HostWriter {
+    pub fn shutdown(&self) { match self { HostWriter::Tls(w) => w.shutdown(), HostWriter::Stream(w) => w.shutdown() } }
+    pub fn is_closed(&self) -> bool { match self { HostWriter::Tls(w) => w.is_closed(), HostWriter::Stream(w) => w.is_closed() } }
+}
+
+/// The device's session to each server (by the server's and the device's fingerprints), in this process.
+static SESSIONS: Mutex<BTreeMap<String, Arc<SessionSlot>>> = Mutex::new(BTreeMap::new());
+#[derive(Default)]
+struct SessionSlot { state: Mutex<Ses>, cv: Condvar }
+#[derive(Default)]
+enum Ses { #[default] None, Connecting, Up(mux::Mux), /// not before, failed tries in a row
+    Down(Instant, u32), /// when the server said it has no sessions
+    Old(Instant) }
+enum Refused { Old, Failed }
+/// How long a server that has no sessions is believed to have none (an update brings them).
+const OLD_FOR: Duration = Duration::from_secs(600);
 
 /// A mirrored folder on the server, for sync::run.
 pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>> }
@@ -699,18 +819,22 @@ mod tests {
         assert!(e.contains(&one) && e.contains(&two), "{e}");
     }
 
-    /// A server that answers a conversation request with `first` as the broker's first line, and nothing after it.
+    /// A server that answers a conversation request with `first` as the broker's first line, and nothing after it. It has no
+    /// sessions: the one that is asked for first is refused, and the request then comes on a connection of its own.
     fn greeting(first: &'static str) -> Result<Host, String> {
         let srv = Identity::generate().unwrap();
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let (addr, acc) = (l.local_addr().unwrap().to_string(), tls::Acceptor::new(&srv));
         std::thread::spawn(move || {
-            let (tcp, _) = l.accept().unwrap();
-            let (d, _) = acc.accept(tcp, Duration::from_secs(5), Arc::new(|_| true)).unwrap();
-            let (r, mut w) = d.split();
-            proto::read_json(&mut BufReader::new(r), MAX_REPLY).ok();
-            writeln!(w, "{first}").ok();
-            std::thread::sleep(Duration::from_secs(1));
+            for _ in 0..2 {
+                let (tcp, _) = l.accept().unwrap();
+                let (d, _) = acc.accept(tcp, Duration::from_secs(5), Arc::new(|_| true)).unwrap();
+                let (r, mut w) = d.split();
+                let req = proto::read_json(&mut BufReader::new(r), MAX_REPLY).unwrap_or_default();
+                if req["op"] == "session" { proto::write_json(&mut w, &json!({"ok": false, "error": "no such request"})).ok(); w.shutdown(); continue; }
+                writeln!(w, "{first}").ok();
+                std::thread::sleep(Duration::from_secs(1));
+            }
         });
         client(&[&addr], &srv).attach_host("c:1")
     }

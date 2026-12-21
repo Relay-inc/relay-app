@@ -9,6 +9,7 @@ pub mod client;
 pub mod docs;
 pub mod link;
 pub mod members;
+pub mod mux;
 pub mod proto;
 pub mod recording;
 pub mod reducer;

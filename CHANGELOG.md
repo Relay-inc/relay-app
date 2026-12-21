@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- Your phone and your Mac now follow all their conversations on a server over one connection per server instead of one each, so the server knows right away when a device is gone, one conversation that cannot keep up is closed and picks up where it was without holding the others back, and an older server or app keeps working as before (#841).
 - The mirror on a work server seals a growing conversation transcript by what it grew by, in appended chunks, instead of sealing the whole file again every second; a file changed anywhere else is sealed whole, a chunk that is missing or damaged is reported and what is proven is restored, and a transcript past 64 MB (up to 2 GB) keeps being sealed (#838).
 - A mirror round with nothing changed on this Mac or on the work server no longer downloads the server's file list or plans anything: the server numbers its file lists and the app asks for them only when the number moved. A server or app from before this version still works as it did, with a full list every round (#838).
 

@@ -50,7 +50,10 @@ fn pair_line(s: &Server) -> String {
     String::from_utf8_lossy(&out.stdout).lines().find(|l| l.starts_with("relay://")).unwrap().to_string()
 }
 fn device(tag: &str) -> Identity {
-    let d = std::env::temp_dir().join(format!("relay-e2e-dev-{tag}-{}", std::process::id()));
+    // a folder of its own per call: tests in parallel pair devices of the same name, and one removed the other's key
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let d = std::env::temp_dir().join(format!("relay-e2e-dev-{tag}-{}-{n}", std::process::id()));
     std::fs::remove_dir_all(&d).ok();
     Identity::load_or_create(&d, "id").unwrap()
 }
@@ -598,7 +601,7 @@ fn a_card_pushed_before_a_restart_is_not_pushed_again() {
 
 /// A device that follows a conversation with the numbered protocol through the server's relay, as the phone does.
 #[cfg(unix)]
-struct Numbered { shared: bool, sub: relay_protocol::Subscriber, r: std::io::BufReader<relay_remote::tls::Reader>, w: relay_remote::tls::Writer, got: Vec<relay_protocol::Update>, done: Vec<(String, relay_protocol::Outcome)>, resets: usize }
+struct Numbered { shared: bool, sub: relay_protocol::Subscriber, r: std::io::BufReader<client::HostReader>, w: client::HostWriter, got: Vec<relay_protocol::Update>, done: Vec<(String, relay_protocol::Outcome)>, resets: usize }
 #[cfg(unix)]
 impl Numbered {
     fn open(c: &Client, key: &str) -> Numbered { Numbered::open_as(c, key, false) }
@@ -612,7 +615,7 @@ impl Numbered {
         n.until(|n| !n.got.is_empty());
         n
     }
-    fn dial(c: &Client, key: &str, shared: bool) -> (std::io::BufReader<relay_remote::tls::Reader>, relay_remote::tls::Writer) {
+    fn dial(c: &Client, key: &str, shared: bool) -> (std::io::BufReader<client::HostReader>, client::HostWriter) {
         match if shared { c.attach_shared_host(key) } else { c.attach_host(key) }.unwrap() { client::Host::Numbered { r, w, .. } => (r, w), _ => panic!("no numbered broker") }
     }
     fn hello(&mut self) { for f in self.sub.connect() { self.send(&f); } }
@@ -637,7 +640,8 @@ impl Numbered {
             let frame = relay_protocol::Frame::decode(l.trim_end()).unwrap();
             if matches!(frame, relay_protocol::Frame::Reset { .. }) { self.resets += 1; }
             let step = self.sub.receive(frame);
-            for r in &step.reply { self.send(r); }
+            // an ack to a stream that has just ended (its last event an exit) cannot go out, as for any client
+            for r in &step.reply { writeln!(self.w, "{}", r.encode()).ok(); }
             self.got.extend(step.update);
             self.done.extend(step.done);
         }
@@ -655,10 +659,13 @@ impl Numbered {
 
 /// The agent logs each control response it gets; `sync` answers once everything before it is done.
 #[cfg(unix)]
-fn answering(laptop: &Client, log: &std::path::Path) -> relay_remote::broker::Conn {
+fn answering(laptop: &Client, log: &std::path::Path) -> relay_remote::broker::Conn { answering_as(laptop, "c:1", log) }
+/// `answering` for conversation `key`; `flood` makes it say 12 MB at once.
+#[cfg(unix)]
+fn answering_as(laptop: &Client, key: &str, log: &std::path::Path) -> relay_remote::broker::Conn {
     let tmp = std::env::temp_dir().to_string_lossy().into_owned();
-    let script = format!("while IFS= read -r l; do case \"$l\" in\n ask) echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}}}';;\n say) echo '{{\"type\":\"assistant\"}}';;\n sync) echo '{{\"type\":\"system\",\"subtype\":\"synced\"}}';;\n *control_response*) echo \"$l\" >> {};;\nesac; done", log.display());
-    laptop.launch(&meta("c:1"), &Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script], env: vec![], cwd: Some(tmp) }).unwrap()
+    let script = format!("while IFS= read -r l; do case \"$l\" in\n flood) yes '{{\"type\":\"assistant\",\"pad\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}}' | head -n 100000;;\n ask) echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}}}';;\n say) echo '{{\"type\":\"assistant\"}}';;\n sync) echo '{{\"type\":\"system\",\"subtype\":\"synced\"}}';;\n *control_response*) echo \"$l\" >> {};;\nesac; done", log.display());
+    laptop.launch(&meta(key), &Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script], env: vec![], cwd: Some(tmp) }).unwrap()
 }
 
 // A phone follows a conversation through the server with the numbered protocol: the state first, a card the agent raises
@@ -2764,6 +2771,143 @@ fn a_session_and_a_title_said_while_the_server_was_down_are_known_after_it_retur
     };
     Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
     assert_eq!((sids.get("c:1").map(String::as_str), titles.get("c:1").map(String::as_str)), (Some("ab-12"), Some("Name me")));
+}
+
+fn synced(u: &relay_protocol::Update) -> bool { matches!(u, relay_protocol::Update::Event(_, e) if e["out"].as_str().is_some_and(|o| o.contains("synced"))) }
+fn said(u: &relay_protocol::Update) -> bool { matches!(u, relay_protocol::Update::Event(_, e) if e["out"].as_str().is_some_and(|o| o.contains("assistant"))) }
+
+// Two conversations followed over one session: each its own state, events and command results, and a standalone attach of
+// the old kind goes on beside them.
+#[cfg(unix)]
+#[test]
+fn two_conversations_are_followed_over_one_session() {
+    let s = start("session");
+    let laptop = paired(&s, "laptop");
+    let (_a, _b) = (answering_as(&laptop, "c:1", &s.data.join("a.log")), answering_as(&laptop, "c:2", &s.data.join("b.log")));
+    let mut n1 = Numbered::open(&laptop, "c:1");
+    let mut n2 = Numbered::open(&laptop, "c:2");
+    assert_eq!(laptop.session_streams(), Some(2), "one session with both streams");
+    let say = n1.command("input", serde_json::json!({"line": "say"}), true);
+    n1.applied(&say);
+    n1.until(|n| n.got.iter().any(said));
+    // the other conversation heard none of it
+    let sync = n2.command("input", serde_json::json!({"line": "sync"}), true);
+    n2.applied(&sync);
+    n2.until(|n| n.got.iter().any(synced));
+    assert!(!n2.got.iter().any(said) && !n1.got.iter().any(synced));
+    // an older app's connection of its own to the same conversation, beside the session
+    let mut old = laptop.attach("c:1").unwrap().expect("running");
+    writeln!(old.stdin, "sync").unwrap();
+    old.stdin.flush().unwrap();
+    n1.until(|n| n.got.iter().any(synced));
+    assert_eq!(laptop.session_streams(), Some(2));
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// A stream nobody reads is closed once its queue is full; the other stream and the session go on.
+#[cfg(unix)]
+#[test]
+fn a_stream_that_is_not_read_is_closed_and_the_other_goes_on() {
+    let s = start("sessionfull");
+    let laptop = paired(&s, "laptop");
+    // the launching connections are let go: an old-style one nobody reads would hold the agent's output back
+    drop(answering_as(&laptop, "c:1", &s.data.join("a.log")));
+    drop(answering_as(&laptop, "c:2", &s.data.join("b.log")));
+    let mut calm = Numbered::open(&laptop, "c:1");
+    let mut slow = Numbered::open(&laptop, "c:2");
+    slow.command("input", serde_json::json!({"line": "flood"}), true);
+    // `slow` reads nothing while 12 MB come for it
+    let t = Instant::now();
+    while !slow.w.is_closed() { assert!(t.elapsed() < Duration::from_secs(60), "its queue never filled"); std::thread::sleep(Duration::from_millis(50)); }
+    let say = calm.command("input", serde_json::json!({"line": "say"}), true);
+    calm.applied(&say);
+    calm.until(|n| n.got.iter().any(said));
+    assert_eq!(laptop.session_streams(), Some(1));
+    // the closed stream resumes from its cursor on the same session, no reset
+    slow.reconnect(&laptop, "c:2");
+    let sync = slow.command("input", serde_json::json!({"line": "sync"}), true);
+    slow.applied(&sync);
+    assert_eq!(laptop.session_streams(), Some(2));
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// The session dropping ends both streams; a new session takes each from its cursor, nothing twice and no reset.
+#[cfg(unix)]
+#[test]
+fn a_session_that_drops_ends_its_streams_and_a_new_one_resumes_them() {
+    use relay_protocol::Update;
+    let s = start("sessiondrop");
+    let laptop = paired(&s, "laptop");
+    let (mut a, mut b) = (answering_as(&laptop, "c:1", &s.data.join("a.log")), answering_as(&laptop, "c:2", &s.data.join("b.log")));
+    let (mut n1, mut n2) = (Numbered::open(&laptop, "c:1"), Numbered::open(&laptop, "c:2"));
+    for n in [&mut n1, &mut n2] { let c = n.command("input", serde_json::json!({"line": "say"}), true); n.applied(&c); n.until(|n| n.sub.cursor() == 1); }
+    laptop.close_session();
+    for n in [&mut n1, &mut n2] { let mut l = String::new(); assert_eq!(n.r.read_line(&mut l).unwrap(), 0, "the stream ends with the session"); }
+    assert_eq!(laptop.session_streams(), None);
+    // said while no one followed
+    for c in [&mut a, &mut b] { writeln!(c.stdin, "say\nsync").unwrap(); c.stdin.flush().unwrap(); }
+    n1.reconnect(&laptop, "c:1");
+    n2.reconnect(&laptop, "c:2");
+    for n in [&mut n1, &mut n2] {
+        n.until(|n| n.sub.cursor() == 3);
+        let seqs: Vec<u64> = n.got.iter().map(|u| match u { Update::Event(s, _) => *s, Update::State(_) => 0 }).collect();
+        assert_eq!((seqs, n.resets), (vec![2, 3], 0));
+    }
+    assert_eq!(laptop.session_streams(), Some(2));
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// A revoked device's session closes within seconds, and with it its streams.
+#[cfg(unix)]
+#[test]
+fn a_revoked_devices_session_closes() {
+    let s = start("sessionrevoke");
+    let laptop = paired(&s, "laptop");
+    let alex = paired(&s, "alex");
+    let _a = answering_as(&alex, "c:1", &s.data.join("a.log"));
+    let mut n = Numbered::open(&alex, "c:1");
+    assert_eq!(alex.session_streams(), Some(1));
+    assert!(bin().args(["revoke", "alex"]).env("RELAY_SERVER_DATA", &s.data).output().unwrap().status.success());
+    let t = Instant::now();
+    let mut l = String::new();
+    while n.r.read_line(&mut l).map(|k| k > 0).unwrap_or(false) { l.clear(); }
+    assert!(t.elapsed() < Duration::from_secs(8), "the revoked session took {:?}", t.elapsed());
+    assert!(alex.attach_host("c:1").is_err());
+    assert!(laptop.list().is_ok());
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// A server that has no sessions (stood in for here: it refuses every request it does not know and answers `attach` with
+// `! gone`) is asked once; every stream after that goes on a connection of its own at once.
+#[test]
+fn a_server_without_sessions_is_asked_once_and_streams_fall_back() {
+    use relay_remote::{proto, tls};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let (server, mine) = (device("oldsrv"), device("oldcli"));
+    let server_fp = server.fingerprint();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sessions, attaches) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (s2, a2) = (sessions.clone(), attaches.clone());
+    std::thread::spawn(move || {
+        let acceptor = tls::Acceptor::new(&server);
+        for tcp in listener.incoming().flatten() {
+            let Ok((d, _)) = acceptor.accept(tcp, Duration::from_secs(5), Arc::new(|_: &str| true)) else { continue };
+            let (r, mut w) = d.split();
+            let req = proto::read_json(&mut std::io::BufReader::new(r), proto::MAX_LINE).unwrap_or_default();
+            match req["op"].as_str() {
+                Some("attach") => { a2.fetch_add(1, Ordering::SeqCst); writeln!(w, "! gone").unwrap(); }
+                Some(op) => { if op == "session" { s2.fetch_add(1, Ordering::SeqCst); } proto::write_json(&mut w, &serde_json::json!({"ok": false, "error": "no such request"})).unwrap(); }
+                None => {}
+            }
+            w.shutdown();
+        }
+    });
+    let c = Client::new("127.0.0.1", port, &server_fp, mine);
+    for _ in 0..3 { assert!(matches!(c.attach_host("k").unwrap(), client::Host::Gone)); }
+    assert_eq!((sessions.load(Ordering::SeqCst), attaches.load(Ordering::SeqCst)), (1, 3));
+    assert_eq!(c.session_streams(), None);
 }
 
 #[cfg(unix)]

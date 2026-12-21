@@ -11,7 +11,6 @@ use agent_core::{pending, AgentProvider, Event, Image, Turn};
 use relay_remote::broker::{frame, Frame};
 use relay_remote::client::{self, Client};
 use relay_remote::link::{host_cards, held, rp, told, Link, Opened, NO_ANSWER, NO_MESSAGE, WAIT};
-use relay_remote::tls;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -474,7 +473,7 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
 /// `follow` through the host: the hello goes out and, for a conversation not followed before, its state is awaited, since
 /// a broker that closes instead has not heard of the protocol (false: follow it by its lines). A connection that went
 /// resumes the conversation's subscriber.
-fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> Result<bool, String> {
+fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, mut r: BufReader<client::HostReader>, mut w: client::HostWriter) -> Result<bool, String> {
     let link = state.link(key).unwrap_or_else(|| Arc::new(Link::new(device)));
     let first = match link.open(&mut r, &mut w)? { Opened::Old => { w.shutdown(); return Ok(false) } Opened::Host(first) => first };
     // only now is the host's state this conversation's truth (`unhosted`)
@@ -599,7 +598,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
 
 /// `read` for a conversation followed through its host. The webview reads the transcript again (`resync`) only when a
 /// whole state arrives (the first, or after a reset): on a resumed connection nothing was lost. Cards are the state's.
-fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>, first: Option<String>, mut w: tls::Writer, gen: u64) {
+fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostReader>, first: Option<String>, mut w: client::HostWriter, gen: u64) {
     let st = app.state::<App>();
     let mut parse = PROVIDER.parser();
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
