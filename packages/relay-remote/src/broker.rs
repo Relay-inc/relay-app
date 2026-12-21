@@ -183,9 +183,9 @@ pub fn open(mut stdin: Box<dyn Write + Send>, mut frames: Box<dyn BufRead + Send
 }
 
 /// One frame from a broker.
-pub enum Frame { Out(String), Err(String), Exit }
+pub enum Frame { Out(String), Err(String), Exit, Other }
 pub fn frame(line: &str) -> Frame {
-    match line.split_at(line.len().min(2)) { ("o ", l) => Frame::Out(l.into()), ("e ", l) => Frame::Err(l.into()), _ => Frame::Exit }
+    match line.split_at(line.len().min(2)) { ("o ", l) => Frame::Out(l.into()), ("e ", l) => Frame::Err(l.into()), ("x ", _) | ("x", "") => Frame::Exit, _ => Frame::Other }
 }
 
 // ---------- the broker process
@@ -376,5 +376,15 @@ mod tests {
         save_turns(&key, 8, 3); // another process of the conversation: not this file
         assert_eq!(load_meta(&meta_path(&key)).unwrap().turns, 0);
         fs::remove_file(meta_path(&key)).ok();
+    }
+    // only an "x" line ends the stream; anything else the broker writes is not an exit
+    #[test]
+    fn frames_only_an_x_line_exits() {
+        assert!(matches!(frame("o hi"), Frame::Out(o) if o == "hi"));
+        assert!(matches!(frame("e hi"), Frame::Err(e) if e == "hi"));
+        assert!(matches!(frame("x 0"), Frame::Exit));
+        for other in ["", "o", "! gone", "h"] {
+            assert!(matches!(frame(other), Frame::Other), "{other:?}");
+        }
     }
 }

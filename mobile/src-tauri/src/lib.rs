@@ -462,7 +462,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     if again && synced { emit(resync.clone()); }
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
         if !synced && n >= backlog { emit(resync.clone()); synced = true; }
-        let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) => continue, Frame::Exit => { exited = true; break } };
+        let line = match frame(&l) { Frame::Out(o) => o, Frame::Err(_) | Frame::Other => continue, Frame::Exit => { exited = true; break } };
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
         let raw = serde_json::from_str::<Value>(&line).ok();
