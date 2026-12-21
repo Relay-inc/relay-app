@@ -33,12 +33,13 @@ pub mod upgrade;
 pub mod vaults;
 
 use relay_remote::broker::{self, Meta, Spec};
+use relay_remote::mux;
 use relay_remote::reducer::title_of;
 use relay_protocol as rp;
 use relay_remote::proto::{self, Info, MAX_LINE, MAX_SESSION, PROTO};
 use relay_remote::tls::{self, Acceptor, Identity};
 use serde_json::{json, Value};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 // a Unix socket, a named pipe on Windows (relay_remote::sock)
 use relay_remote::sock::UnixStream;
@@ -108,7 +109,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
 /// (`update_release`), which the phone of the server's owner may ask.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "session", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -381,7 +382,7 @@ impl Server {
         if !team && (team::OPS.contains(&op) || team::OPEN_OPS.contains(&op)) { return reply(&mut w, Err("this is not a team server".into())); }
         if team && team::OPEN_OPS.contains(&op) { return reply(&mut w, team::op(&self.vaults, &self.fp, &fp, op, &req)); }
         if me.is_none() && op != "pair" && op != "vault_join" { return reply(&mut w, Err("not paired".into())); }
-        if me.as_ref().is_some_and(|c| c.vaults_only) && !vaults_only_may(&self.data, &fp, op) { return reply(&mut w, Err(format!("{op:?} is not allowed from a device that only shares vaults"))); }
+        if let Some(e) = self.vaults_wall(me.as_ref(), &fp, op) { return reply(&mut w, Err(e)); }
         let my_name = me.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         // past the wall above, a vault-only device asks `update` only as a vault admin: it installs official releases only
         let keeper = me.as_ref().is_some_and(|c| c.vaults_only);
@@ -519,7 +520,9 @@ impl Server {
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
-            "launch" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["meta"]["key"]), &fp); self.launch(ns, &fp, &req, None, r, w) }
+            // a conversation's stream on its own connection (older apps; `session` carries the same requests on one connection)
+            "launch" | "start" | "attach" => { self.revoked_closes(&fp, &w); self.conversation(ns, &fp, &req, r, w) }
+            "session" => self.session(ns, &fp, parent.is_some(), r, w),
             // this phone's UnifiedPush endpoint (empty: none), its own file per device
             // the phone's Web Push keys too, when its distributor gave them (else it gets the plain push)
             "push_put" => {
@@ -533,10 +536,6 @@ impl Server {
             }
             "work_get" => reply(&mut w, Ok(self.work_get(ns, req["rev"].as_u64().unwrap_or(0)))),
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
-            // a conversation of the laptop's Mac never forks onto this machine from the phone
-            "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
-            "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &fp, &req, r, w) }
-            "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
             "share" => self.share(ns, &req, r, w),
             // the Mac's Today for its phone: the Mac publishes (and takes the phone's queued commands in the same call), the
             // phone reads it and queues commands; the server stores and passes, it never interprets either
@@ -642,6 +641,58 @@ impl Server {
         }
     }
 
+    /// Why a device that only shares vaults may not ask `op`, if it may not.
+    fn vaults_wall(&self, me: Option<&Client>, fp: &str, op: &str) -> Option<String> {
+        me.filter(|c| c.vaults_only).filter(|_| !vaults_only_may(&self.data, fp, op)).map(|_| format!("{op:?} is not allowed from a device that only shares vaults"))
+    }
+    /// A conversation's stream for device `fp` (namespace `ns`): `attach`, `launch` or `start`, on a connection of its own
+    /// or a stream of its session. The device reads the broker's greeting first, as from a local broker.
+    fn conversation<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: R, mut w: W) -> io::Result<()> {
+        let key = |k: &Value| format!("{ns}:{}", k.as_str().unwrap_or(""));
+        match req["op"].as_str().unwrap_or("") {
+            "launch" => { let _a = self.attach_guard(&key(&req["meta"]["key"]), fp); self.launch(ns, fp, req, None, r, w) }
+            // a conversation of the laptop's Mac never forks onto this machine from the phone
+            "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
+            "start" => { let _a = self.attach_guard(&key(&req["key"]), fp); self.start(ns, fp, req, r, w) }
+            "attach" => { let _a = self.attach_guard(&key(&req["key"]), fp); attach(&key(&req["key"]), r, w) }
+            _ => bang(&mut w, "a session carries conversations only"),
+        }
+    }
+    /// A device's session (mux.rs): its conversations' streams on this one connection, each opened with the request a
+    /// connection of its own would have started with and checked as it is; the device is the one from the handshake. The
+    /// session ends with its connection (silence for two heartbeats included), when the device is revoked, or when
+    /// the device closes it, and every stream with it.
+    fn session(self: &Arc<Self>, ns: &str, fp: &str, linked: bool, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+        let beat = Duration::from_millis(rp::HEARTBEAT_MS);
+        proto::write_json(&mut w, &json!({"ok": true, "session": 1}))?;
+        r.get_ref().set_read_timeout(2 * beat).and_then(|_| w.set_write_timeout(Duration::from_secs(30))).ok();
+        let (me, ns, fp) = (self.clone(), ns.to_string(), fp.to_string());
+        let (s2, fp2) = (self.clone(), fp.clone());
+        let on_open: mux::OnOpen = Box::new(move |req, sr, sw| {
+            let (me, ns, fp) = (me.clone(), ns.clone(), fp.clone());
+            thread::spawn(move || if let Err(e) = me.stream(&ns, &fp, linked, &req, sr, sw) { eprintln!("relay-server: a stream: {e}"); });
+        });
+        let kill = w.clone();
+        let m = mux::Mux::start(r, w, beat, move || kill.shutdown(), Some(on_open));
+        // a revoked device's session ends within seconds, not at its next connection
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(2));
+            if !m.alive() { return; }
+            if !clients(&s2.data).iter().any(|c| c.fp == fp2) { eprintln!("relay-server: closing a revoked device's session"); m.close(); return; }
+        });
+        Ok(())
+    }
+    /// One stream opened on a session, checked as the same request on a connection of its own is.
+    fn stream(self: &Arc<Self>, ns: &str, fp: &str, linked: bool, req: &[u8], r: mux::StreamReader, mut w: mux::StreamWriter) -> io::Result<()> {
+        let Ok(req) = serde_json::from_slice::<Value>(req) else { return bang(&mut w, "bad request") };
+        let op = req["op"].as_str().unwrap_or("");
+        let Some(me) = clients(&self.data).into_iter().find(|c| c.fp == fp) else { return bang(&mut w, "not paired") };
+        if let Some(e) = self.vaults_wall(Some(&me), fp, op) { return bang(&mut w, &e); }
+        // a phone's conversation that its laptop shares is reached through the laptop, every line signed: on a connection of
+        // its own (share_forward); `old` sends the app there
+        if linked && op == "attach" && self.is_shared(ns, req["key"].as_str().unwrap_or("")) { return bang(&mut w, "old"); }
+        self.conversation(ns, fp, &req, r, w)
+    }
     fn is_shared(&self, ns: &str, key: &str) -> bool {
         !key.is_empty() && self.shares.lock().unwrap().get(ns).is_some_and(|s| s.convs.iter().any(|c| c["key"] == key))
     }
@@ -1134,7 +1185,7 @@ impl Server {
     /// Start a Claude conversation in the device's mirrored vault without the laptop (a phone): the command is built
     /// here with the provider's own code, the way the laptop builds it, from the laptop's last profile. `resume` goes on
     /// with a session. No mail tools: those are answered by the laptop.
-    fn start(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+    fn start<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: R, mut w: W) -> io::Result<()> {
         use agent_core::AgentProvider;
         let Some(profile) = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
             return bang(&mut w, "no way to start Claude here yet: open Relay on the laptop once while this machine is online");
@@ -1168,7 +1219,7 @@ impl Server {
 
     /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs. `fp`: the
     /// device that asked, which gets every line from the start when it attaches.
-    fn launch(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>, r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+    fn launch<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>, r: R, mut w: W) -> io::Result<()> {
         let parsed = serde_json::from_value::<Meta>(req["meta"].clone()).and_then(|m| Ok((m, serde_json::from_value::<Spec>(req["spec"].clone())?)));
         let (mut meta, mut spec) = match parsed { Ok(x) => x, Err(e) => return bang(&mut w, &format!("bad launch: {e}")) };
         meta.key = format!("{ns}:{}", meta.key);
@@ -1267,7 +1318,7 @@ pub(crate) fn reply(w: &mut tls::Writer, res: Result<Value, String>) -> io::Resu
     Ok(())
 }
 /// A broker-protocol refusal (`! why`), what the app reads where it expected the broker's hello.
-fn bang(w: &mut tls::Writer, why: &str) -> io::Result<()> {
+fn bang(w: &mut impl Peer, why: &str) -> io::Result<()> {
     writeln!(w, "! {}", why.replace('\n', " "))?;
     w.flush()?;
     w.shutdown();
@@ -1352,21 +1403,34 @@ fn host_cmd(key: &str, pid: Option<u32>, kind: &str, body: Value) -> Option<Resu
     sub.epoch().map(|_| Err("the conversation's host did not answer".into()))
 }
 
+/// The device's end of a conversation's stream: a connection of its own, or a stream of its session (mux.rs).
+pub(crate) trait Peer: Write + Clone + Send + 'static {
+    fn shutdown(&self);
+    /// A write that takes longer than `d` fails, where a write can wait at all.
+    fn limit_writes(&self, d: Duration);
+}
+impl Peer for tls::Writer {
+    fn shutdown(&self) { tls::Writer::shutdown(self) }
+    fn limit_writes(&self, d: Duration) { self.set_write_timeout(d).ok(); }
+}
+impl Peer for mux::StreamWriter {
+    fn shutdown(&self) { mux::StreamWriter::shutdown(self) }
+    // a write only queues the line: past its queue's bound the stream is closed
+    fn limit_writes(&self, _: Duration) {}
+}
+
 /// Pass a broker's frames through, both ways, until either side goes. The broker sends its hello (`p <pid>
 /// <backlog>`, then the backlog) to every new connection, so the app reads exactly what a local broker would send.
-fn attach(key: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::Result<()> {
+fn attach<R: Read>(key: &str, mut r: R, mut w: impl Peer) -> io::Result<()> {
     let Ok(sock) = UnixStream::connect(sock_of(key)) else { return bang(&mut w, "gone") };
     let mut from_broker = sock.try_clone()?;
     let w2 = w.clone();
     // a device that stopped reading is dropped, it gets the lines again when it comes back
-    w.set_write_timeout(Duration::from_secs(30)).ok();
+    w.limit_writes(Duration::from_secs(30));
     let out = thread::spawn(move || { io::copy(&mut from_broker, &mut w).ok(); w.shutdown(); });
     // what the app writes goes to the agent's stdin, through the broker; the app gone closes our side of the socket
     let mut to_broker = sock.try_clone()?;
-    let buffered = r.buffer().to_vec();
-    to_broker.write_all(&buffered).ok();
-    r.consume(buffered.len());
-    io::copy(r.get_mut(), &mut to_broker).ok();
+    io::copy(&mut r, &mut to_broker).ok();
     sock.shutdown(std::net::Shutdown::Both).ok();
     w2.shutdown();
     out.join().ok();
