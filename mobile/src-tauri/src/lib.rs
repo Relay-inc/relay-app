@@ -476,11 +476,11 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
 /// resumes the conversation's subscriber.
 fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> Result<bool, String> {
     let link = state.link(key).unwrap_or_else(|| Arc::new(Link::new(device)));
-    let first = match link.open(&mut r, &mut w)? { Opened::Old => return Ok(false), Opened::Host(first) => first };
+    let first = match link.open(&mut r, &mut w)? { Opened::Old => { w.shutdown(); return Ok(false) } Opened::Host(first) => first };
     // only now is the host's state this conversation's truth (`unhosted`)
     held(&state.links).insert(key.into(), link.clone());
     let gen = state.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    link.attach(&w, gen);
+    link.attach(w.clone(), gen);
     state.wanted.lock().unwrap().insert(key.into());
     state.live.lock().unwrap().insert(key.into(), Live { stdin: Box::new(Commands), pid, gen });
     let (app, key) = (app.clone(), key.to_string());

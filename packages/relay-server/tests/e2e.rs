@@ -853,7 +853,7 @@ struct HostedMac { inner: Mac, sock: PathBuf }
 impl relay_remote::share::Local for HostedMac {
     fn shared(&self, key: &str) -> bool { self.inner.shared(key) }
     fn attach(&self, key: &str) -> Result<relay_remote::broker::Conn, String> { self.inner.attach(key) }
-    fn host(&self, _: &str) -> Result<Option<(u32, relay_remote::sock::UnixStream)>, String> { Ok(relay_remote::broker::host_at(&self.sock)) }
+    fn host(&self, _: &str) -> Result<Option<(u32, relay_remote::sock::UnixStream)>, String> { Ok(match relay_remote::broker::greet_at(&self.sock) { Ok(relay_remote::broker::Greeted::Numbered(pid, s)) => Some((pid, s)), _ => None }) }
     fn kill(&self, key: &str, pid: u32) -> Result<(), String> { self.inner.kill(key, pid) }
     fn close(&self, key: &str) -> Result<(), String> { self.inner.close(key) }
     fn history(&self, key: &str) -> Result<serde_json::Value, String> { self.inner.history(key) }

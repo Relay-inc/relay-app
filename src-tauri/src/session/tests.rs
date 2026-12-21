@@ -513,3 +513,30 @@ fn a_hosts_turn_state_sets_the_count_and_idle_forgets_the_echoes() {
     assert_eq!(t.hosted(false), Some(0));
     assert_eq!(t, Turns::new(0), "and the echo counted for the turn is forgotten");
 }
+
+// the app came back to a hosted conversation: the events its host held for it are the backlog (a limit, a turn end, a control
+// request raised meanwhile are handled as the line path handles a replayed line), the ones after them are live
+#[test]
+fn a_hosts_backlog_is_replayed_and_what_comes_after_is_live() {
+    use relay_remote::link::rp::Update;
+    let f = Fake::running(1);
+    let ctl = json!({"type": "control_request", "request_id": "q1", "request": {"subtype": "mcp_message", "server_name": "relay-mail", "message": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}});
+    let ev = |seq: u64, payload: Value| Update::Event(seq, payload);
+    let updates = vec![
+        Update::State(json!({"cards": [], "turn": "idle", "tasks": null, "replay_to": 3})),
+        ev(1, json!({"out": ctl.to_string(), "state": {"cards": [], "turn": "idle"}})),
+        ev(2, json!({"out": limit_event().strip_prefix("o ").unwrap()})),
+        ev(3, json!({"out": done().strip_prefix("o ").unwrap(), "state": {"cards": [], "turn": "idle"}})),
+        ev(4, json!({"out": done().strip_prefix("o ").unwrap(), "state": {"cards": [], "turn": "idle"}})),
+    ];
+    Reader::new(agents::get("claude").unwrap(), 0, (false, false), PathBuf::from("/nonexistent")).hosted().run_host(&f, updates.into_iter());
+    assert_eq!(f.pipes.lock().unwrap().len(), 1, "the control request raised while the app was away is answered");
+    assert_eq!(*f.spent.lock().unwrap(), 1, "and the limit counted");
+    let ends: Vec<bool> = f.ends.lock().unwrap().iter().map(|e| e.4).collect();
+    assert_eq!(ends, [true, false], "the turn end before the state was a replay, the one after is live");
+    // the backlog's own states are not applied: the whole state before them is the newest; the webview resyncs after it
+    let states: Vec<bool> = f.states.lock().unwrap().iter().map(|(_, whole)| *whole).collect();
+    assert_eq!(states, [true, false]);
+    assert_eq!(f.types().iter().filter(|t| **t == "resync").count(), 1);
+    assert_eq!(f.types().first().map(String::as_str), Some("turn_end"));
+}
