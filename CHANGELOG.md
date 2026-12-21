@@ -14,6 +14,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A phone that loses its connection notices and keeps reconnecting**: a dead connection to your laptop is closed
+  instead of hanging on, a device that stopped reading is dropped instead of holding its conversation open, and a
+  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up.
+- **A stray line from the laptop no longer ends a conversation**: only the agent's own exit line ends its stream, any
+  other line is skipped.
+
 ## [0.0.99] - 2026-12-21
 
 ### Added
@@ -37,14 +45,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Sign in to Codex from a conversation**: a Codex turn refused because nobody is signed in now shows the sign-in
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
-
-### Fixed
-
-- **A phone that loses its connection notices and keeps reconnecting**: a dead connection to your laptop is closed
-  instead of hanging on, a device that stopped reading is dropped instead of holding its conversation open, and a
-  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up.
-- **A stray line from the laptop no longer ends a conversation**: only the agent's own exit line ends its stream, any
-  other line is skipped.
 
 ## [0.0.98] - 2026-12-20
 
