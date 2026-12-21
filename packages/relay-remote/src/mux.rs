@@ -214,6 +214,8 @@ impl Mux {
     /// Stream `id` ends here: its local reader sees the end, and its peer is told unless it said so itself.
     fn end(&self, id: u32, purge: bool, tell: bool) {
         let slot = lock(&self.0.streams).remove(&id);
+        // already ended here: what it queued then, its close included, still goes (a second `shutdown` must not drop it)
+        if slot.is_none() { if !tell { lock(&self.0.out).forget(id); } return; }
         if let Some(s) = &slot { s.closed.store(true, Ordering::SeqCst); drop(lock(&s.room.0)); s.room.1.notify_all(); }
         let mut o = lock(&self.0.out);
         if tell && slot.is_some() { o.close(id, purge); } else { o.forget(id); }
@@ -526,6 +528,35 @@ mod tests {
         for n in 0..5 { writeln!(w2, "{n}").unwrap(); assert_eq!(line(&mut r2), format!("echo {n}")); std::thread::sleep(Duration::from_millis(50)); }
         reader.join().unwrap();
         assert!(c.alive());
+    }
+
+    #[test]
+    fn a_second_close_does_not_drop_what_the_first_queued() {
+        // the writer is held on its first frame, so the lines and the close of a stream are still queued when it is closed again
+        struct Gate(Arc<(Mutex<bool>, Condvar)>, mpsc::Sender<Vec<u8>>);
+        impl Write for Gate {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                let mut open = lock(&self.0 .0);
+                while !*open { open = self.0 .1.wait(open).unwrap(); }
+                self.1.send(b.to_vec()).map_err(|_| io::ErrorKind::BrokenPipe)?;
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let (idle, _w, end) = pipe();
+        let (tx, rx) = mpsc::channel();
+        let m = Mux::start(idle, Gate(gate.clone(), tx), Duration::from_secs(60), || {}, None);
+        let (_r, mut w) = m.register(1).unwrap();
+        for l in ["one", "two", "three"] { writeln!(w, "{l}").unwrap(); }
+        w.shutdown();
+        w.shutdown();
+        *lock(&gate.0) = true;
+        gate.1.notify_all();
+        let got: Vec<Vec<u8>> = (0..4).map(|_| rx.recv_timeout(Duration::from_secs(3)).expect("a frame was dropped")).collect();
+        assert_eq!(got, [&b"d 1 one\n"[..], b"d 1 two\n", b"d 1 three\n", b"x 1 \n"]);
+        end.store(true, Ordering::SeqCst);
+        m.close();
     }
 
     #[test]
