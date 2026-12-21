@@ -60,8 +60,11 @@ pub fn key(data: &Path, id: &str) -> Result<String, String> {
         Ok(_) => Err(format!("the mirror key file {} is damaged (empty or not a key)", p.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let k = relay_remote::tls::random_key();
-            sync::write_atomic(&p, k.as_bytes(), None).map_err(|e| e.to_string())?;
-            crate::platform::set_mode(&p, 0o600).map_err(|e| e.to_string())?;
+            // private from its first byte, whole before it has its name: a crash leaves no half key to mistake for a damaged one
+            let tmp = p.with_extension("key.tmp");
+            use crate::platform::OpenOptionsExt;
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)
+                .and_then(|mut f| { std::io::Write::write_all(&mut f, k.as_bytes())?; f.sync_all() }).and_then(|_| std::fs::rename(&tmp, &p)).map_err(|e| e.to_string())?;
             Ok(k)
         }
         Err(e) => Err(format!("the mirror key file {} is damaged or unreadable: {e}", p.display())),
