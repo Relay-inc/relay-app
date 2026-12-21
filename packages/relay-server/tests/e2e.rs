@@ -2511,3 +2511,69 @@ fn a_personal_server_takes_no_team_ops() {
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("paired devices"));
     assert!(laptop.vault_create("Mine").is_ok(), "its shared vaults as before");
 }
+
+// The op `answer` goes to the host that has the card open: one answer is applied, the next device gets "answered already".
+#[cfg(unix)]
+#[test]
+fn an_answer_goes_through_the_host_and_a_second_one_is_refused() {
+    let s = start("answerop");
+    let laptop = paired(&s, "laptop");
+    let log = s.data.join("responses.log");
+    let mut c = answering(&laptop, &log);
+    writeln!(c.stdin, "ask").unwrap();
+    c.stdin.flush().unwrap();
+    let t = Instant::now();
+    let id = loop {
+        if let Some(id) = laptop.pending_state().unwrap().0.first().and_then(|c| c["id"].as_str().map(String::from)) { break id; }
+        assert!(t.elapsed() < Duration::from_secs(10), "the card never came");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let decision = serde_json::json!({"behavior": "allow"});
+    laptop.answer(&id, &decision).unwrap();
+    let again = laptop.answer(&id, &decision).unwrap_err();
+    assert!(again.contains("answered already"), "{again}");
+    // no file for a card the host had: the agent got one control response, and nothing waits in the folder
+    assert!(!PathBuf::from(laptop.info().unwrap().pending).join(format!("{id}.answer.json")).exists());
+    writeln!(c.stdin, "sync").unwrap();
+    c.stdin.flush().unwrap();
+    while next(&mut c.frames) != "{\"type\":\"system\",\"subtype\":\"synced\"}" {}
+    let written = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(written.lines().count(), 1, "{written}");
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// A session and a title first said while the server was down are in the state its host sends when it is back.
+#[cfg(unix)]
+#[test]
+fn a_session_and_a_title_said_while_the_server_was_down_are_known_after_it_returns() {
+    use std::os::unix::net::UnixStream;
+    let mut s = start("namedown");
+    let laptop = paired(&s, "laptop");
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let script = "while IFS= read -r l; do case \"$l\" in\n name) echo '{\"type\":\"user\",\"session_id\":\"ab-12\",\"message\":{\"content\":\"Name me\"}}';;\nesac; done";
+    let c = laptop.launch(&meta("c:1"), &Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![], cwd: Some(tmp) }).unwrap();
+    drop(c);
+    s.child.kill().ok();
+    s.child.wait().ok();
+    // the broker's line protocol, as a client of its own: the first line it says, `i <id>`, the count, then a line for the agent
+    let sock = std::fs::read_dir(&s.agents).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "sock")).unwrap();
+    let u = UnixStream::connect(sock).unwrap();
+    let mut r = std::io::BufReader::new(u.try_clone().unwrap());
+    let mut w = u;
+    let mut l = String::new();
+    r.read_line(&mut l).unwrap();
+    writeln!(w, "i probe").unwrap();
+    r.read_line(&mut l).unwrap();
+    writeln!(w, "name").unwrap();
+    l.clear();
+    while !l.contains("Name me") { l.clear(); r.read_line(&mut l).unwrap(); }
+    let s = bounce(s);
+    let t = Instant::now();
+    let (_, sids, titles, _) = loop {
+        let got = laptop.listing().unwrap();
+        if got.2.contains_key("c:1") || t.elapsed() > Duration::from_secs(10) { break got; }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+    assert_eq!((sids.get("c:1").map(String::as_str), titles.get("c:1").map(String::as_str)), (Some("ab-12"), Some("Name me")));
+}

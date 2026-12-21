@@ -11,20 +11,25 @@ use serde_json::{json, Value};
 #[serde(rename_all = "snake_case")]
 pub enum Turn { Idle, Running, Exited(i32) }
 
-pub struct Reducer { project: String, turn: Turn, cards: Vec<Request>, tasks: Value }
+pub struct Reducer { project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String> }
 
 // true when the slot changed
 fn set<T: PartialEq>(slot: &mut T, v: T) -> bool { let d = *slot != v; *slot = v; d }
 
 impl Reducer {
     /// `project` is the card ids' namespace (agent-claude's `card_id`).
-    pub fn new(project: &str) -> Reducer { Reducer { project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null } }
-    /// `{turn, cards, tasks}`; tasks is null while none run.
-    pub fn state(&self) -> Value { json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks}) }
+    pub fn new(project: &str) -> Reducer { Reducer { project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None } }
+    /// `{turn, cards, tasks, sid, title}`; tasks, sid and title are null while there is none.
+    pub fn state(&self) -> Value { json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks, "sid": self.sid, "title": self.title}) }
 
     /// One line of the agent's stdout; whether the state changed.
     pub fn line(&mut self, ev: &Value) -> bool {
         let mut changed = false;
+        if let Some(sid) = ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)) {
+            if self.sid.as_deref() != Some(sid) { self.sid = Some(sid.into()); changed = true; }
+        }
+        // the first thing said names the conversation
+        if self.title.is_none() { if let Some(t) = title_of(ev) { self.title = Some(t); changed = true; } }
         match ev["type"].as_str() {
             Some("assistant" | "stream_event") => changed |= set(&mut self.turn, Turn::Running),
             Some("result") => changed |= set(&mut self.turn, Turn::Idle),
@@ -53,6 +58,16 @@ impl Reducer {
 
     /// The agent ended: nothing waits for an answer any more.
     pub fn exited(&mut self, code: i32) { self.cards.clear(); self.turn = Turn::Exited(code); }
+}
+
+/// A conversation's title from one of its lines: the text of a user message, on one line, at most 80 characters. A
+/// tool result (also a user message) has no text block and names nothing.
+pub fn title_of(ev: &Value) -> Option<String> {
+    if ev["type"] != "user" { return None; }
+    let c = &ev["message"]["content"];
+    let text = c.as_str().map(String::from).or_else(|| c.as_array()?.iter().find(|b| b["type"] == "text").and_then(|b| b["text"].as_str()).map(String::from))?;
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one.is_empty()).then(|| one.chars().take(80).collect())
 }
 
 #[cfg(test)]
@@ -141,6 +156,18 @@ mod tests {
         let mut r = Reducer::new("c:1");
         r.line(&ask("r1", "Bash", "toolu_1"));
         r.exited(137);
-        assert_eq!(r.state(), json!({"turn": {"exited": 137}, "cards": [], "tasks": null}));
+        assert_eq!(r.state(), json!({"turn": {"exited": 137}, "cards": [], "tasks": null, "sid": null, "title": null}));
+    }
+
+    #[test]
+    fn the_session_and_the_title_are_in_the_state() {
+        let mut r = Reducer::new("c:1");
+        assert!(r.line(&json!({"type": "user", "session_id": "ab-12", "message": {"content": "  Fix the\nlogin  "}})));
+        assert_eq!((r.state()["sid"].clone(), r.state()["title"].clone()), (json!("ab-12"), json!("Fix the login")));
+        // the same session again, a later message and a tool result change nothing; an unsafe id is not taken
+        assert!(!r.line(&json!({"type": "user", "session_id": "ab-12", "message": {"content": "more"}})));
+        assert!(!r.line(&json!({"type": "system", "session_id": "../x"})));
+        assert!(r.line(&json!({"type": "system", "session_id": "cd-34"})));
+        assert_eq!((r.state()["sid"].clone(), r.state()["title"].clone()), (json!("cd-34"), json!("Fix the login")));
     }
 }
