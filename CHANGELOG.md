@@ -14,6 +14,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
+  the server deleted every sealed file of that device. Now an empty working copy deletes nothing
+- **The mirror's key and bookkeeping survive a crash**: a crash while the mirror wrote its key, its base manifest or
+  its store check could leave a half-written file. These files are now written whole or not at all, and a damaged key
+  file is reported instead of being replaced by a new key
+
 ## [0.0.99] - 2026-12-21
 
 ### Added
@@ -37,14 +45,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Sign in to Codex from a conversation**: a Codex turn refused because nobody is signed in now shows the sign-in
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
-
-### Fixed
-
-- **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
-  the server deleted every sealed file of that device. Now an empty working copy deletes nothing
-- **The mirror's key and bookkeeping survive a crash**: a crash while the mirror wrote its key, its base manifest or
-  its store check could leave a half-written file. These files are now written whole or not at all, and a damaged key
-  file is reported instead of being replaced by a new key
 
 ## [0.0.98] - 2026-12-20
 
