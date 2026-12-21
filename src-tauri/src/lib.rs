@@ -2538,7 +2538,8 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
             // the line goes first: a failed write leaves the card open to answer again
             if let Some(line) = agents::get(&r.provider)?.respond(r, decision) {
                 let mut procs = state.procs.lock().unwrap();
-                let x = procs.get_mut(&r.project).ok_or("the conversation is not running, so nothing received the answer")?;
+                // no agent: its request died with it, so the card goes too, and the user hears that nothing took the answer
+                let Some(x) = procs.get_mut(&r.project) else { pending::discard(&dir, id); return Err("the conversation is not running, so nothing received the answer".into()) };
                 writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
             }
             pending::discard(&dir, id);
