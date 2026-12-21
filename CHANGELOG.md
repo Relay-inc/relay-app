@@ -24,7 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- After a server restart, questions and permission requests that were already waiting show up again on the phone at once.
+- After a server restart, questions and permission requests that were already waiting show up again on the phone at once (#828).
 
 ## [0.0.100] - 2026-12-21
 
