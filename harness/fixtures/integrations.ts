@@ -791,6 +791,7 @@ const caps = (all: boolean) => ({
   bridge: all,
   brain: all,
   mcp: all,
+  plugins: all,
 });
 const choices = (pairs: [string, string][]) => pairs.map(([id, label]) => ({ id, label }));
 export const agentsStatus = {
@@ -823,7 +824,7 @@ export const agentsStatus = {
       id: "codex",
       name: "Codex",
       on: true,
-      caps: { ...caps(false), mcp: true },
+      caps: { ...caps(false), mcp: true, plugins: true },
       textOnly: ["compact", "review"],
       detect: { installed: true, bin: "/opt/homebrew/bin/codex", version: "0.61.0", loggedIn: true, note: null },
       models: choices([["gpt-5.3-codex", "GPT-5.3 Codex"]]),
@@ -989,6 +990,29 @@ export const claudePlugins = () => ({
     { name: "acme-marketplace", from: "acme/marketplace" },
     { name: "orchard-plugins", from: "https://git.example.com/orchard/plugins.git" },
   ],
+});
+/** agent_plugins for Codex: what `codex plugin` can do (no scopes, no switch, no plugin update), one installed. */
+export const codexPlugins = () => ({
+  installed: [
+    {
+      id: "acme-tools@acme-curated",
+      name: "acme-tools",
+      marketplace: "acme-curated",
+      version: "0.1.3",
+      scope: "user",
+      enabled: true,
+      description: null,
+    },
+  ],
+  available: ["deploy-kit", "lint-kit", "meeting-recap"].map(name => ({
+    id: `${name}@acme-curated`,
+    name,
+    marketplace: "acme-curated",
+    description: null,
+    installs: null,
+  })),
+  marketplaces: [{ name: "acme-curated", from: "/Users/demo/.codex/.tmp/plugins" }],
+  can: ["install", "uninstall", "marketplace_add", "marketplace_remove", "marketplace_update"],
 });
 /** agent_skills: Claude's skills in the vault, where each comes from. */
 export const agentSkills = (provider: string) =>

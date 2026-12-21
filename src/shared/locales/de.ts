@@ -344,10 +344,10 @@ export default {
   "ag.skillsLoading": "Skills werden geladen…",
   "ag.skillsEmpty": "Keine Skills gefunden.",
   "cplug.tab": "Plugins",
-  "cplug.cmd": "Plugins und Marketplaces von Claude Code verwalten",
+  "cplug.cmd": "Plugins und Marketplaces von {agent} verwalten",
   "cplug.installed": "Installiert",
   "cplug.installedHelp":
-    "Die Plugins, die Claude Code in diesem Vault hat. Eine Änderung erreicht offene Unterhaltungen sofort.",
+    "Die Plugins, die {agent} in diesem Vault hat. Eine Änderung erreicht offene Unterhaltungen sofort.",
   "cplug.loading": "Plugins werden geladen…",
   "cplug.none": "Keine Plugins installiert.",
   "cplug.available": "Verfügbar",

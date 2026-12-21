@@ -16,6 +16,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- **Codex plugins in Settings**: Settings › Agents › Codex has the Plugins tab Claude Code has, run on `codex plugin`:
+  install and remove plugins from Codex's marketplaces, add, refresh and remove marketplaces. `/plugin` in a Codex
+  conversation opens it. Turning a plugin off and updating one stay in the codex terminal, the CLI has no command for
+  them (#816)
 - **Codex's MCP servers in Settings › Plugins**: a Run by Codex section lists the servers in Codex's own config.toml
   with how each one is doing, and signs one in, tries a failed one again or switches one off. Cmd-K's reload now also
   has a running Codex conversation pick up skills changed on disk (#817)
@@ -28,6 +32,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Codex conversations show what Claude's do**: how full the context is, a compaction as it runs and how far it
   shrank the context, what a command prints while it runs, and the lines a file edit changed. A Codex conversation
   opened again shows the same, instead of the code it ran its commands from (#812)
+- **Sign in to Codex from a conversation**: a Codex turn refused because nobody is signed in now shows the sign-in
+  card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
+  Homebrew also updates itself from Settings › Updates (#815)
 
 ## [0.0.98] - 2026-12-20
 

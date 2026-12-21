@@ -1,6 +1,6 @@
 import { t, type Key } from "../../shared/i18n";
 import { mentionsOn, type Settings } from "../../domain/settings/types";
-import { PLUGINS_PAGE } from "../../domain/agents/plugins";
+import { pluginsPageAgent } from "../../domain/agents/plugins";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { applyTheme, closeWindow, setTitle } from "../../infrastructure/window";
@@ -78,8 +78,9 @@ export async function initSettingsWindow() {
     draft.settings = saved;
     draft.vaultStatus = vaultStatus;
     draft.extraVaults = extraVaults;
-    draft.tab = TABS.find(x => x[0] === stored)?.[0] ?? (stored === DEEP ? "agents" : "general");
-    if (stored === DEEP) draft.agentsPage.ask = { agent: "claude", tab: "plugins" };
+    const plugins = stored ? pluginsPageAgent(stored) : null;
+    draft.tab = TABS.find(x => x[0] === stored)?.[0] ?? (plugins ? "agents" : "general");
+    if (plugins) draft.agentsPage.ask = { agent: plugins, tab: "plugins" };
     draft.integrations.mail.edit = { ...saved.mail, accounts: saved.mail?.accounts ?? [] };
     draft.loaded = true;
   });
@@ -90,17 +91,17 @@ export async function initSettingsWindow() {
   hostServers(() => go("servers"));
   if (firstRoute !== undefined) openRoute(firstRoute);
   void backend.onSettingsGo(to => {
-    if (to === DEEP) return openClaudePlugins();
+    const plugins = pluginsPageAgent(to);
+    if (plugins) return openPlugins(plugins);
     const [tab, route] = routeOf(to);
     if (route !== undefined) openRoute(route);
     else if (tab) go(tab);
   });
 }
-const DEEP = PLUGINS_PAGE;
-/** The Plugins tab of Claude Code on Agents, what `/plugin` in a conversation opens. */
-function openClaudePlugins() {
+/** An agent's Plugins tab on Agents, what `/plugin` in a conversation opens. */
+function openPlugins(agent: string) {
   go("agents");
-  set(draft => void (draft.agentsPage.ask = { agent: "claude", tab: "plugins" }));
+  set(draft => void (draft.agentsPage.ask = { agent, tab: "plugins" }));
 }
 /** The window title follows the page (call after the page or the language changed). */
 export const showTitle = () => setTitle(t(TABS.find(x => x[0] === st().tab)![1]));

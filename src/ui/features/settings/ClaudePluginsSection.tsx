@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import {
+  can,
   editable,
   installedOp,
   matchPlugins,
   type InstalledPlugin,
+  type PluginOp,
   type PluginScope,
 } from "../../../domain/agents/plugins";
 import { loadPlugins, runPlugin, usePluginsStore } from "../../../application/settings/claude-plugins";
@@ -28,10 +30,11 @@ const spinner = (text: string) => (
   </span>
 );
 
-/** Claude Code's plugins, the Plugins tab: the installed ones (on or off, update, uninstall), the ones the marketplaces
- *  offer (filter, install) and the marketplaces themselves. Claude Code's own `/plugin` panel needs a terminal, this runs
- *  `claude plugin` for it. A plugin that asks for options or a command to be confirmed is installed in the terminal. */
-export function ClaudePluginsSection() {
+/** An agent's plugins, the Plugins tab: the installed ones (on or off, update, uninstall), the ones the marketplaces
+ *  offer (filter, install) and the marketplaces themselves; what the agent cannot do (`lists.can`) is not shown. The
+ *  agents' own `/plugin` panels need a terminal, this runs `claude plugin` or `codex plugin` for it. A Claude plugin that
+ *  asks for options or a command to be confirmed is installed in the terminal. Plugin MCP servers: Claude Code's. */
+export function ClaudePluginsSection({ provider, name }: { provider: string; name: string }) {
   const { t } = useT();
   const lists = usePluginsStore(s => s.lists);
   const busy = usePluginsStore(s => s.busy);
@@ -44,10 +47,12 @@ export function ClaudePluginsSection() {
   const [source, setSource] = useState("");
   // the row that asks "sure?" before it removes something
   const [sure, setSure] = useState("");
+  const claude = provider === "claude";
+  const run = (row: string, op: PluginOp) => runPlugin(provider, row, op);
   useEffect(() => {
-    void loadPlugins();
-    void loadMcp(true);
-  }, []);
+    void loadPlugins(provider);
+    if (claude) void loadMcp(true);
+  }, [provider, claude]);
 
   // a plugin's MCP server: its state and the one action that fits, under the plugin's row
   const mcpLine = (plugin: InstalledPlugin, server: McpServer, several: boolean) => {
@@ -81,7 +86,7 @@ export function ClaudePluginsSection() {
     error?.row === row && (
       <span className={`${ERROR_MESSAGE} break-words whitespace-pre-wrap`}>
         {error.text}
-        {install && error.hint && ` ${t("cplug.terminalHint")}`}
+        {install && error.hint && claude && ` ${t("cplug.terminalHint")}`}
       </span>
     );
   const ask = (row: string, remove: () => void) =>
@@ -124,23 +129,25 @@ export function ClaudePluginsSection() {
           {here && <span className="spinner flex-none"></span>}
           {mine && (
             <>
-              {sure !== plugin.id && (
+              {sure !== plugin.id && can(lists, "update") && (
                 <button
                   className={buttonClass()}
                   disabled={!!busy}
-                  onClick={() => void runPlugin(plugin.id, installedOp("update", plugin))}
+                  onClick={() => void run(plugin.id, installedOp("update", plugin))}
                 >
                   {t("cplug.update")}
                 </button>
               )}
-              {ask(plugin.id, () => void runPlugin(plugin.id, installedOp("uninstall", plugin)))}
-              <Switch
-                id={`plug-${plugin.id}`}
-                on={plugin.enabled}
-                label={plugin.name}
-                disabled={!!busy}
-                onToggle={on => void runPlugin(plugin.id, installedOp(on ? "enable" : "disable", plugin))}
-              />
+              {ask(plugin.id, () => void run(plugin.id, installedOp("uninstall", plugin)))}
+              {can(lists, "enable") && (
+                <Switch
+                  id={`plug-${plugin.id}`}
+                  on={plugin.enabled}
+                  label={plugin.name}
+                  disabled={!!busy}
+                  onToggle={on => void run(plugin.id, installedOp(on ? "enable" : "disable", plugin))}
+                />
+              )}
             </>
           )}
         </div>
@@ -150,7 +157,7 @@ export function ClaudePluginsSection() {
           </span>
         )}
         {(() => {
-          const own = plugin.enabled ? pluginServers(mcp, plugin.id) : [];
+          const own = plugin.enabled && claude ? pluginServers(mcp, plugin.id) : [];
           return own.map(server => mcpLine(plugin, server, own.length > 1));
         })()}
         {fail(plugin.id, true)}
@@ -164,10 +171,14 @@ export function ClaudePluginsSection() {
     <>
       <Section
         title={t("cplug.installed")}
-        desc={t("cplug.installedHelp")}
+        desc={t("cplug.installedHelp", { agent: name })}
         list
         action={
-          <button className={buttonClass()} disabled={!!busy || !lists} onClick={() => void loadPlugins(true)}>
+          <button
+            className={buttonClass()}
+            disabled={!!busy || !lists}
+            onClick={() => void loadPlugins(provider, true)}
+          >
             {t("ag.skillsReload")}
           </button>
         }
@@ -187,16 +198,18 @@ export function ClaudePluginsSection() {
         desc={t("cplug.availableHelp")}
         list
         action={
-          <Select
-            className={SELECT}
-            aria-label={t("cplug.scope")}
-            value={scope}
-            options={[
-              { id: "user", name: t("cplug.scope.user") },
-              { id: "project", name: t("cplug.scope.project") },
-            ]}
-            onChange={value => setScope(value as PluginScope)}
-          />
+          can(lists, "scope") && (
+            <Select
+              className={SELECT}
+              aria-label={t("cplug.scope")}
+              value={scope}
+              options={[
+                { id: "user", name: t("cplug.scope.user") },
+                { id: "project", name: t("cplug.scope.project") },
+              ]}
+              onChange={value => setScope(value as PluginScope)}
+            />
+          )
         }
         footer={
           all.length > SHOWN ? (
@@ -230,7 +243,9 @@ export function ClaudePluginsSection() {
                 <button
                   className={buttonClass()}
                   disabled={!!busy}
-                  onClick={() => void runPlugin(plugin.id, { op: "install", plugin: plugin.id, scope })}
+                  onClick={() =>
+                    void run(plugin.id, { op: "install", plugin: plugin.id, ...(can(lists, "scope") && { scope }) })
+                  }
                 >
                   {t("cplug.install")}
                 </button>
@@ -256,7 +271,7 @@ export function ClaudePluginsSection() {
           <button
             className={buttonClass()}
             disabled={!!busy || !lists?.marketplaces.length}
-            onClick={() => void runPlugin("marketplaces", { op: "marketplace_update" })}
+            onClick={() => void run("marketplaces", { op: "marketplace_update" })}
           >
             {busy === "marketplaces" ? t("cplug.updating") : t("cplug.updateAll")}
           </button>
@@ -278,14 +293,14 @@ export function ClaudePluginsSection() {
                 <button
                   className={buttonClass()}
                   disabled={!!busy}
-                  onClick={() => void runPlugin(`m:${market.name}`, { op: "marketplace_update", name: market.name })}
+                  onClick={() => void run(`m:${market.name}`, { op: "marketplace_update", name: market.name })}
                 >
                   {t("cplug.update")}
                 </button>
               )}
               {ask(
                 `m:${market.name}`,
-                () => void runPlugin(`m:${market.name}`, { op: "marketplace_remove", name: market.name }),
+                () => void run(`m:${market.name}`, { op: "marketplace_remove", name: market.name }),
               )}
             </div>
             {fail(`m:${market.name}`)}
@@ -296,7 +311,7 @@ export function ClaudePluginsSection() {
           onSubmit={e => {
             e.preventDefault();
             if (source.trim())
-              void runPlugin("add", { op: "marketplace_add", source: source.trim() }).then(ok => ok && setSource(""));
+              void run("add", { op: "marketplace_add", source: source.trim() }).then(ok => ok && setSource(""));
           }}
         >
           <div className={LINE}>

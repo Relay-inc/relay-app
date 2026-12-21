@@ -2076,6 +2076,14 @@ const VIEWS = {
     await page.getByRole("button", { name: "Remove" }).first().click();
     await intoView("needs options");
   },
+  // Settings › Agents › Codex › Plugins: what `codex plugin` can do, no scope pick, switch or plugin update (PR codex-plugins)
+  "settings-codex-plugins": async () => {
+    await settingsPage("Agents");
+    await pickAgent("Codex", "Plugins");
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await waitText("acme-curated");
+    await settle(page);
+  },
   // `/plugin` completes in a Claude conversation (PR claude-plugins)
   "composer-slash-plugin": async () => {
     await open(page, server.url, { sel: keys.switchTo });

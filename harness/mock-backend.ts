@@ -299,7 +299,7 @@ let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
 const mcpOf: Record<string, ReturnType<typeof integ.mcpServers>> = { claude: integ.mcpServers(), codex: integ.codexMcpServers() };
-let claudePlugins = integ.claudePlugins();
+const agentPluginLists: Record<string, any> = { claude: integ.claudePlugins(), codex: integ.codexPlugins() };
 // the vault's git backup, with a round three minutes ago
 let vaultSync = {
   remote: "git@github.com:you/vault.git",
@@ -1647,7 +1647,8 @@ function handle(cmd: string, a: Args): unknown {
     case "agent_plugins": {
       // each action changes the lists in memory and answers with them; a made-up plugin or a source with "bad" is refused
       const op = a.op;
-      const c = claudePlugins;
+      const c = agentPluginLists[a.provider];
+      if (!c) throw "no plugins here";
       const row = c.installed.find(p => p.id === op.plugin);
       if (op.op === "install") {
         const found = c.available.find(p => p.id === op.plugin);

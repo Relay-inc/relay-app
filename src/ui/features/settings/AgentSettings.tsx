@@ -29,7 +29,7 @@ const WIDE_SELECT = SELECT.replace(" w-50 ", " w-96 ");
 const CAPS = ["images", "permissions", "questions", "subagents", "terminal", "limits", "effort"] as const;
 
 /** One agent's settings, the right side of Settings › Agents: its header (name, status, the switch, Make default) and
- *  the tabs General (version, program, options, accounts, what it can do), Skills and Plugins (Claude, on and installed). An agent that is off has General only, with a card to switch it on. */
+ *  the tabs General (version, program, options, accounts, what it can do), Skills (Claude) and Plugins (`caps.plugins`), on and installed. An agent that is off has General only, with a card to switch it on. */
 export function AgentSettings({
   status,
   config,
@@ -48,7 +48,8 @@ export function AgentSettings({
   const on = config.on;
   const tabs: AgentTab[] = [
     "general",
-    ...(on && id === "claude" && status.detect.installed ? (["skills", "plugins"] as const) : []),
+    ...(on && id === "claude" && status.detect.installed ? (["skills"] as const) : []),
+    ...(on && status.caps.plugins && status.detect.installed ? (["plugins"] as const) : []),
   ];
   // a tab this agent does not have (picked on another one) shows General
   const tab = tabs.includes(picked) ? picked : "general";
@@ -90,7 +91,7 @@ export function AgentSettings({
       {tab === "skills" ? (
         <SkillsSection />
       ) : tab === "plugins" ? (
-        <ClaudePluginsSection />
+        <ClaudePluginsSection key={id} provider={id} name={status.name} />
       ) : (
         <General status={status} config={config} />
       )}

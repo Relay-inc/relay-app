@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  can,
   editable,
   installedOp,
   isPluginsCommand,
   matchPlugins,
+  pluginsPage,
+  pluginsPageAgent,
   type AvailablePlugin,
   type InstalledPlugin,
 } from "./plugins.ts";
@@ -61,4 +64,14 @@ test("the filter needs every word, names that start with it first, then the most
   );
   assert.deepEqual(matchPlugins(list, "nothing"), []);
   assert.equal(matchPlugins(list, "", 1).length, 1);
+});
+
+test("an agent's Plugins page and what its lists say it can do", () => {
+  assert.equal(pluginsPageAgent(pluginsPage("codex")), "codex");
+  assert.equal(pluginsPageAgent("agents"), null);
+  const lists = { installed: [], available: [], marketplaces: [] };
+  assert.equal(can(lists, "enable"), true);
+  assert.equal(can(null, "scope"), true);
+  assert.equal(can({ ...lists, can: ["install"] }, "install"), true);
+  assert.equal(can({ ...lists, can: ["install"] }, "scope"), false);
 });

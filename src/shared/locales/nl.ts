@@ -345,10 +345,9 @@ export default {
   "ag.skillsLoading": "Skills laden…",
   "ag.skillsEmpty": "Geen skills gevonden.",
   "cplug.tab": "Plugins",
-  "cplug.cmd": "Beheer de plugins en marketplaces van Claude Code",
+  "cplug.cmd": "Beheer de plugins en marketplaces van {agent}",
   "cplug.installed": "Geïnstalleerd",
-  "cplug.installedHelp":
-    "De plugins die Claude Code in deze vault heeft. Een wijziging bereikt open gesprekken meteen.",
+  "cplug.installedHelp": "De plugins die {agent} in deze vault heeft. Een wijziging bereikt open gesprekken meteen.",
   "cplug.loading": "Plugins laden…",
   "cplug.none": "Geen plugins geïnstalleerd.",
   "cplug.available": "Beschikbaar",
