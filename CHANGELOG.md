@@ -38,8 +38,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
 
-## [0.0.98] - 2026-12-20
-
 ### Fixed
 
 - **A question stays on the phone until you answer it**: a question or permission request vanished from the phone within
@@ -48,6 +46,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **A question that got lost on a dropped connection shows up again**: when the connection to a conversation dropped as
   Claude asked something, the phone never showed it while the conversation was open. Now the phone also shows what the
   server still has waiting, except what you just answered
+
+## [0.0.98] - 2026-12-20
+
+### Fixed
+
 - **The phone keeps up with a conversation after it was away**: coming back to the app kept the old connection when
   it still looked open, though nothing arrived on it any more, so a conversation stopped updating until the app was
   closed. Now every followed conversation gets a new connection when the app comes back, one that drops is followed
