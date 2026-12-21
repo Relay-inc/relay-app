@@ -69,7 +69,7 @@ fn meta(key: &str) -> Meta { Meta { key: key.into(), provider: "claude".into(), 
 fn next(frames: &mut dyn BufRead) -> String {
     let mut l = String::new();
     frames.read_line(&mut l).unwrap();
-    match frame(l.trim_end()) { Frame::Out(o) => o, Frame::Err(e) => format!("stderr {e}"), Frame::Exit => "exit".into() }
+    match frame(l.trim_end()) { Frame::Out(o) => o, Frame::Err(e) => format!("stderr {e}"), Frame::Exit => "exit".into(), Frame::Other => "other".into() }
 }
 
 #[test]

@@ -936,10 +936,8 @@ impl Server {
         if let Some(card) = agent_claude::permission::card(plain, ev) {
             let open = cards.entry(key.into()).or_default();
             if !open.iter().any(|c| c.id == card.id) { open.push(card); }
-        } else if ev["type"] == "control_cancel_request" {
-            if let Some(open) = cards.get_mut(key) { open.retain(|c| c.request_id.as_deref() != ev["request_id"].as_str()); }
-        } else if ev["type"] == "user" || ev["type"] == "result" {
-            cards.remove(key);
+        } else if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) {
+            if let Some(open) = cards.get_mut(key) { open.retain(|c| !agent_claude::permission::closes(c, ev, false)); }
         }
     }
     /// The device's conversations whose turn runs, by the app's names.
@@ -1172,6 +1170,8 @@ fn attach(key: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::R
     let Ok(sock) = UnixStream::connect(sock_of(key)) else { return bang(&mut w, "gone") };
     let mut from_broker = sock.try_clone()?;
     let w2 = w.clone();
+    // a device that stopped reading is dropped, it gets the lines again when it comes back
+    w.set_write_timeout(Duration::from_secs(30)).ok();
     let out = thread::spawn(move || { io::copy(&mut from_broker, &mut w).ok(); w.shutdown(); });
     // what the app writes goes to the agent's stdin, through the broker; the app gone closes our side of the socket
     let mut to_broker = sock.try_clone()?;
@@ -1378,6 +1378,23 @@ mod task_tests {
         // only an ambient one left (a socket Claude keeps open): nothing that wakes the turn again
         s.track_state("ns:c", &tasks(json!([{"task_id": "w1", "ambient": true}])));
         assert!(!s.tasks.lock().unwrap().contains_key("ns:c"));
+        fs::remove_dir_all(d).ok();
+    }
+    #[test]
+    fn a_tool_result_closes_only_the_card_of_its_call() {
+        let d = std::env::temp_dir().join(format!("relay-cards-{}", std::process::id()));
+        let s = Server::new(&d).unwrap();
+        let ask = json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {}, "tool_use_id": "t1"}});
+        let result = |id: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id}]}});
+        s.track_state("ns:c", &ask);
+        // a subagent's tool result is a `user` line too
+        s.track_state("ns:c", &result("t2"));
+        assert_eq!(s.open_cards("ns").len(), 1);
+        s.track_state("ns:c", &result("t1"));
+        assert!(s.open_cards("ns").is_empty());
+        s.track_state("ns:c", &ask);
+        s.track_state("ns:c", &json!({"type": "result"}));
+        assert!(s.open_cards("ns").is_empty());
         fs::remove_dir_all(d).ok();
     }
     #[test]
