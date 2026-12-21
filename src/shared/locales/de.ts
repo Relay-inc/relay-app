@@ -3042,6 +3042,9 @@ export default {
   "phone.voice": "Diktieren",
   "phone.voiceStop": "Diktieren beenden",
   "phone.labs": "Labs",
+  "phone.usage": "Claude-Nutzung",
+  "phone.usageRefresh": "Aktualisieren",
+  "phone.usageOwn": "Der eigene Login des Servers",
   "phone.voiceMode.title": "Sprachmodus",
   "phone.voiceMode.labsHelp":
     "Freihändig mit einer Unterhaltung sprechen: Relay sendet, was du sagst, sobald du aufhörst zu sprechen, und liest die Antwort vor. Startet mit dem Kopfhörer-Knopf in einer Unterhaltung.",

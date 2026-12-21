@@ -4,6 +4,7 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
 import type { Work } from "../domain/mobile/work";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
+import type { ServerLogin } from "../domain/mobile/usage";
 import type { WidgetMeeting } from "../domain/mobile/widget";
 import type { PhoneToday, TodayCommand, TodayResult } from "../domain/mobile/today";
 
@@ -23,6 +24,9 @@ export const phoneSetHosts = (hosts: string[]) => invoke("set_hosts", { hosts })
 export const phoneServerVersion = () => invoke<{ version: string; target: string; update: boolean }>("server_version");
 /** Update the machine to the phone's version: it fetches the official release itself. Resolves with the version. */
 export const phoneServerUpdate = () => invoke<string>("server_update");
+/** The machine's Claude logins with their limits: the last read while it is under 5 minutes old, else a new one (up to
+ *  20 s); `fresh` reads anyway. */
+export const phoneServerUsage = (fresh = false) => invoke<ServerLogin[]>("server_usage", { fresh });
 /** The laptop's conversations running on the machine. */
 export const phoneConversations = () => invoke<PhoneConversation[]>("conversations");
 /** Close a conversation as the laptop does (stopped, session kept): one shared from the Mac is closed there too. */

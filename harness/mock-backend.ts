@@ -1719,6 +1719,24 @@ function handle(cmd: string, a: Args): unknown {
     case "info":
       if (phoneOffline) return phoneNoAnswer();
       return { host: "server", version: "0.0.15", mirror_open: true };
+    // the phone's server logins with their limits: one fine, one near its limit, one not signed in
+    case "server_usage": {
+      if (phoneOffline) return phoneNoAnswer();
+      const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString();
+      const windows = (session: number, weekly: number) => [
+        { id: "session", label: "limit.session", name: null, pct: session, resets: at(95) },
+        { id: "weekly", label: "limit.weekly", name: null, pct: weekly, resets: at(3 * 24 * 60) },
+      ];
+      return [
+        { dir: "", email: "work@example.com", limits: { ok: true, plan: "max", windows: windows(23, 41) } },
+        {
+          dir: "/home/relay/.claude/accounts/spare",
+          email: "spare@example.com",
+          limits: { ok: true, plan: "pro", windows: windows(88, 96) },
+        },
+        { dir: "/home/relay/.claude/accounts/old", email: null, limits: { ok: false, reason: "no-login" } },
+      ];
+    }
     case "server_version":
       if (phoneOffline) return phoneNoAnswer();
       return { version: "0.0.15", target: "0.0.16", update: true };

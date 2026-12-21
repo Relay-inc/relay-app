@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- The phone shows the usage limits of the Claude logins on its server, under Machine and settings: the tightest limit first, then each login's meters and when they reset, as the desktop shows them.
+
 ## [0.0.102] - 2026-12-21
 
 ### Added

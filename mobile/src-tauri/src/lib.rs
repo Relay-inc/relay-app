@@ -63,6 +63,8 @@ struct App {
     answered: Mutex<HashSet<String>>,
     /// the last connection number handed out (Live::gen)
     gen: std::sync::atomic::AtomicU64,
+    /// the server's logins with their limits as last read, and when: each read is a request to Anthropic per login
+    usage: Mutex<Option<(std::time::Instant, Vec<Value>)>>,
 }
 
 impl App {
@@ -282,6 +284,20 @@ fn notify() {}
 /// no `work` when `rev` is the one this phone has.
 #[tauri::command(async)]
 fn work_get(app: AppHandle, rev: Option<u64>) -> Result<Value, String> { server(&app)?.work_get(rev.unwrap_or(0)) }
+
+/// How long the logins' limits stay as read: the desktop asks every 5 minutes as well.
+const USAGE_FRESH: Duration = Duration::from_secs(300);
+/// The server's Claude logins (`dir` "" is its own) with their limits, as the server read them: the last answer while it
+/// is younger than 5 minutes, else a new read (up to 20 s, a request per login). `fresh` reads anyway (a refresh).
+#[tauri::command(async)]
+fn server_usage(app: AppHandle, state: State<App>, fresh: Option<bool>) -> Result<Vec<Value>, String> {
+    if let Some((at, logins)) = state.usage.lock().unwrap().as_ref() {
+        if fresh != Some(true) && at.elapsed() < USAGE_FRESH { return Ok(logins.clone()); }
+    }
+    let logins = server(&app)?.claude_accounts()?;
+    *state.usage.lock().unwrap() = Some((std::time::Instant::now(), logins.clone()));
+    Ok(logins)
+}
 
 /// A command for a pipeline (pause, ignore, answer, change, merge), signed here and checked by the Mac before it does
 /// anything (relay_remote::share). `{text}`: what the Mac says it did; "the Mac does not answer" while it is closed.
@@ -675,7 +691,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

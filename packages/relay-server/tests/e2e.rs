@@ -3094,6 +3094,19 @@ fn say(n: &mut Numbered, text: &str) {
     n.applied(&id);
 }
 
+/// A phone shows the logins on its server with their limits. HOME is empty (and the config folder the test's own): no
+/// login is found, so nothing is read from the keychain or asked of the network.
+#[cfg(unix)]
+#[test]
+fn a_phone_reads_the_logins_here_with_their_limits() {
+    let s = start_env("logins", 0, vec![("HOME".into(), empty_home("logins"))]);
+    let phone = linked(&paired(&s, "laptop"), "phone");
+    let logins = phone.claude_accounts().unwrap();
+    assert_eq!(logins.len(), 1);
+    assert_eq!(logins[0]["dir"], "");
+    assert_eq!(logins[0]["limits"], serde_json::json!({"ok": false, "reason": "no-login"}));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_turn_refused_for_the_limit_goes_on_on_the_next_login() {

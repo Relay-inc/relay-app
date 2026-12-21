@@ -3046,6 +3046,9 @@ export default {
   "phone.voice": "Dicter",
   "phone.voiceStop": "Arrêter la dictée",
   "phone.labs": "Labs",
+  "phone.usage": "Utilisation de Claude",
+  "phone.usageRefresh": "Actualiser",
+  "phone.usageOwn": "La connexion propre du serveur",
   "phone.voiceMode.title": "Mode vocal",
   "phone.voiceMode.labsHelp":
     "Parlez à une conversation sans les mains : Relay envoie ce que vous dites dès que vous arrêtez de parler et lit la réponse à voix haute. Se lance avec le bouton casque dans une conversation.",

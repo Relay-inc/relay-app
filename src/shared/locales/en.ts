@@ -2997,6 +2997,9 @@ const en = {
   "phone.voice": "Dictate",
   "phone.voiceStop": "Stop dictating",
   "phone.labs": "Labs",
+  "phone.usage": "Claude usage",
+  "phone.usageRefresh": "Refresh",
+  "phone.usageOwn": "The server’s own login",
   "phone.voiceMode.title": "Voice mode",
   "phone.voiceMode.labsHelp":
     "Talk with a conversation hands-free: Relay sends what you say when you stop talking and reads the answer out loud. Starts from the headphones button in a conversation.",
