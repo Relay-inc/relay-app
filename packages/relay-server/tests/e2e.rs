@@ -1255,12 +1255,26 @@ fn mirror_sealed_locked_and_synced() {
     assert_eq!(r.pulled, vec!["Notes/Nieuw.md".to_string()], "{r:?}");
     assert_eq!(std::fs::read_to_string(local.join("Notes/Nieuw.md")).unwrap(), "van de server");
 
+    // asked with the revision it has: the same until something changes, an older app (no revision) gets the manifest
+    let now = c.root("vault");
+    now.manifest().unwrap();
+    let rev = now.rev().unwrap();
+    assert!(c.root_since("vault", Some(rev.clone())).manifest_unless_same().unwrap().is_none(), "nothing changed");
+    assert!(c.root("vault").manifest().unwrap().contains_key("Notes/Nieuw.md"));
+    let mem = c.root("memory");
+    mem.manifest().unwrap();
+    let mem_rev = mem.rev().expect("a server of this version numbers its manifests");
+    assert!(c.root_since("memory", Some(mem_rev.clone())).manifest_unless_same().unwrap().is_none());
+    std::fs::write(PathBuf::from(&info.work).join("memory/m.md"), "an agent's note").unwrap();
+    assert!(c.root_since("memory", Some(mem_rev)).manifest_unless_same().unwrap().is_some(), "an agent's write is a change");
+
     // the server restarts: locked, the working copy is not trusted, a wrong key is refused, the right one opens it
     std::thread::sleep(Duration::from_secs(6)); // a flush round seals the agent's file
     s = restart(s);
     assert!(c.root("vault").manifest().unwrap_err().contains("locked"));
     assert!(c.unlock(&relay_remote::tls::random_key()).unwrap_err().contains("another key"));
     c.unlock(&key).unwrap();
+    assert!(c.root_since("vault", Some(rev)).manifest_unless_same().unwrap().is_some(), "after a restart the first round is a full one");
     let m = c.root("vault").manifest().unwrap();
     assert!(m.contains_key("Notes/Klant.md") && m.contains_key("Notes/Nieuw.md"), "{:?}", m.keys());
     let (_, r) = sync::run(Mode::TwoWay, &local, &base, &mut w, &Filter::default(), &c.root("vault"), &copy, &merge, &guard, &|_, _| {});
@@ -2752,7 +2766,9 @@ fn a_session_and_a_title_said_while_the_server_was_down_are_known_after_it_retur
     assert_eq!((sids.get("c:1").map(String::as_str), titles.get("c:1").map(String::as_str)), (Some("ab-12"), Some("Name me")));
 }
 
+#[cfg(unix)]
 fn alive(pid: u32) -> bool { unsafe { libc::kill(pid as libc::pid_t, 0) == 0 } }
+#[cfg(unix)]
 fn wait_until(secs: u64, f: impl Fn() -> bool) -> bool {
     let t = Instant::now();
     while !f() { if t.elapsed() > Duration::from_secs(secs) { return false; } std::thread::sleep(Duration::from_millis(50)); }

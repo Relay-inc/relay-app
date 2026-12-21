@@ -14,13 +14,17 @@
 //! own config folder (accounts.rs), and each gets that link: a conversation that moves to another account finds its
 //! transcript there, and every transcript is sealed.
 //!
+//! A transcript only grows, so a `sessions` file is sealed in appended chunks: its first blob is a whole-file blob as
+//! before, and what it grew by since goes into `sessions.chunks/` as further blobs, each naming the file, its position
+//! and the head it continues. A file that changed anywhere but at its end is sealed whole again.
+//!
 //! The working copy is RAM, and a long conversation spawns dozens of subagents whose transcripts are never removed.
 //! So the ones that finished (nothing in them for an hour) move out of RAM into `archive`, one more sealed folder
 //! that is never unpacked into the working copy: not at the next unlock either (`archive_finished`, `restore`).
 
 use relay_remote::sync::{self, Filter, Manifest, Walker};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
-use ring::{hkdf, hmac};
+use ring::{digest, hkdf, hmac};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -36,6 +40,14 @@ const SEALED: [&str; 5] = ["context", "plugins", "vault", "memory", "sessions"];
 const FLUSH: Duration = Duration::from_secs(1);
 /// One file at most; the app skips bigger ones already (20 MB in the vault).
 pub const MAX_FILE: u64 = 64 << 20;
+/// Only `sessions` files are sealed in chunks. A chunk is at most `MAX_FILE`; once a file has `MAX_CHUNKS` the newest
+/// are merged into one with the next append (what the merge reads is bounded by `MAX_FILE`, so the chunk count stays
+/// below `MAX_CHUNKS` plus twice the file's size over `MAX_FILE`). A file over `MAX_CHUNKED` is not sealed at all.
+const CHUNKED: &str = "sessions";
+const CHUNKS: &str = "sessions.chunks";
+const CHUNK_AAD: &[u8] = b"sessions\0chunk";
+const MAX_CHUNKS: usize = 32;
+pub const MAX_CHUNKED: u64 = 2 << 30;
 /// A subagent transcript whose last line is older than this is finished.
 const FINISHED: u64 = 3600;
 /// Archive at least this often, and at once when the working copy's volume has less than `LOW_FREE` left.
@@ -99,7 +111,24 @@ struct Open {
     gone: HashMap<String, HashSet<String>>,
     // root -> (when the over-cap wait began, how many deletes wait), in memory like `gone`
     hold: HashMap<String, (u64, usize)>,
+    // `sessions` path -> how its sealed copy is laid out; paths whose chunks did not all prove out at the last load
+    tails: HashMap<String, Tail>,
+    damaged: HashSet<String>,
+    // root -> what the manifest last was: its digest and how many times it changed
+    revs: HashMap<String, (Vec<u8>, u64)>,
+    // names this unlock's revisions: a restart or a new unlock never repeats one the app may still hold
+    epoch: String,
 }
+
+/// A chunked file's sealed layout: the length of its whole blob (`head`, and the hash of it that chunks name), the
+/// length of each chunk after it (chunk i is `<store>/sessions.chunks/<name of (path, i)>`), and chunks past a hole
+/// that cannot be used, which go when the file is sealed again.
+#[derive(Clone, Default)]
+struct Tail { head: u64, head_hash: Vec<u8>, chunks: Vec<u64>, junk: Vec<PathBuf> }
+impl Tail { fn len(&self) -> u64 { self.head + self.chunks.iter().sum::<u64>() } }
+/// A chunk's header, sealed with its data as pack(path, index || start || head hash || data).
+struct Chunk { idx: u32, start: u64, end: u64, head: Vec<u8>, path: PathBuf }
+struct Walked { hash: String, tail: Tail, damaged: bool }
 
 // `unlocking`: one unlock at a time. A first unlock of a big store (converting it, unpacking thousands of files) takes
 // longer than the app waits, and its next round asks again: two at once would convert the same blobs.
@@ -173,7 +202,7 @@ impl Mirror {
             Some(_) => return Err(format!("the store id {} is damaged", store.join(ID).display())),
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
-        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new() };
+        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new(), revs: HashMap::new(), epoch: relay_remote::tls::random_key()[..16].into() };
         self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
@@ -191,20 +220,38 @@ impl Mirror {
     fn load(&self, ns: &str, o: &mut Open, clear: bool) -> Result<(), String> {
         let store = self.store(ns);
         fs::remove_file(self.work_of(ns).join(MARKER)).ok();
+        o.tails.clear();
+        o.damaged.clear();
         for root in SEALED {
             let (dir, work) = (store.join(root), self.work_of(ns).join(root));
             if clear { fs::remove_dir_all(&work).ok(); }
             fs::create_dir_all(&dir).ok();
             fs::create_dir_all(&work).ok();
             let mut sealed = HashMap::new();
+            let index = if root == CHUNKED { self.chunk_index(ns, &o.key) } else { HashMap::new() };
             for blob in fs::read_dir(&dir).into_iter().flatten().flatten() {
                 let Ok(bytes) = fs::read(blob.path()) else { continue };
                 let Some(plain) = open(&o.key, root.as_bytes(), &bytes) else { eprintln!("relay-server: unreadable blob {}", blob.path().display()); continue };
                 let Some((path, content)) = unpack(&plain) else { continue };
                 if !sync::safe_rel(&path) { continue; }
                 let target = work.join(&path);
+                if root == CHUNKED {
+                    // rebuilt in a temp file beside the target, so a long file never sits in memory whole
+                    let tmp = target.with_file_name(format!("{}load", sync::TMP));
+                    let mut out = if target.exists() { None } else { if let Some(d) = target.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; } Some(fs::File::create(&tmp).map_err(|e| e.to_string())?) };
+                    let w = self.walk(&o.key, &o.names, ns, &path, content, index.get(&path).map_or(&[][..], |v| &v[..]), true, &mut |b| match out.as_mut() { Some(f) => std::io::Write::write_all(f, b), None => Ok(()) })?;
+                    if let Some(f) = out { f.sync_all().and_then(|_| fs::rename(&tmp, &target)).map_err(|e| e.to_string())?; }
+                    if w.damaged { eprintln!("relay-server: {ns}/{root}/{path} is damaged: a chunk is missing or unreadable, restored its first {} bytes", w.tail.len()); o.damaged.insert(path.clone()); }
+                    sealed.insert(path.clone(), w.hash);
+                    o.tails.insert(path, w.tail);
+                    continue;
+                }
                 if !target.exists() { sync::write_atomic(&target, content, None).map_err(|e| e.to_string())?; }
                 sealed.insert(path, sync::sha256_hex(content));
+            }
+            // chunks of a file whose whole blob is gone: left by a delete or an archive that was interrupted
+            for (_, cs) in index.iter().filter(|(rel, _)| !o.tails.contains_key(*rel) && !dir.join(blob_name(&o.names, root, rel)).exists()) {
+                for c in cs { fs::remove_file(&c.path).ok(); }
             }
             o.sealed.insert(root.into(), sealed);
             o.walkers.insert(root.into(), Walker::default());
@@ -217,12 +264,26 @@ impl Mirror {
     }
 
     /// The manifest of a root's working copy, as the app compares it.
-    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> {
+    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> { self.manifest_rev(ns, root, None).map(|(m, _)| m.unwrap_or_default()) }
+    /// The manifest and its revision, which goes up whenever the manifest differs from the one before (each answer scans
+    /// the working copy, so an agent's write is seen at once, not at the next flush). With `seen`, the revision the app
+    /// holds, no manifest when it is still the current one. Revisions live in memory and carry this unlock's epoch, so a
+    /// restart can only make the next answer a full one.
+    pub fn manifest_rev(&self, ns: &str, root: &str, seen: Option<&str>) -> Result<(Option<Manifest>, String), String> {
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
         let w = o.walkers.get_mut(root).ok_or("unknown root")?;
-        w.scan(&self.work_of(ns).join(root), &Filter::for_root(root)).map(|(m, _)| m).map_err(|e| e.to_string())
+        let (m, _) = w.scan(&self.work_of(ns).join(root), &Filter::for_root(root)).map_err(|e| e.to_string())?;
+        let mut ctx = digest::Context::new(&digest::SHA256);
+        for e in m.values() { ctx.update(format!("{}\0{}\0{}\0{}\n", e.path, e.size, e.mtime, e.hash).as_bytes()); }
+        let d = ctx.finish().as_ref().to_vec();
+        let r = o.revs.entry(root.into()).or_insert_with(|| (d.clone(), 0));
+        if r.0 != d { *r = (d, r.1 + 1); }
+        let rev = format!("{}.{}", o.epoch, r.1);
+        Ok(((seen != Some(&rev)).then_some(m), rev))
     }
+    /// A write of the app's changes the manifest whatever the next scan will say.
+    fn bump(o: &mut Open, root: &str) { if let Some(r) = o.revs.get_mut(root) { r.1 += 1; } }
     pub fn get(&self, ns: &str, root: &str, rel: &str) -> Result<Vec<u8>, String> {
         self.check(ns, root, rel)?;
         fs::read(self.work_of(ns).join(root).join(rel)).map_err(|e| e.to_string())
@@ -239,6 +300,7 @@ impl Mirror {
         sync::write_atomic(&p, data, Some(mtime)).map_err(|e| e.to_string())?;
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
+        Self::bump(o, root);
         self.seal_file(o, ns, root, rel, data)
     }
     /// Delete a file, only while it still has `hash`.
@@ -252,6 +314,7 @@ impl Mirror {
         }
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
+        Self::bump(o, root);
         if let Some(h) = o.sealed.get(root).and_then(|s| s.get(rel)) { self.journal(ns, &o.key, root, rel, h)?; }
         fs::remove_file(self.blob(o, ns, root, rel)).ok();
         if let Some(s) = o.sealed.get_mut(root) { s.remove(rel); }
@@ -342,7 +405,121 @@ impl Mirror {
         let blob = seal(&o.key, root.as_bytes(), &pack(rel, data))?;
         sync::write_atomic(&self.blob(o, ns, root, rel), &blob, None).map_err(|e| e.to_string())?;
         o.sealed.entry(root.into()).or_default().insert(rel.into(), sync::sha256_hex(data));
+        if root == CHUNKED {
+            o.damaged.remove(rel);
+            // the new whole blob holds everything: the chunks of the old one go after it, so a crash in between leaves both
+            let new = Tail { head: data.len() as u64, head_hash: digest::digest(&digest::SHA256, data).as_ref().to_vec(), ..Default::default() };
+            if let Some(old) = o.tails.insert(rel.into(), new) { self.remove_chunks(ns, &o.names, rel, &old); }
+        }
         Ok(())
+    }
+    fn chunk_path(&self, ns: &str, names: &hmac::Key, rel: &str, idx: u32) -> PathBuf {
+        self.store(ns).join(CHUNKS).join(blob_name(names, CHUNKED, &format!("{rel}\0{idx}")))
+    }
+    /// Newest first, so an interrupted run leaves a chain that is only shorter, never one with a hole.
+    fn remove_chunks(&self, ns: &str, names: &hmac::Key, rel: &str, t: &Tail) {
+        for i in (1..=t.chunks.len() as u32).rev() { fs::remove_file(self.chunk_path(ns, names, rel, i)).ok(); }
+        for p in &t.junk { fs::remove_file(p).ok(); }
+    }
+    /// The file is gone from the sealed store (its whole blob was removed): its chunks go too.
+    fn drop_chunks(&self, o: &mut Open, ns: &str, rel: &str) {
+        o.damaged.remove(rel);
+        if let Some(t) = o.tails.remove(rel) { self.remove_chunks(ns, &o.names, rel, &t); }
+    }
+    /// Every chunk on disk by the path it belongs to (those that do not open are reported and left).
+    fn chunk_index(&self, ns: &str, key: &LessSafeKey) -> HashMap<String, Vec<Chunk>> {
+        let mut m: HashMap<String, Vec<Chunk>> = HashMap::new();
+        for e in fs::read_dir(self.store(ns).join(CHUNKS)).into_iter().flatten().flatten() {
+            match open_chunk(key, &e.path()) { Some((rel, c, _)) => m.entry(rel).or_default().push(c), None => eprintln!("relay-server: unreadable chunk {}", e.path().display()) }
+        }
+        m
+    }
+    /// A file from its whole blob `head` and the chunks `found` for its path, in order, each handed to `sink`: the chain
+    /// stops at the first chunk that is not the next one (wrong place or another head) or does not open. Whatever is not
+    /// on the chain is either left over from a merge or a reseal (ends inside the chain, or continues another head),
+    /// or lies beyond a hole: then the file is damaged and what the chain holds is what can be proven. `clean` removes
+    /// the leftovers.
+    #[allow(clippy::too_many_arguments)] // one walk, each input needed
+    fn walk(&self, key: &LessSafeKey, names: &hmac::Key, ns: &str, rel: &str, head: &[u8], found: &[Chunk], clean: bool, sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>) -> Result<Walked, String> {
+        let head_hash = digest::digest(&digest::SHA256, head).as_ref().to_vec();
+        let mut ctx = digest::Context::new(&digest::SHA256);
+        ctx.update(head);
+        sink(head).map_err(|e| e.to_string())?;
+        let mut t = Tail { head: head.len() as u64, head_hash, ..Default::default() };
+        let (mut cur, mut damaged) = (t.head, false);
+        loop {
+            let i = t.chunks.len() as u32 + 1;
+            let Some(c) = found.iter().find(|c| c.idx == i && c.head == t.head_hash) else { damaged = self.chunk_path(ns, names, rel, i).exists(); break };
+            if c.start != cur { break; }
+            let Some((_, _, data)) = open_chunk(key, &c.path) else { damaged = true; break };
+            ctx.update(&data);
+            sink(&data).map_err(|e| e.to_string())?;
+            cur = c.end;
+            t.chunks.push(data.len() as u64);
+        }
+        for c in found.iter().filter(|c| c.head != t.head_hash || c.idx as usize > t.chunks.len()) {
+            if c.head == t.head_hash && c.start > cur { damaged = true; t.junk.push(c.path.clone()); }
+            else if clean { fs::remove_file(&c.path).ok(); }
+        }
+        Ok(Walked { hash: relay_remote::tls::hex(ctx.finish().as_ref()), tail: t, damaged })
+    }
+    /// Seal what a `sessions` file grew by since it was sealed as one more chunk (or, with `MAX_CHUNKS` chunks already,
+    /// merged into the newest ones). Ok(false): it did not only grow (its sealed prefix is not what it starts with
+    /// now, by hash), so it is sealed whole again. At most `MAX_FILE` new bytes at a time: the next flush takes the rest.
+    fn append(&self, o: &mut Open, ns: &str, rel: &str, src: &Path, size: u64) -> Result<bool, String> {
+        use std::io::Read;
+        let (Some(t), Some(sealed)) = (o.tails.get(rel).cloned(), o.sealed.get(CHUNKED).and_then(|s| s.get(rel)).cloned()) else { return Ok(false) };
+        let have = t.len();
+        if size <= have { return Ok(false); }
+        let (n, new_n) = (t.chunks.len(), (size - have).min(MAX_FILE));
+        let mut a = n + 1;
+        if n >= MAX_CHUNKS { while a > 1 && t.chunks[a - 2..].iter().sum::<u64>() + new_n <= MAX_FILE { a -= 1; } }
+        let start = t.head + t.chunks[..a - 1].iter().sum::<u64>();
+        let mut f = fs::File::open(src).map_err(|e| e.to_string())?;
+        // one pass: the prefix before what is merged, the merged part, the whole prefix proven against the sealed hash, the new bytes
+        let (mut ctx, mut buf, mut left) = (digest::Context::new(&digest::SHA256), vec![0u8; 1 << 20], start);
+        while left > 0 {
+            let k = f.read(&mut buf[..left.min(1 << 20) as usize]).map_err(|e| e.to_string())?;
+            if k == 0 { return Ok(false); }
+            ctx.update(&buf[..k]);
+            left -= k as u64;
+        }
+        let mut data = Vec::new();
+        f.by_ref().take(have - start).read_to_end(&mut data).map_err(|e| e.to_string())?;
+        ctx.update(&data);
+        if data.len() as u64 != have - start || relay_remote::tls::hex(ctx.clone().finish().as_ref()) != sealed { return Ok(false); }
+        let mut fresh = Vec::new();
+        f.by_ref().take(new_n).read_to_end(&mut fresh).map_err(|e| e.to_string())?;
+        if fresh.is_empty() { return Ok(true); }
+        ctx.update(&fresh);
+        data.extend(fresh);
+        self.seal_chunk(o, ns, rel, a as u32, start, &t.head_hash, &data)?;
+        let t = o.tails.get_mut(rel).unwrap();
+        t.chunks.truncate(a - 1);
+        t.chunks.push(data.len() as u64);
+        let junk = std::mem::take(&mut t.junk);
+        // the merged-away chunks, newest first, and what lay beyond a hole this chunk now closes
+        for i in (a as u32 + 1..=n as u32).rev() { fs::remove_file(self.chunk_path(ns, &o.names, rel, i)).ok(); }
+        for p in junk { fs::remove_file(p).ok(); }
+        o.sealed.get_mut(CHUNKED).unwrap().insert(rel.into(), relay_remote::tls::hex(ctx.finish().as_ref()));
+        o.damaged.remove(rel);
+        Ok(true)
+    }
+    #[allow(clippy::too_many_arguments)] // the header's fields
+    fn seal_chunk(&self, o: &Open, ns: &str, rel: &str, idx: u32, start: u64, head_hash: &[u8], data: &[u8]) -> Result<(), String> {
+        let mut body = Vec::with_capacity(44 + data.len());
+        body.extend_from_slice(&idx.to_be_bytes());
+        body.extend_from_slice(&start.to_be_bytes());
+        body.extend_from_slice(head_hash);
+        body.extend_from_slice(data);
+        let blob = seal(&o.key, CHUNK_AAD, &pack(rel, &body))?;
+        sync::write_atomic(&self.chunk_path(ns, &o.names, rel, idx), &blob, None).map_err(|e| e.to_string())
+    }
+    /// The files of a device whose chunks did not all prove out at the last unlock (restored as far as they did).
+    pub fn damaged(&self, ns: &str) -> Vec<String> {
+        let mut v: Vec<String> = self.open.lock().unwrap().get(ns).map(|o| o.damaged.iter().cloned().collect()).unwrap_or_default();
+        v.sort();
+        v
     }
 
     /// Seal what the agents changed in a device's working copy since the last time, and drop what they deleted.
@@ -366,7 +543,14 @@ impl Mirror {
             let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { o.gone.remove(root); o.hold.remove(root); continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
             for (path, e) in &now {
-                if sealed.get(path) == Some(&e.hash) || e.size > MAX_FILE { continue; }
+                if sealed.get(path) == Some(&e.hash) || e.size > if root == CHUNKED { MAX_CHUNKED } else { MAX_FILE } { continue; }
+                if root == CHUNKED {
+                    match self.append(o, ns, path, &dir.join(path), e.size) { Ok(true) => continue, Ok(false) => {} Err(err) => { eprintln!("relay-server: sealing the growth of {root}/{path} for {ns}: {err}"); continue } }
+                    // whole, or its first `MAX_FILE` bytes: the rest follows as chunks
+                    let first = fs::File::open(dir.join(path)).and_then(|f| { let mut b = Vec::new(); std::io::Read::read_to_end(&mut std::io::Read::take(f, MAX_FILE), &mut b).map(|_| b) });
+                    if let Ok(b) = first { self.seal_file(o, ns, root, path, &b).ok(); }
+                    continue;
+                }
                 if let Ok(b) = fs::read(dir.join(path)) { self.seal_file(o, ns, root, path, &b).ok(); }
             }
             // Absence in the scan is not intent: the filter may have changed, so a blob goes only with its file, absent in
@@ -385,6 +569,7 @@ impl Mirror {
                     if let Err(e) = self.journal(ns, &o.key, root, &path, &sealed[&path]) { eprintln!("relay-server: the delete journal of {ns}: {e}; {root}/{path} stays sealed"); continue; }
                     match fs::remove_file(self.blob(o, ns, root, &path)) { Ok(()) => {} Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} Err(_) => continue }
                     o.sealed.get_mut(root).unwrap().remove(&path);
+                    if root == CHUNKED { self.drop_chunks(o, ns, &path); }
                     absent.remove(&path);
                 }
             }
@@ -420,10 +605,15 @@ impl Mirror {
     fn recover(&self, ns: &str, o: &Open) -> Result<(), String> {
         let recs = self.read_journal(ns, &o.key)?;
         let trusted = sync::read_state(&self.work_of(ns).join(MARKER))?.as_deref() == Some(o.id.as_bytes());
+        let mut index = None;
         for (_, root, hash, rel) in &recs {
             if !trusted || !SEALED.contains(&root.as_str()) || !sync::safe_rel(rel) || self.work_of(ns).join(root).join(rel).exists() { continue; }
             let blob = self.store(ns).join(root).join(blob_name(&o.names, root, rel));
-            let sealed_hash = fs::read(&blob).ok().and_then(|b| open(&o.key, root.as_bytes(), &b)).and_then(|p| unpack(&p).map(|(_, c)| sync::sha256_hex(c)));
+            let head = fs::read(&blob).ok().and_then(|b| open(&o.key, root.as_bytes(), &b));
+            let sealed_hash = head.as_deref().and_then(unpack).and_then(|(_, c)| if root == CHUNKED {
+                let found = index.get_or_insert_with(|| self.chunk_index(ns, &o.key));
+                self.walk(&o.key, &o.names, ns, rel, c, found.get(rel).map_or(&[][..], |v| &v[..]), false, &mut |_| Ok(())).ok().map(|w| w.hash)
+            } else { Some(sync::sha256_hex(c)) });
             if sealed_hash.as_deref() == Some(hash) { fs::remove_file(&blob).map_err(|e| e.to_string())?; eprintln!("relay-server: completed the journaled delete of {root}/{rel} for {ns}"); }
         }
         let now = crate::now();
@@ -459,6 +649,7 @@ impl Mirror {
                     if sync::write_atomic(&self.archive_dir(ns).join(blob_name(&o.names, "archive", &rel)), &blob, None).is_err() { continue; }
                     if fs::remove_file(dir.join(&rel)).is_err() { continue; }
                     fs::remove_file(self.blob(o, ns, "sessions", &rel)).ok();
+                    self.drop_chunks(o, ns, &rel);
                     if let Some(s) = o.sealed.get_mut("sessions") { s.remove(&rel); }
                     n += 1;
                 }
@@ -575,6 +766,14 @@ fn seal(key: &LessSafeKey, aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> 
     let mut out = nonce.to_vec();
     out.extend(buf);
     Ok(out)
+}
+fn open_chunk(key: &LessSafeKey, path: &Path) -> Option<(String, Chunk, Vec<u8>)> {
+    let plain = open(key, CHUNK_AAD, &fs::read(path).ok()?)?;
+    let (rel, body) = unpack(&plain)?;
+    let h = body.get(..44)?;
+    let (idx, start) = (u32::from_be_bytes(h[..4].try_into().ok()?), u64::from_be_bytes(h[4..12].try_into().ok()?));
+    let data = body[44..].to_vec();
+    Some((rel, Chunk { idx, start, end: start + data.len() as u64, head: h[12..].to_vec(), path: path.into() }, data))
 }
 fn open_blob(key: &LessSafeKey, aad: &[u8], blob: &[u8]) -> Option<Vec<u8>> { open(key, aad, blob) }
 fn open(key: &LessSafeKey, aad: &[u8], blob: &[u8]) -> Option<Vec<u8>> {
@@ -1134,6 +1333,345 @@ mod tests {
     fn backdate(p: &Path) {
         let t = std::time::SystemTime::now() - Duration::from_secs(3600);
         fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    }
+
+
+    fn sess(m: &Mirror) -> PathBuf { m.work_of("dev").join("sessions") }
+    fn nchunks(m: &Mirror) -> usize { fs::read_dir(m.store("dev").join(CHUNKS)).map(|d| d.flatten().count()).unwrap_or(0) }
+    fn chunk(m: &Mirror, rel: &str, i: u32) -> PathBuf { m.chunk_path("dev", &derive(&RAW).1, rel, i) }
+    fn grow(p: &Path, b: &[u8]) { std::io::Write::write_all(&mut fs::OpenOptions::new().append(true).create(true).open(p).unwrap(), b).unwrap(); }
+    fn head_blob(m: &Mirror, rel: &str) -> PathBuf { m.store("dev").join("sessions").join(blob_name(&derive(&RAW).1, "sessions", rel)) }
+    fn restart(m: &Mirror) { m.open.lock().unwrap().clear(); fs::remove_dir_all(m.work_of("dev")).unwrap(); m.unlock("dev", &hex(&RAW)).unwrap(); }
+    fn sealed_hash(m: &Mirror, rel: &str) -> String { m.open.lock().unwrap()["dev"].sealed["sessions"][rel].clone() }
+
+    #[test]
+    fn a_transcript_that_grew_adds_one_chunk_and_is_not_resealed() {
+        let m = mirror("grow");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        fs::write(&f, b"turn one\n").unwrap();
+        m.flush("dev");
+        let head = fs::read(head_blob(&m, "s1.jsonl")).unwrap();
+        assert_eq!(nchunks(&m), 0);
+        grow(&f, b"turn two\n");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 1);
+        grow(&f, b"turn three\n");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 2);
+        assert_eq!(fs::read(head_blob(&m, "s1.jsonl")).unwrap(), head, "the first blob is as it was");
+        assert_eq!(sealed_hash(&m, "s1.jsonl"), sync::sha256_hex(&fs::read(&f).unwrap()), "the manifest hash is of the whole content");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 2, "nothing new, nothing sealed");
+        let want = fs::read(&f).unwrap();
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), want, "rebuilt byte for byte");
+        assert_eq!(sealed_hash(&m, "s1.jsonl"), sync::sha256_hex(&want));
+        assert!(m.damaged("dev").is_empty());
+        // and it keeps growing after the rebuild
+        grow(&f, b"turn four\n");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 3);
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), [&want[..], b"turn four\n"].concat());
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_transcript_changed_elsewhere_is_sealed_whole_again() {
+        let m = mirror("rewrite");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        fs::write(&f, b"aaaa\nbbbb\n").unwrap();
+        m.flush("dev");
+        grow(&f, b"cccc\n");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 1);
+        let head = fs::read(head_blob(&m, "s1.jsonl")).unwrap();
+        // the same length with one byte changed in the middle, then longer: both are not appends
+        fs::write(&f, b"aaaa\nbXbb\ncccc\n").unwrap();
+        m.flush("dev");
+        assert_ne!(fs::read(head_blob(&m, "s1.jsonl")).unwrap(), head);
+        assert_eq!(nchunks(&m), 0, "the old chunks went with the old blob");
+        fs::write(&f, b"aaaa\nbXbb\ncccc\ndddd\n").unwrap();
+        grow(&f, b"eeee\n");
+        fs::write(&f, b"zzzz\nbXbb\ncccc\ndddd\neeee\nffff\n").unwrap();
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 0);
+        // shorter than what was sealed
+        fs::write(&f, b"zz\n").unwrap();
+        m.flush("dev");
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), b"zz\n");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_crash_after_a_chunk_is_sealed_and_before_it_is_recorded_loses_nothing() {
+        let m = mirror("unrecorded");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        fs::write(&f, b"one\n").unwrap();
+        m.flush("dev");
+        grow(&f, b"two\n");
+        // the chunk is on disk, the state in memory does not know it
+        {
+            let o = m.open.lock().unwrap();
+            let t = o["dev"].tails["s1.jsonl"].clone();
+            m.seal_chunk(&o["dev"], "dev", "s1.jsonl", 1, t.head, &t.head_hash, b"two\n").unwrap();
+        }
+        // a restart finds it
+        m.open.lock().unwrap().clear();
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"one\ntwo\n");
+        // the same process goes on instead: the next flush seals the same chunk again, over the one there
+        let g = sess(&m).join("s2.jsonl");
+        fs::write(&g, b"one\n").unwrap();
+        m.flush("dev");
+        grow(&g, b"two\n");
+        {
+            let o = m.open.lock().unwrap();
+            let t = o["dev"].tails["s2.jsonl"].clone();
+            m.seal_chunk(&o["dev"], "dev", "s2.jsonl", 1, t.head, &t.head_hash, b"two\n").unwrap();
+        }
+        let before = nchunks(&m);
+        m.flush("dev");
+        assert_eq!(nchunks(&m), before, "chunk 1 was replaced, not added to");
+        restart(&m);
+        assert_eq!(fs::read(&g).unwrap(), b"one\ntwo\n");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    fn chunked(m: &Mirror, rel: &str, parts: &[&[u8]]) -> PathBuf {
+        let f = sess(m).join(rel);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(&f, parts[0]).unwrap();
+        m.flush("dev");
+        for p in &parts[1..] { grow(&f, p); m.flush("dev"); }
+        f
+    }
+
+    #[test]
+    fn a_missing_or_damaged_chunk_is_found_and_what_is_proven_is_restored() {
+        let m = mirror("hole");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = chunked(&m, "s1.jsonl", &[b"one\n", b"two\n", b"three\n", b"four\n"]);
+        assert_eq!(nchunks(&m), 3);
+        // chunk 2 is gone: the head and chunk 1 are all that can be proven
+        fs::remove_file(chunk(&m, "s1.jsonl", 2)).unwrap();
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), b"one\ntwo\n", "no file with a hole in it");
+        assert_eq!(m.damaged("dev"), ["s1.jsonl"]);
+        m.flush("dev");
+        assert_eq!(fs::read(&f).unwrap(), b"one\ntwo\n");
+        // the conversation goes on: the file is sealed from the proven part on, and the chunk beyond the hole goes
+        grow(&f, b"five\n");
+        m.flush("dev");
+        assert!(m.damaged("dev").is_empty());
+        assert_eq!(nchunks(&m), 2);
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), b"one\ntwo\nfive\n");
+        assert!(m.damaged("dev").is_empty());
+        // the newest chunk is damaged: it does not open, and it is still named
+        grow(&f, b"six\n");
+        m.flush("dev");
+        let last = chunk(&m, "s1.jsonl", 3);
+        let mut b = fs::read(&last).unwrap();
+        let n = b.len();
+        b[n - 3] ^= 1;
+        fs::write(&last, b).unwrap();
+        restart(&m);
+        assert_eq!((fs::read(&f).unwrap(), m.damaged("dev")), (b"one\ntwo\nfive\n".to_vec(), vec!["s1.jsonl".to_string()]));
+        // a working copy that survived keeps what it has, and heals the store from it
+        fs::write(&f, b"one\ntwo\nfive\nsix\nseven\n").unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(m.damaged("dev").is_empty(), "the flush at the unlock sealed it again from the surviving copy");
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), b"one\ntwo\nfive\nsix\nseven\n");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_whole_blob_from_before_loads_and_then_grows_by_chunks() {
+        let m = mirror("oldblob");
+        let (key, names) = derive(&RAW);
+        let store = m.store("dev");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("check"), seal(&key, b"check", CHECK).unwrap()).unwrap();
+        // what the server wrote before chunks existed: one blob, no chunk folder
+        sync::write_atomic(&store.join("sessions").join(blob_name(&names, "sessions", "old.jsonl")), &seal(&key, b"sessions", &pack("old.jsonl", b"early\n")).unwrap(), None).unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("old.jsonl");
+        assert_eq!(fs::read(&f).unwrap(), b"early\n");
+        assert_eq!(sealed_hash(&m, "old.jsonl"), sync::sha256_hex(b"early\n"));
+        let head = fs::read(head_blob(&m, "old.jsonl")).unwrap();
+        grow(&f, b"later\n");
+        m.flush("dev");
+        assert_eq!((nchunks(&m), fs::read(head_blob(&m, "old.jsonl")).unwrap()), (1, head), "from the next append on: a chunk, the blob untouched");
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), b"early\nlater\n");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn deleting_a_chunked_transcript_needs_two_looks_and_takes_every_chunk() {
+        let m = mirror("chunkdel");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = chunked(&m, "s1.jsonl", &[b"one\n", b"two\n", b"three\n"]);
+        chunked(&m, "keep.jsonl", &[b"a\n", b"b\n"]);
+        assert_eq!(nchunks(&m), 3);
+        fs::remove_file(&f).unwrap();
+        m.flush("dev");
+        assert_eq!((nchunks(&m), head_blob(&m, "s1.jsonl").exists()), (3, true), "the first look only notes it");
+        m.flush("dev");
+        assert_eq!((nchunks(&m), head_blob(&m, "s1.jsonl").exists()), (1, false));
+        let j = m.read_journal("dev", &derive(&RAW).0).unwrap();
+        assert_eq!((j.len(), j[0].2.as_str()), (1, sync::sha256_hex(b"one\ntwo\nthree\n").as_str()), "recorded with the hash of the whole content");
+        restart(&m);
+        assert!(!f.exists());
+        // a crash between the record and the removal: completed at the next unlock, chunks included
+        let g = chunked(&m, "g.jsonl", &[b"x\n", b"y\n"]);
+        m.journal("dev", &derive(&RAW).0, "sessions", "g.jsonl", &sync::sha256_hex(b"x\ny\n")).unwrap();
+        fs::remove_file(&g).unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(!g.exists() && !head_blob(&m, "g.jsonl").exists());
+        assert_eq!(nchunks(&m), 1, "only the other file's");
+        // chunks left by a removal that stopped after the blob went: cleared at the unlock
+        fs::write(&g, b"p\n").unwrap();
+        m.flush("dev");
+        grow(&g, b"q\n");
+        m.flush("dev");
+        fs::remove_file(head_blob(&m, "g.jsonl")).unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(nchunks(&m), 1);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_chunked_subagent_transcript_is_archived_whole_and_restored() {
+        let m = mirror("chunkarchive");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let line = |ts: &str| format!("{{\"type\":\"user\",\"timestamp\":\"{ts}\"}}\n");
+        let (a, b) = (line("2026-12-09T08:00:00.000Z"), line("2026-12-09T09:00:00.000Z"));
+        let f = chunked(&m, "c1/subagents/agent-x.jsonl", &[a.as_bytes(), b.as_bytes()]);
+        assert_eq!(nchunks(&m), 1);
+        backdate(&f);
+        assert_eq!(m.archive_finished("dev", parse_ts("2026-12-09T10:30:00Z").unwrap()), 1);
+        assert!(!f.exists() && !head_blob(&m, "c1/subagents/agent-x.jsonl").exists());
+        assert_eq!(nchunks(&m), 0, "the chunks left RAM's sealed copy with it");
+        assert_eq!(names_in(&m.store("dev").join("archive")).len(), 1);
+        restart(&m);
+        assert!(!f.exists());
+        assert_eq!(m.restore("dev", "c1").unwrap(), 1);
+        assert_eq!(fs::read(&f).unwrap(), [a.as_bytes(), b.as_bytes()].concat());
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_transcript_past_the_old_size_limit_keeps_being_sealed() {
+        let m = mirror("big");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("big.jsonl");
+        let big: Vec<u8> = (0..(MAX_FILE + (3 << 20))).map(|i| (i % 251) as u8).collect();
+        fs::write(&f, &big).unwrap();
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 0, "the first blob takes what the limit allows");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 1, "the rest follows");
+        assert_eq!(sealed_hash(&m, "big.jsonl"), sync::sha256_hex(&big));
+        grow(&f, b"more\n");
+        m.flush("dev");
+        assert_eq!(nchunks(&m), 2);
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), [&big[..], b"more\n"].concat());
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn many_small_appends_are_merged_and_the_count_stays_bounded() {
+        let m = mirror("merge");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        let mut want = b"head\n".to_vec();
+        fs::write(&f, &want).unwrap();
+        m.flush("dev");
+        let mut most = 0;
+        for i in 0..100 {
+            let line = format!("line {i}\n");
+            grow(&f, line.as_bytes());
+            want.extend(line.as_bytes());
+            m.flush("dev");
+            most = most.max(nchunks(&m));
+        }
+        assert_eq!(most, MAX_CHUNKS, "never more than the limit while they are small");
+        assert!(nchunks(&m) < MAX_CHUNKS);
+        assert_eq!(sealed_hash(&m, "s1.jsonl"), sync::sha256_hex(&want));
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), want);
+        assert!(m.damaged("dev").is_empty());
+        // a crash during a merge: the merged chunk is there, the ones it replaced are not all removed yet
+        let saved: Vec<(PathBuf, Vec<u8>)> = fs::read_dir(m.store("dev").join(CHUNKS)).unwrap().flatten().map(|e| (e.path(), fs::read(e.path()).unwrap())).collect();
+        let before = nchunks(&m);
+        while nchunks(&m) >= before { grow(&f, b"z\n"); want.extend(b"z\n"); m.flush("dev"); }
+        let after = nchunks(&m);
+        for (p, b) in saved { if !p.exists() { fs::write(p, b).unwrap(); } }
+        assert!(nchunks(&m) > after, "some of the replaced chunks are back");
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), want);
+        assert!(m.damaged("dev").is_empty(), "leftovers inside the chain are not damage");
+        assert_eq!(nchunks(&m), after, "and they are cleared");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_manifest_revision_goes_up_with_every_change_and_never_says_unchanged_when_it_changed() {
+        let m = mirror("rev");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "a.md", b"one", 0, None).unwrap();
+        let rev = |m: &Mirror, seen: Option<&str>| m.manifest_rev("dev", "vault", seen).unwrap();
+        let (full, r0) = rev(&m, None);
+        assert_eq!(full.unwrap().len(), 1);
+        let (none, again) = rev(&m, Some(&r0));
+        assert!(none.is_none() && again == r0, "nothing changed: unchanged, the same revision");
+        assert!(rev(&m, Some("not a revision")).0.is_some() && rev(&m, Some("")).0.is_some());
+        // an agent writes (no flush yet): seen at once
+        fs::write(m.work_of("dev").join("vault/b.md"), b"agent").unwrap();
+        let (full, r1) = rev(&m, Some(&r0));
+        assert!(full.unwrap().contains_key("b.md") && r1 != r0);
+        // the flush seals it: the manifest is the same, so is the revision
+        m.flush("dev");
+        assert_eq!(rev(&m, Some(&r1)).0, None);
+        // an agent edits, then deletes
+        fs::write(m.work_of("dev").join("vault/b.md"), b"agent, again").unwrap();
+        let (full, r2) = rev(&m, Some(&r1));
+        assert!(full.is_some() && r2 != r1);
+        fs::remove_file(m.work_of("dev").join("vault/b.md")).unwrap();
+        let (full, r3) = rev(&m, Some(&r2));
+        assert!(full.unwrap().len() == 1 && r3 != r2);
+        // a write from the app, and one that changes nothing the scan could see, and a delete from the app
+        m.put("dev", "vault", "c.md", b"app", 5, None).unwrap();
+        let (full, r4) = rev(&m, Some(&r3));
+        assert!(full.is_some() && r4 != r3);
+        m.put("dev", "vault", "c.md", b"app", 5, None).unwrap();
+        let r5 = rev(&m, Some(&r4));
+        assert!(r5.0.is_some() && r5.1 != r4, "a write always counts");
+        m.delete("dev", "vault", "c.md", &sync::sha256_hex(b"app")).unwrap();
+        let r6 = rev(&m, Some(&r5.1));
+        assert!(r6.0.is_some() && r6.1 != r5.1);
+        // each root has its own
+        assert_eq!(m.manifest_rev("dev", "memory", Some(&r6.1)).unwrap().0.map(|m| m.len()), Some(0), "another root's revision is not this one's");
+        // a restart: the same files, a revision that was never given out
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let (full, r7) = rev(&m, Some(&r6.1));
+        assert!(full.is_some() && r7 != r6.1, "the next round after a restart is a full one");
+        // and a manifest that is the same by content as before the restart is still not the old revision
+        assert_ne!(r7, r0);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
     #[test]

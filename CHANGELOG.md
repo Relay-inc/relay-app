@@ -18,6 +18,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - A server now carries on a conversation by itself when a turn hits a usage limit, with the Mac closed: it restarts the agent on the server's next claude.ai login with room, on the same session, and sends the turn again; with no login free it waits for the earliest reset and sends it then, also after a restart of the server. Settings › Agents' auto-switch (and the conversation's pin) and auto-retry decide, for conversations started from the Mac and from the phone. The Mac leaves such a conversation to the server and follows the login it moves to; with an older server it does both as before.
 
+### Changed
+
+- The mirror on a work server seals a growing conversation transcript by what it grew by, in appended chunks, instead of sealing the whole file again every second; a file changed anywhere else is sealed whole, a chunk that is missing or damaged is reported and what is proven is restored, and a transcript past 64 MB (up to 2 GB) keeps being sealed (#838).
+- A mirror round with nothing changed on this Mac or on the work server no longer downloads the server's file list or plans anything: the server numbers its file lists and the app asks for them only when the number moved. A server or app from before this version still works as it did, with a full list every round (#838).
+
 ### Fixed
 
 - Two devices that start different conversations on a server no longer wait for each other, and starting, stopping, replacing and forgetting one conversation now run one after the other (#839).
