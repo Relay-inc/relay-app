@@ -8,6 +8,7 @@ import {
   clearMailMessage,
   connectMail,
   dropMailAccount,
+  reconnectMail,
   saveMail,
   setMailAccount,
   setMailDraft,
@@ -33,6 +34,9 @@ import { Field } from "./Field";
 import { Footer } from "./Footer";
 import { Section } from "./Section";
 import { SettingsMenu } from "./SettingsMenu";
+
+// a failed test that a new password fixes: the row then offers Reconnect
+const NEEDS_PASSWORD = /^Login failed|No password in the keychain/;
 
 // a step of the account guide: a small grid of its own, the ones after the first below a line
 const STEP = "grid justify-items-start gap-2 [&>*]:max-w-full";
@@ -84,6 +88,10 @@ export function MailSettings() {
     if (!result.ok) return <span className={ERROR_MESSAGE}>{explainError(result.text)}</span>;
     const mailCount = numberFormat(locale, {}).format(Number((result.text.match(/\d+/) || ["0"])[0]));
     return <span className={OK_MESSAGE}>{t("mail.testOk", { n: mailCount })}</span>;
+  };
+  const needsPassword = (account: MailAcct) => {
+    const result = tests[account.email];
+    return !!result && result !== "busy" && !result.ok && NEEDS_PASSWORD.test(result.text);
   };
   const textField = (id: string, label: string, key: keyof MailNew, placeholder: string) => (
     <Field label={withoutColon(label)} id={id} className="w-full">
@@ -257,6 +265,17 @@ export function MailSettings() {
               )}
               {testResult(account)}
               <span className="flex items-center gap-1">
+                {needsPassword(account) && (
+                  <button
+                    className={buttonClass("primary")}
+                    onClick={() => {
+                      reconnectMail(account);
+                      setAdding(account.host ? "imap" : "gmail");
+                    }}
+                  >
+                    {t("mail.reconnect")}
+                  </button>
+                )}
                 <button className={buttonClass()} onClick={() => testMail(account)}>
                   {t("mail.test")}
                 </button>

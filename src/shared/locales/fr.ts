@@ -2417,6 +2417,7 @@ export default {
   "mail.errNet":
     "Le serveur de messagerie est injoignable. Vérifiez votre connexion internet et le nom du serveur, puis réessayez.",
   "mail.test": "Tester",
+  "mail.reconnect": "Reconnecter",
   "mail.remove": "Supprimer",
   "mail.invalid": "Indiquez une adresse e-mail valide (et pour Avancé aussi le service et le compte).",
   "mail.duplicate": "Ce compte est déjà dans la liste.",
