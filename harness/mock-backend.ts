@@ -1877,6 +1877,8 @@ function handle(cmd: string, a: Args): unknown {
           provider: "claude",
           model: "sonnet",
           effort: "",
+          // the long conversation runs on the server's second login (it moved there at a limit)
+          account: key === conv.LONG_KEY ? "/home/relay/.claude/accounts/spare" : "",
           sid: conv.sidOf(key),
           shared: key === conv.SWITCH_KEY,
           busy: key === conv.LONG_KEY,

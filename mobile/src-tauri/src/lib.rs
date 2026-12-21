@@ -215,7 +215,7 @@ fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
         *state.remote.lock().unwrap() = (cards.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(), busy.into_iter().collect());
     }
     let busy = state.remote.lock().unwrap().1.clone();
-    Ok(json!(metas.iter().map(|m| json!({"key": m.key, "title": titles.get(&m.key), "provider": m.provider, "model": m.model, "effort": m.effort,
+    Ok(json!(metas.iter().map(|m| json!({"key": m.key, "title": titles.get(&m.key), "provider": m.provider, "model": m.model, "effort": m.effort, "account": m.account,
         "sid": sids.get(&m.key), "shared": shared.contains(&m.key), "busy": busy.contains(&m.key)})).collect::<Vec<_>>()))
 }
 

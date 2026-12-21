@@ -6,6 +6,7 @@ export type PhoneConversation = {
   provider: string;
   model: string;
   effort: string;
+  account?: string; // the Claude login it runs on now (the server moves it at a limit): its folder there, "" the server's own
   sid: string | null;
   shared: boolean; // it runs on the laptop's own Mac (/share-phone), not on the server
   busy: boolean; // a turn runs now, as the server saw it

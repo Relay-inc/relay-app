@@ -9,6 +9,8 @@ import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { showAgent } from "../../application/navigation/navigation";
+import { loadServerUsage, useServerUsageStore } from "../../application/mobile/usage";
+import { loginLabel } from "../../domain/mobile/usage";
 import { closeConversation, retryOpen, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
@@ -219,6 +221,12 @@ export function Conversation({ id }: { id: string }) {
   const failure = usePhoneStore(s => (s.failure?.key === id ? s.failure : null));
   const opening = usePhoneStore(s => (s.opening?.key === id ? s.opening.step : null));
   const title = useDerived(() => titleOf(id));
+  // which Claude login it runs on now, when the server has several: the logins from the phone's cache, never a fresh read
+  const logins = useServerUsageStore(s => s.logins);
+  useEffect(() => {
+    if (!useServerUsageStore.getState().logins) void loadServerUsage();
+  }, []);
+  const login = entry?.shared ? null : loginLabel(logins, entry?.account, t("phone.usageOwn"));
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -276,6 +284,7 @@ export function Conversation({ id }: { id: string }) {
                   : entry?.shared
                     ? t("phone.onMac")
                     : t("phone.server")}
+                {login ? <span className="min-w-0 truncate">· {login}</span> : null}
               </>
             )}
           </span>
