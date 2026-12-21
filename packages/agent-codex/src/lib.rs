@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 pub mod app_server;
 pub mod bridge;
+pub mod plugins;
 pub mod rollout;
 pub mod state;
 
@@ -78,7 +79,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, ..Caps::default() }
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, plugins: true, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -115,6 +116,7 @@ impl AgentProvider for Codex {
         })
     }
     fn efforts(&self) -> Vec<Choice> { cached_models(&codex_home(&home())).1 }
+    fn plugins(&self, env: &Env, op: &Value) -> Result<Value, String> { plugins::run(env, op) }
 
     fn command(&self, env: &Env, l: &Launch) -> Result<Command, String> {
         // grants.fenced (a workspace or another vault folder): Relay's guard sees only what codex asks, so codex keeps its

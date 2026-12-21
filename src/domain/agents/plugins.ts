@@ -1,4 +1,4 @@
-/** Claude Code's plugins as Settings › Agents › Claude Code › Plugins shows them (`agent_plugins`, the `claude plugin` CLI). */
+/** An agent's plugins as Settings › Agents › <agent> › Plugins shows them (`agent_plugins`: `claude plugin`, `codex plugin`). */
 export type InstalledPlugin = {
   /** `name@marketplace` */
   id: string;
@@ -18,7 +18,13 @@ export type AvailablePlugin = {
   installs: number | null;
 };
 export type Marketplace = { name: string; from: string | null };
-export type PluginLists = { installed: InstalledPlugin[]; available: AvailablePlugin[]; marketplaces: Marketplace[] };
+export type PluginLists = {
+  installed: InstalledPlugin[];
+  available: AvailablePlugin[];
+  marketplaces: Marketplace[];
+  /** The ops the agent can do ("scope": an install takes a scope); absent: all of them */
+  can?: string[];
+};
 
 export type PluginScope = "user" | "project" | "local";
 export type PluginOp =
@@ -41,6 +47,10 @@ export const installedOp = (
   scope: plugin.scope as PluginScope,
 });
 
+/** Whether the agent behind `lists` can do `op` (or take a scope, "scope"). */
+export const can = (lists: PluginLists | null, op: PluginOp["op"] | "scope"): boolean =>
+  !lists?.can || lists.can.includes(op);
+
 /** The available plugins for what is typed: every word must be in the name, marketplace or description; names that
  *  start with the text first, then the most installed. */
 export function matchPlugins(list: AvailablePlugin[], typed: string, max = 30): AvailablePlugin[] {
@@ -58,8 +68,10 @@ export function matchPlugins(list: AvailablePlugin[], typed: string, max = 30): 
     .slice(0, max);
 }
 
-/** `/plugin`, `/plugins` or `/marketplace` alone: Claude Code's own panel is terminal-only, Relay opens its Plugins page. */
+/** `/plugin`, `/plugins` or `/marketplace` alone: the agents' own panels are terminal-only, Relay opens its Plugins page. */
 export const isPluginsCommand = (text: string): boolean => /^\/(plugins?|marketplace)$/.test(text.trim());
 
-/** What `open_settings_window` is asked for to open Agents › Claude Code › Plugins (the backend takes lowercase and "-"). */
-export const PLUGINS_PAGE = "agents-claude-plugins";
+/** What `open_settings_window` is asked for to open Agents › <agent> › Plugins (the backend takes lowercase and "-"). */
+export const pluginsPage = (agent: string) => `agents-${agent}-plugins`;
+/** The agent of a `pluginsPage`, or null. */
+export const pluginsPageAgent = (to: string): string | null => /^agents-([a-z0-9-]+)-plugins$/.exec(to)?.[1] ?? null;
