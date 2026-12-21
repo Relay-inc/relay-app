@@ -244,6 +244,11 @@ test("a turn refused for a missing login becomes one sign-in card, without the a
     { kind: "me", text: "hi" },
     { kind: "err", text: refused, login: true },
   ]);
+  // Codex without a login: the API's refusal
+  const codex =
+    "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses";
+  const { next: card } = run(said, { type: "turn_end", ok: false, error: codex });
+  assert.deepEqual(card.messages["c:1"]?.at(-1), { kind: "err", text: codex, login: true });
   // another failure keeps the answer above it and gets no button
   const { next: other } = run(said, { type: "turn_end", ok: false, error: "rate limited" });
   assert.deepEqual(other.messages["c:1"], [...(said.messages["c:1"] ?? []), { kind: "err", text: "rate limited" }]);
