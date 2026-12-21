@@ -823,7 +823,7 @@ export const agentsStatus = {
       id: "codex",
       name: "Codex",
       on: true,
-      caps: caps(false),
+      caps: { ...caps(false), mcp: true },
       textOnly: ["compact", "review"],
       detect: { installed: true, bin: "/opt/homebrew/bin/codex", version: "0.61.0", loggedIn: true, note: null },
       models: choices([["gpt-5.3-codex", "GPT-5.3 Codex"]]),
@@ -927,6 +927,18 @@ export const mcpServers = () => [
   { name: "scratch", status: "disabled", error: null, connector: false },
   { name: "claude.ai Calendar", status: "connected", error: null, connector: true },
   { name: "claude.ai Tracker", status: "needs-auth", error: null, connector: true },
+];
+/** agent_mcp for Codex: the servers in its config.toml, one per state it reports. */
+export const codexMcpServers = () => [
+  { name: "acme-docs", status: "connected", error: null, connector: false },
+  { name: "linear", status: "needs-auth", error: null, connector: false },
+  {
+    name: "northwind-db",
+    status: "failed",
+    error: "MCP startup failed: handshaking with MCP server failed: connection closed: initialize response",
+    connector: false,
+  },
+  { name: "scratch", status: "disabled", error: null, connector: false },
 ];
 /** agent_plugins: Claude Code's plugins and marketplaces (fictional): two installed (one off, one in the project), a
  *  catalogue to install from. */

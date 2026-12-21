@@ -3612,6 +3612,9 @@ export default {
   "ag.mcpLink": "MCP-Server: {n}, in Plugins →",
   "ag.accountLeft": "{pct} % übrig",
   "mcp.connector": "Connector auf claude.ai",
+  "plug.codexH": "Von Codex ausgeführt",
+  "plug.codexHelp":
+    "Aus der eigenen config.toml von Codex. Ein Schalter oder eine Anmeldung gilt für Unterhaltungen, die danach starten.",
   "plug.claudeH": "Von Claude Code ausgeführt",
   "plug.relayH": "Von Relay ausgeführt",
   "plug.intro":

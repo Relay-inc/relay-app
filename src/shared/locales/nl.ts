@@ -3580,6 +3580,9 @@ export default {
   "ag.mcpLink": "MCP-servers: {n}, in Plug-ins →",
   "ag.accountLeft": "{pct}% over",
   "mcp.connector": "Connector op claude.ai",
+  "plug.codexH": "Draait via Codex",
+  "plug.codexHelp":
+    "Uit de eigen config.toml van Codex. Een schakelaar of aanmelding geldt voor de gesprekken die daarna starten.",
   "plug.claudeH": "Draait via Claude Code",
   "plug.relayH": "Draait via Relay",
   "plug.intro":

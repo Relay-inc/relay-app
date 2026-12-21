@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { mcpAction, type McpServer } from "../../../domain/agents/mcp";
-import { loadMcp, runMcp, useMcpStore } from "../../../application/settings/mcp";
+import { loadMcp, runMcp, useMcpStore, type McpProvider } from "../../../application/settings/mcp";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE } from "./blocks";
 import { Section } from "./Section";
@@ -9,25 +9,27 @@ import { StatusLine } from "./StatusLine";
 const LEVEL = { connected: "ok", failed: "bad", "needs-auth": "warn", pending: "off", disabled: "off" } as const;
 const ROW = "flex items-center gap-3 px-3.5 py-3 [&+&]:border-t [&+&]:border-s-border";
 
-/** The MCP servers Claude Code runs itself in this vault, the second section of Settings › Plugins: each with its
- *  state, the error of a failed one (one muted line, the whole text on hover), the one action that fits and, for one
- *  Relay can take over (`importable`), Import. `active` loads the list when the page shows. */
+/** The MCP servers an agent runs itself in this vault (Claude Code, Codex), a section of Settings › Plugins: each with
+ *  its state, the error of a failed one (one muted line, the whole text on hover), the one action that fits and, for
+ *  one Relay can take over (`importable`, Claude Code's), Import. `active` loads the list when the page shows. */
 export function McpServers({
+  provider = "claude",
   active,
-  importable,
-  onImport,
+  importable = () => false,
+  onImport = () => {},
 }: {
+  provider?: McpProvider;
   active: boolean;
-  importable: (name: string) => boolean;
-  onImport: (name: string) => void;
+  importable?: (name: string) => boolean;
+  onImport?: (name: string) => void;
 }) {
   const { t } = useT();
-  const servers = useMcpStore(s => s.servers);
-  const busy = useMcpStore(s => s.busy);
-  const error = useMcpStore(s => s.error);
+  const servers = useMcpStore(s => s[provider].servers);
+  const busy = useMcpStore(s => s[provider].busy);
+  const error = useMcpStore(s => s[provider].error);
   useEffect(() => {
-    if (active) void loadMcp();
-  }, [active]);
+    if (active) void loadMcp(false, provider);
+  }, [active, provider]);
 
   const row = (server: McpServer) => {
     const action = mcpAction(server);
@@ -61,7 +63,11 @@ export function McpServers({
         </span>
         <span className="flex w-36 flex-none justify-end">
           {action && (
-            <button className={buttonClass("plain")} disabled={!!busy} onClick={() => runMcp(action, server.name)}>
+            <button
+              className={buttonClass("plain")}
+              disabled={!!busy}
+              onClick={() => runMcp(action, server.name, provider)}
+            >
               {here && action === "signin" ? t("mcp.waiting") : t(`mcp.${action}`)}
             </button>
           )}
@@ -72,11 +78,11 @@ export function McpServers({
 
   return (
     <Section
-      title={t("plug.claudeH")}
-      desc={t("plug.importHelp")}
+      title={t(provider === "codex" ? "plug.codexH" : "plug.claudeH")}
+      desc={provider === "codex" ? t("plug.codexHelp") : t("plug.importHelp")}
       list
       action={
-        <button className={buttonClass()} disabled={!!busy || !servers} onClick={() => loadMcp(true)}>
+        <button className={buttonClass()} disabled={!!busy || !servers} onClick={() => loadMcp(true, provider)}>
           {t("ag.recheck")}
         </button>
       }
