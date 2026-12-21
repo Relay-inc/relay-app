@@ -374,6 +374,8 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
                         None => rp::Outcome::Rejected("no request id".into()),
                     },
                 },
+                // `if_idle`: the server's replacement of an old host, which a turn that began meanwhile must not lose
+                "stop" if body["if_idle"] == true && !crate::reducer::state_idle(&red.state()) => rp::Outcome::Rejected("busy".into()),
                 "stop" => { stop = true; rp::Outcome::Applied }
                 _ => rp::Outcome::Rejected("unknown command".into()),
             });

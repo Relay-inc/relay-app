@@ -2764,3 +2764,142 @@ fn a_session_and_a_title_said_while_the_server_was_down_are_known_after_it_retur
     Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
     assert_eq!((sids.get("c:1").map(String::as_str), titles.get("c:1").map(String::as_str)), (Some("ab-12"), Some("Name me")));
 }
+
+#[cfg(unix)]
+fn alive(pid: u32) -> bool { unsafe { libc::kill(pid as libc::pid_t, 0) == 0 } }
+#[cfg(unix)]
+fn wait_until(secs: u64, f: impl Fn() -> bool) -> bool {
+    let t = Instant::now();
+    while !f() { if t.elapsed() > Duration::from_secs(secs) { return false; } std::thread::sleep(Duration::from_millis(50)); }
+    true
+}
+
+/// A revoked device's agents stop within the server's next look at its devices; another device's go on.
+#[cfg(unix)]
+#[test]
+fn a_revoked_devices_agents_stop_and_another_devices_go_on() {
+    let s = start("revoke");
+    let (gone, kept) = (paired(&s, "gone"), paired(&s, "kept"));
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let a = gone.launch(&meta("c:1"), &spec(&tmp)).unwrap();
+    let mut b = kept.launch(&meta("c:1"), &spec(&tmp)).unwrap();
+    let (pa, pb) = (a.agent.id(), b.agent.id());
+    assert!(alive(pa) && alive(pb));
+    let out = bin().args(["revoke", "gone"]).env("RELAY_SERVER_DATA", &s.data).output().unwrap();
+    assert!(out.status.success());
+    assert!(wait_until(20, || !alive(pa)), "the revoked device's agent is still running");
+    drop(a);
+    // the other device's answers as before
+    writeln!(b.stdin, "still here").unwrap();
+    b.stdin.flush().unwrap();
+    assert_eq!(next(&mut b.frames), "got still here");
+    assert!(alive(pb));
+    assert_eq!(kept.list().unwrap().iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["c:1"]);
+}
+
+/// A start and a forget of one conversation at once end in one state: nothing running and nothing listed, or one agent
+/// that is listed. Never an agent no list knows of.
+#[cfg(unix)]
+#[test]
+fn a_forget_during_a_start_ends_in_a_defined_state() {
+    let s = start("startforget");
+    let laptop = paired(&s, "laptop");
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    for round in 0..5 {
+        let key = format!("r:{round}");
+        let pid = std::thread::scope(|sc| {
+            let h = sc.spawn(|| laptop.launch(&meta(&key), &spec(&tmp)).map(|c| c.agent.id()));
+            std::thread::sleep(Duration::from_millis(round * 20));
+            laptop.forget(&key).unwrap();
+            h.join().unwrap().ok()
+        });
+        let listed = laptop.list().unwrap().iter().any(|m| m.key == key);
+        match pid {
+            // the forget came first and the start after it, or the other way round: either way it is one or none
+            Some(pid) if listed => assert!(alive(pid), "listed, so running"),
+            Some(pid) => assert!(wait_until(10, || !alive(pid)), "not listed, so stopped"),
+            None => assert!(!listed),
+        }
+        laptop.forget(&key).unwrap();
+        assert!(!laptop.list().unwrap().iter().any(|m| m.key == key));
+    }
+}
+
+/// A host that predates a protocol change is stopped once idle, and only then: not in a turn, not with a card open, not
+/// when it is current. The host here is a stand-in that reports what it is told to and notes the commands it gets.
+#[cfg(unix)]
+#[test]
+fn an_idle_host_of_an_older_protocol_is_replaced() {
+    use relay_protocol as rp;
+    use std::os::unix::net::UnixListener;
+    let s = start("oldhost");
+    let _laptop = paired(&s, "laptop");
+    let ns = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(s.data.join("clients.json")).unwrap()).unwrap()[0]["fp"].as_str().unwrap()[..16].to_string();
+    let (tx, rx) = std::sync::mpsc::channel::<(String, serde_json::Value)>();
+    let mut metas = vec![];
+    for (name, state) in [
+        ("idle-old", serde_json::json!({"turn": "idle", "cards": [], "tasks": null, "sid": null, "title": null, "proto": 0})),
+        ("busy-old", serde_json::json!({"turn": "running", "cards": [], "tasks": null, "sid": null, "title": null, "proto": 0})),
+        ("idle-new", serde_json::json!({"turn": "idle", "cards": [], "tasks": null, "sid": null, "title": null, "proto": rp::VERSION})),
+    ] {
+        let key = format!("{ns}:{name}");
+        let base = s.agents.join(&ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, key.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>()[..12]);
+        std::fs::create_dir_all(&s.agents).unwrap();
+        let l = UnixListener::bind(base.with_extension("sock")).unwrap();
+        // a pid no machine has: nothing may signal it
+        let m = Meta { pid: 4_000_000, ..meta(&key) };
+        std::fs::write(base.with_extension("json"), serde_json::to_string(&m).unwrap()).unwrap();
+        metas.push(base.with_extension("json"));
+        let tx = tx.clone();
+        std::thread::spawn(move || for c in l.incoming().flatten() {
+            let (tx, state) = (tx.clone(), state.clone());
+            std::thread::spawn(move || {
+                let (mut w, r) = (c.try_clone().unwrap(), std::io::BufReader::new(c));
+                writeln!(w, "p 4000000 ?").unwrap();
+                let mut host = rp::Host::new(7, state, 8);
+                for l in r.lines().map_while(Result::ok) {
+                    for f in host.receive("d", rp::Frame::decode(&l).unwrap(), 0, |k, b| { tx.send((format!("{k}"), b.clone())).ok(); rp::Outcome::Applied }) { if writeln!(w, "{}", f.encode()).is_err() { return; } }
+                }
+            });
+        });
+    }
+    // the stop comes from the idle old host alone, and asks to be refused if a turn has begun
+    let got = rx.recv_timeout(Duration::from_secs(15)).expect("the idle old host is stopped");
+    assert_eq!(got, ("stop".to_string(), serde_json::json!({"if_idle": true})));
+    assert!(wait_until(5, || !metas[0].exists()), "its conversation is stopped");
+    assert!(rx.recv_timeout(Duration::from_secs(3)).is_err(), "nothing else was stopped");
+    assert!(metas[1].exists() && metas[2].exists());
+}
+
+/// A clients.json that is damaged, half written or gone is no revoke of everyone: nothing of an open device is stopped or wiped.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_device_list_sweeps_nothing() {
+    let s = start("badlist");
+    let c = paired(&s, "laptop");
+    c.unlock(&relay_remote::tls::random_key()).unwrap();
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut conn = c.launch(&meta("c:1"), &spec(&tmp)).unwrap();
+    let pid = conn.agent.id();
+    let work = std::path::PathBuf::from(c.info().unwrap().work);
+    let list = s.data.join("clients.json");
+    let good = std::fs::read_to_string(&list).unwrap();
+    let ns = serde_json::from_str::<serde_json::Value>(&good).unwrap()[0]["fp"].as_str().unwrap()[..16].to_string();
+    let intact = |what: &str| {
+        assert!(alive(pid), "{what}: the agent was stopped");
+        assert!(s.data.join("mirror").join(&ns).is_dir(), "{what}: the sealed store went");
+        assert!(work.is_dir(), "{what}: the working copy went");
+        assert!(std::fs::read_dir(&s.agents).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "json")), "{what}: its meta went");
+    };
+    for (what, content) in [("damaged", Some("not json at all".to_string())), ("half written", Some(good[..good.len() / 2].to_string())), ("missing", None)] {
+        match &content { Some(t) => std::fs::write(&list, t).unwrap(), None => std::fs::remove_file(&list).unwrap() }
+        std::thread::sleep(Duration::from_secs(6)); // more than one look
+        intact(what);
+        std::fs::write(&list, &good).unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(6));
+    intact("restored");
+    writeln!(conn.stdin, "alive").unwrap();
+    conn.stdin.flush().unwrap();
+    assert_eq!(next(&mut conn.frames), "got alive");
+}
