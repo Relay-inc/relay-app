@@ -16,8 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- On a server on this version, answering a question or permission request from a second device now says it was answered already, instead of reporting success; stopping a conversation goes through the conversation itself.
-- A conversation's title and session that first appeared while the server was down show up in the phone's list after the server is back.
+- On a server on this version, answering a question or permission request from a second device now says it was answered already, instead of reporting success; stopping a conversation goes through the conversation itself (#833).
+- A conversation's title and session that first appeared while the server was down show up in the phone's list after the server is back (#833).
 
 ## [0.0.101] - 2026-12-21
 
