@@ -64,7 +64,8 @@ fn failure(stderr: &str, stdout: &str) -> String {
 }
 
 /// `plugin list --json --available` and `marketplace list --json` in the shape of Claude Code's lists. The CLI gives no
-/// descriptions; the catalogue's `app-<hex>` entries (connectors with no readable name) are left out.
+/// descriptions; the catalogue's `app-<hex>` entries (connectors with no readable name) are left out, and so is a
+/// plugin it lists twice.
 fn lists(all: &Value, markets: &Value) -> Value {
     let text = |v: &Value, k: &str| v[k].as_str().map(String::from);
     let installed: Vec<Value> = all["installed"].as_array().into_iter().flatten().filter_map(|p| {
@@ -72,9 +73,10 @@ fn lists(all: &Value, markets: &Value) -> Value {
             "version": text(p, "version"), "scope": "user", "enabled": p["enabled"] == true, "description": null}))
     }).collect();
     let opaque = |n: &str| n.strip_prefix("app-").is_some_and(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit()));
+    let mut seen = std::collections::HashSet::new();
     let available: Vec<Value> = all["available"].as_array().into_iter().flatten().filter_map(|p| {
         let name = p["name"].as_str().filter(|n| !opaque(n))?;
-        if p["installed"] == true { return None; }
+        if p["installed"] == true || !seen.insert(p["pluginId"].as_str()?) { return None; }
         Some(json!({"id": p["pluginId"].as_str()?, "name": name, "marketplace": p["marketplaceName"].as_str().unwrap_or_default(),
             "description": null, "installs": null}))
     }).collect();
@@ -93,6 +95,7 @@ mod tests {
             "installed": [{"pluginId": "github@openai-curated-remote", "name": "github", "marketplaceName": "openai-curated-remote", "version": "0.1.13", "installed": true, "enabled": true},
                           {"pluginId": "off@local", "name": "off", "marketplaceName": "local", "installed": true, "enabled": false}, {"name": "no-id"}],
             "available": [{"pluginId": "slack@openai-curated-remote", "name": "slack", "marketplaceName": "openai-curated-remote", "installed": false},
+                          {"pluginId": "slack@openai-curated-remote", "name": "slack", "marketplaceName": "openai-curated-remote", "installed": false},
                           {"pluginId": "app-6a83901dde98@openai-curated-remote", "name": "app-6a83901dde98", "marketplaceName": "openai-curated-remote", "installed": false},
                           {"pluginId": "app-store@x", "name": "app-store", "marketplaceName": "x", "installed": false},
                           {"pluginId": "github@openai-curated-remote", "name": "github", "installed": true}]});
