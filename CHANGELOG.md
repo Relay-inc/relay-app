@@ -38,6 +38,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
 
+### Fixed
+
+- **An answer that could not be sent keeps its card**: when the conversation had stopped or the write to it failed, the
+  card was already gone and the answer lost. Now the card stays and you see the error, so you can answer again
+
 ## [0.0.98] - 2026-12-20
 
 ### Fixed

@@ -2533,16 +2533,19 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
             return Ok(());
         }
     }
-    pending::answer(&dir, id, decision)?;
-    if let Some(r) = &req { state.machines.answered_here(&json!(r)); }
-    if let Some(r) = req.filter(|r| r.relay) {
-        pending::take(&dir, id);
-        if let Some(line) = agents::get(&r.provider)?.respond(&r, decision) {
-            if let Some(x) = state.procs.lock().unwrap().get_mut(&r.project) {
+    match req.as_ref().filter(|r| r.relay) {
+        Some(r) => {
+            // the line goes first: a failed write leaves the card open to answer again
+            if let Some(line) = agents::get(&r.provider)?.respond(r, decision) {
+                let mut procs = state.procs.lock().unwrap();
+                let x = procs.get_mut(&r.project).ok_or("the conversation is not running, so nothing received the answer")?;
                 writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
             }
+            pending::discard(&dir, id);
         }
+        None => pending::answer(&dir, id, decision)?,
     }
+    if let Some(r) = &req { state.machines.answered_here(&json!(r)); }
     slack::approve::settled(app, id, Some(decision["behavior"] == "allow"), place);
     Ok(())
 }
