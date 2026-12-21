@@ -597,26 +597,29 @@ fn a_card_pushed_before_a_restart_is_not_pushed_again() {
 
 /// A device that follows a conversation with the numbered protocol through the server's relay, as the phone does.
 #[cfg(unix)]
-struct Numbered { sub: relay_protocol::Subscriber, r: std::io::BufReader<relay_remote::tls::Reader>, w: relay_remote::tls::Writer, got: Vec<relay_protocol::Update>, done: Vec<(String, relay_protocol::Outcome)>, resets: usize }
+struct Numbered { shared: bool, sub: relay_protocol::Subscriber, r: std::io::BufReader<relay_remote::tls::Reader>, w: relay_remote::tls::Writer, got: Vec<relay_protocol::Update>, done: Vec<(String, relay_protocol::Outcome)>, resets: usize }
 #[cfg(unix)]
 impl Numbered {
-    fn open(c: &Client, key: &str) -> Numbered {
-        let (r, w) = Numbered::dial(c, key);
-        let mut n = Numbered { sub: relay_protocol::Subscriber::new("phone", false, 1), r, w, got: vec![], done: vec![], resets: 0 };
+    fn open(c: &Client, key: &str) -> Numbered { Numbered::open_as(c, key, false) }
+    /// `shared`: a conversation of the laptop's Mac, followed through the Mac as its phone does, with its own device id there
+    fn open_as(c: &Client, key: &str, shared: bool) -> Numbered {
+        let (r, w) = Numbered::dial(c, key, shared);
+        let device = if shared { c.phone_device().unwrap() } else { "phone".into() };
+        let mut n = Numbered { shared, sub: relay_protocol::Subscriber::new(&device, false, 1), r, w, got: vec![], done: vec![], resets: 0 };
         n.hello();
         // a command before the state has no epoch to carry and is rejected
         n.until(|n| !n.got.is_empty());
         n
     }
-    fn dial(c: &Client, key: &str) -> (std::io::BufReader<relay_remote::tls::Reader>, relay_remote::tls::Writer) {
-        match c.attach_host(key).unwrap() { client::Host::Numbered { r, w, .. } => (r, w), _ => panic!("no numbered broker") }
+    fn dial(c: &Client, key: &str, shared: bool) -> (std::io::BufReader<relay_remote::tls::Reader>, relay_remote::tls::Writer) {
+        match if shared { c.attach_shared_host(key) } else { c.attach_host(key) }.unwrap() { client::Host::Numbered { r, w, .. } => (r, w), _ => panic!("no numbered broker") }
     }
     fn hello(&mut self) { for f in self.sub.connect() { self.send(&f); } }
     fn send(&mut self, f: &relay_protocol::Frame) { writeln!(self.w, "{}", f.encode()).unwrap(); }
     /// the connection ends, the subscriber stays
     fn drop_connection(&mut self) { self.w.shutdown(); }
     fn reconnect(&mut self, c: &Client, key: &str) {
-        (self.r, self.w) = Numbered::dial(c, key);
+        (self.r, self.w) = Numbered::dial(c, key, self.shared);
         (self.got, self.resets) = (vec![], 0);
         self.hello();
     }
@@ -840,6 +843,176 @@ impl relay_remote::share::Local for Mac {
         if cmd["op"] == "merge" { return Err("checks are not green".into()); }
         Ok(serde_json::json!({"did": cmd["op"]}))
     }
+}
+
+/// The laptop's Mac with a real broker behind its shared conversation: `host` gives the numbered protocol of the broker at
+/// `sock`; everything else is `Mac`'s.
+#[cfg(unix)]
+struct HostedMac { inner: Mac, sock: PathBuf }
+#[cfg(unix)]
+impl relay_remote::share::Local for HostedMac {
+    fn shared(&self, key: &str) -> bool { self.inner.shared(key) }
+    fn attach(&self, key: &str) -> Result<relay_remote::broker::Conn, String> { self.inner.attach(key) }
+    fn host(&self, _: &str) -> Result<Option<(u32, relay_remote::sock::UnixStream)>, String> { Ok(match relay_remote::broker::greet_at(&self.sock) { Ok(relay_remote::broker::Greeted::Numbered(pid, s)) => Some((pid, s)), _ => None }) }
+    fn kill(&self, key: &str, pid: u32) -> Result<(), String> { self.inner.kill(key, pid) }
+    fn close(&self, key: &str) -> Result<(), String> { self.inner.close(key) }
+    fn history(&self, key: &str) -> Result<serde_json::Value, String> { self.inner.history(key) }
+    fn admit(&self, pk: &str, proof: &str) -> bool { self.inner.admit(pk, proof) }
+}
+
+/// The Mac offers `convs` for its phones and serves what they ask, as src-tauri's `hold` does.
+fn offering(laptop: &Client, convs: &serde_json::Value, mac: std::sync::Arc<dyn relay_remote::share::Local>) -> relay_remote::tls::Writer {
+    let (r, offer) = laptop.share(convs).unwrap();
+    let lap = laptop.clone();
+    std::thread::spawn(move || for l in r.lines().map_while(Result::ok) {
+        let token = serde_json::from_str::<serde_json::Value>(&l).unwrap()["open"].as_str().unwrap().to_string();
+        let (lap, m) = (lap.clone(), mac.clone());
+        std::thread::spawn(move || { let (r, w) = lap.share_open(&token).unwrap(); relay_remote::share::serve(r, w, m).ok(); });
+    });
+    offer
+}
+fn shared_mac(shared: &[&str], links: Vec<String>) -> Mac {
+    Mac { shared: shared.iter().map(|k| k.to_string()).collect(), sent: String::new(), phones: std::sync::Mutex::new(relay_remote::share::Phones { keys: vec![], links }), killed: Default::default(), closed: Default::default() }
+}
+
+// Two phones follow a conversation shared from the Mac through the server and the Mac, each with its own device on the
+// Mac's host: the frames are the phone's own signed ones, an answer is applied once, a second answer from the other phone
+// is refused, and a phone that comes back gets what it missed from its own cursor.
+#[cfg(unix)]
+#[test]
+fn two_phones_follow_a_shared_conversation_through_the_macs_host_each_with_its_own_cursor() {
+    use relay_protocol::{Outcome, Update};
+    let s = start("sharehost");
+    let laptop = paired(&s, "laptop");
+    let (l1, l2) = (relay_remote::tls::random_key(), relay_remote::tls::random_key());
+    let (p1, p2) = (linked(&laptop, "p1").with_link(Some(l1.clone())), linked(&laptop, "p2").with_link(Some(l2.clone())));
+    let log = s.data.join("responses.log");
+    let b = answering_broker(&s, &log);
+    let mac = std::sync::Arc::new(HostedMac { inner: shared_mac(&["c:mac"], vec![l1, l2]), sock: b.sock.clone() });
+    let offer = offering(&laptop, &serde_json::json!([{"key": "c:mac", "title": "", "provider": "claude"}, {"key": "c:unshared", "title": "", "provider": "claude"}]), mac.clone());
+
+    assert_ne!(p1.phone_device().unwrap(), p2.phone_device().unwrap());
+    let mut a = Numbered::open_as(&p1, "c:mac", true);
+    let mut c = Numbered::open_as(&p2, "c:mac", true);
+    assert!(matches!(&a.got[0], Update::State(st) if st["turn"] == "idle"), "{:?}", a.got);
+    let ask = a.command("input", serde_json::json!({"line": "ask"}), true);
+    a.applied(&ask);
+    let id = a.card();
+    assert_eq!(c.card(), id, "the other phone sees the same card");
+    let decision = serde_json::json!({"behavior": "allow"});
+    let first = a.command("answer", serde_json::json!({"id": id, "decision": decision}), true);
+    a.applied(&first);
+    // the other phone's answer comes too late
+    let second = c.command("answer", serde_json::json!({"id": id, "decision": decision}), true);
+    c.until(|n| n.done.iter().any(|(i, _)| *i == second));
+    assert_eq!(c.done.iter().find(|(i, _)| *i == second).unwrap().1, Outcome::Rejected("answered already".into()));
+    let sync = a.command("input", serde_json::json!({"line": "sync"}), true);
+    a.applied(&sync);
+    a.until(|n| n.got.iter().any(|u| matches!(u, Update::Event(_, e) if e["out"].as_str().is_some_and(|o| o.contains("synced")))));
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1, "the agent got the answer once");
+
+    // one phone away while the other goes on: each has its own cursor, so it gets exactly what it missed, no new state
+    c.drop_connection();
+    let cursor = c.sub.cursor();
+    for _ in 0..2 { let say = a.command("input", serde_json::json!({"line": "say"}), true); a.applied(&say); }
+    let at = a.sub.cursor();
+    c.reconnect(&p2, "c:mac");
+    c.until(|n| n.sub.cursor() >= at);
+    let seqs: Vec<u64> = c.got.iter().map(|u| match u { Update::Event(s, _) => *s, Update::State(_) => 0 }).collect();
+    assert_eq!(c.resets, 0);
+    assert!(seqs.first() == Some(&(cursor + 1)) && !seqs.contains(&0), "{seqs:?} after {cursor}");
+
+    // a phone the Mac never paired, and the old way for a phone that does not ask for the numbered protocol
+    let stranger = linked(&laptop, "p3").with_link(Some(relay_remote::tls::random_key()));
+    assert!(stranger.attach_shared_host("c:mac").err().unwrap().contains("not a phone this Mac paired"));
+    assert!(matches!(linked(&laptop, "p4").attach_shared_host("c:mac"), Err(e) if e.contains("pair it again")));
+    let mut old = p1.attach("c:mac").unwrap().expect("the line protocol still works");
+    writeln!(old.stdin, "hello").unwrap();
+    old.stdin.flush().unwrap();
+    assert_eq!(next(&mut old.frames), "got hello");
+    // what the Mac does not share is not reachable this way either
+    assert!(p1.attach_shared_host("c:unshared").err().unwrap().contains("not shared"));
+    offer.shutdown();
+    drop(b);
+}
+
+// The fallbacks: a Mac that does not speak the protocol, a Mac whose conversation has no broker that does, and a broker
+// that closes on the first frame all leave the phone following by lines.
+#[cfg(unix)]
+#[test]
+fn a_phone_follows_by_lines_when_the_mac_or_its_broker_does_not_speak_the_numbered_protocol() {
+    use relay_remote::share::Phones;
+    let s = start("sharefallback");
+    let laptop = paired(&s, "laptop");
+    let link = relay_remote::tls::random_key();
+    let phone = linked(&laptop, "phone").with_link(Some(link.clone()));
+    let convs = serde_json::json!([{"key": "c:mac", "title": "", "provider": "claude"}]);
+
+    // a Mac without a broker that greets `p <pid> ?`: `! old`, nothing consumed
+    let offer = offering(&laptop, &convs, std::sync::Arc::new(shared_mac(&["c:mac"], vec![link.clone()])));
+    assert!(matches!(phone.attach_shared_host("c:mac"), Ok(client::Host::Old)));
+    let mut c = phone.attach("c:mac").unwrap().expect("by lines");
+    writeln!(c.stdin, "hi").unwrap();
+    c.stdin.flush().unwrap();
+    assert_eq!(next(&mut c.frames), "got hi");
+    offer.shutdown();
+
+    // a Mac from before this protocol: its challenge does not say it forwards it, so the phone does not ask
+    let laptop2 = paired(&s, "laptop2");
+    let phone2 = linked(&laptop2, "phone2").with_link(Some(link.clone()));
+    let (r, offer2) = laptop2.share(&convs).unwrap();
+    let lap = laptop2.clone();
+    std::thread::spawn(move || for l in r.lines().map_while(Result::ok) {
+        let token = serde_json::from_str::<serde_json::Value>(&l).unwrap()["open"].as_str().unwrap().to_string();
+        let lap = lap.clone();
+        std::thread::spawn(move || {
+            let (mut r, mut w) = lap.share_open(&token).unwrap();
+            relay_remote::proto::read_json(&mut r, relay_remote::proto::MAX_LINE).unwrap();
+            relay_remote::proto::write_json(&mut w, &serde_json::json!({"challenge": "abc"})).unwrap();
+            // nothing else is said: a phone that asked for the numbered protocol here would have sent a signed request
+            let got = relay_remote::proto::read_json(&mut r, relay_remote::proto::MAX_LINE);
+            assert!(got.is_err(), "the phone asked an old Mac for the numbered protocol: {got:?}");
+        });
+    });
+    assert!(matches!(phone2.attach_shared_host("c:mac"), Ok(client::Host::Old)));
+    offer2.shutdown();
+
+    // a broker from before the numbered protocol: it greets as the new ones do and closes on the hello it does not know
+    let sock = s.data.join("old-broker.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    std::thread::spawn(move || for c in listener.incoming() {
+        let mut c = c.unwrap();
+        writeln!(c, "p 7 ?").unwrap();
+        let mut l = String::new();
+        std::io::BufReader::new(c.try_clone().unwrap()).read_line(&mut l).ok();
+        // closed: dropped here
+    });
+    let laptop3 = paired(&s, "laptop3");
+    let phone3 = linked(&laptop3, "phone3").with_link(Some(link.clone()));
+    let mac = std::sync::Arc::new(HostedMac { inner: Mac { phones: std::sync::Mutex::new(Phones { keys: vec![], links: vec![link] }), ..shared_mac(&["c:mac"], vec![]) }, sock });
+    let offer3 = offering(&laptop3, &convs, mac);
+    let client::Host::Numbered { pid, mut r, mut w } = phone3.attach_shared_host("c:mac").unwrap() else { panic!("the Mac forwards it") };
+    assert_eq!(pid, 7);
+    let sub = relay_protocol::Subscriber::new(&phone3.phone_device().unwrap(), false, 1);
+    for f in sub.connect() { writeln!(w, "{}", f.encode()).unwrap(); }
+    let mut l = String::new();
+    assert_eq!(r.read_line(&mut l).unwrap(), 0, "the broker closed, so does the Mac's connection: `Link::open` says Old");
+    offer3.shutdown();
+}
+
+/// The agent of the host tests: `say`, `ask` (a permission request), `sync`, and it logs the control responses it gets.
+#[cfg(unix)]
+struct Broker { child: Child, sock: PathBuf }
+#[cfg(unix)]
+impl Drop for Broker { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); std::fs::remove_file(&self.sock).ok(); } }
+#[cfg(unix)]
+fn answering_broker(s: &Server, log: &std::path::Path) -> Broker {
+    let sock = s.data.join("mac-broker.sock");
+    let script = format!("while IFS= read -r l; do case \"$l\" in\n ask) echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}}}';;\n say) echo '{{\"type\":\"assistant\"}}';;\n sync) echo '{{\"type\":\"system\",\"subtype\":\"synced\"}}';;\n *control_response*) echo \"$l\" >> {};;\nesac; done", log.display());
+    let spec = serde_json::json!({"program": "/bin/sh", "args": ["-c", script], "env": [], "cwd": null}).to_string();
+    let child = Command::new(env!("CARGO_BIN_EXE_relay-server")).arg("--broker").arg(&sock).arg(spec).stdin(Stdio::null()).spawn().unwrap();
+    for _ in 0..100 { if sock.exists() { break; } std::thread::sleep(Duration::from_millis(50)); }
+    Broker { child, sock }
 }
 
 /// The board pipelines on the laptop's Mac reach its phone as a snapshot the server keeps (the phone reads it and only

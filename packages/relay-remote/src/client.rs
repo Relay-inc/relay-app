@@ -468,6 +468,11 @@ impl Client {
     /// `attach` for a client of the numbered protocol (relay_protocol): the connection with nothing said on it, after the
     /// broker's own greeting.
     pub fn attach_host(&self, key: &str) -> Result<Host, String> { self.stream_host(json!({"op": "attach", "key": key})) }
+    /// `attach_host` for a conversation shared from the Mac: its host is reached through the Mac, every line this phone
+    /// sends signed (share.rs). Old when the Mac or its broker does not speak the numbered protocol: follow it with `attach`.
+    pub fn attach_shared_host(&self, key: &str) -> Result<Host, String> { self.stream_host(json!({"op": "attach", "key": key, "numbered": true})) }
+    /// The device id this phone has on a Mac's host (share::device_of).
+    pub fn phone_device(&self) -> Result<String, String> { Ok(share::Signer::new(&self.id, "", "", "")?.device()) }
     /// `launch` the same way.
     pub fn launch_host(&self, meta: &Meta, spec: &Spec) -> Result<Host, String> { self.stream_host(json!({"op": "launch", "meta": meta, "spec": spec})) }
     /// `start` the same way.
@@ -482,13 +487,27 @@ impl Client {
         proto::write_json(&mut w, &req).map_err(|e| e.to_string())?;
         let mut first = String::new();
         r.read_line(&mut first).map_err(|e| e.to_string())?;
+        // a conversation shared from a Mac starts with the Mac's challenge. A phone that asks for the numbered protocol
+        // answers it with its request signed (that is the only part of this connection the server cannot change) if the
+        // Mac says it forwards it; from then on every line it sends is signed.
+        if let Some(ch) = serde_json::from_str::<Value>(&first).ok().filter(|v| v["challenge"].is_string()) {
+            if req["numbered"] != true || ch["numbered"] != true { w.shutdown(); return Ok(Host::Old); }
+            let s = self.sign(ch["challenge"].as_str().unwrap_or(""), &req, &mut w)?;
+            w = w.signing(s);
+            first.clear();
+            r.read_line(&mut first).map_err(|e| e.to_string())?;
+            // the Mac refused the request (a key it never paired, a conversation no longer shared)
+            if let Some(why) = serde_json::from_str::<Value>(&first).ok().filter(|v| v["ok"] == false) { w.shutdown(); return Err(why["error"].as_str().unwrap_or("refused").into()); }
+        }
         // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
         let mut p = first.trim_end().splitn(3, ' ');
         let host = match (p.next(), p.next(), p.next()) {
             (Some("p"), Some(pid), Some("?")) => return Ok(Host::Numbered { pid: pid.parse().unwrap_or(0), r, w }),
             (Some("!"), Some("gone"), None) => Host::Gone,
+            // a Mac whose broker does not speak it
+            (Some("!"), Some("old"), None) => Host::Old,
             (Some("!"), ..) => { w.shutdown(); return Err(first.get(2..).unwrap_or("").trim().to_string()) }
-            // an older broker, or the challenge of a conversation shared from a Mac: the caller follows it the old way
+            // an older broker: the caller follows it the old way
             _ => Host::Old,
         };
         w.shutdown();

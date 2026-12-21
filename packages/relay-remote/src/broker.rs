@@ -173,6 +173,9 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, 
 }
 /// A raw connection to a conversation's broker, for a client of the numbered protocol; None when there is none.
 pub fn dial(key: &str) -> Option<UnixStream> { UnixStream::connect(sock_path(key)).ok() }
+/// A conversation's broker as a client of the numbered protocol, for a caller that follows by lines otherwise: its pid
+/// and the socket after its greeting. None when there is no broker, or one that greets otherwise.
+pub fn host(key: &str) -> Option<(u32, UnixStream)> { match greet(key) { Ok(Greeted::Numbered(pid, s)) => Some((pid, s)), _ => None } }
 /// What a broker on this machine greets a client of the numbered protocol with.
 pub enum Greeted {
     /// the broker's pid, and the connection with nothing said on it: its first line is the caller's `relay_protocol` hello
