@@ -368,8 +368,10 @@ export function receiptOf(items: Item[] | undefined, cost?: number | null): Item
   return receipt;
 }
 
-/** A turn the agent refused because nobody is signed in (Claude Code: "Not logged in · Please run /login"). */
-export const needsLogin = (error?: string | null) => /please run \/login/i.test(error ?? "");
+/** A turn the agent refused because nobody is signed in (Claude Code: "Not logged in · Please run /login"; Codex: the
+ *  API's "401 Unauthorized: Missing bearer or basic authentication"). */
+export const needsLogin = (error?: string | null) =>
+  /please run \/login|401 unauthorized: missing bearer/i.test(error ?? "");
 
 function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_end">, env: EventEnv): Effect[] {
   const { t } = env;

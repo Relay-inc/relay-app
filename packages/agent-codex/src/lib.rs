@@ -81,6 +81,15 @@ impl AgentProvider for Codex {
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
+    fn self_update(&self) -> &'static [&'static str] { &["update"] }
+    /// `codex login`: the ChatGPT sign-in, in the browser through a local callback, ending once signed in. None with
+    /// the settings' API key: that key is the environment's, there is nothing to sign in to.
+    fn login(&self, env: &Env) -> Option<Command> {
+        if pick(env, "auth", &AUTH) == "api-key" { return None; }
+        let mut cmd = Command::new(env.bin);
+        cmd.arg("login").env("PATH", env.path).env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
+        Some(cmd)
+    }
     fn default_bin(&self, home: &str) -> String {
         let c = ["/opt/homebrew/bin/codex".to_string(), "/usr/local/bin/codex".into(), format!("{home}/.local/bin/codex"), format!("{home}/.npm-global/bin/codex")];
         c.iter().find(|p| Path::new(p).is_file()).unwrap_or(&c[0]).clone()
@@ -345,6 +354,17 @@ mod tests {
         let e = env(&p, &Value::Null);
         assert_eq!(PROVIDER.terminal(&e, Terminal::Resume("019a-1")).unwrap(), "cd '/Users/me/my vault' && '/opt/codex' resume 019a-1");
         assert!(PROVIDER.terminal(&e, Terminal::Resume("x; rm")).is_none() && PROVIDER.terminal(&e, Terminal::Attach("a")).is_none());
+    }
+
+    #[test]
+    fn the_login_is_the_chatgpt_one() {
+        let p = PathBuf::from("/tmp/pending");
+        let c = PROVIDER.login(&env(&p, &Value::Null)).unwrap();
+        assert_eq!(c.get_program(), "/opt/codex");
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["login"]);
+        assert!(c.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()) && c.get_envs().any(|(k, v)| k == "CODEX_API_KEY" && v.is_none()));
+        assert!(PROVIDER.login(&env(&p, &json!({"auth": "api-key"}))).is_none()); // the key is the environment's
+        assert_eq!(PROVIDER.self_update(), &["update"]);
     }
 
     #[test]
