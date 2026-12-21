@@ -2391,6 +2391,7 @@ export default {
     "Dit adres is geen Gmail- of Google Workspace-account. Kies voor een andere provider Andere mailserver (IMAP) en vul de server in.",
   "mail.errNet": "De mailserver is niet bereikbaar. Kijk je internetverbinding en de servernaam na en probeer opnieuw.",
   "mail.test": "Test",
+  "mail.reconnect": "Opnieuw verbinden",
   "mail.remove": "Verwijder",
   "mail.invalid": "Vul een geldig e-mailadres in (en bij Geavanceerd ook de dienst en het account).",
   "mail.duplicate": "Dit account staat al in de lijst.",

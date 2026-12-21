@@ -2379,6 +2379,7 @@ const en = {
   "mail.errNet":
     "The mail server cannot be reached. Check your internet connection and the server name, then try again.",
   "mail.test": "Test",
+  "mail.reconnect": "Reconnect",
   "mail.remove": "Remove",
   "mail.invalid": "Fill in a valid email address (and for Advanced also the service and the account).",
   "mail.duplicate": "This account is already in the list.",
