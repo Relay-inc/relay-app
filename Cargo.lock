@@ -4237,9 +4237,11 @@ dependencies = [
 name = "relay-remote"
 version = "0.1.0"
 dependencies = [
+ "agent-claude",
  "agent-core",
  "libc",
  "rcgen",
+ "relay-protocol",
  "ring",
  "rustls",
  "serde",
@@ -4262,6 +4264,7 @@ dependencies = [
  "junction",
  "libc",
  "minisign-verify",
+ "relay-protocol",
  "relay-remote",
  "relay-slack",
  "ring",

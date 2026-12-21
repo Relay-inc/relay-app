@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - A protocol library for numbered, acknowledged conversation streams (`relay-protocol`); nothing uses it yet (#826).
+- A conversation's broker can serve the numbered protocol beside the current one; no app uses it yet (#827).
 - **Reconnect a mail account**: when Test in Settings › Integrations › Mail fails on the sign-in or finds no password
   in the keychain, the account's row gets a Reconnect button. It opens the connect steps with the address and server
   filled in, so only the new password is left to type (#819)
