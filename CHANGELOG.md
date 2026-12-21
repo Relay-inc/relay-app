@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Changed
+
+- Your phone and your Mac now follow all their conversations on a server over one connection per server instead of one each, so the server knows right away when a device is gone, one conversation that cannot keep up is closed and picks up where it was without holding the others back, and an older server or app keeps working as before.
+
 ### Fixed
 
 - A conversation you share from your Mac to your phone now shows its questions and permission requests, and whether a turn runs, as the conversation itself holds them, each phone has its own place in it, an answer given without a connection is sent when it is back, and messages and answers say whether the Mac took them; the phone's commands stay signed and checked on the Mac, and an older phone or Mac keeps working as before (#835).
