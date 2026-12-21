@@ -595,6 +595,148 @@ fn a_card_pushed_before_a_restart_is_not_pushed_again() {
     assert!(body.starts_with("Claude finished on "), "the card again: {body}");
 }
 
+/// A device that follows a conversation with the numbered protocol through the server's relay, as the phone does.
+#[cfg(unix)]
+struct Numbered { sub: relay_protocol::Subscriber, r: std::io::BufReader<relay_remote::tls::Reader>, w: relay_remote::tls::Writer, got: Vec<relay_protocol::Update>, done: Vec<(String, relay_protocol::Outcome)>, resets: usize }
+#[cfg(unix)]
+impl Numbered {
+    fn open(c: &Client, key: &str) -> Numbered {
+        let (r, w) = Numbered::dial(c, key);
+        let mut n = Numbered { sub: relay_protocol::Subscriber::new("phone", false, 1), r, w, got: vec![], done: vec![], resets: 0 };
+        n.hello();
+        // a command before the state has no epoch to carry and is rejected
+        n.until(|n| !n.got.is_empty());
+        n
+    }
+    fn dial(c: &Client, key: &str) -> (std::io::BufReader<relay_remote::tls::Reader>, relay_remote::tls::Writer) {
+        match c.attach_host(key).unwrap() { client::Host::Numbered { r, w, .. } => (r, w), _ => panic!("no numbered broker") }
+    }
+    fn hello(&mut self) { for f in self.sub.connect() { self.send(&f); } }
+    fn send(&mut self, f: &relay_protocol::Frame) { writeln!(self.w, "{}", f.encode()).unwrap(); }
+    /// the connection ends, the subscriber stays
+    fn drop_connection(&mut self) { self.w.shutdown(); }
+    fn reconnect(&mut self, c: &Client, key: &str) {
+        (self.r, self.w) = Numbered::dial(c, key);
+        (self.got, self.resets) = (vec![], 0);
+        self.hello();
+    }
+    fn command(&mut self, kind: &str, body: serde_json::Value, connected: bool) -> String {
+        let (id, f) = self.sub.command(kind, body);
+        if connected { self.send(&f); }
+        id
+    }
+    /// frames are read, answered and kept until `f` is true of what came
+    fn until(&mut self, f: impl Fn(&Numbered) -> bool) {
+        while !f(self) {
+            let mut l = String::new();
+            assert!(self.r.read_line(&mut l).unwrap() > 0, "the connection ended");
+            let frame = relay_protocol::Frame::decode(l.trim_end()).unwrap();
+            if matches!(frame, relay_protocol::Frame::Reset { .. }) { self.resets += 1; }
+            let step = self.sub.receive(frame);
+            for r in &step.reply { self.send(r); }
+            self.got.extend(step.update);
+            self.done.extend(step.done);
+        }
+    }
+    fn applied(&mut self, id: &str) {
+        self.until(|n| n.done.iter().any(|(i, _)| i == id));
+        assert_eq!(self.done.iter().find(|(i, _)| i == id).unwrap().1, relay_protocol::Outcome::Applied);
+    }
+    /// the first card of the state the host last said
+    fn card(&mut self) -> String {
+        self.until(|n| n.got.iter().any(|u| matches!(u, relay_protocol::Update::Event(_, e) if e["state"]["cards"][0]["id"].is_string())));
+        self.got.iter().find_map(|u| match u { relay_protocol::Update::Event(_, e) => e["state"]["cards"][0]["id"].as_str().map(String::from), _ => None }).unwrap()
+    }
+}
+
+/// The agent logs each control response it gets; `sync` answers once everything before it is done.
+#[cfg(unix)]
+fn answering(laptop: &Client, log: &std::path::Path) -> relay_remote::broker::Conn {
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let script = format!("while IFS= read -r l; do case \"$l\" in\n ask) echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}}}';;\n say) echo '{{\"type\":\"assistant\"}}';;\n sync) echo '{{\"type\":\"system\",\"subtype\":\"synced\"}}';;\n *control_response*) echo \"$l\" >> {};;\nesac; done", log.display());
+    laptop.launch(&meta("c:1"), &Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script], env: vec![], cwd: Some(tmp) }).unwrap()
+}
+
+// A phone follows a conversation through the server with the numbered protocol: the state first, a card the agent raises
+// in the events, its answer a command that is applied once.
+#[cfg(unix)]
+#[test]
+fn a_numbered_subscriber_answers_a_card_through_the_server() {
+    use relay_protocol::{Outcome, Update};
+    let s = start("numbered");
+    let laptop = paired(&s, "laptop");
+    let log = s.data.join("responses.log");
+    let _c = answering(&laptop, &log);
+    let mut n = Numbered::open(&laptop, "c:1");
+    assert!(matches!(&n.got[0], Update::State(st) if st["cards"] == serde_json::json!([]) && st["turn"] == "idle"), "{:?}", n.got);
+    let ask = n.command("input", serde_json::json!({"line": "ask"}), true);
+    n.applied(&ask);
+    let id = n.card();
+    let decision = serde_json::json!({"behavior": "allow"});
+    let a = n.command("answer", serde_json::json!({"id": id, "decision": decision}), true);
+    n.applied(&a);
+    // a second answer to the card is too late
+    let b = n.command("answer", serde_json::json!({"id": id, "decision": decision}), true);
+    n.until(|n| n.done.iter().any(|(i, _)| *i == b));
+    assert_eq!(n.done.iter().find(|(i, _)| *i == b).unwrap().1, Outcome::Rejected("answered already".into()));
+    let sync = n.command("input", serde_json::json!({"line": "sync"}), true);
+    n.applied(&sync);
+    n.until(|n| n.got.iter().any(|u| matches!(u, Update::Event(_, e) if e["out"].as_str().is_some_and(|o| o.contains("synced")))));
+    let written = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(written.lines().count(), 1, "{written}");
+    assert!(written.contains("\"request_id\":\"r1\""), "{written}");
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// A connection that drops and comes back with the same subscriber gets what it missed, nothing twice and no new state.
+#[cfg(unix)]
+#[test]
+fn a_numbered_subscriber_resumes_with_what_it_missed() {
+    use relay_protocol::Update;
+    let s = start("numresume");
+    let laptop = paired(&s, "laptop");
+    let mut c = answering(&laptop, &s.data.join("responses.log"));
+    let mut n = Numbered::open(&laptop, "c:1");
+    let say = n.command("input", serde_json::json!({"line": "say"}), true);
+    n.applied(&say);
+    n.until(|n| n.got.iter().any(|u| matches!(u, Update::Event(1, _))));
+    n.drop_connection();
+    writeln!(c.stdin, "say\nsay\nsync").unwrap();
+    c.stdin.flush().unwrap();
+    while next(&mut c.frames) != "{\"type\":\"system\",\"subtype\":\"synced\"}" {}
+    n.reconnect(&laptop, "c:1");
+    n.until(|n| n.sub.cursor() == 4);
+    let seqs: Vec<u64> = n.got.iter().map(|u| match u { Update::Event(s, _) => *s, Update::State(_) => 0 }).collect();
+    assert_eq!((seqs, n.resets), (vec![2, 3, 4], 0));
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+// An answer given while the connection was down waits in the subscriber's outbox and is applied, once, when it is back.
+#[cfg(unix)]
+#[test]
+fn an_answer_given_while_disconnected_is_applied_after_the_reconnect() {
+    let s = start("numoutbox");
+    let laptop = paired(&s, "laptop");
+    let log = s.data.join("responses.log");
+    let _c = answering(&laptop, &log);
+    let mut n = Numbered::open(&laptop, "c:1");
+    let ask = n.command("input", serde_json::json!({"line": "ask"}), true);
+    n.applied(&ask);
+    let id = n.card();
+    n.drop_connection();
+    let a = n.command("answer", serde_json::json!({"id": id, "decision": {"behavior": "allow"}}), false);
+    assert_eq!(n.sub.pending(), 1);
+    n.reconnect(&laptop, "c:1");
+    n.applied(&a);
+    assert_eq!(n.sub.pending(), 0);
+    let sync = n.command("input", serde_json::json!({"line": "sync"}), true);
+    n.applied(&sync);
+    n.until(|n| n.got.iter().any(|u| matches!(u, relay_protocol::Update::Event(_, e) if e["out"].as_str().is_some_and(|o| o.contains("synced")))));
+    let written = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(written.lines().count(), 1, "{written}");
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
 #[test]
 fn a_linked_device_shares_its_devices_conversations_and_nothing_more() {
     let s = start("link");

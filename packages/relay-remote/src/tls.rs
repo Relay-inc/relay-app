@@ -237,6 +237,10 @@ impl Duplex {
 /// The plaintext the peer sends. Blocks on the socket without holding any lock, so a writer on another thread goes on.
 /// Ok(0) at the peer's close_notify or at TCP end of stream.
 pub struct Reader { shared: Arc<Shared>, tcp: TcpStream, raw: Vec<u8> }
+impl Reader {
+    /// A read that waits longer than `d` fails, for a peer that may go silent.
+    pub fn set_read_timeout(&self, d: Duration) -> io::Result<()> { self.tcp.set_read_timeout(Some(d)) }
+}
 impl Read for Reader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() { return Ok(0); }
