@@ -1058,7 +1058,8 @@ impl Server {
         // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
         // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
         // stopped and a new one starts on the login asked for (launch_spec clears the socket's path)
-        let starting = self.starting.lock().unwrap();
+        // nothing is kept in it: a start that panicked must not end every later one
+        let starting = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         if UnixStream::connect(sock_of(&meta.key)).is_ok() {
             let running = broker::load_meta(&broker::meta_path(&meta.key));
             let busy = self.busy.lock().unwrap().contains(&meta.key);
