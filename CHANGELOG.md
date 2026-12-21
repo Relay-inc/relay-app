@@ -18,9 +18,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **A phone that loses its connection notices and keeps reconnecting**: a dead connection to your laptop is closed
   instead of hanging on, a device that stopped reading is dropped instead of holding its conversation open, and a
-  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up.
+  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up (#822).
 - **A stray line from the laptop no longer ends a conversation**: only the agent's own exit line ends its stream, any
-  other line is skipped.
+  other line is skipped (#822).
 
 ## [0.0.99] - 2026-12-21
 
