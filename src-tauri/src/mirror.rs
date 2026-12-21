@@ -54,11 +54,18 @@ fn home() -> String { std::env::var("HOME").unwrap_or_default() }
 /// This Mac's key for a machine's mirror, made the first time.
 pub fn key(data: &Path, id: &str) -> Result<String, String> {
     let p = data.join(format!("mirror-{id}.key"));
-    if let Ok(k) = std::fs::read_to_string(&p) { if k.trim().len() == 64 { return Ok(k.trim().into()); } }
-    let k = relay_remote::tls::random_key();
-    use crate::platform::OpenOptionsExt;
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&p).and_then(|mut f| std::io::Write::write_all(&mut f, k.as_bytes())).map_err(|e| e.to_string())?;
-    Ok(k)
+    match std::fs::read_to_string(&p) {
+        Ok(k) if k.trim().len() == 64 => Ok(k.trim().into()),
+        // a new key here would make the server's mirror unusable: the file is kept for a person to look at
+        Ok(_) => Err(format!("the mirror key file {} is damaged (empty or not a key)", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let k = relay_remote::tls::random_key();
+            sync::write_atomic(&p, k.as_bytes(), None).map_err(|e| e.to_string())?;
+            crate::platform::set_mode(&p, 0o600).map_err(|e| e.to_string())?;
+            Ok(k)
+        }
+        Err(e) => Err(format!("the mirror key file {} is damaged or unreadable: {e}", p.display())),
+    }
 }
 
 /// The switched-on plugins and where they are installed, from ~/.claude: [(name@marketplace, install path)].
@@ -135,7 +142,7 @@ impl Mirrors {
     fn save_base(data: &Path, id: &str, root: &str, b: &Manifest) {
         let p = Self::base_path(data, id, root);
         if let Some(d) = p.parent() { std::fs::create_dir_all(d).ok(); }
-        std::fs::write(p, serde_json::to_string(b).unwrap_or_default()).ok();
+        sync::write_atomic(&p, serde_json::to_string(b).unwrap_or_default().as_bytes(), None).ok();
     }
 
     /// One round for a machine that answers: unlock its mirror when it is locked, then sync every root.

@@ -147,7 +147,7 @@ impl Mirror {
                 migrate(&store, &old, &key, &names)?;
                 sync::write_atomic(&check, &seal(&key, b"check", CHECK)?, None).map_err(|e| e.to_string())?;
             }
-            Err(_) => fs::write(&check, seal(&key, b"check", CHECK)?).map_err(|e| e.to_string())?,
+            Err(_) => sync::write_atomic(&check, &seal(&key, b"check", CHECK)?, None).map_err(|e| e.to_string())?,
         }
         let mut o = Open { key, names, sealed: HashMap::new(), walkers: HashMap::new() };
         for root in SEALED {
