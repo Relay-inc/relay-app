@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Sign in to Codex from a conversation**: a Codex turn refused because nobody is signed in now shows the sign-in
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
-  Homebrew also updates itself from Settings › Updates (#PR)
+  Homebrew also updates itself from Settings › Updates (#815)
 
 ## [0.0.98] - 2026-12-20
 
