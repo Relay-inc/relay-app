@@ -19,6 +19,8 @@
 //! while the phone is not asking.
 
 use crate::broker::Conn;
+use crate::sock::UnixStream;
+use relay_protocol::Frame;
 use crate::proto::{self, MAX_LINE};
 use crate::tls::{self, hex, unhex, Identity};
 use ring::rand::SystemRandom;
@@ -38,6 +40,10 @@ pub fn link_proof(link: &str, pk_hex: &str) -> String {
     hex(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, link.as_bytes()), link_msg(pk_hex).as_bytes()).as_ref())
 }
 
+/// The device id of a phone's key on a Mac's host: one per key, so each phone has its own cursor and its own commands'
+/// ledger there, and a phone cannot speak for another's (the Mac drops a hello that names a different one).
+pub fn device_of(pk_hex: &str) -> String { format!("phone-{}", pk_hex.to_ascii_lowercase().chars().skip(2).take(16).collect::<String>()) }
+
 // ---------- the phone
 
 /// Signs the lines of one connection: its challenge, its conversation, a counter.
@@ -50,6 +56,8 @@ impl Signer {
         let pk = hex(pair.public_key().as_ref());
         Ok(Signer { proof: link_proof(link, &pk), pair, rng, pk, challenge: challenge.into(), key: key.into(), n: 0 })
     }
+    /// The device id this phone follows conversations with (`device_of`).
+    pub fn device(&self) -> String { device_of(&self.pk) }
     /// The next line, signed: `{pk, proof, key, n, body, sig}`.
     pub fn envelope(&mut self, body: &str) -> Value {
         let n = self.n;
@@ -162,6 +170,8 @@ impl Verifier {
         self.last = n;
         Ok(body)
     }
+    /// The device id of the key this connection is signed by.
+    pub fn device(&self) -> String { device_of(&self.pk) }
     fn verify(&self, env: &Value, n: u64) -> Result<String, String> {
         let (body, sig) = (env["body"].as_str().ok_or("unsigned")?, env["sig"].as_str().and_then(unhex).ok_or("unsigned")?);
         let pk = unhex(&self.pk).ok_or("bad key")?;
@@ -176,6 +186,9 @@ pub trait Local: Send + Sync {
     fn shared(&self, key: &str) -> bool;
     /// The conversation's agent, started when it has none: the frames it says from now on, and its stdin.
     fn attach(&self, key: &str) -> Result<Conn, String>;
+    /// The conversation's broker as a client of the numbered protocol (`broker::host`), its agent started when it has
+    /// none. None: there is none that speaks it, the phone follows by lines.
+    fn host(&self, _key: &str) -> Result<Option<(u32, UnixStream)>, String> { Ok(None) }
     fn kill(&self, key: &str, pid: u32) -> Result<(), String>;
     /// Close it as the laptop's close does: its agent stops, its session stays, and it is no longer shared.
     fn close(&self, key: &str) -> Result<(), String>;
@@ -198,7 +211,8 @@ pub const WORK_KEY: &str = "work";
 pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn Local>) -> io::Result<()> {
     let _unsigned = proto::read_json(&mut r, MAX_LINE)?;
     let challenge = tls::random_key();
-    proto::write_json(&mut w, &json!({"challenge": challenge}))?;
+    // `numbered`: this Mac forwards a phone's frames to its conversation's host (a phone that asks for it in its request)
+    proto::write_json(&mut w, &json!({"challenge": challenge, "numbered": true}))?;
     let env = proto::read_json(&mut r, MAX_LINE)?;
     let (mut v, req) = match Verifier::first(&env, &challenge, |pk, proof| local.admit(pk, proof)) {
         Ok(x) => x,
@@ -221,6 +235,7 @@ pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn L
             Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
             Err(e) => done(&mut w, Err(e)),
         },
+        "attach" if req["numbered"] == true => follow_host(r, w, v, &key, local),
         "attach" => {
             let Conn { agent, mut stdin, frames, backlog } = match local.attach(&key) { Ok(c) => c, Err(e) => return bang(&mut w, &e) };
             // the hello of a broker from before ids: the phone sends no id, this Mac follows its broker as `phone`
@@ -247,6 +262,32 @@ pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn L
         }
         _ => done(&mut w, Err(format!("unknown request {op:?}"))),
     }
+}
+/// A phone that follows a conversation through its host: the frames of the host go to the phone as they are, and each line
+/// of the phone is a signed envelope (this connection's challenge, this conversation, a counter) whose body is the frame.
+/// A `cmd` is checked like any line of the phone before the host sees it: a frame the signature does not cover, one from
+/// another connection or conversation, a changed or repeated one never arrives. The phone speaks for its own device only.
+fn follow_host(mut r: BufReader<tls::Reader>, mut w: tls::Writer, mut v: Verifier, key: &str, local: Arc<dyn Local>) -> io::Result<()> {
+    let (pid, mut host) = match local.host(key) { Ok(Some(x)) => x, Ok(None) => return bang(&mut w, "old"), Err(e) => return bang(&mut w, &e) };
+    w.write_all(format!("p {pid} ?\n").as_bytes())?;
+    let (mut out, l2, k2, from) = (w.clone(), local.clone(), key.to_string(), host.try_clone()?);
+    // ends with the host's connection, which `shutdown` below closes when the phone is gone
+    std::thread::spawn(move || {
+        for l in BufReader::new(from).lines().map_while(Result::ok) {
+            if !l2.shared(&k2) || out.write_all(format!("{l}\n").as_bytes()).is_err() { break; }
+        }
+        out.shutdown();
+    });
+    let device = v.device();
+    while let Ok(env) = proto::read_json(&mut r, MAX_LINE) {
+        let line = match v.next(&env) { Ok(l) => l, Err(e) => { eprintln!("relay: a frame from the phone dropped: {e}"); continue } };
+        if !local.shared(key) { break; }
+        if matches!(Frame::decode(&line), Ok(Frame::Hello { device: d, .. }) if d != device) { eprintln!("relay: a hello of the phone for another device dropped"); continue }
+        if host.write_all(format!("{line}\n").as_bytes()).and_then(|_| host.flush()).is_err() { break; }
+    }
+    host.shutdown(std::net::Shutdown::Both).ok();
+    w.shutdown();
+    Ok(())
 }
 fn done(w: &mut tls::Writer, res: Result<Value, String>) -> io::Result<()> {
     let v = match res { Ok(mut v) => { v["ok"] = json!(true); v } Err(e) => json!({"ok": false, "error": e}) };
@@ -334,9 +375,10 @@ mod tests {
     }
 
     /// A Mac with one shared conversation whose agent is the other end of a socket the test reads.
-    struct OneConv { agent: std::sync::Mutex<Option<std::os::unix::net::UnixStream>>, phones: std::sync::Mutex<Phones> }
+    struct OneConv { agent: std::sync::Mutex<Option<std::os::unix::net::UnixStream>>, phones: std::sync::Mutex<Phones>, host: std::sync::Mutex<Option<UnixStream>> }
     impl Local for OneConv {
         fn shared(&self, key: &str) -> bool { key == "c:1" }
+        fn host(&self, _: &str) -> Result<Option<(u32, UnixStream)>, String> { Ok(self.host.lock().unwrap().take().map(|s| (42, s))) }
         fn attach(&self, _: &str) -> Result<Conn, String> {
             let a = self.agent.lock().unwrap().take().ok_or("once")?;
             Ok(Conn { agent: 42.into(), stdin: Box::new(a.try_clone().unwrap()), frames: Box::new(BufReader::new(a)), backlog: 0 })
@@ -358,7 +400,7 @@ mod tests {
         let acc = tls::Acceptor::new(&server);
         let h = std::thread::spawn(move || acc.accept(l.accept().unwrap().0, std::time::Duration::from_secs(5), Arc::new(|_| true)).unwrap().0);
         let (agent, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mac = Arc::new(OneConv { agent: std::sync::Mutex::new(Some(theirs)), phones: std::sync::Mutex::new(Phones { keys: vec![pk_of(&phone)], links: vec![] }) });
+        let mac = Arc::new(OneConv { agent: std::sync::Mutex::new(Some(theirs)), phones: std::sync::Mutex::new(Phones { keys: vec![pk_of(&phone)], links: vec![] }), host: Default::default() });
         let d = tls::connect(&addr, &mac_id, &server.fingerprint(), std::time::Duration::from_secs(5)).unwrap();
         std::thread::spawn(move || { let (r, w) = d.split(); serve(BufReader::new(r), w, mac).ok(); });
 
@@ -383,6 +425,92 @@ mod tests {
         let mut lines = vec![];
         for _ in 0..3 { let mut l = String::new(); if got.read_line(&mut l).unwrap_or(0) == 0 { break; } lines.push(l); }
         assert_eq!(lines, ["ok1\n", "ok2\n"], "only the phone's own lines, once each");
+    }
+
+
+    /// The Mac with `c:1` shared and a host behind it (`host`: the broker's end of a socket), and a phone's connection
+    /// through a server that only passes the bytes: past the request and the challenge, with its signer.
+    fn through_a_server(phone: &Identity, host: Option<UnixStream>, request: Value) -> (BufReader<tls::Reader>, tls::Writer, Value, Signer, String) {
+        use std::net::TcpListener;
+        let (server, mac_id) = (id(), id());
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let acc = tls::Acceptor::new(&server);
+        let h = std::thread::spawn(move || acc.accept(l.accept().unwrap().0, std::time::Duration::from_secs(5), Arc::new(|_| true)).unwrap().0);
+        let mac = Arc::new(OneConv { agent: Default::default(), phones: std::sync::Mutex::new(Phones { keys: vec![pk_of(phone)], links: vec![] }), host: std::sync::Mutex::new(host) });
+        let d = tls::connect(&addr, &mac_id, &server.fingerprint(), std::time::Duration::from_secs(5)).unwrap();
+        std::thread::spawn(move || { let (r, w) = d.split(); serve(BufReader::new(r), w, mac).ok(); });
+        let (r, mut w) = h.join().unwrap().split();
+        let mut r = BufReader::new(r);
+        proto::write_json(&mut w, &request).unwrap();
+        let challenge = proto::read_json(&mut r, MAX_LINE).unwrap();
+        let ch = challenge["challenge"].as_str().unwrap().to_string();
+        let mut s = Signer::new(phone, "", &ch, "c:1").unwrap();
+        proto::write_json(&mut w, &s.envelope(&request.to_string())).unwrap();
+        (r, w, challenge, s, ch)
+    }
+    fn broker_end() -> (UnixStream, BufReader<UnixStream>) {
+        let (a, b) = UnixStream::pair().unwrap();
+        b.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        (a, BufReader::new(b))
+    }
+    fn cmd(id: &str, kind: &str) -> String { Frame::Cmd { id: id.into(), kind: kind.into(), body: json!({}), epoch: 1 }.encode() }
+
+    #[test]
+    fn a_frame_reaches_the_host_only_signed_by_this_phone_for_this_connection_and_conversation_and_only_once() {
+        let (phone, thief) = (id(), id());
+        let (host, mut broker) = broker_end();
+        let (mut r, mut w, challenge, mut s, ch) = through_a_server(&phone, Some(host), json!({"op": "attach", "key": "c:1", "numbered": true}));
+        assert_eq!(challenge["numbered"], true, "the Mac says it forwards the numbered protocol");
+        let mut greeting = String::new();
+        r.read_line(&mut greeting).unwrap();
+        assert_eq!(greeting, "p 42 ?\n");
+
+        let device = s.device();
+        let hello = |device: &str| Frame::Hello { version: 1, caps: vec![], device: device.into(), epoch: None, cursor: None, passive: false }.encode();
+        let send = |w: &mut tls::Writer, e: &Value| proto::write_json(w, e).unwrap();
+        send(&mut w, &s.envelope(&hello(&device)));
+        let good = s.envelope(&cmd("a", "answer"));
+        send(&mut w, &good);
+        // the server adds frames of its own: unsigned, or changed on the way, or the same one again
+        send(&mut w, &json!(cmd("forged", "answer")));
+        let mut changed = s.envelope(&cmd("b", "input"));
+        changed["body"] = json!(cmd("evil", "input"));
+        send(&mut w, &changed);
+        send(&mut w, &good);
+        // signed by a key the Mac never paired, claiming the phone's key, or for another conversation or connection
+        send(&mut w, &Signer::new(&thief, "", &ch, "c:1").unwrap().envelope(&cmd("thief", "answer")));
+        let mut forged = Signer::new(&thief, "", &ch, "c:1").unwrap().envelope(&cmd("claims", "answer"));
+        forged["pk"] = json!(pk_of(&phone));
+        send(&mut w, &forged);
+        let (mut other_conv, mut other_conn) = (Signer::new(&phone, "", &ch, "c:2").unwrap(), Signer::new(&phone, "", &tls::random_key(), "c:1").unwrap());
+        (other_conv.n, other_conn.n) = (40, 41);
+        send(&mut w, &other_conv.envelope(&cmd("elsewhere", "answer")));
+        send(&mut w, &other_conn.envelope(&cmd("replayed", "answer")));
+        // a phone speaks for its own device only
+        send(&mut w, &s.envelope(&hello("phone-of-someone-else")));
+        send(&mut w, &s.envelope(&cmd("c", "stop")));
+
+        let mut got = vec![];
+        for _ in 0..3 { let mut l = String::new(); if broker.read_line(&mut l).unwrap_or(0) == 0 { break; } got.push(l.trim_end().to_string()); }
+        assert_eq!(got, [hello(&device), cmd("a", "answer"), cmd("c", "stop")], "the phone's own frames, once each");
+        // and the host's frames go to the phone as they are
+        let ping = Frame::Ping { ts: 5 }.encode();
+        writeln!(broker.get_mut(), "{ping}").unwrap();
+        let mut l = String::new();
+        r.read_line(&mut l).unwrap();
+        assert_eq!(l.trim_end(), ping);
+    }
+
+    #[test]
+    fn each_phone_is_its_own_device_and_a_broker_that_does_not_speak_the_protocol_is_followed_by_lines() {
+        let (a, b) = (id(), id());
+        assert_ne!(device_of(&pk_of(&a)), device_of(&pk_of(&b)));
+        // a Mac with no host to give (a broker from before ids): the phone is told, and follows by lines
+        let (mut r, _w, _, _, _) = through_a_server(&a, None, json!({"op": "attach", "key": "c:1", "numbered": true}));
+        let mut l = String::new();
+        r.read_line(&mut l).unwrap();
+        assert_eq!(l, "! old\n");
     }
 
     #[test]

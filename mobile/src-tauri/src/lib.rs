@@ -432,21 +432,28 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
     if key.trim().is_empty() { return Err("no conversation".into()); }
     if !again && state.live.lock().unwrap().contains_key(key) { return Ok(()); }
     let c = server(app)?;
-    if !state.shared.lock().unwrap().contains(key) {
-        let host = match c.attach_host(key)? {
+    let shared = state.shared.lock().unwrap().contains(key);
+    // a conversation shared from the Mac is followed through its host there, signed (share.rs), when the Mac and its broker
+    // speak the protocol; one that is not on the Mac is never started on the Mac's behalf, here or on the server
+    let host = if shared { c.attach_shared_host(key)? } else {
+        match c.attach_host(key)? {
             client::Host::Gone => { let sid = c.list_sessions()?.1.remove(key); c.start_host(key, key, model, effort, sid.as_deref())? }
             h => h,
-        };
-        match host {
-            client::Host::Numbered { pid, r, w } => if follow_host(app, state, key, &c.me()[..16], pid, r, w)? { return Ok(()) },
-            client::Host::Gone => return Err("relay-server: no broker".into()),
-            client::Host::Old => {}
         }
-        // shortcut: a broker from before the numbered protocol is followed by its lines, below (`read`, `close_cards`, the
-        // server's cards in `merged_cards`, `answered`): delete it all when no server older than this version can be paired
-        // with (brokers outlive a server update by up to GRACE_SECS)
-        held(&state.links).remove(key);
+    };
+    match host {
+        client::Host::Numbered { pid, r, w } => {
+            let device = if shared { c.phone_device()? } else { c.me()[..16].to_string() };
+            if follow_host(app, state, key, &device, pid, r, w)? { return Ok(()) }
+        }
+        client::Host::Gone if shared => return Err("the Mac does not answer: is Relay open on it?".into()),
+        client::Host::Gone => return Err("relay-server: no broker".into()),
+        client::Host::Old => {}
     }
+    // shortcut: a broker from before the numbered protocol is followed by its lines, below (`read`, `close_cards`, the
+    // server's cards in `merged_cards`, `answered`): delete it all when no server older than this version can be paired
+    // with (brokers outlive a server update by up to GRACE_SECS)
+    held(&state.links).remove(key);
     let conn = match c.attach(key)? {
         Some(conn) => conn,
         // the laptop's Mac is not there now: the conversation is its, never forked onto the server

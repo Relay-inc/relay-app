@@ -174,6 +174,12 @@ impl Local for Mac {
         session::ensure_local(&self.app, key)?;
         broker::follow(key, "phone").ok_or_else(|| "the conversation's agent ended".into())
     }
+    /// A phone that follows through the host: its frames go to the conversation's broker as they are (share::serve checks
+    /// them), one device id per phone there.
+    fn host(&self, key: &str) -> Result<Option<(u32, relay_remote::sock::UnixStream)>, String> {
+        session::ensure_local(&self.app, key)?;
+        Ok(broker::host(key))
+    }
     fn kill(&self, key: &str, pid: u32) -> Result<(), String> {
         let st = self.app.state::<App>();
         if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return Err("not that conversation's agent".into()); }

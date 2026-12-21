@@ -229,7 +229,7 @@ impl Shared {
 /// An established TLS connection, to `split` into a reader and a writer for two threads.
 pub struct Duplex { shared: Arc<Shared>, tcp: TcpStream, peer_fp: String }
 impl Duplex {
-    pub fn split(self) -> (Reader, Writer) { (Reader { shared: self.shared.clone(), tcp: self.tcp, raw: Vec::new() }, Writer(self.shared)) }
+    pub fn split(self) -> (Reader, Writer) { (Reader { shared: self.shared.clone(), tcp: self.tcp, raw: Vec::new() }, Writer(self.shared, None)) }
     /// The peer's certificate fingerprint.
     pub fn peer_fp(&self) -> String { self.peer_fp.clone() }
 }
@@ -276,14 +276,28 @@ impl Read for Reader {
     }
 }
 
-/// Plaintext to the peer, sealed and on the socket when `write` returns. Clones share the connection.
+/// Plaintext to the peer, sealed and on the socket when `write` returns. Clones share the connection. A `signing` one
+/// sends each line as a signed envelope (share.rs), with the signer and the unfinished line shared by its clones.
 #[derive(Clone)]
-pub struct Writer(Arc<Shared>);
+pub struct Writer(Arc<Shared>, Option<Arc<Mutex<(crate::share::Signer, Vec<u8>)>>>);
 impl Write for Writer {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> { self.0.send(|c| c.writer().write_all(buf))?; Ok(buf.len()) }
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let Some(sg) = &self.1 else { self.0.send(|c| c.writer().write_all(buf))?; return Ok(buf.len()) };
+        // the lock is held across the sends: counters leave in the order they were signed, or the Mac drops them as replays
+        let mut g = lock(sg);
+        g.1.extend_from_slice(buf);
+        while let Some(i) = g.1.iter().position(|&c| c == b'\n') {
+            let line: Vec<u8> = g.1.drain(..=i).collect();
+            let env = format!("{}\n", g.0.envelope(&String::from_utf8_lossy(&line[..i])));
+            self.0.send(|c| c.writer().write_all(env.as_bytes()))?;
+        }
+        Ok(buf.len())
+    }
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 impl Writer {
+    /// This connection from now on, every line signed by `s`.
+    pub fn signing(&self, s: crate::share::Signer) -> Writer { Writer(self.0.clone(), Some(Arc::new(Mutex::new((s, Vec::new()))))) }
     /// Send close_notify when nothing else is being written, and shut the TCP socket down both ways, so a reader blocked
     /// on the other half returns. Never waits: a write stuck on a peer that does not read ends with an error instead.
     pub fn shutdown(&self) {
