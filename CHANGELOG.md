@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Reconnect a mail account**: when Test in Settings › Integrations › Mail fails on the sign-in or finds no password
   in the keychain, the account's row gets a Reconnect button. It opens the connect steps with the address and server
-  filled in, so only the new password is left to type.
+  filled in, so only the new password is left to type (#819)
 
 ## [0.0.99] - 2026-12-21
 
