@@ -2113,7 +2113,7 @@ const VIEWS = {
     await waitText("northwind-db", 10000);
     await intoView("claude.ai Tracker");
   },
-  // Settings › Plugins › Run by Codex, under Claude Code's: Codex's own config.toml servers, one row per state (PR codex MCP)
+  // Settings › Plugins › Run by Codex, under Claude Code's: Codex's own config.toml servers, one row per state (#817)
   "settings-plugins-codex": async () => {
     await settingsPage("Plugins");
     await waitText("Run by Codex", 10000);
