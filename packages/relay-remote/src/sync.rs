@@ -288,7 +288,9 @@ pub struct Report {
 /// `moved`: (path, hash) of files the user moved away here on purpose (the Pages tab): only their delete on the other
 /// side passes, and only while that side still has the content they had when moved.
 pub struct Guard<'a> { pub allow_deletes: bool, pub allowed: &'a [String], pub moved: &'a [(String, String)], pub keep: &'a dyn Fn(&str, &[u8]) -> io::Result<()> }
-fn delete_cap(base: &Manifest) -> usize { base.len().div_ceil(5).max(5) }
+fn delete_cap(base: &Manifest) -> usize { delete_cap_of(base.len()) }
+/// The most deletes one round may make of `n` files: a fifth of them, but always 5 (a small folder is never stuck).
+pub fn delete_cap_of(n: usize) -> usize { n.div_ceil(5).max(5) }
 fn shrinks(old: &[u8], new: &[u8]) -> bool { old.len() >= 200 && new.len() * 5 <= old.len() }
 
 /// One sync round: scan local, fetch the remote manifest, plan, execute, return the new base (every path both sides now
