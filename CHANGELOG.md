@@ -16,6 +16,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **An answer that could not be sent keeps its card**: when the conversation had stopped or the write to it failed, the
+  card was already gone and the answer lost. Now the card stays and you see the error, so you can answer again (#821).
+- **Answering a card that is already gone says so**: a card another device had answered or closed could still be
+  answered here, and the app reported success though nothing was sent. Now it tells you it was answered already (#821).
+- **Questions no longer vanish on a bad connection**: when a work machine did not answer once, its open questions and
+  permission requests disappeared and came back with a new notification. They now stay until it has failed to answer
+  three times in a row (#821).
+- **A question answered on your phone does not flash up again on the Mac**: after another device answered, the Mac
+  closed its card but could show the same question once more until the next refresh (#821).
 - **A question stays on the phone until you answer it**: a question or permission request vanished from the phone within
   a second when a background subagent finished a tool call. Now only the result of the request's own tool call, or the
   end of the turn, closes it (#820).

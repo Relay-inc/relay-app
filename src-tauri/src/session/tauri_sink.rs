@@ -68,6 +68,7 @@ impl Sink for TauriSink {
         for r in pending::list(&self.pending).into_iter().filter_map(|v| serde_json::from_value::<pending::Request>(v).ok()) {
             if r.project == self.key && closes(&r) {
                 pending::discard(&self.pending, &r.id);
+                self.app.state::<App>().machines.answered_here(&json!(r)); // the server's twin stays hidden until its poll drops it
                 crate::slack::approve::settled(&self.app, &r.id, crate::slack::approve::verdict_elsewhere(&r, ev), crate::slack::approve::Place::Phone);
             }
         }
