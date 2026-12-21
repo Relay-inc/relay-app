@@ -498,6 +498,52 @@ fn the_server_tracks_open_cards_and_running_turns() {
     assert!(cards.is_empty() && busy.is_empty(), "{cards:?} {busy:?}");
 }
 
+/// A plain restart of the server process: its brokers (and their agents) go on, as they do when the server is updated.
+#[cfg(unix)]
+fn bounce(mut s: Server) -> Server {
+    s.child.kill().ok();
+    s.child.wait().ok();
+    let port: u16 = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(s.data.join("serve.json")).unwrap()).unwrap()["port"].as_u64().unwrap() as u16;
+    std::fs::remove_file(s.data.join("serve.json")).ok();
+    s.child = bin().args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &s.data).env("RELAY_AGENTS_DIR", &s.agents)
+        .env("CLAUDE_CONFIG_DIR", s.data.join("claude")).envs(s.env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
+    let t = Instant::now();
+    while !s.data.join("serve.json").exists() { assert!(t.elapsed() < Duration::from_secs(10)); std::thread::sleep(Duration::from_millis(50)); }
+    s
+}
+
+// The server asks its brokers' hosts for what waits, so a server that starts again knows it at once, without the agent saying anything new.
+#[cfg(unix)]
+#[test]
+fn a_restarted_server_still_lists_the_cards_that_wait() {
+    let s = start("restart");
+    let laptop = paired(&s, "laptop");
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let script = "while IFS= read -r l; do case \"$l\" in\n ask) echo '{\"type\":\"assistant\"}'; echo '{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}';;\nesac; done";
+    let spec = Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![], cwd: Some(tmp) };
+    let mut c = laptop.launch(&meta("c:1"), &spec).unwrap();
+    writeln!(c.stdin, "ask").unwrap();
+    c.stdin.flush().unwrap();
+    let poll = |laptop: &Client| {
+        let t = Instant::now();
+        loop {
+            let got = laptop.pending_state().unwrap();
+            if !got.0.is_empty() || t.elapsed() > Duration::from_secs(10) { break got; }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let id = agent_claude::permission::card_id("c:1", "r1");
+    let (cards, busy) = poll(&laptop);
+    // the id a device derives itself from the conversation's key, not the host's own idea of one
+    assert_eq!((cards.len(), cards[0]["id"].as_str(), busy.as_slice()), (1, Some(id.as_str()), ["c:1".to_string()].as_slice()), "{cards:?}");
+    drop(c);
+    let s = bounce(s);
+    let (cards, busy) = poll(&laptop);
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+    assert_eq!((cards.len(), cards[0]["id"].as_str(), cards[0]["tool_name"].as_str()), (1, Some(id.as_str()), Some("Bash")), "{cards:?}");
+    assert_eq!(busy, ["c:1"]);
+}
+
 #[test]
 fn a_linked_device_shares_its_devices_conversations_and_nothing_more() {
     let s = start("link");

@@ -119,15 +119,22 @@ impl Agent {
 /// buffered while the app was away). Local brokers are a Unix socket (a named pipe on Windows), a work machine's a TLS stream.
 pub struct Conn { pub agent: Agent, pub stdin: Box<dyn Write + Send>, pub frames: Box<dyn BufRead + Send>, pub backlog: usize }
 
+// The project a broker's host derives card ids with, from its launcher: the Mac's own conversations "" (what its parser
+// derives, agent-claude's stream.rs), a relay-server's the app's key (what the server and a phone derive). Not the agent's.
+const PROJECT_ENV: &str = "RELAY_BROKER_PROJECT";
 /// The id this Mac's app connects to its own brokers with.
 pub const APP: &str = "app";
 /// Start a broker for `cmd` and connect to it, as the app.
-pub fn launch(meta: &Meta, cmd: &Command) -> Result<Conn, String> { launch_as(meta, &Spec::of(cmd), APP) }
+pub fn launch(meta: &Meta, cmd: &Command) -> Result<Conn, String> { launch_as(meta, &Spec::of(cmd), APP, "") }
 /// Start a broker for a Spec, the way a relay-server gets it from the app, and wait until it runs. The connection
 /// takes no lines but keeps them for `device` (its broker id): it attaches with that id and gets them all, even those
 /// another follower (the server's own watcher) read first.
-pub fn launch_spec(meta: &Meta, spec: &Spec, device: &str) -> Result<Conn, String> { launch_as(meta, spec, &format!("?{device}")) }
-fn launch_as(meta: &Meta, spec: &Spec, id: &str) -> Result<Conn, String> {
+pub fn launch_spec(meta: &Meta, spec: &Spec, device: &str) -> Result<Conn, String> {
+    // the key here is `<device>:<the app's key>`; the cards a phone derives use the app's key as their project
+    launch_as(meta, spec, &format!("?{device}"), meta.key.split_once(':').map_or(&meta.key, |x| x.1))
+}
+// `project`: the card ids' namespace for the broker's host (see PROJECT_ENV)
+fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, String> {
     fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let sock = sock_path(&meta.key);
     fs::remove_file(&sock).ok();
@@ -135,7 +142,7 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str) -> Result<Conn, String> {
     let spec = serde_json::to_string(spec).unwrap();
     // its own process group, so a Ctrl-C on `tauri dev` does not reach it; waited for, so it leaves no zombie
     let mut b = Command::new(exe);
-    b.arg("--broker").arg(&sock).arg(spec).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    b.arg("--broker").arg(&sock).arg(spec).env(PROJECT_ENV, project).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     b.process_group(0);
     #[cfg(unix)]
@@ -160,6 +167,8 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str) -> Result<Conn, String> {
     }
     Err("broker: no socket".into())
 }
+/// A raw connection to a conversation's broker, for a client of the numbered protocol; None when there is none.
+pub fn dial(key: &str) -> Option<UnixStream> { UnixStream::connect(sock_path(key)).ok() }
 /// Take back a conversation whose broker outlived the app. None when there is none (it ended, or its grace ran out).
 pub fn reattach(key: &str) -> Option<Conn> { connect(&sock_path(key), APP).ok()?.ok() }
 /// Follow a conversation as `id` beside the apps (a relay-server's notifications): every line from now on, and what
@@ -363,7 +372,7 @@ pub fn main(sock: &str, spec: &str) {
     let child = serde_json::from_str::<Spec>(spec).map_err(|e| e.to_string())
         .and_then(|s| {
             let mut c = s.command();
-            c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            c.env_remove(PROJECT_ENV).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
             #[cfg(unix)]
             let child = c.spawn();
             #[cfg(windows)]
@@ -378,7 +387,7 @@ pub fn main(sock: &str, spec: &str) {
         }
     };
     let pid = child.id();
-    let hub = Arc::new(Mutex::new(Hub::new(sock)));
+    let hub = Arc::new(Mutex::new(Hub::new(&std::env::var(PROJECT_ENV).unwrap_or_default())));
     let st = Arc::new(Mutex::new(State { clients: Vec::new(), seen: HashMap::new(), ring: VecDeque::new(), first: 0, bytes: 0, gen: 0, away: Some(Instant::now()), winding: false }));
     // its own lock: a write that blocks on a full pipe must not hold up the output threads
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
