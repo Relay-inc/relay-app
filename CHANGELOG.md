@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
+  agents on one session
+- **Stop never hits another program**: when a conversation's agent ends by itself, stopping or forgetting that
+  conversation afterwards no longer signals the old process number, which the system may have given to something else
+
 ## [0.0.99] - 2026-12-21
 
 ### Added
@@ -37,13 +44,6 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Sign in to Codex from a conversation**: a Codex turn refused because nobody is signed in now shows the sign-in
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
-
-### Fixed
-
-- **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
-  agents on one session
-- **Stop never hits another program**: when a conversation's agent ends by itself, stopping or forgetting that
-  conversation afterwards no longer signals the old process number, which the system may have given to something else
 
 ## [0.0.98] - 2026-12-20
 
