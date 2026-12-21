@@ -18,7 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **Codex conversations show what Claude's do**: how full the context is, a compaction as it runs and how far it
   shrank the context, what a command prints while it runs, and the lines a file edit changed. A Codex conversation
-  opened again shows the same, instead of the code it ran its commands from (#PR)
+  opened again shows the same, instead of the code it ran its commands from (#812)
 
 ## [0.0.98] - 2026-12-20
 
