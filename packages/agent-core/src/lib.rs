@@ -77,6 +77,8 @@ pub struct Caps {
     pub mcp: bool,
     /// Can be continued from claude.ai or the Claude phone app while it runs ([`AgentProvider::remote_control`]).
     pub bridge: bool,
+    /// Installs and removes plugins and their marketplaces ([`AgentProvider::plugins`]): Settings › Agents › Plugins.
+    pub plugins: bool,
 }
 
 /// Where the provider runs. `bin` is the settings' override or [`AgentProvider::default_bin`].
@@ -339,7 +341,7 @@ pub trait AgentProvider: Sync {
     /// the servers (`[{name, status, error, connector}]`), `{op:"signin"|"reconnect"|"toggle", server, on?}` do it and
     /// answer the servers after. `open` shows a sign-in page in the browser.
     fn mcp(&self, _env: &Env, _op: &Value, _open: &dyn Fn(&str)) -> Result<Value, String> { Err("no MCP servers here".into()) }
-    /// An action on the provider's plugins and marketplaces, answered with the lists after it (Claude Code).
+    /// `caps.plugins`: an action on the provider's plugins and marketplaces, answered with the lists after it.
     fn plugins(&self, _env: &Env, _op: &Value) -> Result<Value, String> { Err("no plugins here".into()) }
     /// Whether a session id may go on a command line.
     fn valid_session(&self, id: &str) -> bool { safe_id(id) }

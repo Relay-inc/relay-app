@@ -40,6 +40,7 @@ import {
   projectOf,
   selectedProject,
   takesAside,
+  takesPlugins,
   terminalOf,
   terminalSessions,
 } from "./selectors";
@@ -50,7 +51,7 @@ import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
 import { pollAgents } from "./polls";
 import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
-import { isPluginsCommand, PLUGINS_PAGE } from "../../domain/agents/plugins";
+import { isPluginsCommand, pluginsPage } from "../../domain/agents/plugins";
 import { captureOnClose, skipCapture } from "../today/capture";
 
 // What the user does with a conversation: typing, images, sending and stopping, the cards and questions, routing it
@@ -348,10 +349,10 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
     takeTyped();
     return note(key, await sharePhone(key, share));
   }
-  // `/plugin`: Claude Code's own panel needs a terminal, Relay's Plugins page does the same
-  if (forced === undefined && !to && takesAside(selected()) && isPluginsCommand(drafts().typed[selected()] ?? "")) {
+  // `/plugin`: the agent's own panel needs a terminal, Relay's Plugins page does the same
+  if (forced === undefined && !to && takesPlugins(selected()) && isPluginsCommand(drafts().typed[selected()] ?? "")) {
     takeTyped();
-    return void backend.openSettingsWindow(PLUGINS_PAGE);
+    return void backend.openSettingsWindow(pluginsPage(chatAgent(selected())));
   }
   const open = selected();
   const plan = planSend(
