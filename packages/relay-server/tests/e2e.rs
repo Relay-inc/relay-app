@@ -500,9 +500,13 @@ fn the_server_tracks_open_cards_and_running_turns() {
 
 /// A plain restart of the server process: its brokers (and their agents) go on, as they do when the server is updated.
 #[cfg(unix)]
-fn bounce(mut s: Server) -> Server {
+fn bounce(s: Server) -> Server { bounce_after(s, Duration::ZERO) }
+/// The same, with the server down for `down` first.
+#[cfg(unix)]
+fn bounce_after(mut s: Server, down: Duration) -> Server {
     s.child.kill().ok();
     s.child.wait().ok();
+    std::thread::sleep(down);
     let port: u16 = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(s.data.join("serve.json")).unwrap()).unwrap()["port"].as_u64().unwrap() as u16;
     std::fs::remove_file(s.data.join("serve.json")).ok();
     s.child = bin().args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &s.data).env("RELAY_AGENTS_DIR", &s.agents)
@@ -542,6 +546,53 @@ fn a_restarted_server_still_lists_the_cards_that_wait() {
     Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
     assert_eq!((cards.len(), cards[0]["id"].as_str(), cards[0]["tool_name"].as_str()), (1, Some(id.as_str()), Some("Bash")), "{cards:?}");
     assert_eq!(busy, ["c:1"]);
+}
+
+/// A conversation whose agent, once told "ask", raises a permission request after `delay` seconds (and, with `then`, ends its turn `then` seconds later).
+#[cfg(unix)]
+fn asking(laptop: &Client, delay: u32, then: u32) -> relay_remote::broker::Conn {
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let script = format!("while IFS= read -r l; do case \"$l\" in\n ask) (sleep {delay}; echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\"}}}}'; if [ {then} -gt 0 ]; then sleep {then}; echo '{{\"type\":\"result\",\"subtype\":\"success\"}}'; fi) &;;\nesac; done");
+    let mut c = laptop.launch(&meta("c:1"), &Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script], env: vec![], cwd: Some(tmp) }).unwrap();
+    writeln!(c.stdin, "ask").unwrap();
+    c.stdin.flush().unwrap();
+    c
+}
+
+// A card raised while the server is down is in the host's state when it comes back: it is pushed then, with no new output from the agent.
+#[cfg(unix)]
+#[test]
+fn a_card_raised_while_the_server_was_down_is_pushed_when_it_returns() {
+    let s = start("pushdown");
+    let (url, posts) = fake_ntfy();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": [], "notify": url})).unwrap();
+    drop(asking(&laptop, 2, 0));
+    // the server hands "ask" on to the agent before it goes
+    std::thread::sleep(Duration::from_millis(500));
+    let s = bounce_after(s, Duration::from_secs(4));
+    let (_, body) = posts.recv_timeout(Duration::from_secs(8)).expect("a push for the card that came while the server was down");
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+    assert!(body.starts_with("Claude is waiting for your answer on "), "{body}");
+}
+
+// A card pushed before the restart is not pushed again: the next push is the turn's end, which comes after the restart.
+#[cfg(unix)]
+#[test]
+fn a_card_pushed_before_a_restart_is_not_pushed_again() {
+    let s = start("pushonce");
+    let (url, posts) = fake_ntfy();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": [], "notify": url})).unwrap();
+    drop(asking(&laptop, 1, 8));
+    let (_, body) = posts.recv_timeout(Duration::from_secs(6)).expect("a push for the card");
+    assert!(body.starts_with("Claude is waiting for your answer on "), "{body}");
+    let s = bounce(s);
+    let (_, body) = posts.recv_timeout(Duration::from_secs(12)).expect("a push for the turn's end");
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+    assert!(body.starts_with("Claude finished on "), "the card again: {body}");
 }
 
 #[test]

@@ -281,6 +281,9 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
+    /// per conversation, the ids of the open cards already pushed (pushed.json): a card the server never saw as a line
+    /// (it came while the server was down, or its cursor left the host's ring) is pushed from the host's state, once
+    pushed: Mutex<HashMap<String, Vec<String>>>,
     /// the conversations with background tasks still running (a shell, a subagent, a monitor), with Claude's last set of
     /// them: their turn ends are no finish, and a phone that opens one later gets the set (`pending`)
     tasks: Mutex<HashMap<String, Value>>,
@@ -321,10 +324,14 @@ impl Server {
         let github = github::Hub::new(mirror.clone(), &info.host);
         // every login's transcript folder links to the devices' sealed sessions from the first unlock on
         mirror.set_projects(accounts::list().iter().map(|a| a.path.join("projects")).collect());
+        let pushed = match fs::read_to_string(data.join("pushed.json")) {
+            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| { eprintln!("relay-server: pushed.json is unreadable ({e}): open cards may be pushed again"); HashMap::new() }),
+            Err(e) => { if e.kind() != io::ErrorKind::NotFound { eprintln!("relay-server: pushed.json: {e}"); } HashMap::new() }
+        };
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default(), starting: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), starting: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -934,7 +941,7 @@ impl Server {
             for f in step.reply { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(progressed); } }
             if step.reconnect { break; }
             match step.update {
-                Some(rp::Update::State(st)) => { self.apply_state(key, &st); ready.send(()).ok(); }
+                Some(rp::Update::State(st)) => { self.apply_state(key, &st); ready.send(()).ok(); self.push_missed(key); }
                 Some(rp::Update::Event(_, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
                     if e["state"].is_object() { self.apply_state(key, &e["state"]); }
@@ -950,6 +957,7 @@ impl Server {
     /// The host's state of a conversation into the maps `pending` answers from.
     fn apply_state(&self, key: &str, st: &Value) {
         let cards: Vec<agent_core::pending::Request> = serde_json::from_value(st["cards"].clone()).unwrap_or_default();
+        let open: Vec<String> = cards.iter().map(|c| c.id.clone()).collect();
         let mut m = self.cards.lock().unwrap_or_else(|e| e.into_inner());
         if cards.is_empty() { m.remove(key); } else { m.insert(key.into(), cards); }
         drop(m);
@@ -958,6 +966,26 @@ impl Server {
         drop(busy);
         let mut tasks = self.tasks.lock().unwrap_or_else(|e| e.into_inner());
         if st["tasks"].is_null() { tasks.remove(key); } else { tasks.insert(key.into(), st["tasks"].clone()); }
+        drop(tasks);
+        self.edit_pushed(|m| m.get_mut(key).is_some_and(|ids| { let n = ids.len(); ids.retain(|i| open.contains(i)); ids.len() != n }));
+    }
+    /// Change the record of pushed cards and keep it on disk (written outside the lock; `f` says whether it changed anything).
+    /// shortcut: two writers may land out of order, leaving a stale file: a card is then pushed once more after a restart
+    fn edit_pushed(&self, f: impl FnOnce(&mut HashMap<String, Vec<String>>) -> bool) {
+        let mut m = self.pushed.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = f(&mut m);
+        m.retain(|_, ids| !ids.is_empty());
+        let json = changed.then(|| serde_json::to_string(&*m).unwrap());
+        drop(m);
+        if let Some(j) = json { if let Err(e) = write_private(&self.data.join("pushed.json"), &j) { eprintln!("relay-server: pushed.json: {e}"); } }
+    }
+    /// A card the host has open that this server never pushed for: the state it got on subscribing came without the line.
+    fn push_missed(&self, key: &str) {
+        let open = self.cards.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned().unwrap_or_default();
+        for c in open {
+            let seen = self.pushed.lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|ids| ids.contains(&c.id));
+            if !seen { self.push_card(key, "Claude is waiting for your answer", Some(&c), None); }
+        }
     }
     /// What a conversation that ended leaves in memory.
     fn forget_state(&self, key: &str) {
@@ -965,6 +993,7 @@ impl Server {
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
         self.tasks.lock().unwrap().remove(key);
+        self.edit_pushed(|m| m.remove(key).is_some());
     }
     /// Follow one conversation as `notify`, by its line protocol: see `watch_host`, which does the same for a broker that
     /// has the numbered one.
@@ -987,7 +1016,6 @@ impl Server {
     /// laptop gave an ntfy topic (in its profile), a permission card or a turn that ended while no device follows it goes
     /// there. Nothing of the conversation goes along (ntfy.sh is a public server), only that something waits.
     fn on_line(&self, key: &str, ev: &Value) {
-        let ns = key.split_once(':').map_or("", |x| x.0);
         if let Some(sid) = ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
         // the first thing said in it names it in a phone's list
         if !self.titles.lock().unwrap().contains_key(key) {
@@ -996,6 +1024,13 @@ impl Server {
         let what = if ev["type"] == "control_request" && ev["request"]["subtype"] == "can_use_tool" { "Claude is waiting for your answer" }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
             else if ev["type"] == "result" && !self.tasks.lock().unwrap().contains_key(key) { "Claude finished" } else { return };
+        let card = agent_claude::permission::card(key.split_once(':').map_or(key, |x| x.1), ev);
+        self.push_card(key, what, card.as_ref(), ev["result"].as_str());
+    }
+    /// The push for a card that waits or a turn that ended, and the record of it (a card is pushed once).
+    fn push_card(&self, key: &str, what: &str, card: Option<&agent_core::pending::Request>, said: Option<&str>) {
+        let ns = key.split_once(':').map_or("", |x| x.0);
+        if let Some(c) = card { self.edit_pushed(|m| { let ids = m.entry(key.into()).or_default(); let new = !ids.contains(&c.id); if new { ids.push(c.id.clone()); } new }); }
         // a device that follows the conversation sees it already: no push to it, the others still get theirs (a laptop
         // that follows it does not silence a locked phone)
         let following = self.attached.lock().unwrap().get(key).cloned().unwrap_or_default();
@@ -1005,7 +1040,7 @@ impl Server {
         let text = format!("{what} on {}", self.info.host);
         let plain = key.split_once(':').map_or(key, |x| x.1);
         let title = self.titles.lock().unwrap().get(key).cloned();
-        push::notify(&self.data, ns, &text, plain, agent_claude::permission::card(plain, ev).as_ref(), title.as_deref(), ev["result"].as_str(), &following);
+        push::notify(&self.data, ns, &text, plain, card, title.as_deref(), said, &following);
         // the laptop's ntfy topic is no one device's: only while no device follows
         if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
     }
