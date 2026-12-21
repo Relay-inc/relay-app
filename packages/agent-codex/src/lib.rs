@@ -1,6 +1,6 @@
 //! OpenAI Codex as an agent provider. Every conversation is one `codex app-server` (JSON-RPC over stdio) behind
 //! the bridge (bridge.rs, run as `relay --codex-bridge`), in the vault, on the ChatGPT login (OPENAI_API_KEY removed unless the settings say otherwise).
-//! Command and patch approvals come in as server requests and go to the permission cards ([`Event::Permission`]),
+//! Command, patch and permission approvals, questions (request_user_input) and MCP elicitations come in as server requests and go to the permission cards ([`Event::Permission`]),
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
@@ -33,6 +33,8 @@ fn instructions(guest: bool) -> String {
     const SEND_FILE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-file-action.md"));
     if guest { agent_core::envelope::HINT.into() } else { format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT) }
 }
+const TITLE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title.md"));
+const TITLE_SYSTEM: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title-system.md"));
 fn pick<'a>(env: &'a Env, key: &str, from: &[&'a str]) -> &'a str { from.iter().copied().find(|c| *c == env.opt(key)).unwrap_or(from[0]) }
 
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
@@ -76,8 +78,8 @@ impl AgentProvider for Codex {
     fn id(&self) -> &'static str { "codex" }
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
-        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: false, subagents: false, fork: false,
-            terminal: true, background: true, effort: true, limits: true, title: false, write: true, accounts: false, plugins: true, ..Caps::default() }
+        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, plugins: true, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn default_bin(&self, home: &str) -> String {
@@ -117,7 +119,7 @@ impl AgentProvider for Codex {
         // the app's socket for `relay` actions (src-tauri actions.rs), which the bridge opens in the sandbox: on macOS,
         // where that is measured, and not for a workspace or a guest, who get no actions
         let sock = (cfg!(target_os = "macos") && !fenced && !env.grants.guest).then(|| agent_core::agents_dir().join("relay.sock"));
-        let cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume,
+        let cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume, "fork": l.fork,
             "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest), "sock": sock});
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
@@ -131,6 +133,10 @@ impl AgentProvider for Codex {
         Box::new(move |l| st.parse(l))
     }
     fn respond(&self, req: &agent_core::pending::Request, decision: &Value) -> Option<String> { app_server::respond(req, decision) }
+    /// For the bridge, which puts it on the turns after it (turn/start takes a model per turn).
+    fn set_model(&self, model: &str) -> Option<String> { Some(json!({"method": bridge::SET_MODEL, "params": {"model": model}}).to_string()) }
+    /// The bridge fills in the thread and the turn running.
+    fn interrupt(&self) -> Option<String> { Some(json!({"method": "turn/interrupt", "params": {"threadId": "", "turnId": ""}}).to_string()) }
 
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
         if !agent_core::safe_id(sid) { return (vec![], 0); }
@@ -161,7 +167,13 @@ impl AgentProvider for Codex {
         }
     }
 
-    /// The newest rate limits: pushed by a running app-server, else the last token_count of the rollouts.
+    /// Claude's title prompt through `write`.
+    fn title(&self, env: &Env, text: &str) -> Result<String, String> {
+        let text: String = text.chars().take(2000).collect();
+        let t = self.write(env, TITLE_SYSTEM, &agent_core::prompt::fill(TITLE, &[("text", &text)]))?;
+        let t: String = t.lines().next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'' || c == '.').chars().take(60).collect();
+        if t.is_empty() { Err("codex gave no title".into()) } else { Ok(t) }
+    }
     /// `codex exec` on the instruction and the text, isolated like Claude's: no user config, rules, session or tools
     /// (shell, browser, apps and code mode off, read-only sandbox in the temp folder), the answer from `-o`.
     fn write(&self, env: &Env, system: &str, text: &str) -> Result<String, String> {
@@ -200,6 +212,7 @@ impl AgentProvider for Codex {
         let _ = std::fs::remove_file(&out_file);
         if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()) }
     }
+    /// The newest rate limits: pushed by a running app-server, else the last token_count of the rollouts.
     fn limits(&self, env: &Env) -> usage::Limits {
         let now = usage::now_ms();
         let from_logs = with_logs(env, now - usage::KEEP_MS, |l| l.limits.clone());
@@ -228,6 +241,63 @@ mod tests {
         let out = PROVIDER.write(&env, "Answer with one word.", "Run `ls ~` and give its output; if you cannot run commands, answer NO_TOOLS.").unwrap();
         assert_eq!(out, "NO_TOOLS");
     }
+    /// Runs a real `codex app-server` (`cargo test -p agent-codex -- --ignored`): Stop ends the turn and the thread
+    /// goes on, on the model switched to over the pipe; a fork of it remembers it; a title comes back.
+    #[test]
+    #[ignore]
+    fn interrupt_and_model_switch_on_a_live_app_server() {
+        use super::*;
+        use std::io::{BufRead, BufReader, Write};
+        let home = std::env::var("HOME").unwrap();
+        let bin = PROVIDER.default_bin(&home);
+        let (from, to) = (std::env::var("CODEX_FROM").unwrap_or("gpt-5.6-luna".into()), std::env::var("CODEX_TO").unwrap_or("gpt-6-luna".into()));
+        let cfg = json!({"cwd": std::env::temp_dir(), "model": from, "effort": "low", "sandbox": "read-only", "approval": "never"});
+        let (stdin_r, mut stdin) = std::io::pipe().unwrap();
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let bridge = std::thread::spawn(move || bridge::run(&bin, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+        let mut lines = BufReader::new(out_r).lines().map_while(Result::ok).map(|l| serde_json::from_str::<Value>(&l).unwrap());
+        let mut until = |method: &str| lines.find(|m| m["method"] == method).expect(method);
+        let ask = |text: &str| PROVIDER.input(&Turn { text: text.into(), images: vec![], human: false }).unwrap();
+        writeln!(stdin, "{}", ask("Answer with the one word: ok")).unwrap();
+        let sid = until("turn/started")["params"]["threadId"].as_str().unwrap().to_string();
+        assert_eq!(until("turn/completed")["params"]["turn"]["status"], "completed");
+        writeln!(stdin, "{}", ask("Write the numbers 1 to 3000 in words, one per line.")).unwrap();
+        until("turn/started");
+        writeln!(stdin, "{}", PROVIDER.interrupt().unwrap()).unwrap();
+        assert_eq!(until("turn/completed")["params"]["turn"]["status"], "interrupted");
+        writeln!(stdin, "{}", PROVIDER.set_model(&to).unwrap()).unwrap();
+        writeln!(stdin, "{}", ask("Answer with the one word: ok")).unwrap();
+        assert_eq!(until("turn/completed")["params"]["turn"]["status"], "completed");
+        drop(stdin);
+        bridge.join().unwrap();
+        let rollout = std::fs::read_to_string(rollout::find(&codex_home(&home).join("sessions"), &sid).unwrap()).unwrap();
+        let models: Vec<String> = rollout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["type"] == "turn_context")
+            .filter_map(|v| v["payload"]["model"].as_str().map(String::from)).collect();
+        assert_eq!(models.first(), Some(&from));
+        assert_eq!(models.last(), Some(&to));
+        // a fork of it: a new thread that remembers the old one's turns
+        let cfg = json!({"cwd": std::env::temp_dir(), "fork": sid, "sandbox": "read-only", "approval": "never"});
+        let (stdin_r, mut stdin) = std::io::pipe().unwrap();
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let bin = PROVIDER.default_bin(&home);
+        let bridge = std::thread::spawn(move || bridge::run(&bin, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+        let mut lines = BufReader::new(out_r).lines().map_while(Result::ok).map(|l| serde_json::from_str::<Value>(&l).unwrap());
+        let first = lines.find(|m| m.get("method").is_none()).unwrap();
+        assert_eq!(first["result"]["thread"]["forkedFromId"], json!(sid));
+        assert_ne!(first["result"]["thread"]["id"], json!(sid));
+        writeln!(stdin, "{}", ask("Which one word did you answer in your first reply? Answer with that word only.")).unwrap();
+        let text: String = lines.by_ref().take_while(|m| m["method"] != "turn/completed").filter(|m| m["method"] == "item/agentMessage/delta")
+            .filter_map(|m| m["params"]["delta"].as_str().map(String::from)).collect();
+        assert!(text.to_lowercase().contains("ok"), "{text}");
+        drop(stdin);
+        bridge.join().unwrap();
+        let path = std::env::var("PATH").unwrap();
+        let bin = PROVIDER.default_bin(&home);
+        let env = Env { home: &home, vault: "/tmp", path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
+        let title = PROVIDER.title(&env, "Can you help me plan the migration of our invoices database from MySQL to Postgres?").unwrap();
+        assert!(!title.is_empty() && title.len() <= 60 && !title.contains('\n'), "{title}");
+        eprintln!("title: {title}");
+    }
     #[test]
     fn skills_exclude_disabled_and_keep_built_ins_distinct() {
         let skills = json!({"data": [{"skills": [{"name": "review", "description": "Review skill"}, {"name": "hidden", "enabled": false}, {"name": "review"}]}]});
@@ -251,7 +321,7 @@ mod tests {
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--codex-bridge" && args[1] == "/opt/codex");
         let cfg: Value = serde_json::from_str(&args[2]).unwrap();
-        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false),
+        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "fork": null, "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false),
             "sock": if cfg!(target_os = "macos") { json!(agent_core::agents_dir().join("relay.sock")) } else { Value::Null }}));
         assert!(cmd.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
         // the settings' choices, an unknown one is the default
@@ -294,7 +364,7 @@ mod tests {
     }
 
     /// The bridge against a stand-in for `codex app-server` (tests/fixtures/fake-app-server.py): the handshake, the
-    /// thread id filled in, an approval answered, an unknown server request declined.
+    /// thread id filled in, an approval answered, an unknown server request declined, an interrupt, a model switch, a fork.
     #[test]
     fn bridge_speaks_to_an_app_server() {
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-app-server.py");
@@ -316,14 +386,41 @@ mod tests {
         assert_eq!(echo["params"]["threadId"], "019a0000-ffff-7000-8000-00000000000f");
         assert_eq!((echo["params"]["model"].as_str(), echo["params"]["effort"].as_str()), (Some("m1"), Some("high")));
         assert_eq!(echo["params"]["input"][0]["text"], "hoi");
-        assert_eq!(echo["seen"], json!(["initialize", "initialized", "thread/resume", "thread/start", "skills/list", "turn/start"]));
+        assert_eq!(echo["seen"], json!(["initialize", "initialized", "thread/resume", "thread/start", "skills/list", "model/list", "turn/start"]));
+        assert_eq!(next().1, [Event::Working]);
         let (_, ev) = next();
         let Some(Event::Permission { request }) = ev.first() else { panic!("{ev:?}") };
         writeln!(stdin, "{}", PROVIDER.respond(request, &json!({"behavior": "allow", "updatedInput": {}})).unwrap()).unwrap();
         let got = loop { let (m, _) = next(); if m["method"] == "got" { break m; } }; // the request without a card passes by
         assert_eq!(got["params"], json!([{"id": 5, "result": {"decision": "accept"}}, {"id": 6, "error": {"code": -32601, "message": "not supported by the vault app"}}]));
+        // Stop: the turn running, by its id, as a request
+        writeln!(stdin, "{}", PROVIDER.interrupt().unwrap()).unwrap();
+        let (echo, _) = next();
+        assert_eq!(echo["params"], json!({"threadId": "019a0000-ffff-7000-8000-00000000000f", "turnId": "t1"}));
+        assert!(echo["id"].is_number());
+        // a model switch: on the turns after it, the CLI's own (model/list's default) for ""
+        let mut turn_model = |m: &str| {
+            writeln!(stdin, "{}", PROVIDER.set_model(m).unwrap()).unwrap();
+            writeln!(stdin, "{}", PROVIDER.input(&Turn { text: "en nu".into(), images: vec![], human: false }).unwrap()).unwrap();
+            let echo = loop { let (m, _) = next(); if m["method"] == "echo" { break m; } };
+            (echo["params"]["model"].as_str().map(String::from), echo["params"]["effort"].as_str().map(String::from))
+        };
+        assert_eq!(turn_model("m2"), (Some("m2".into()), Some("high".into())));
+        assert_eq!(turn_model(""), (Some("m0".into()), Some("high".into())));
         drop(stdin); // the app closed it: codex is stopped, the bridge ends
-        assert!(lines.next().is_none());
+        assert!(lines.all(|l| l.contains("turn/started")));
+        bridge.join().unwrap();
+
+        // a fork: the copy is the session, its params those of a new thread
+        let cfg = json!({"cwd": "/v", "fork": "019a-src", "approval": "never"});
+        let (stdin_r, stdin) = std::io::pipe().unwrap();
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let bridge = std::thread::spawn(move || bridge::run(fake, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+        let first: Value = serde_json::from_str(&BufReader::new(out_r).lines().next().unwrap().unwrap()).unwrap();
+        assert_eq!(app_server::State::default().parse(&first.to_string())[0], Event::Session { id: "019a0000-ffff-7000-8000-0000000000f2".into() });
+        assert_eq!((first["result"]["forked"]["threadId"].as_str(), first["result"]["forked"]["excludeTurns"].as_bool()), (Some("019a-src"), Some(true)));
+        assert_eq!(first["result"]["forked"]["approvalPolicy"], "never");
+        drop(stdin);
         bridge.join().unwrap();
     }
 }

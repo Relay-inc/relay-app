@@ -44,7 +44,7 @@ export type AgentEvent =
   | { type: "tool_result"; id: string; error: boolean }
   | { type: "patch"; id: string; hunks: Hunk[] } // the change a file tool made, when the provider reports it
   | { type: "tool_images"; id: string; images: Image[] } // the images a tool returned (a Read of a picture, a screenshot)
-  | { type: "tool_output"; id: string; text: string } // what a command printed (Claude Code, Bash only)
+  | { type: "tool_output"; id: string; text: string } // what a command printed, whole (Bash only)
   | { type: "artifact"; id: string; artifact: Artifact } // a page the agent published as a claude.ai Artifact (Claude Code)
   | { type: "sent_files"; id: string; files: string[]; caption?: string | null } // the files the agent handed to the user (Claude Code's SendUserFile): absolute paths
   | { type: "permission"; request: PermissionRequest }

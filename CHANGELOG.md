@@ -20,6 +20,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   install and remove plugins from Codex's marketplaces, add, refresh and remove marketplaces. `/plugin` in a Codex
   conversation opens it. Turning a plugin off and updating one stay in the codex terminal, the CLI has no command for
   them (#816)
+- **Codex asks in a card**: a question Codex asks you (request_user_input), a form or link an MCP server asks for and a
+  request for more sandbox permissions show in the same card as Claude Code's questions and permissions, and your answer
+  goes back to Codex (#814)
+- **Codex switches models without a restart**: picking another model in a Codex conversation no longer restarts
+  Codex, the next message runs on the new one. Moving a Codex conversation to another machine stops its turn cleanly
+  first, and a new Codex conversation is titled by Codex itself, so without Claude Code on it still gets one (#813)
+- **Codex conversations show what Claude's do**: how full the context is, a compaction as it runs and how far it
+  shrank the context, what a command prints while it runs, and the lines a file edit changed. A Codex conversation
+  opened again shows the same, instead of the code it ran its commands from (#812)
 
 ## [0.0.98] - 2026-12-20
 

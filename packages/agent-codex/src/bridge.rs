@@ -1,10 +1,11 @@
 //! The app's stdin/stdout to `codex app-server` (JSON-RPC 2.0, one JSON object per line), for one conversation.
-//! Run as `relay --codex-bridge <codex-bin> '<config json>'`; config: {cwd, model, effort, sandbox, approval, fenced, resume, instructions, sock}.
+//! Run as `relay --codex-bridge <codex-bin> '<config json>'`; config: {cwd, model, effort, sandbox, approval, fenced, resume, fork, instructions, sock}.
 //! Fenced (a workspace) it also reads codex's config for the folder first, to switch off its MCP servers (`thread_params`).
 //!
-//! It does the handshake the app cannot (initialize, initialized, thread/start or thread/resume, which gives the thread id)
-//! and then passes lines both ways: every line codex writes goes to stdout unchanged, every line the app writes goes to
-//! codex with the thread id, model and effort filled in (the Rust side writes `turn/start` without them). Server requests
+//! It does the handshake the app cannot (initialize, initialized, thread/start, thread/resume or thread/fork, which gives
+//! the thread id) and then passes lines both ways: every line codex writes goes to stdout unchanged, every line the app
+//! writes goes to codex with the thread id, model and effort filled in (the Rust side writes `turn/start` without them),
+//! `turn/interrupt` with the turn running. [`SET_MODEL`] is the bridge's own: the model of the turns after it. Server requests
 //! the app has no card for are declined here, so a turn never waits on an answer nobody can give. When the app closes
 //! stdin (or is gone) codex is stopped.
 
@@ -15,13 +16,17 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 // server requests the Rust side turns into permission cards (src/app_server.rs)
-const ASKS: [&str; 4] = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval", "applyPatchApproval"];
+const ASKS: [&str; 7] = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval", "applyPatchApproval",
+    "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/permissions/requestApproval"];
 
 /// `bridge_main(bin, config json)`: the exit code.
 pub fn main(bin: &str, cfg: &str) -> i32 {
     let Ok(cfg) = serde_json::from_str::<Value>(cfg) else { return 1 };
     run(bin, &cfg, std::io::stdin().lock(), std::io::stdout(), |c| std::process::exit(c))
 }
+
+/// The app's model switch (lib.rs `set_model`), kept here: codex takes a model per `turn/start`, not between turns.
+pub const SET_MODEL: &str = "relay/setModel";
 
 const EOF: i32 = i32::MIN; // codex ended during the handshake
 
@@ -210,7 +215,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             emit(&out, &line);
         }
     };
-    let hs = (|| -> Result<(String, HashMap<String, Value>), i32> {
+    let hs = (|| -> Result<(String, HashMap<String, Value>, Option<String>), i32> {
         let io = |_| 0;
         send(&cin, &json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"}, "capabilities": null}})).map_err(io)?;
         let init = until(&mut cout, 0)?;
@@ -245,7 +250,14 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             send(&cin, &json!({"id": 1, "method": "thread/resume", "params": p})).map_err(io)?;
             r = Some(until(&mut cout, 1)?);
         }
-        if r.as_ref().is_none_or(|r| r.get("error").is_some()) { // nothing to resume, or codex no longer has it: a new thread
+        if let Some(id) = text(cfg, "fork").filter(|_| r.is_none()) {
+            let mut p = opts.clone();
+            p["threadId"] = id.into();
+            p["excludeTurns"] = true.into(); // the copy's history is read from its rollout, not this response
+            send(&cin, &json!({"id": 5, "method": "thread/fork", "params": p})).map_err(io)?;
+            r = Some(until(&mut cout, 5)?);
+        }
+        if r.as_ref().is_none_or(|r| r.get("error").is_some()) { // nothing to resume or fork, or codex no longer has it: a new thread
             send(&cin, &json!({"id": 2, "method": "thread/start", "params": opts})).map_err(io)?;
             r = Some(until(&mut cout, 2)?);
         }
@@ -265,12 +277,23 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                 }
             }
         }
-        Ok((thread, skills))
+        // the CLI's own model, for a switch back to it: what the thread resolved to when started without one
+        let default = match text(cfg, "model") {
+            None => r["result"]["model"].as_str().map(String::from),
+            Some(_) => {
+                send(&cin, &json!({"id": 6, "method": "model/list", "params": {}})).map_err(io)?;
+                let list = until(&mut cout, 6)?;
+                list["result"]["data"].as_array().into_iter().flatten().find(|m| m["isDefault"] == true).and_then(|m| text(m, "model"))
+            }
+        };
+        Ok((thread, skills, default))
     })();
-    let (thread, skills) = match hs { Ok(h) => h, Err(EOF) => return codex_code(&mut codex), Err(c) => return c };
+    let (thread, skills, default) = match hs { Ok(h) => h, Err(EOF) => return codex_code(&mut codex), Err(c) => return c };
 
+    // the turn running, for turn/interrupt
+    let turn: Arc<Mutex<Option<String>>> = Arc::default();
     let pump = {
-        let (cin, out) = (cin.clone(), out.clone());
+        let (cin, out, turn) = (cin.clone(), out.clone(), turn.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
             loop {
@@ -278,6 +301,11 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                 if read_line(&mut cout, &mut line) == 0 { break; }
                 emit(&out, &line);
                 let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
+                match m["method"].as_str() {
+                    Some("turn/started") => *turn.lock().unwrap() = text(&m["params"]["turn"], "id"),
+                    Some("turn/completed") => *turn.lock().unwrap() = None,
+                    _ => {}
+                }
                 if m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x)) {
                     let _ = send(&cin, &json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by the vault app"}}));
                 }
@@ -288,17 +316,27 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         })
     };
     let mut n = 10;
+    let mut model = text(cfg, "model");
     for line in input.lines() {
         let Ok(line) = line else { break };
         let Ok(mut m) = serde_json::from_str::<Value>(&line) else { continue };
         if !m.is_object() { continue; }
+        if m["method"] == SET_MODEL {
+            // shortcut: "" with no default known (model/list failed) sends none, so codex keeps the last one; a restart resets it
+            model = text(&m["params"], "model").or_else(|| default.clone());
+            continue;
+        }
+        if m["method"] == "turn/interrupt" {
+            let Some(t) = turn.lock().unwrap().clone() else { continue }; // no turn runs: nothing to stop
+            m["params"]["turnId"] = t.into();
+        }
         if m["method"].is_string() && m["params"].is_object() {
             if m["params"]["threadId"] == "" { m["params"]["threadId"] = thread.clone().into(); }
+            n += 1;
+            if m.get("id").is_none() { m["id"] = n.into(); }
             if m["method"] == "turn/start" {
-                n += 1;
-                if m.get("id").is_none() { m["id"] = n.into(); }
-                for k in ["model", "effort"] {
-                    if let Some(v) = text(cfg, k) { m["params"].as_object_mut().unwrap().entry(k).or_insert(v.into()); }
+                for (k, v) in [("model", model.clone()), ("effort", text(cfg, "effort"))] {
+                    if let Some(v) = v { m["params"].as_object_mut().unwrap().entry(k).or_insert(v.into()); }
                 }
             }
         }

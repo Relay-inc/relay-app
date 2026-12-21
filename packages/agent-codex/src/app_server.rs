@@ -1,7 +1,7 @@
 //! `codex app-server` (JSON-RPC 2.0 over stdio, v2 protocol of codex-cli 0.159) as the contract's events, the turns
 //! the app sends, and the answers to its approval requests. bridge.rs does the handshake and fills in the thread id.
 
-use agent_core::{pending::Request, Event, Turn, TurnUsage, IMAGE_TYPES};
+use agent_core::{pending::Request, Event, Hunk, Turn, TurnUsage, IMAGE_TYPES};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -28,14 +28,79 @@ pub fn respond(req: &Request, decision: &Value) -> Option<String> {
     let (proto, id) = req.tool_use_id.as_deref()?.split_once(':')?;
     let id: Value = serde_json::from_str(id).ok()?;
     let allow = decision["behavior"] == "allow";
-    let d = match (proto, allow) {
-        ("v2", true) => json!("accept"),
-        ("v2", false) => json!("decline"),
-        ("v1", true) => json!("approved"),
-        ("v1", false) => json!({"denied": {"rejection": decision["message"].as_str().unwrap_or("")}}),
+    let answers = &decision["updatedInput"]["answers"];
+    let result = match (proto, allow) {
+        ("v2", true) => json!({"decision": "accept"}),
+        ("v2", false) => json!({"decision": "decline"}),
+        ("v1", true) => json!({"decision": "approved"}),
+        ("v1", false) => json!({"decision": {"denied": {"rejection": decision["message"].as_str().unwrap_or("")}}}),
+        // request_user_input has no decline: a skipped question is no answers
+        ("input", _) => json!({"answers": req.input["questions"].as_array().into_iter().flatten()
+            .filter_map(|q| Some((q["id"].as_str()?.to_string(), json!({"answers": [answers[q["question"].as_str()?].as_str()?]}))))
+            .filter(|_| allow).collect::<serde_json::Map<_, _>>()}),
+        ("elicit", true) => json!({"action": "accept", "content": if req.kind == "question" { form_content(&req.input, answers) } else { Value::Null }}),
+        ("elicit", false) => json!({"action": "decline", "content": null}),
+        // the profile asked for, granted as asked; "always" for the rest of the session
+        ("perm", true) => json!({"permissions": req.input["permissions"], "scope": if decision["updatedPermissions"].as_array().is_some_and(|p| !p.is_empty()) { "session" } else { "turn" }}),
+        ("perm", false) => json!({"permissions": {}}),
         _ => return None,
     };
-    Some(json!({"id": id, "result": {"decision": d}}).to_string())
+    Some(json!({"id": id, "result": result}).to_string())
+}
+
+const YES_NO: [(&str, bool); 2] = [("Yes", true), ("No", false)];
+
+/// An MCP form elicitation's fields as the questions of a card, each with its `field` and `type` (and an option's
+/// `value` where it differs from its label); None when a field is not a primitive one, or there are none.
+fn form_questions(message: &str, schema: &Value) -> Option<Vec<Value>> {
+    let props = schema["properties"].as_object().filter(|p| !p.is_empty())?;
+    props.iter().enumerate().map(|(i, (field, f))| {
+        let label = f["title"].as_str().unwrap_or(field);
+        let label = if f["description"].is_string() { format!("{label} ({})", f["description"].as_str().unwrap()) } else { label.to_string() };
+        let opt = |l: &Value, v: &Value| json!({"label": l, "description": "", "value": v});
+        let consts = |a: &Value| a.as_array().map(|a| a.iter().map(|o| opt(&o["title"], &o["const"])).collect::<Vec<_>>());
+        let plain = |a: &Value, names: &Value| a.as_array().map(|a| a.iter().enumerate().map(|(n, v)| opt(names.get(n).unwrap_or(v), v)).collect::<Vec<_>>());
+        let (options, multi) = match f["type"].as_str()? {
+            "boolean" => (Some(YES_NO.iter().map(|(l, v)| opt(&json!(l), &json!(v))).collect()), false),
+            "array" => (consts(&f["items"]["anyOf"]).or_else(|| plain(&f["items"]["enum"], &Value::Null)), true),
+            "string" => (consts(&f["oneOf"]).or_else(|| plain(&f["enum"], &f["enumNames"])), false),
+            "number" | "integer" => (None, false),
+            _ => return None,
+        };
+        if multi && options.is_none() { return None; }
+        let question = if i == 0 { format!("{message} — {label}") } else { label };
+        Some(json!({"question": question, "header": field, "field": field, "type": f["type"], "options": options.unwrap_or_default(), "multiSelect": multi}))
+    }).collect()
+}
+
+/// The card's answers as an elicitation's `content`: per field its value in the schema's type, an option's label back
+/// to its value. A field left empty is left out.
+// shortcut: a multi-select answer is split on ", " (how the card joins them), a label with ", " in it breaks
+fn form_content(input: &Value, answers: &Value) -> Value {
+    let mut content = serde_json::Map::new();
+    for q in input["questions"].as_array().into_iter().flatten() {
+        let (Some(field), Some(a)) = (q["field"].as_str(), answers[q["question"].as_str().unwrap_or("")].as_str()) else { continue };
+        let value_of = |s: &str| q["options"].as_array().into_iter().flatten().find(|o| o["label"] == s).map_or(json!(s), |o| o["value"].clone());
+        let v = match q["type"].as_str() {
+            Some("array") => a.split(", ").map(value_of).collect(),
+            Some("integer") => a.trim().parse::<i64>().map_or(json!(a), Value::from),
+            Some("number") => a.trim().parse::<f64>().map_or(json!(a), Value::from),
+            _ => value_of(a),
+        };
+        content.insert(field.into(), v);
+    }
+    content.into()
+}
+
+/// The paths a permissions request asks for, for Relay's guard: every path entry and glob, the disk's root for `:root`.
+fn asked_paths(fs: &Value) -> Vec<Value> {
+    let legacy = ["read", "write"].iter().flat_map(|k| fs[k].as_array().cloned().unwrap_or_default());
+    let entries = fs["entries"].as_array().into_iter().flatten().filter_map(|e| {
+        let p = &e["path"];
+        match p["type"].as_str()? { "path" => Some(p["path"].clone()), "glob_pattern" => Some(p["pattern"].clone()),
+            _ if p["value"]["kind"] == "root" => Some(json!("/")), _ => p["value"]["path"].as_str().map(|s| json!(s)) }
+    });
+    legacy.chain(entries).filter(|p| p.is_string()).collect()
 }
 
 fn tokens(b: &Value) -> TurnUsage {
@@ -46,7 +111,7 @@ fn tokens(b: &Value) -> TurnUsage {
 }
 
 /// A thread item as a tool call, in the canonical names where they match.
-fn tool_call(item: &Value) -> Option<(String, Value)> {
+pub fn tool_call(item: &Value) -> Option<(String, Value)> {
     let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
     Some(match item["type"].as_str()? {
         "commandExecution" => ("Bash".into(), json!({"command": s("command"), "cwd": s("cwd")})),
@@ -62,6 +127,38 @@ fn tool_call(item: &Value) -> Option<(String, Value)> {
         _ => return None,
     })
 }
+/// A file change's `diff` as hunks: a unified diff for an update, the whole file for an add or a delete.
+pub fn hunks(change: &Value) -> Vec<Hunk> {
+    let diff = change["diff"].as_str().unwrap_or("");
+    let whole = |sign: &str| diff.lines().map(|l| format!("{sign}{l}")).collect::<Vec<_>>();
+    match change["kind"]["type"].as_str() {
+        Some("add") => return vec![Hunk { old_start: 0, new_start: 1, lines: whole("+") }],
+        Some("delete") => return vec![Hunk { old_start: 1, new_start: 0, lines: whole("-") }],
+        _ => {}
+    }
+    let mut out: Vec<Hunk> = vec![];
+    for l in diff.lines() {
+        if let Some(h) = l.strip_prefix("@@ -") {
+            // "@@ -1,2 +1,3 @@": the start of each side
+            let start = |s: &str| s.split(',').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let mut sides = h.split(' ');
+            let old = start(sides.next().unwrap_or(""));
+            let new = start(sides.next().unwrap_or("").trim_start_matches('+'));
+            out.push(Hunk { old_start: old, new_start: new, lines: vec![] });
+        } else if let Some(h) = out.last_mut() { h.lines.push(l.into()); }
+    }
+    out
+}
+/// A finished tool item (v2 shape) as its result, the whole output of a command and the change of a file edit.
+pub fn finished(it: &Value) -> Vec<Event> {
+    let id = it["id"].as_str().unwrap_or("");
+    let mut out = vec![Event::ToolResult { id: id.into(), error: failed(it) }];
+    // the whole output: the deltas may not carry its start
+    if let Some(t) = it["aggregatedOutput"].as_str().filter(|t| !t.trim().is_empty()) { out.push(Event::ToolOutput { id: id.into(), text: t.into() }); }
+    let hunks: Vec<Hunk> = it["changes"].as_array().into_iter().flatten().flat_map(hunks).collect();
+    if !hunks.is_empty() && !failed(it) { out.push(Event::Patch { id: id.into(), hunks }); }
+    out
+}
 fn failed(item: &Value) -> bool {
     matches!(item["status"].as_str(), Some("failed" | "declined")) || item["exitCode"].as_i64().is_some_and(|c| c != 0) || !item["error"].is_null()
 }
@@ -76,6 +173,11 @@ pub struct State {
     /// the thread's token total at the last turn end, and the latest total
     base: Option<TurnUsage>,
     total: Option<TurnUsage>,
+    /// what each running command printed so far: the app shows a tool's output whole, not in pieces
+    output: HashMap<String, String>,
+    /// the context in use at the last token update, and before the compaction that runs
+    used: Option<u64>,
+    pre: Option<u64>,
 }
 
 fn minus(a: &TurnUsage, b: &TurnUsage) -> TurnUsage {
@@ -125,13 +227,22 @@ impl State {
             "item/started" => {
                 let it = &p["item"];
                 if it["type"] == "fileChange" { self.changes.insert(it["id"].as_str().unwrap_or("").into(), it["changes"].clone()); }
+                // the token update codex sends while it compacts is the context's size after it
+                if it["type"] == "contextCompaction" { self.pre = self.used.take(); out.push(Event::Compacting); }
                 if let Some((name, input)) = tool_call(it) { out.push(Event::ToolCall { id: it["id"].as_str().unwrap_or("").into(), name, input }); }
             }
+            "item/commandExecution/outputDelta" => {
+                let id = p["itemId"].as_str().unwrap_or("");
+                let text = self.output.entry(id.into()).or_default();
+                text.push_str(p["delta"].as_str().unwrap_or(""));
+                if !text.trim().is_empty() { out.push(Event::ToolOutput { id: id.into(), text: text.clone() }); }
+            }
+            "item/fileChange/patchUpdated" => { self.changes.insert(p["itemId"].as_str().unwrap_or("").into(), p["changes"].clone()); }
             "item/completed" => {
                 let it = &p["item"];
                 let id = it["id"].as_str().unwrap_or("");
                 match it["type"].as_str().unwrap_or("") {
-                    "contextCompaction" => out.push(Event::Text { text: "Conversation context compacted.".into(), delta: false }),
+                    "contextCompaction" => out.push(Event::Compacted { trigger: None, pre_tokens: self.pre.take(), post_tokens: self.used }),
                     "exitedReviewMode" => if let Some(text) = it["review"].as_str() { out.push(Event::Text { text: text.into(), delta: false }); },
                     // not streamed (or only in part): the whole message
                     "agentMessage" if !self.streamed.contains_key(id) => out.extend(self.piece(id, it["text"].as_str().unwrap_or(""), false)),
@@ -139,7 +250,11 @@ impl State {
                         let s: Vec<&str> = it["summary"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
                         out.extend(self.piece(id, &s.join("\n\n"), true));
                     }
-                    _ if tool_call(it).is_some() => { self.changes.remove(id); out.push(Event::ToolResult { id: id.into(), error: failed(it) }); }
+                    _ if tool_call(it).is_some() => {
+                        self.changes.remove(id);
+                        let streamed = self.output.remove(id);
+                        out.extend(finished(it).into_iter().filter(|e| !matches!(e, Event::ToolOutput { text, .. } if streamed.as_ref() == Some(text))));
+                    }
                     _ => {}
                 }
             }
@@ -174,7 +289,41 @@ impl State {
                 r.tool_use_id = Some(ask_id(false, ask.as_ref().unwrap()));
                 out.push(Event::Permission { request: r });
             }
-            "thread/tokenUsage/updated" => self.total = Some(tokens(&p["tokenUsage"]["total"])),
+            // the request_user_input tool: the question card, the codex ids kept to answer by
+            "item/tool/requestUserInput" if ask.is_some() => {
+                let questions: Vec<Value> = p["questions"].as_array().into_iter().flatten().map(|q| json!({"question": q["question"], "header": q["header"],
+                    "id": q["id"], "options": q["options"].as_array().cloned().unwrap_or_default(), "multiSelect": false})).collect();
+                let mut r = Request::new("question", "AskUserQuestion", json!({"questions": questions}));
+                r.tool_use_id = Some(format!("input:{}", ask.as_ref().unwrap()));
+                out.push(Event::Permission { request: r });
+            }
+            // an MCP server asks the user: a form of plain fields becomes questions, anything else (a URL to open, a
+            // form of codex's own) accept or decline
+            "mcpServer/elicitation/request" if ask.is_some() => {
+                let (server, message) = (p["serverName"].as_str().unwrap_or("MCP"), p["message"].as_str().unwrap_or(""));
+                let form = (p["mode"] == "form").then(|| form_questions(message, &p["requestedSchema"])).flatten();
+                let mut r = match form {
+                    Some(questions) => Request::new("question", "AskUserQuestion", json!({"questions": questions, "server": server})),
+                    None => Request::new("tool", &format!("mcp__{server}"), json!({"message": message, "url": p["url"]})),
+                };
+                r.tool_use_id = Some(format!("elicit:{}", ask.as_ref().unwrap()));
+                out.push(Event::Permission { request: r });
+            }
+            "item/permissions/requestApproval" if ask.is_some() => {
+                let perms = &p["permissions"];
+                let mut r = Request::new("tool", "Permissions", json!({"reason": p["reason"], "cwd": p["cwd"], "permissions": perms,
+                    "network": perms["network"]["enabled"], "paths": asked_paths(&perms["fileSystem"])}));
+                r.suggestions = vec![json!({"scope": "session"})];
+                r.tool_use_id = Some(format!("perm:{}", ask.as_ref().unwrap()));
+                out.push(Event::Permission { request: r });
+            }
+            "thread/tokenUsage/updated" => {
+                let u = &p["tokenUsage"];
+                self.total = Some(tokens(&u["total"]));
+                // what the last request read and wrote is what the context holds now
+                self.used = u["last"]["totalTokens"].as_u64().filter(|&n| n > 0);
+                out.push(Event::Context { used: self.used, window: u["modelContextWindow"].as_u64() });
+            }
             "account/rateLimits/updated" => { *LIVE_LIMITS.lock().unwrap() = Some((agent_core::usage::now_ms(), p["rateLimits"].clone())); }
             "error" if p["willRetry"] != true => out.push(Event::Error { text: p["error"]["message"].as_str().unwrap_or("codex error").into() }),
             "turn/completed" => {
@@ -223,6 +372,7 @@ mod tests {
         let Some(Event::Permission { request: r }) = it.next() else { panic!() };
         assert_eq!((r.kind.as_str(), r.tool_name.as_str(), r.relay, r.tool_use_id.as_deref()), ("tool", "Bash", true, Some("v2:7")));
         assert_eq!(r.input["command"], "ls -la");
+        assert_eq!(it.next(), Some(&Event::ToolOutput { id: "call_1".into(), text: "total 8\n".into() }));
         assert_eq!(it.next(), Some(&Event::ToolResult { id: "call_1".into(), error: false }));
         assert!(matches!(it.next(), Some(Event::ToolCall { name, input, .. }) if name == "Edit" && input["file_path"] == "/v/Inbox.md"));
         let Some(Event::Permission { request: r }) = it.next() else { panic!() };
@@ -234,11 +384,13 @@ mod tests {
         assert_eq!(it.next(), Some(&Event::ToolResult { id: "mcp_1".into(), error: false }));
         assert_eq!(it.next(), Some(&Event::Text { text: "Twee".into(), delta: false }));
         assert_eq!(it.next(), Some(&Event::Text { text: " dingen.".into(), delta: true }));
+        assert_eq!(it.next(), Some(&Event::Context { used: Some(900), window: Some(272000) }));
         let Some(Event::TurnEnd { ok: true, error: None, usage: Some(u), duration_ms: Some(5100) }) = it.next() else { panic!() };
         assert_eq!((u.input, u.cache_read, u.output), (800, 1200, 150));
         // a second turn: only what it added, a message that came whole, and a failure
         assert_eq!(it.next(), Some(&Event::Working));
         assert_eq!(it.next(), Some(&Event::Text { text: "Klaar.".into(), delta: false }));
+        assert_eq!(it.next(), Some(&Event::Context { used: Some(110), window: Some(272000) }));
         let Some(Event::TurnEnd { ok: false, error: Some(e), usage: Some(u), .. }) = it.next() else { panic!() };
         assert_eq!((e.as_str(), u.input, u.output), ("stream disconnected", 100, 10));
         assert_eq!(it.next(), Some(&Event::Error { text: "unknown thread".into() }));
@@ -271,6 +423,97 @@ mod tests {
         let last: Value = include_str!("../tests/fixtures/app-server-live-resume.jsonl").lines().filter(|l| l.contains("thread/tokenUsage/updated"))
             .last().and_then(|l| serde_json::from_str(l).ok()).unwrap();
         assert_eq!(u.input + u.cache_read + u.output, last["params"]["tokenUsage"]["total"]["totalTokens"].as_u64().unwrap() - 14908);
+    }
+
+    fn card(m: Value) -> Request {
+        let ev = State::default().parse(&m.to_string());
+        let Some(Event::Permission { request }) = ev.into_iter().next() else { panic!("no card for {m}") };
+        request
+    }
+    fn answer(r: &Request, d: Value) -> Value { serde_json::from_str(&respond(r, &d).unwrap()).unwrap() }
+    fn answered(r: &Request, answers: Value) -> Value {
+        let mut input = r.input.clone();
+        input["answers"] = answers;
+        answer(r, json!({"behavior": "allow", "updatedInput": input}))
+    }
+
+    #[test]
+    fn request_user_input_is_a_question_answered_by_id() {
+        let r = card(json!({"id": 5, "method": "item/tool/requestUserInput", "params": {"threadId": "t", "turnId": "u", "itemId": "i", "isBlocking": true,
+            "questions": [{"id": "color", "header": "Color", "question": "Which color?", "options": [{"label": "Red", "description": "warm"}]},
+                {"id": "name", "header": "Name", "question": "What name?", "options": null, "isOther": true}]}}));
+        assert_eq!((r.kind.as_str(), r.tool_name.as_str(), r.tool_use_id.as_deref()), ("question", "AskUserQuestion", Some("input:5")));
+        assert_eq!(r.input["questions"][0]["options"][0]["label"], "Red");
+        assert_eq!(r.input["questions"][1]["options"], json!([]));
+        // the card's answers by question text, codex's by question id; one left open is left out
+        assert_eq!(answered(&r, json!({"Which color?": "Red, a bit darker"})), json!({"id": 5, "result": {"answers": {"color": {"answers": ["Red, a bit darker"]}}}}));
+        assert_eq!(answer(&r, json!({"behavior": "deny", "message": "skipped"})), json!({"id": 5, "result": {"answers": {}}}));
+        // what codex-cli 0.179 sent in plan mode, and the answer it took ("Blue", which it then said)
+        let r = card(serde_json::from_str(include_str!("../tests/fixtures/request-user-input-live.json")).unwrap());
+        assert_eq!(answered(&r, json!({"Which colour do you prefer?": "Blue"})), json!({"id": 0, "result": {"answers": {"colour": {"answers": ["Blue"]}}}}));
+    }
+
+    #[test]
+    fn an_elicitation_form_becomes_questions_and_its_answers_typed_content() {
+        let schema = json!({"type": "object", "properties": {
+            "repo": {"type": "string", "title": "Repository", "oneOf": [{"const": "r1", "title": "Relay"}, {"const": "r2", "title": "Other"}]},
+            "count": {"type": "integer"}, "ok": {"type": "boolean", "description": "really"},
+            "tags": {"type": "array", "items": {"type": "string", "enum": ["a", "b"]}}, "note": {"type": "string"}}});
+        let r = card(json!({"id": "e1", "method": "mcpServer/elicitation/request", "params": {"threadId": "t", "serverName": "gh", "mode": "form", "message": "Pick", "requestedSchema": schema}}));
+        assert_eq!((r.kind.as_str(), r.tool_use_id.as_deref()), ("question", Some("elicit:\"e1\"")));
+        let q = r.input["questions"].as_array().unwrap();
+        let text = |f: &str| q.iter().find(|q| q["field"] == f).unwrap()["question"].as_str().unwrap().to_string();
+        // the message leads the first field (by name: serde_json keeps no order)
+        assert!(text("count") == "Pick — count" && text("ok") == "ok (really)" && text("repo") == "Repository");
+        let a = answered(&r, json!({text("repo"): "Relay", text("count"): "3", text("ok"): "No", text("tags"): "a, b", text("note"): "hi"}));
+        assert_eq!(a, json!({"id": "e1", "result": {"action": "accept", "content": {"repo": "r1", "count": 3, "ok": false, "tags": ["a", "b"], "note": "hi"}}}));
+        assert_eq!(answer(&r, json!({"behavior": "deny", "message": "x"}))["result"], json!({"action": "decline", "content": null}));
+        // a URL to open, or a form that is not plain fields: accept or decline
+        let u = card(json!({"id": 6, "method": "mcpServer/elicitation/request", "params": {"threadId": "t", "serverName": "gh", "mode": "url", "message": "Log in", "url": "https://x", "elicitationId": "x"}}));
+        assert_eq!((u.kind.as_str(), u.tool_name.as_str(), u.input["url"].as_str()), ("tool", "mcp__gh", Some("https://x")));
+        assert_eq!(answer(&u, json!({"behavior": "allow", "updatedInput": u.input}))["result"], json!({"action": "accept", "content": null}));
+        let nested = json!({"type": "object", "properties": {"x": {"type": "object"}}});
+        assert_eq!(card(json!({"id": 7, "method": "mcpServer/elicitation/request", "params": {"serverName": "gh", "mode": "form", "message": "m", "requestedSchema": nested}})).kind, "tool");
+    }
+
+    #[test]
+    fn a_permissions_request_grants_what_it_asked() {
+        let perms = json!({"network": {"enabled": true}, "fileSystem": {"write": ["/v/out"], "entries": [{"access": "read", "path": {"type": "special", "value": {"kind": "root"}}}]}});
+        let r = card(json!({"id": 9, "method": "item/permissions/requestApproval", "params": {"threadId": "t", "turnId": "u", "itemId": "i", "cwd": "/v", "startedAtMs": 1, "reason": "build", "permissions": perms}}));
+        assert_eq!((r.kind.as_str(), r.tool_name.as_str(), r.input["network"].as_bool()), ("tool", "Permissions", Some(true)));
+        assert_eq!(r.input["paths"], json!(["/v/out", "/"])); // what Relay's guard checks
+        assert_eq!(answer(&r, json!({"behavior": "allow", "updatedInput": r.input})), json!({"id": 9, "result": {"permissions": perms, "scope": "turn"}}));
+        assert_eq!(answer(&r, json!({"behavior": "allow", "updatedInput": r.input, "updatedPermissions": r.suggestions}))["result"]["scope"], "session");
+        assert_eq!(answer(&r, json!({"behavior": "deny", "message": "no"}))["result"], json!({"permissions": {}}));
+    }
+
+    #[test]
+    fn live_commands_edits_and_a_compaction() {
+        // codex-cli 0.179 (README: What ran live): a command, a cat, an edit, a command writing a file, then thread/compact/start
+        let mut st = State::default();
+        let ev: Vec<Event> = include_str!("../tests/fixtures/app-server-live-tools.jsonl").lines().flat_map(|l| st.parse(l)).collect();
+        let outputs: Vec<&str> = ev.iter().filter_map(|e| if let Event::ToolOutput { text, .. } = e { Some(text.as_str()) } else { None }).collect();
+        // the deltas began at "tick 2": the completed item's whole output comes after them
+        assert_eq!(outputs, ["tick 2\n", "tick 2\ntick 3\n", "tick 1\ntick 2\ntick 3\n", "line one\nline two\nline three\n"]);
+        let patch = ev.iter().find_map(|e| if let Event::Patch { id, hunks } = e { Some((id, hunks)) } else { None }).unwrap();
+        assert_eq!(patch.0, "exec-2a084a33-869e-4d7c-932c-50236442143a");
+        assert_eq!(patch.1, &vec![Hunk { old_start: 1, new_start: 1, lines: vec![" line one".into(), "-line two".into(), "+line 2".into(), " line three".into(), "+line four".into()] }]);
+        assert!(ev.contains(&Event::Context { used: Some(12044), window: Some(258400) }));
+        let c = ev.iter().position(|e| *e == Event::Compacting).unwrap();
+        // the token update codex sends while compacting is the size after it
+        assert_eq!(ev[c + 1..].iter().filter(|e| !matches!(e, Event::Context { .. })).next(),
+            Some(&Event::Compacted { trigger: None, pre_tokens: Some(12044), post_tokens: Some(14521) }));
+        assert!(!ev.iter().any(|e| matches!(e, Event::Text { text, .. } if text.contains("compacted"))));
+    }
+
+    #[test]
+    fn file_changes_as_hunks() {
+        let ch = |kind: &str, diff: &str| hunks(&json!({"path": "/v/a.md", "kind": {"type": kind}, "diff": diff}));
+        assert_eq!(ch("add", "a\nb\n"), [Hunk { old_start: 0, new_start: 1, lines: vec!["+a".into(), "+b".into()] }]);
+        assert_eq!(ch("delete", "a\n"), [Hunk { old_start: 1, new_start: 0, lines: vec!["-a".into()] }]);
+        assert_eq!(ch("update", "@@ -1 +1,2 @@\n # Inbox\n+x\n@@ -9,2 +10 @@\n-y\n z\n"), [
+            Hunk { old_start: 1, new_start: 1, lines: vec![" # Inbox".into(), "+x".into()] },
+            Hunk { old_start: 9, new_start: 10, lines: vec!["-y".into(), " z".into()] }]);
     }
 
     #[test]
