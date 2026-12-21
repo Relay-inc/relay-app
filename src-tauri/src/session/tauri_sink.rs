@@ -115,8 +115,10 @@ impl Sink for TauriSink {
     fn after_turn(&self, end: &TurnEnd) {
         let (model, limited, hint, fresh) = retry_args(end);
         // refused for its limit with another account free: it goes on there, a worker has not ended
-        let moved = limited && !end.replay && retry::switched(&self.app, &self.key, self.p, &self.account, model, fresh);
-        retry::turn_end(&self.app, &self.key, self.p, &self.account, model, limited, hint, fresh);
+        // on a server that does this itself (it moved the conversation or waits for the reset) the app only shows it
+        let server = limited && super::server_switches(&self.app.state::<App>(), &self.key);
+        let moved = limited && !server && !end.replay && retry::switched(&self.app, &self.key, self.p, &self.account, model, fresh);
+        if !server { retry::turn_end(&self.app, &self.key, self.p, &self.account, model, limited, hint, fresh); }
         if orch::is_worker(&self.key) && !moved { orch::turn_end(&self.app, &self.key, end.last); }
         orch::turn_ended(&self.key); // a pipeline coordinator's actions need the user's next turn
         if !end.replay && orch::is_orch(&self.key) { orch::flush(&self.app, &self.key); } // what Relay queued while the turn ran
@@ -125,6 +127,8 @@ impl Sink for TauriSink {
         // a work machine's connection that dropped without the agent ending (the Mac slept, the wifi went): its
         // agent goes on there, take it back once the machine answers again; a local broker's likewise while its socket is there
         if !exited && (self.hosted || self.app.state::<App>().machines.bind_of(&self.key).is_some()) && reconnect(&self.app, &self.key, self.p, self.pid) { return; }
+        // a server that replaced the agent (another login at a usage limit): this end is not the conversation's
+        if exited && self.hosted && super::server_switches(&self.app.state::<App>(), &self.key) && super::follow_moved(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
         if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
         // its host's cards are nobody's truth any more

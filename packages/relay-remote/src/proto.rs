@@ -69,7 +69,18 @@ pub struct Info {
     /// `update` is true it also takes `claude_update`.
     #[serde(default)]
     pub claude_version: String,
+    /// The server moves a conversation to another claude.ai login itself when its turn hits a usage limit (and waits
+    /// for the reset when none is free), given the [`Switch`] of its launch: the app then neither moves it nor retries.
+    #[serde(default)]
+    pub account_switch: bool,
 }
+
+/// What the app says per conversation about limit handling on a server (`launch`, and the profile for a conversation a
+/// phone starts): Settings › Agents' auto-switch and auto-retry as the conversation's pin resolves them. Absent (an app
+/// from before): both off.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Switch { pub auto: bool, pub retry: bool }
 
 /// GitHub on a server for one device. `state`: `off` (no token), `pending` (a device flow waits for the user),
 /// `on`, `locked` (a token, but the mirror's key is not there yet), `expired`, `denied` or `error` (with `error`).

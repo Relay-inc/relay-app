@@ -82,6 +82,18 @@ pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &
     });
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
 }
+/// What a work machine's server is told about limit handling (relay_remote::proto::Switch): Settings › Agents'
+/// auto-switch and Settings' auto-retry, auto-switch as the conversation's pin has it when `pin` is its own.
+pub(crate) fn switch_of(settings: &serde_json::Value, p: &dyn AgentProvider, pin: &serde_json::Value) -> relay_remote::proto::Switch {
+    let auto = settings["agents"]["providers"][p.id()]["auto"] == true;
+    relay_remote::proto::Switch { auto: pin["auto"].as_bool().unwrap_or(auto), retry: settings["autoRetry"] == true }
+}
+/// Whether the server `key` runs on moves it to another login at a usage limit and waits for the reset itself (its
+/// `account_switch`): then this Mac neither moves the conversation nor retries it, it only shows what happened. An
+/// older server does neither, and this Mac keeps doing both.
+pub(crate) fn server_switches(st: &App, key: &str) -> bool {
+    st.machines.bind_of(key).is_some_and(|b| st.machines.seen.lock().unwrap().get(&b.machine).and_then(|s| s.info.as_ref()).is_some_and(|i| i.account_switch))
+}
 /// Machine `id`'s accounts as [`on_machine`] makes them: its own login first, then the others as last read.
 pub(crate) fn list_there(st: &App, id: &str) -> Vec<String> {
     std::iter::once(on_machine(id, ""))
@@ -117,6 +129,16 @@ mod tests {
         let p = crate::agents::get("claude").unwrap();
         assert_eq!(super::limit_key(p, "/a"), "claude:/a");
         assert_ne!(super::limit_key(p, "/a"), super::limit_key(p, "/b"));
+    }
+    #[test]
+    fn a_server_is_told_the_conversations_rule_or_settings() {
+        let p = crate::agents::get("claude").unwrap();
+        let settings = serde_json::json!({"autoRetry": true, "agents": {"providers": {"claude": {"auto": true}}}});
+        let sw = |pin: serde_json::Value| { let s = super::switch_of(&settings, p, &pin); (s.auto, s.retry) };
+        assert_eq!(sw(serde_json::json!({})), (true, true));
+        assert_eq!(sw(serde_json::json!({"auto": false})), (false, true));
+        assert_eq!(super::switch_of(&serde_json::json!({}), p, &serde_json::json!({"auto": true})).auto, true);
+        assert_eq!(super::switch_of(&serde_json::json!({}), p, &serde_json::Value::Null), relay_remote::proto::Switch::default());
     }
     #[test]
     fn an_account_on_a_machine_is_its_own() {
