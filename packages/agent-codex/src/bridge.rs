@@ -179,6 +179,17 @@ fn prepare_turn(message: &Value, skills: &HashMap<String, Value>) -> Result<Valu
     Ok(message)
 }
 
+/// The enabled skills of a `skills/list` result by name, the first of a name winning.
+fn skill_map(result: &Value) -> HashMap<String, Value> {
+    let mut skills = HashMap::new();
+    for skill in result["data"].as_array().into_iter().flatten().flat_map(|g| g["skills"].as_array().into_iter().flatten()) {
+        if skill["enabled"].as_bool().unwrap_or(true) && skill["path"].as_str().is_some_and(|p| !p.is_empty()) {
+            skills.entry(skill["name"].as_str().unwrap_or("").to_string()).or_insert_with(|| skill.clone());
+        }
+    }
+    skills
+}
+
 /// The bridge on `input`/`out`; `gone(code)` is called (from a thread) when codex ends by itself, the process exit in
 /// the app. Returns the exit code.
 pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRead, out: W, gone: fn(i32)) -> i32 {
@@ -269,14 +280,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         };
         let cwd = cfg["cwd"].as_str().filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
         send(&cin, &json!({"id": 3, "method": "skills/list", "params": {"cwds": [cwd], "forceReload": true}})).map_err(io)?;
-        let mut skills = HashMap::new();
-        for group in until(&mut cout, 3)?["result"]["data"].as_array().into_iter().flatten() {
-            for skill in group["skills"].as_array().into_iter().flatten() {
-                if skill["enabled"].as_bool().unwrap_or(true) && skill["path"].as_str().is_some_and(|p| !p.is_empty()) {
-                    skills.entry(skill["name"].as_str().unwrap_or("").to_string()).or_insert_with(|| skill.clone());
-                }
-            }
-        }
+        let skills = skill_map(&until(&mut cout, 3)?["result"]);
         // the CLI's own model, for a switch back to it: what the thread resolved to when started without one
         let default = match text(cfg, "model") {
             None => r["result"]["model"].as_str().map(String::from),
@@ -289,11 +293,12 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         Ok((thread, skills, default))
     })();
     let (thread, skills, default) = match hs { Ok(h) => h, Err(EOF) => return codex_code(&mut codex), Err(c) => return c };
+    let skills = Arc::new(Mutex::new(skills));
 
     // the turn running, for turn/interrupt
     let turn: Arc<Mutex<Option<String>>> = Arc::default();
     let pump = {
-        let (cin, out, turn) = (cin.clone(), out.clone(), turn.clone());
+        let (cin, out, turn, skills) = (cin.clone(), out.clone(), turn.clone(), skills.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
             loop {
@@ -306,6 +311,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     Some("turn/completed") => *turn.lock().unwrap() = None,
                     _ => {}
                 }
+                if m["id"] == crate::app_server::RELOAD && m["result"].is_object() { *skills.lock().unwrap() = skill_map(&m["result"]); }
                 if m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x)) {
                     let _ = send(&cin, &json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by the vault app"}}));
                 }
@@ -341,7 +347,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             }
         }
         let m = if m["method"] == "turn/start" {
-            match prepare_turn(&m, &skills) {
+            match prepare_turn(&m, &skills.lock().unwrap()) {
                 Ok(p) => p,
                 Err(e) => { emit(&out, &json!({"id": m["id"], "error": {"message": e}}).to_string()); continue; }
             }

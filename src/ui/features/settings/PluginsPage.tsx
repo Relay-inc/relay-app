@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSettingsStore } from "../../../application/settings/store";
+import { checkAgents } from "../../../application/settings/agents-page";
 import { importPlugin, loadPlugins, removePlugin, switchPlugin } from "../../../application/settings/plugins";
 import type { Plugin } from "../../../domain/plugins/types";
 import { Icon } from "../../components/Icon";
@@ -15,17 +16,21 @@ import { StatusLine } from "./StatusLine";
 const NO_PLUGINS: Plugin[] = [];
 
 /** Plugins: every MCP server, by who runs it. Relay's own, each with a switch and a page to set it up (PluginEditor),
- *  added by hand or taken over from Claude Code's MCP config; and the ones Claude Code runs (McpServers). */
+ *  added by hand or taken over from Claude Code's MCP config; and the ones Claude Code runs, and Codex when it is on
+ *  (McpServers). */
 export function PluginsPage({ active }: { active: boolean }) {
   const { t, tn } = useT();
   const plugins = useSettingsStore(s => s.settings.plugins ?? NO_PLUGINS);
   const imports = useSettingsStore(s => s.pluginsPage.imports);
   const message = useSettingsStore(s => s.pluginsPage.messages[""]);
   const loaded = useSettingsStore(s => s.pluginsPage.loaded);
+  const codex = useSettingsStore(s => s.agentsPage.detected?.providers.find(p => p.id === "codex"));
   // the plugin whose page is open, "new" for a plugin being added, or null for the list
   const [detail, setDetail] = useState<string | null>(null);
   useEffect(() => {
     if (active) void loadPlugins();
+    // whether Codex is on, for its MCP servers
+    if (active && !useSettingsStore.getState().agentsPage.detected) void checkAgents(true);
   }, [active]);
   if (!loaded) return null;
 
@@ -99,6 +104,7 @@ export function PluginsPage({ active }: { active: boolean }) {
         importable={name => imports.includes(name) && !plugins.some(plugin => plugin.name === name)}
         onImport={take}
       />
+      {codex?.on && codex.caps.mcp && codex.detect.installed && <McpServers provider="codex" active={active} />}
       {message && <Footer message={message} />}
     </>
   );

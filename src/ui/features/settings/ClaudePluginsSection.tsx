@@ -39,9 +39,9 @@ export function ClaudePluginsSection({ provider, name }: { provider: string; nam
   const lists = usePluginsStore(s => s.lists);
   const busy = usePluginsStore(s => s.busy);
   const error = usePluginsStore(s => s.error);
-  const mcp = useMcpStore(s => s.plugin);
-  const mcpBusy = useMcpStore(s => s.busy);
-  const mcpError = useMcpStore(s => s.error);
+  const mcp = useMcpStore(s => s.claude.plugin);
+  const mcpBusy = useMcpStore(s => s.claude.busy);
+  const mcpError = useMcpStore(s => s.claude.error);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<PluginScope>("user");
   const [source, setSource] = useState("");

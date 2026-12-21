@@ -3555,6 +3555,8 @@ const en = {
   "ag.mcpLink": "MCP servers: {n}, in Plugins →",
   "ag.accountLeft": "{pct}% left",
   "mcp.connector": "Connector on claude.ai",
+  "plug.codexH": "Run by Codex",
+  "plug.codexHelp": "From Codex's own config.toml. A switch or sign-in counts for the conversations started after it.",
   "plug.claudeH": "Run by Claude Code",
   "plug.relayH": "Run by Relay",
   "plug.intro":

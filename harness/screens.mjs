@@ -2121,6 +2121,12 @@ const VIEWS = {
     await waitText("northwind-db", 10000);
     await intoView("claude.ai Tracker");
   },
+  // Settings › Plugins › Run by Codex, under Claude Code's: Codex's own config.toml servers, one row per state (#817)
+  "settings-plugins-codex": async () => {
+    await settingsPage("Plugins");
+    await waitText("Run by Codex", 10000);
+    await intoView("Run by Codex");
+  },
   // two Claude accounts, the first used up: each account's limits, the one in use marked
   "usage-accounts": async () => {
     await open(page, server.url, { fixture: "accounts" });

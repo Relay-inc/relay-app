@@ -20,6 +20,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   install and remove plugins from Codex's marketplaces, add, refresh and remove marketplaces. `/plugin` in a Codex
   conversation opens it. Turning a plugin off and updating one stay in the codex terminal, the CLI has no command for
   them (#816)
+- **Codex's MCP servers in Settings › Plugins**: a Run by Codex section lists the servers in Codex's own config.toml
+  with how each one is doing, and signs one in, tries a failed one again or switches one off. Cmd-K's reload now also
+  has a running Codex conversation pick up skills changed on disk (#817)
 - **Codex asks in a card**: a question Codex asks you (request_user_input), a form or link an MCP server asks for and a
   request for more sandbox permissions show in the same card as Claude Code's questions and permissions, and your answer
   goes back to Codex (#814)

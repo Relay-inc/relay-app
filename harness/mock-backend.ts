@@ -298,7 +298,7 @@ let pins: Record<string, { account?: string; auto?: boolean }> = {};
 let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
-let mcp = integ.mcpServers();
+const mcpOf: Record<string, ReturnType<typeof integ.mcpServers>> = { claude: integ.mcpServers(), codex: integ.codexMcpServers() };
 const agentPluginLists: Record<string, any> = { claude: integ.claudePlugins(), codex: integ.codexPlugins() };
 // the vault's git backup, with a round three minutes ago
 let vaultSync = {
@@ -1636,8 +1636,9 @@ function handle(cmd: string, a: Args): unknown {
       pins[a.key] = structuredClone(a.pin);
       return null;
     case "agent_mcp": {
-      // a sign-in or a new try connects, a switch flips; a server still starting is up the next time
-      if (a.op.op !== "status") mcp = mcp.map(m => (m.status === "pending" ? { ...m, status: "connected" } : m));
+      // a sign-in or a new try connects, a switch flips; a server still starting is up the next time (per agent)
+      let mcp = mcpOf[a.provider] ?? [];
+      if (a.op.op !== "status") mcp = mcpOf[a.provider] = mcp.map(m => (m.status === "pending" ? { ...m, status: "connected" } : m));
       const row = mcp.find(m => m.name === a.op.server);
       if (row && a.op.op === "toggle") row.status = a.op.on ? "connected" : "disabled";
       else if (row && a.op.op !== "status" && !row.connector) Object.assign(row, { status: "connected", error: null });

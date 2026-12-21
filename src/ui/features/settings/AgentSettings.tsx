@@ -231,7 +231,7 @@ function VersionRow({ id }: { id: string }) {
 /** "MCP servers: N, in Plugins": the servers Claude Code has live on the Plugins page now. */
 function McpLink() {
   const { t } = useT();
-  const servers = useMcpStore(s => s.servers);
+  const servers = useMcpStore(s => s.claude.servers);
   useEffect(() => {
     if (!servers) void loadMcp(true);
   }, [servers]);
