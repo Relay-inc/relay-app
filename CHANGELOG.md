@@ -44,6 +44,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card was already gone and the answer lost. Now the card stays and you see the error, so you can answer again
 - **Answering a card that is already gone says so**: a card another device had answered or closed could still be
   answered here, and the app reported success though nothing was sent. Now it tells you it was answered already
+- **Questions no longer vanish on a bad connection**: when a work machine did not answer once, its open questions and
+  permission requests disappeared and came back with a new notification. They now stay until it has failed to answer
+  three times in a row
 
 ## [0.0.98] - 2026-12-20
 

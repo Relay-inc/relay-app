@@ -27,7 +27,16 @@ pub struct Bind { pub machine: String, pub cwd: String }
 
 /// What the poller last heard from a machine.
 #[derive(Default, Clone)]
-pub struct Seen { pub info: Option<Info>, pub pending: Vec<Value>, pub error: Option<String>, pub info_at: Option<Instant> }
+pub struct Seen { pub info: Option<Info>, pub pending: Vec<Value>, pub error: Option<String>, pub info_at: Option<Instant>, pub fails: u8 }
+impl Seen {
+    /// One poll's cards: a failed poll keeps the last list, a machine that fails 3 times in a row has none.
+    fn heard_cards(&mut self, r: Result<Vec<Value>, String>) {
+        match r {
+            Ok(p) => { self.pending = p; self.error = None; self.fails = 0; }
+            Err(e) => { self.fails = self.fails.saturating_add(1); if self.fails >= 3 { self.pending.clear(); } self.error = Some(e); }
+        }
+    }
+}
 
 pub struct Machines {
     pub id: Identity,
@@ -222,7 +231,7 @@ impl Machines {
             let mut seen = self.seen.lock().unwrap();
             let s = seen.entry(id).or_default();
             match info { Some(Ok(i)) => { s.info = Some(i); s.info_at = Some(Instant::now()); s.error = None; } Some(Err(e)) => { s.error = Some(e); s.info_at = None; } None => {} }
-            match pending { Some(Ok(p)) => { s.pending = p; s.error = None; } Some(Err(e)) => { s.pending.clear(); s.error = Some(e); } None => {} }
+            if let Some(r) = pending { s.heard_cards(r); }
         }
         // a twin the server has closed is gone for good: forget its answer
         let all: Vec<Value> = self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect();
@@ -237,6 +246,20 @@ fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_failed_poll_keeps_the_cards_three_clear_them() {
+        let mut s = Seen::default();
+        s.heard_cards(Ok(vec![json!({"id": "a"})]));
+        s.heard_cards(Err("x".into()));
+        s.heard_cards(Err("x".into()));
+        assert_eq!(s.pending.len(), 1, "kept through two failures");
+        s.heard_cards(Ok(vec![json!({"id": "a"})]));
+        s.heard_cards(Err("x".into()));
+        s.heard_cards(Err("x".into()));
+        assert_eq!(s.pending.len(), 1, "a good poll resets the count");
+        s.heard_cards(Err("x".into()));
+        assert!(s.pending.is_empty() && s.error.is_some());
+    }
     #[test]
     fn an_answered_request_hides_only_its_twin() {
         let a = [(json!("c:1"), json!("r1"))];
