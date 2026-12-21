@@ -21,7 +21,7 @@ pub struct Entry { pub path: String, pub size: u64, pub mtime: i64, pub hash: St
 pub type Manifest = BTreeMap<String, Entry>;
 
 // write_atomic's temp files: never scanned, never synced
-const TMP: &str = ".relay-sync-";
+pub const TMP: &str = ".relay-sync-";
 const NS: i64 = 1_000_000_000;
 
 /// What to skip: directory or file names matched anywhere (e.g. ".obsidian", ".git", ".trash", ".relay", "node_modules"),

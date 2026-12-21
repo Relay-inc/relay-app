@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Changed
+
+- The mirror on a work server seals a growing conversation transcript by what it grew by, in appended chunks, instead of sealing the whole file again every second; a file changed anywhere else is sealed whole, a chunk that is missing or damaged is reported and what is proven is restored, and a transcript past 64 MB (up to 2 GB) keeps being sealed.
+
 ### Fixed
 
 - A Claude conversation that runs on this Mac now shows its questions and permission requests, and whether a turn runs, as its own host holds them, so they stay right after the app restarts and a second answer says it was answered already; what the conversation did while the app was closed (a tool request, a limit, a turn end) is handled when it opens again, the session is saved from the host's state, and a request the app raised itself (a `relay` action) is no longer dropped along with the host's (#837).
