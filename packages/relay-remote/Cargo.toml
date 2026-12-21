@@ -22,6 +22,9 @@ yrs = "0.28"
 similar = "2"
 # a conversation's files a phone may fetch (share.rs, client.rs `file_get`)
 agent-core.workspace = true
+# the broker's reducer reads agent output with the permission card rules (reducer.rs), and serves relay-protocol beside its own lines
+agent-claude = { path = "../agent-claude" }
+relay-protocol = { path = "../relay-protocol" }
 
 # Windows: local sockets as named pipes (src/sock.rs), the broker's agent in a Job Object (agent-core's job.rs)
 [target.'cfg(windows)'.dependencies]

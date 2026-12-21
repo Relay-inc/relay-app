@@ -10,6 +10,7 @@ pub mod docs;
 pub mod members;
 pub mod proto;
 pub mod recording;
+pub mod reducer;
 pub mod share;
 pub mod sock;
 pub mod sync;
