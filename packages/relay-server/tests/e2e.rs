@@ -2681,3 +2681,36 @@ fn an_idle_host_of_an_older_protocol_is_replaced() {
     assert!(rx.recv_timeout(Duration::from_secs(3)).is_err(), "nothing else was stopped");
     assert!(metas[1].exists() && metas[2].exists());
 }
+
+/// A clients.json that is damaged, half written or gone is no revoke of everyone: nothing of an open device is stopped or wiped.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_device_list_sweeps_nothing() {
+    let s = start("badlist");
+    let c = paired(&s, "laptop");
+    c.unlock(&relay_remote::tls::random_key()).unwrap();
+    let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut conn = c.launch(&meta("c:1"), &spec(&tmp)).unwrap();
+    let pid = conn.agent.id();
+    let work = std::path::PathBuf::from(c.info().unwrap().work);
+    let list = s.data.join("clients.json");
+    let good = std::fs::read_to_string(&list).unwrap();
+    let ns = serde_json::from_str::<serde_json::Value>(&good).unwrap()[0]["fp"].as_str().unwrap()[..16].to_string();
+    let intact = |what: &str| {
+        assert!(alive(pid), "{what}: the agent was stopped");
+        assert!(s.data.join("mirror").join(&ns).is_dir(), "{what}: the sealed store went");
+        assert!(work.is_dir(), "{what}: the working copy went");
+        assert!(std::fs::read_dir(&s.agents).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "json")), "{what}: its meta went");
+    };
+    for (what, content) in [("damaged", Some("not json at all".to_string())), ("half written", Some(good[..good.len() / 2].to_string())), ("missing", None)] {
+        match &content { Some(t) => std::fs::write(&list, t).unwrap(), None => std::fs::remove_file(&list).unwrap() }
+        std::thread::sleep(Duration::from_secs(6)); // more than one look
+        intact(what);
+        std::fs::write(&list, &good).unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(6));
+    intact("restored");
+    writeln!(conn.stdin, "alive").unwrap();
+    conn.stdin.flush().unwrap();
+    assert_eq!(next(&mut conn.frames), "got alive");
+}

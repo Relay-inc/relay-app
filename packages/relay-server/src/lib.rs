@@ -148,6 +148,21 @@ static CLIENTS: Mutex<()> = Mutex::new(());
 pub fn clients(data: &Path) -> Vec<Client> {
     fs::read_to_string(data.join("clients.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
+/// Like `clients`, but an error for a file that is missing, unreadable or does not parse: only a list that was read counts as
+/// the truth where absence would mean "revoked" (the sweeps in `run`).
+fn clients_checked(data: &Path) -> Result<Vec<Client>, String> {
+    let p = data.join("clients.json");
+    let b = relay_remote::sync::read_state(&p)?.ok_or_else(|| format!("{} is missing", p.display()))?;
+    serde_json::from_slice(&b).map_err(|e| format!("{} does not parse: {e}", p.display()))
+}
+/// Whether a conversation key belongs to a device that is no longer paired. Every conversation an agent runs here for starts
+/// from a connection of a paired device (`conn`: its fingerprint's first 16 characters, or its parent's, are the key's namespace),
+/// so that shape, 16 lowercase hex characters, with no such device, is a revoked one. Nothing else is: a Slack route
+/// (`<channel>:<ts>`), voice mode's Desk (its key is `c:desk-…` after the device's namespace) and the Mac's shared conversations
+/// (they run on the Mac) never have such a namespace in front.
+fn unpaired_key(key: &str, known: &[String]) -> bool {
+    key.split_once(':').is_some_and(|(ns, _)| ns.len() == 16 && ns.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && !known.iter().any(|x| x == ns))
+}
 /// The name a new device gets from the one it gave: one line of at most 60 characters, `device-<fp>` when empty, and a
 /// number on a name `list` already has, so revoke by name stays unambiguous. For `pair` and a vault's join alike.
 pub(crate) fn device_name(list: &[Client], raw: &str, fp: &str) -> String {
@@ -343,13 +358,14 @@ impl Server {
         fs::write(self.data.join("serve.json"), json!({"port": port}).to_string())?;
         let me = Arc::new(self);
         let m2 = me.clone();
-        thread::spawn(move || loop {
-            // the shared Slack bot follows slack.json: `relay-server slack set` and `unset` take effect within seconds
-            m2.slack.sync();
-            thread::sleep(Duration::from_secs(5));
-            let known: Vec<String> = clients(&m2.data).iter().map(|c| c.fp[..16].to_string()).collect();
-            m2.mirror.drop_unknown(&known);
-            m2.drop_unknown(&known);
+        thread::spawn(move || {
+            let mut said = None;
+            loop {
+                // the shared Slack bot follows slack.json: `relay-server slack set` and `unset` take effect within seconds
+                m2.slack.sync();
+                thread::sleep(Duration::from_secs(5));
+                m2.sweep_unpaired(&mut said);
+            }
         });
         let m3 = me.clone();
         thread::spawn(move || loop { m3.watch_all(); thread::sleep(Duration::from_secs(2)); });
@@ -727,12 +743,25 @@ impl Server {
         }
         v["shared"] = json!(convs.iter().map(|c| c["key"].clone()).collect::<Vec<_>>());
     }
+    /// Look at the paired devices and sweep what belongs to the ones that are gone. Only a list that was read and parsed counts:
+    /// a missing, unreadable or half-written clients.json is no revoke of every device. `said`: what was logged last.
+    fn sweep_unpaired(&self, said: &mut Option<String>) {
+        match clients_checked(&self.data) {
+            Ok(list) => {
+                *said = None;
+                let known: Vec<String> = list.iter().map(|c| c.fp[..16].to_string()).collect();
+                self.mirror.drop_unknown(&known);
+                self.drop_unknown(&known);
+            }
+            Err(e) => if said.as_ref() != Some(&e) { eprintln!("relay-server: no sweep of unpaired devices: {e}"); *said = Some(e); },
+        }
+    }
     /// A device that is no longer paired (`revoke` runs in another process): its conversations' agents stop, and what the server
     /// keeps of them goes: their session ids, titles and open cards. What `revoke` already removed stays its business (the sealed
     /// store, the vault memberships, the push endpoint), and the working copy is the mirror's (`drop_unknown`). The device's
     /// pipeline snapshot (`work/`) is not touched: it is no agent's, and no conversation reads it.
     fn drop_unknown(&self, known: &[String]) {
-        let gone = |k: &str| k.split_once(':').is_some_and(|(ns, _)| ns.len() == 16 && ns.bytes().all(|b| b.is_ascii_hexdigit()) && !known.iter().any(|x| x == ns));
+        let gone = |k: &str| unpaired_key(k, known);
         let mut keys: HashSet<String> = fs::read_dir(broker::dir()).into_iter().flatten().flatten().map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| broker::load_meta(&p)).map(|m| m.key).filter(|k| gone(k)).collect();
         keys.extend(self.sids.lock().unwrap().keys().filter(|k| gone(k)).cloned());
@@ -750,7 +779,7 @@ impl Server {
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(2));
             if w.is_closed() { return; }
-            if !clients(&data).iter().any(|c| c.fp == fp) { eprintln!("relay-server: closing a revoked device's stream"); w.shutdown(); return; }
+            if clients_checked(&data).is_ok_and(|l| !l.iter().any(|c| c.fp == fp)) { eprintln!("relay-server: closing a revoked device's stream"); w.shutdown(); return; }
         });
     }
 
@@ -1629,6 +1658,38 @@ mod launch_tests {
         assert!(!replaces(&on("/Users/k/claude-cti"), "/Users/k/claude-cti", false));
         // a turn running is never cut off
         assert!(!replaces(&on(""), "/Users/k/claude-cti", true));
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::*;
+    #[test]
+    fn only_a_conversation_of_a_device_that_is_gone_is_swept() {
+        let known = vec!["0123456789abcdef".to_string()];
+        assert!(unpaired_key("fedcba9876543210:c:1", &known));
+        assert!(unpaired_key("fedcba9876543210:c:desk-7", &known));
+        assert!(!unpaired_key("0123456789abcdef:c:1", &known), "a paired device's");
+        assert!(!unpaired_key("C0123456789ABCDEF:1700000000.1", &known), "a Slack route");
+        assert!(!unpaired_key("c:desk-7", &known), "a Desk key without its device");
+        assert!(!unpaired_key("nocolon", &known));
+        assert!(!unpaired_key("FEDCBA9876543210:c:1", &known), "not a fingerprint's shape");
+        assert!(!unpaired_key("fedcba987654321g:c:1", &known));
+    }
+    #[test]
+    fn only_a_list_that_was_read_and_parsed_counts() {
+        let d = std::env::temp_dir().join(format!("relay-clients-checked-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let p = d.join("clients.json");
+        fs::remove_file(&p).ok();
+        assert!(clients_checked(&d).unwrap_err().contains("missing"));
+        fs::write(&p, r#"[{"name":"a","fp":"0123456789abcdef0123","added":1"#).unwrap();
+        assert!(clients_checked(&d).unwrap_err().contains("does not parse"));
+        fs::write(&p, "garbage").unwrap();
+        assert!(clients_checked(&d).is_err());
+        fs::write(&p, "[]").unwrap();
+        assert_eq!(clients_checked(&d).unwrap().len(), 0, "a genuinely empty list is an answer");
+        fs::remove_dir_all(&d).ok();
     }
 }
 
