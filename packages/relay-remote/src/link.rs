@@ -69,7 +69,7 @@ impl Link {
         if g.w.as_ref().is_some_and(|(_, n)| *n == gen) { g.w = None; }
     }
     /// One line from the host: its replies go out on `w`, the results reach whoever waits for them. None when the
-    /// connection must go (the stream has a gap, or a reply could not be written); else the update to apply, if any.
+    /// connection must go (the stream has a gap); else the update to apply, if any.
     pub fn receive(&self, w: &mut impl Write, line: &str) -> Option<Option<rp::Update>> {
         let Ok(f) = rp::Frame::decode(line) else { return Some(None) };
         let step = {
@@ -79,7 +79,9 @@ impl Link {
             step
         };
         self.changed.notify_all();
-        for f in &step.reply { if put(w, f).is_err() { return None; } }
+        // a reply that cannot be written is a connection that ended: the next read finds that out. The update still counts:
+        // on a session the stream closes right behind the host's last event (an exit), before its ack can go out
+        for f in &step.reply { if put(w, f).is_err() { break; } }
         if step.reconnect { return None; }
         Some(step.update)
     }
@@ -251,5 +253,19 @@ mod tests {
         assert_eq!(String::from_utf8(out).unwrap().trim(), rp::Frame::Ack { seq: 4 }.encode());
         assert!(l.receive(&mut Vec::new(), &rp::Frame::Event { seq: 9, payload: json!({}) }.encode()).is_none(), "seq 5 is missing");
         assert!(matches!(l.receive(&mut Vec::new(), "not a frame"), Some(None)));
+    }
+
+    #[test]
+    fn the_last_event_counts_when_its_ack_cannot_go_out() {
+        struct Closed;
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Err(std::io::ErrorKind::BrokenPipe.into()) }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let l = Link::new("phone");
+        let state = rp::Frame::State { epoch: 1, seq: 4, state: json!({"turn": "idle"}) }.encode();
+        assert!(matches!(l.receive(&mut Vec::new(), &state), Some(Some(_))));
+        let exit = rp::Frame::Event { seq: 5, payload: json!({"exit": 0}) }.encode();
+        assert!(matches!(l.receive(&mut Closed, &exit), Some(Some(rp::Update::Event(5, _)))), "the exit was lost");
     }
 }

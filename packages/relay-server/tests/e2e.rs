@@ -50,7 +50,10 @@ fn pair_line(s: &Server) -> String {
     String::from_utf8_lossy(&out.stdout).lines().find(|l| l.starts_with("relay://")).unwrap().to_string()
 }
 fn device(tag: &str) -> Identity {
-    let d = std::env::temp_dir().join(format!("relay-e2e-dev-{tag}-{}", std::process::id()));
+    // a folder of its own per call: tests in parallel pair devices of the same name, and one removed the other's key
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let d = std::env::temp_dir().join(format!("relay-e2e-dev-{tag}-{}-{n}", std::process::id()));
     std::fs::remove_dir_all(&d).ok();
     Identity::load_or_create(&d, "id").unwrap()
 }
@@ -637,7 +640,8 @@ impl Numbered {
             let frame = relay_protocol::Frame::decode(l.trim_end()).unwrap();
             if matches!(frame, relay_protocol::Frame::Reset { .. }) { self.resets += 1; }
             let step = self.sub.receive(frame);
-            for r in &step.reply { self.send(r); }
+            // an ack to a stream that has just ended (its last event an exit) cannot go out, as for any client
+            for r in &step.reply { writeln!(self.w, "{}", r.encode()).ok(); }
             self.got.extend(step.update);
             self.done.extend(step.done);
         }
