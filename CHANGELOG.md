@@ -17,9 +17,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
-  agents on one session
+  agents on one session (#824).
 - **Stop never hits another program**: when a conversation's agent ends by itself, stopping or forgetting that
-  conversation afterwards no longer signals the old process number, which the system may have given to something else
+  conversation afterwards no longer signals the old process number, which the system may have given to something else (#824).
 
 ## [0.0.99] - 2026-12-21
 
