@@ -465,6 +465,34 @@ impl Client {
     /// Take back a conversation whose broker runs there. None when there is none any more.
     pub fn attach(&self, key: &str) -> Result<Option<Conn>, String> { self.stream(json!({"op": "attach", "key": key}), key) }
 
+    /// `attach` for a client of the numbered protocol (relay_protocol): the connection with nothing said on it, after the
+    /// broker's own greeting.
+    pub fn attach_host(&self, key: &str) -> Result<Host, String> { self.stream_host(json!({"op": "attach", "key": key})) }
+    /// `start` the same way.
+    pub fn start_host(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
+        self.stream_host(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}))
+    }
+    fn stream_host(&self, req: Value) -> Result<Host, String> {
+        let (mut r, mut w) = self.open()?;
+        // the host pings every heartbeat: a connection silent for two is dead, and a write that stalls is too
+        r.get_ref().set_read_timeout(Duration::from_millis(2 * relay_protocol::HEARTBEAT_MS)).map_err(|e| e.to_string())?;
+        w.set_write_timeout(ANSWER).map_err(|e| e.to_string())?;
+        proto::write_json(&mut w, &req).map_err(|e| e.to_string())?;
+        let mut first = String::new();
+        r.read_line(&mut first).map_err(|e| e.to_string())?;
+        // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
+        let mut p = first.trim_end().splitn(3, ' ');
+        let host = match (p.next(), p.next(), p.next()) {
+            (Some("p"), Some(pid), Some("?")) => return Ok(Host::Numbered { pid: pid.parse().unwrap_or(0), r, w }),
+            (Some("!"), Some("gone"), None) => Host::Gone,
+            (Some("!"), ..) => { w.shutdown(); return Err(first.get(2..).unwrap_or("").trim().to_string()) }
+            // an older broker, or the challenge of a conversation shared from a Mac: the caller follows it the old way
+            _ => Host::Old,
+        };
+        w.shutdown();
+        Ok(host)
+    }
+
     fn stream(&self, req: Value, key: &str) -> Result<Option<Conn>, String> {
         let (mut r, mut w) = self.open()?;
         proto::write_json(&mut w, &req).map_err(|e| e.to_string())?;
@@ -487,6 +515,16 @@ impl Client {
         let (me, key) = (self.clone(), key.to_string());
         std::sync::Arc::new(move |pid| me.kill(&key, pid).map_err(std::io::Error::other))
     }
+}
+
+/// What a conversation's connection starts with (`Client::attach_host`).
+pub enum Host {
+    Gone,
+    /// not `p <pid> ?`: its broker predates the numbered protocol, follow it with `attach`
+    Old,
+    /// the broker's pid and the connection, whose first line is the caller's `relay_protocol` hello. A broker that
+    /// does not know the protocol (also `p <pid> ?`) closes after it: nothing ever comes back on the connection.
+    Numbered { pid: u32, r: BufReader<tls::Reader>, w: tls::Writer },
 }
 
 /// A mirrored folder on the server, for sync::run.
@@ -518,6 +556,7 @@ fn field<T: serde::de::DeserializeOwned>(v: Value, key: &str) -> Result<T, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -581,5 +620,31 @@ mod tests {
         assert!(e.starts_with(&format!("{one}: ")) && !e.contains("; "), "{e}");
         let e = client(&[&one, &two], &srv).call(json!({"op": "x"})).unwrap_err();
         assert!(e.contains(&one) && e.contains(&two), "{e}");
+    }
+
+    /// A server that answers a conversation request with `first` as the broker's first line, and nothing after it.
+    fn greeting(first: &'static str) -> Result<Host, String> {
+        let srv = Identity::generate().unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, acc) = (l.local_addr().unwrap().to_string(), tls::Acceptor::new(&srv));
+        std::thread::spawn(move || {
+            let (tcp, _) = l.accept().unwrap();
+            let (d, _) = acc.accept(tcp, Duration::from_secs(5), Arc::new(|_| true)).unwrap();
+            let (r, mut w) = d.split();
+            proto::read_json(&mut BufReader::new(r), MAX_REPLY).ok();
+            writeln!(w, "{first}").ok();
+            std::thread::sleep(Duration::from_secs(1));
+        });
+        client(&[&addr], &srv).attach_host("c:1")
+    }
+
+    #[test]
+    fn only_a_broker_that_says_p_pid_question_mark_gets_the_numbered_hello() {
+        assert!(matches!(greeting("p 42 ?"), Ok(Host::Numbered { pid: 42, .. })));
+        // an older broker says how many lines it kept instead; one from the Mac's share starts with a challenge
+        assert!(matches!(greeting("p 42 3"), Ok(Host::Old)));
+        assert!(matches!(greeting("{\"challenge\":\"x\"}"), Ok(Host::Old)));
+        assert!(matches!(greeting("! gone"), Ok(Host::Gone)));
+        assert_eq!(greeting("! no such conversation").err().as_deref(), Some("no such conversation"));
     }
 }

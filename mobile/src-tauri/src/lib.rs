@@ -9,12 +9,15 @@
 use agent_claude::PROVIDER;
 use agent_core::{pending, AgentProvider, Event, Image, Turn};
 use relay_remote::broker::{frame, Frame};
+use relay_protocol as rp;
 use relay_remote::client::{self, Client};
+use relay_remote::tls;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
@@ -34,8 +37,84 @@ mod sealed;
 /// this is (`gen`), so a replaced one ending does not drop its successor.
 struct Live { stdin: Box<dyn Write + Send>, pid: u32, gen: u64 }
 
+/// The `stdin` of a conversation followed through its host: what it says goes as commands (`Link::run`), never raw.
+struct Commands;
+impl Write for Commands {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Err(std::io::Error::other("lines go to a hosted conversation as commands")) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// How long a command waits for the host's answer.
+const WAIT: Duration = Duration::from_secs(10);
+const NO_ANSWER: &str = "There is no connection to the server right now: your answer will be sent when the connection is back.";
+const NO_MESSAGE: &str = "There is no connection to the server right now: your message was not sent.";
+
+/// A conversation followed through its broker's host (relay_protocol). Lives as long as the app: a connection that went
+/// resumes from the subscriber's cursor, and the commands that got no result go out again with it.
+struct Link { st: Mutex<LinkState>, changed: Condvar }
+struct LinkState {
+    sub: rp::Subscriber,
+    /// the live connection (and its `gen`), once the hello is out
+    w: Option<(tls::Writer, u64)>,
+    /// the commands someone waits for, with their result once it is in
+    waiting: HashMap<String, Option<rp::Outcome>>,
+}
+impl Link {
+    fn new(device: &str) -> Link {
+        let nonce = u64::from_str_radix(&pending::new_id(), 16).unwrap_or(1);
+        Link { st: Mutex::new(LinkState { sub: rp::Subscriber::new(device, false, nonce), w: None, waiting: HashMap::new() }), changed: Condvar::new() }
+    }
+    /// A command for the host and its result, waited for up to `wait`; None when there was none by then. With `withdraw` a
+    /// command without a result is taken back, so it is never delivered behind the user's back; else it stays in the
+    /// outbox and goes out again when the connection is back (the host applies a command once, by its id).
+    fn run(&self, wait: Duration, kind: &str, body: Value, withdraw: bool) -> Option<rp::Outcome> {
+        let deadline = Instant::now() + wait;
+        let mut g = held(&self.st);
+        // a command carries the epoch of the state it is for: there is none before the first one
+        while g.sub.epoch().is_none() { g = self.nap(g, deadline)?; }
+        let (id, frame) = g.sub.command(kind, body);
+        g.waiting.insert(id.clone(), None);
+        let mut sent = None;
+        let out = loop {
+            if let Some(o) = g.waiting.get_mut(&id).and_then(Option::take) { break Some(o); }
+            // once on each connection (a reconnect's hello sends it too: the host answers a repeat from its ledger)
+            if let Some((mut w, n)) = g.w.clone().filter(|(_, n)| sent != Some(*n)) {
+                sent = Some(n);
+                drop(g);
+                put(&mut w, &frame).ok();
+                g = held(&self.st);
+                continue;
+            }
+            match self.nap(g, deadline) {
+                Some(x) => g = x,
+                None => { g = held(&self.st); break g.waiting.get_mut(&id).and_then(Option::take) }
+            }
+        };
+        g.waiting.remove(&id);
+        if out.is_none() && withdraw { g.sub.withdraw(&id); }
+        out
+    }
+    /// Waits for a change until `deadline`; None once it has passed.
+    fn nap<'a>(&self, g: MutexGuard<'a, LinkState>, deadline: Instant) -> Option<MutexGuard<'a, LinkState>> {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        Some(self.changed.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0)
+    }
+}
+
+/// One frame is one write, so frames from two threads never mix.
+fn put(w: &mut tls::Writer, f: &rp::Frame) -> std::io::Result<()> { w.write_all(format!("{}\n", f.encode()).as_bytes()) }
+
+/// What the user is told about a command: the host's answer, or `none` when it did not come in time.
+fn told(o: Option<rp::Outcome>, none: &str) -> Result<(), String> {
+    match o { Some(rp::Outcome::Applied) => Ok(()), Some(rp::Outcome::Rejected(why)) => Err(why), None => Err(none.into()) }
+}
+
 #[derive(Default)]
 struct App {
+    /// the conversations followed through their host, by key
+    links: Mutex<HashMap<String, Arc<Link>>>,
     live: Mutex<HashMap<String, Live>>,
     /// the conversations to follow again when the app comes back (iOS and Android close sockets in the background)
     wanted: Mutex<HashSet<String>>,
@@ -52,6 +131,27 @@ struct App {
     answered: Mutex<HashSet<String>>,
     /// the last connection number handed out (Live::gen)
     gen: std::sync::atomic::AtomicU64,
+}
+
+impl App {
+    fn link(&self, key: &str) -> Option<Arc<Link>> { held(&self.links).get(key).cloned() }
+}
+
+/// The server's cards of the conversations this phone does not follow through their host: for those the host's state is
+/// the truth, and the server's list is only as old as its last poll.
+fn unhosted(remote: &[pending::Request], links: &HashMap<String, Arc<Link>>) -> Vec<pending::Request> {
+    remote.iter().filter(|r| !links.contains_key(&r.project)).cloned().collect()
+}
+
+/// A conversation's cards as the host's state has them: they replace this phone's for it, and the ones that were not
+/// there before come back, to announce.
+fn host_cards(cards: &mut Vec<pending::Request>, key: &str, state: &Value) -> Vec<pending::Request> {
+    let mut open: Vec<pending::Request> = serde_json::from_value(state["cards"].clone()).unwrap_or_default();
+    for r in &mut open { (r.project, r.provider, r.relay) = (key.to_string(), PROVIDER.id().into(), true); }
+    let new = open.iter().filter(|r| !cards.iter().any(|c| c.project == key && c.id == r.id)).cloned().collect();
+    cards.retain(|c| c.project != key);
+    cards.extend(open);
+    new
 }
 
 /// The cards the phone shows: the ones raised in conversations it follows (its own lines, the ones it can answer), plus
@@ -212,6 +312,11 @@ fn send(app: AppHandle, state: State<App>, project: String, text: String, images
     follow(&app, &state, &project, model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""), false)?;
     let images: Vec<Image> = images.unwrap_or_default().into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect();
     let line = PROVIDER.input(&Turn { text, images, human: true }).ok_or("no input")?;
+    if let Some(link) = state.link(&project) {
+        told(link.run(WAIT, "input", json!({"line": line}), true), NO_MESSAGE)?;
+        *state.turns.lock().unwrap().entry(project).or_default() += 1;
+        return Ok(());
+    }
     let mut live = state.live.lock().unwrap();
     let x = live.get_mut(&project).ok_or("the conversation went away")?;
     writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
@@ -265,7 +370,8 @@ fn work_cmd(app: AppHandle, cmd: Value) -> Result<Value, String> { server(&app)?
 /// The open cards, as the desktop's `pending` gives them.
 #[tauri::command]
 fn pending(state: State<App>) -> Vec<Value> {
-    let cards = merged_cards(state.cards.lock().unwrap().clone(), &state.remote.lock().unwrap().0, &state.answered.lock().unwrap());
+    let remote = unhosted(&state.remote.lock().unwrap().0, &held(&state.links));
+    let cards = merged_cards(state.cards.lock().unwrap().clone(), &remote, &state.answered.lock().unwrap());
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
 }
 
@@ -273,9 +379,16 @@ fn pending(state: State<App>) -> Vec<Value> {
 /// the server listed). The other device's copy of the card closes when the conversation's next line says so (`read`).
 #[tauri::command(async)]
 fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    let r = find_card(&state.cards.lock().unwrap(), &state.remote.lock().unwrap().0, &id).ok_or("no such card")?;
+    let remote = unhosted(&state.remote.lock().unwrap().0, &held(&state.links));
+    let r = find_card(&state.cards.lock().unwrap(), &remote, &id).ok_or("no such card")?;
     let line = PROVIDER.respond(&r, &decision).ok_or("no answer for this card")?;
-    follow(&app, &state, &r.project, "", "", false)?;
+    let followed = follow(&app, &state, &r.project, "", "", false);
+    // through its host the card goes away with the host's state, not here. Without a connection the answer is still kept
+    // for the next one (`reconnect` is on its way), with no wait for a result that cannot come
+    if let Some(link) = state.link(&r.project) {
+        return told(link.run(if followed.is_ok() { WAIT } else { Duration::ZERO }, "answer", json!({"id": id, "decision": decision}), false), NO_ANSWER);
+    }
+    followed?;
     {
         let mut live = state.live.lock().unwrap();
         let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
@@ -321,6 +434,7 @@ fn agent_history(app: AppHandle, key: String, id: String, from: Option<u64>) -> 
 #[tauri::command(async)]
 fn task_stop(state: State<App>, project: String, task: String) -> Result<(), String> {
     let line = PROVIDER.stop_task(&task).ok_or("this agent cannot stop a task")?;
+    if let Some(link) = state.link(&project) { return told(link.run(WAIT, "input", json!({"line": line}), true), "There is no connection to the server right now."); }
     let mut live = state.live.lock().unwrap();
     let x = live.get_mut(&project).ok_or("not running")?;
     writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())
@@ -396,6 +510,21 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
     if key.trim().is_empty() { return Err("no conversation".into()); }
     if !again && state.live.lock().unwrap().contains_key(key) { return Ok(()); }
     let c = server(app)?;
+    if !state.shared.lock().unwrap().contains(key) {
+        let host = match c.attach_host(key)? {
+            client::Host::Gone => { let sid = c.list_sessions()?.1.remove(key); c.start_host(key, key, model, effort, sid.as_deref())? }
+            h => h,
+        };
+        match host {
+            client::Host::Numbered { pid, r, w } => if follow_host(app, state, key, &c.me()[..16], pid, r, w)? { return Ok(()) },
+            client::Host::Gone => return Err("relay-server: no broker".into()),
+            client::Host::Old => {}
+        }
+        // shortcut: a broker from before the numbered protocol is followed by its lines, below (`read`, `close_cards`, the
+        // server's cards in `merged_cards`, `answered`): delete it all when no server older than this version can be paired
+        // with (brokers outlive a server update by up to GRACE_SECS)
+        held(&state.links).remove(key);
+    }
     let conn = match c.attach(key)? {
         Some(conn) => conn,
         // the laptop's Mac is not there now: the conversation is its, never forked onto the server
@@ -411,6 +540,31 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
     let (app, key, frames, backlog) = (app.clone(), key.to_string(), conn.frames, conn.backlog);
     thread::spawn(move || read(&app, &key, frames, backlog, gen, again));
     Ok(())
+}
+
+/// `follow` through the host: the hello goes out and, for a conversation not followed before, its state is awaited, since
+/// a broker that closes instead has not heard of the protocol (false: follow it by its lines). A connection that went
+/// resumes the conversation's subscriber.
+fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> Result<bool, String> {
+    let link = state.link(key).unwrap_or_else(|| Arc::new(Link::new(device)));
+    let (hello, fresh) = { let g = held(&link.st); (g.sub.connect(), g.sub.epoch().is_none()) };
+    for f in &hello { put(&mut w, f).map_err(|e| e.to_string())?; }
+    let mut first = None;
+    if fresh {
+        let mut l = String::new();
+        if r.read_line(&mut l).unwrap_or(0) == 0 { w.shutdown(); return Ok(false); }
+        first = Some(l);
+    }
+    // only now is the host's state this conversation's truth (`unhosted`)
+    held(&state.links).insert(key.into(), link.clone());
+    let gen = state.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    held(&link.st).w = Some((w.clone(), gen));
+    link.changed.notify_all();
+    state.wanted.lock().unwrap().insert(key.into());
+    state.live.lock().unwrap().insert(key.into(), Live { stdin: Box::new(Commands), pid, gen });
+    let (app, key) = (app.clone(), key.to_string());
+    thread::spawn(move || read_host(&app, &key, &link, r, first, w, gen));
+    Ok(true)
 }
 
 /// A followed conversation whose connection went while its agent runs on: followed again, first after a second and
@@ -507,6 +661,72 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         st.remote.lock().unwrap().0.retain(|r| r.project != key);
         emit(json!({"type": "exit"}));
     }
+}
+
+/// `read` for a conversation followed through its host. The webview reads the transcript again (`resync`) only when a
+/// whole state arrives (the first, or after a reset): on a resumed connection nothing was lost. Cards are the state's.
+fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>, first: Option<String>, mut w: tls::Writer, gen: u64) {
+    let st = app.state::<App>();
+    let mut parse = PROVIDER.parser();
+    let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
+    let cards = |state: &Value| {
+        let new = host_cards(&mut st.cards.lock().unwrap(), key, state);
+        for r in new { emit(json!({"type": "permission", "request": r})); }
+    };
+    let mut exited = false;
+    'conn: for l in first.into_iter().chain(r.lines().map_while(Result::ok)) {
+        let Ok(f) = rp::Frame::decode(&l) else { continue };
+        let step = {
+            let mut g = held(&link.st);
+            let step = g.sub.receive(f);
+            for (id, o) in &step.done { if let Some(slot) = g.waiting.get_mut(id) { *slot = Some(o.clone()); } }
+            step
+        };
+        link.changed.notify_all();
+        for f in &step.reply { if put(&mut w, f).is_err() { break 'conn; } }
+        if step.reconnect { break; }
+        match step.update {
+            Some(rp::Update::State(s)) => {
+                cards(&s);
+                let busy = s["turn"] == "running";
+                if !busy { st.turns.lock().unwrap().remove(key); }
+                // Claude lists its background tasks only when the set changes: the state has the ones from before
+                if s["tasks"].is_array() {
+                    for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": s["tasks"]}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+                }
+                emit(json!({"type": "resync", "busy": busy}));
+            }
+            Some(rp::Update::Event(_, e)) => {
+                if e["state"].is_object() { cards(&e["state"]); }
+                if let Some(line) = e["out"].as_str() {
+                    // the line that opens a card is not read: the state announces it
+                    if serde_json::from_str::<Value>(line).ok().is_some_and(|v| agent_claude::permission::card(key, &v).is_some()) { continue; }
+                    for ev in parse(line) {
+                        match &ev {
+                            Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited | Event::Permission { .. } => continue,
+                            Event::TurnEnd { .. } => { if let Some(n) = st.turns.lock().unwrap().get_mut(key) { *n = n.saturating_sub(1); } }
+                            _ => {}
+                        }
+                        emit(serde_json::to_value(&ev).unwrap_or_default());
+                    }
+                }
+                if e["exit"].is_number() { exited = true; break; }
+            }
+            None => {}
+        }
+    }
+    { let mut g = held(&link.st); if g.w.as_ref().is_some_and(|(_, n)| *n == gen) { g.w = None; } }
+    w.shutdown();
+    // replaced by a newer connection (back from the background): that one goes on
+    if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
+    if !exited && st.wanted.lock().unwrap().contains(key) { return reconnect(app.clone(), key.to_string()); }
+    // ended, or stopped here on a connection that went before the exit came: its cards are nobody's truth any more
+    st.wanted.lock().unwrap().remove(key);
+    st.turns.lock().unwrap().remove(key);
+    st.cards.lock().unwrap().retain(|r| r.project != key);
+    st.remote.lock().unwrap().0.retain(|r| r.project != key);
+    held(&st.links).remove(key);
+    if exited { emit(json!({"type": "exit"})); }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -630,5 +850,70 @@ mod tests {
         assert_eq!(merged_cards(vec![card("a", "c:1", 5.0, true)], &remote, &HashSet::new()).len(), 1);
         // answered here: the server may still list it until the conversation says more
         assert!(merged_cards(vec![], &remote, &HashSet::from(["a".to_string()])).is_empty());
+    }
+
+    fn link_with_state() -> Link {
+        let l = Link::new("phone");
+        held(&l.st).sub.receive(rp::Frame::State { epoch: 7, seq: 0, state: json!({}) });
+        l
+    }
+
+    #[test]
+    fn the_host_state_replaces_one_conversations_cards_and_announces_the_new_ones() {
+        let mut cards = vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("z", "c:2", 3.0, true)];
+        let state = json!({"cards": [serde_json::to_value(card("b", "", 2.0, false)).unwrap(), serde_json::to_value(card("n", "", 4.0, false)).unwrap()]});
+        let new = host_cards(&mut cards, "c:1", &state);
+        // "a" is gone (answered elsewhere), "b" stays and is not announced again, "n" is new, the other conversation is untouched
+        assert_eq!(new.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["n"]);
+        assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["z", "b", "n"]);
+        // what find_card and the webview need is set on the host's cards
+        assert!(cards.iter().filter(|c| c.project == "c:1").all(|c| c.relay && c.provider == PROVIDER.id()));
+        // a state without cards closes them all
+        host_cards(&mut cards, "c:1", &json!({"cards": []}));
+        assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["z"]);
+    }
+
+    #[test]
+    fn the_servers_cards_are_not_shown_for_a_conversation_followed_through_its_host() {
+        let remote = vec![card("a", "c:1", 1.0, true), card("b", "c:2", 2.0, true)];
+        let links = HashMap::from([("c:1".to_string(), Arc::new(Link::new("phone")))]);
+        assert_eq!(unhosted(&remote, &links).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    }
+
+    #[test]
+    fn what_the_host_said_is_what_the_user_is_told() {
+        assert_eq!(told(Some(rp::Outcome::Applied), NO_MESSAGE), Ok(()));
+        assert_eq!(told(Some(rp::Outcome::Rejected("answered already".into())), NO_MESSAGE), Err("answered already".into()));
+        assert_eq!(told(None, NO_MESSAGE), Err(NO_MESSAGE.into()));
+    }
+
+    #[test]
+    fn a_message_without_a_connection_is_taken_back_and_an_answer_stays_for_the_reconnect() {
+        let l = link_with_state();
+        let wait = Duration::from_millis(50);
+        assert_eq!(l.run(wait, "input", json!({"line": "hi"}), true), None);
+        assert_eq!(held(&l.st).sub.pending(), 0, "never delivered behind the user's back");
+        assert_eq!(l.run(wait, "answer", json!({"id": "x", "decision": {}}), false), None);
+        let g = held(&l.st);
+        assert_eq!(g.sub.pending(), 1, "sent again with the hello of the next connection");
+        assert!(g.waiting.is_empty());
+    }
+
+    #[test]
+    fn a_command_waits_for_the_first_state_and_returns_the_result_when_it_comes() {
+        // no state yet, so no epoch to carry: nothing is sent or kept
+        let l = Link::new("phone");
+        assert_eq!(l.run(Duration::from_millis(50), "input", json!({}), true), None);
+        assert_eq!(held(&l.st).sub.pending(), 0);
+        let l = Arc::new(link_with_state());
+        let l2 = l.clone();
+        let t = thread::spawn(move || {
+            // the reader thread's part: the result of the command somebody waits for
+            let id = loop { if let Some(id) = held(&l2.st).waiting.keys().next().cloned() { break id } thread::sleep(Duration::from_millis(5)); };
+            held(&l2.st).waiting.insert(id, Some(rp::Outcome::Rejected("answered already".into())));
+            l2.changed.notify_all();
+        });
+        assert_eq!(l.run(Duration::from_secs(5), "answer", json!({}), false), Some(rp::Outcome::Rejected("answered already".into())));
+        t.join().unwrap();
     }
 }

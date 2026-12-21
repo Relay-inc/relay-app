@@ -165,3 +165,19 @@ fn a_restarted_subscriber_does_not_reuse_command_ids() {
     }
     assert_eq!(applied, 2);
 }
+
+#[test]
+fn a_withdrawn_command_is_not_resent_and_reports_no_outcome() {
+    let mut s = Subscriber::new("a", false, 1);
+    s.receive(Frame::State { epoch: 7, seq: 0, state: json!({}) });
+    let (keep, _) = s.command("input", json!({"line": "keep"}));
+    let (gone, _) = s.command("input", json!({"line": "gone"}));
+    s.withdraw(&gone);
+    assert_eq!(s.pending(), 1);
+    // hello, then only the command that is still wanted
+    let sent: Vec<_> = s.connect().into_iter().skip(1).map(|f| match f { Frame::Cmd { id, .. } => id, f => panic!("{f:?}") }).collect();
+    assert_eq!(sent, [keep.clone()]);
+    // a result that was on its way anyway is nobody's any more
+    assert!(s.receive(Frame::Result { id: gone, outcome: Outcome::Applied }).done.is_empty());
+    assert_eq!(s.receive(Frame::Result { id: keep.clone(), outcome: Outcome::Applied }).done, [(keep, Outcome::Applied)]);
+}

@@ -70,6 +70,11 @@ impl Subscriber {
         (id, frame)
     }
 
+    /// Gives up on a command that got no result: it is not sent again, and a result that still arrives reports nothing.
+    pub fn withdraw(&mut self, id: &str) {
+        self.outbox.retain(|f| !matches!(f, Frame::Cmd { id: i, .. } if i == id));
+    }
+
     pub fn receive(&mut self, frame: Frame) -> Step {
         let mut step = Step::default();
         match frame {

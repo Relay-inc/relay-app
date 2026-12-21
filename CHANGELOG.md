@@ -25,6 +25,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - After a server restart, questions and permission requests that were already waiting show up again on the phone at once (#828).
+- On the phone, with a server on this version, questions come from the conversation itself, so they cannot go missing on a dropped connection. An answer that could not be sent says so and is sent when the connection is back; a message that could not be sent says so and is not sent later (#829).
 
 ## [0.0.100] - 2026-12-21
 
