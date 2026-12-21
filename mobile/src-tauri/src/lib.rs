@@ -68,14 +68,11 @@ fn find_card(local: &[pending::Request], remote: &[pending::Request], id: &str) 
     local.iter().chain(remote.iter().filter(|r| r.relay)).find(|r| r.id == id).cloned()
 }
 
-/// What a conversation's next line says about its open cards, as relay-server's `track_state` reads it: a cancel closes
-/// that request's card, a tool result (`user`) or the end of the turn (`result`) closes them all. This is how a card
-/// answered on another device (the laptop) goes away here.
-fn close_cards(cards: &mut Vec<pending::Request>, key: &str, ev: &Value) {
-    match ev["type"].as_str() {
-        Some("control_cancel_request") => cards.retain(|c| c.project != key || c.request_id.as_deref() != ev["request_id"].as_str()),
-        Some("user" | "result") => cards.retain(|c| c.project != key),
-        _ => {}
+/// What a conversation's next line says about its open cards (`agent_claude::permission::closes`, the rule the Mac and
+/// relay-server use too). This is how a card answered on another device (the laptop) goes away here.
+fn close_cards(cards: &mut Vec<pending::Request>, key: &str, ev: &Value, replay: bool) {
+    if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) {
+        cards.retain(|c| c.project != key || !agent_claude::permission::closes(c, ev, replay));
     }
 }
 
@@ -473,7 +470,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             emit(json!({"type": "permission", "request": r}));
             continue;
         }
-        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v); }
+        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v, replay); }
         for ev in parse(&line) {
             match &ev {
                 Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited => continue,
@@ -574,15 +571,23 @@ mod tests {
         let open = || vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("c", "c:2", 3.0, true)];
         let ids = |v: &[pending::Request]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         let mut cards = open();
-        close_cards(&mut cards, "c:1", &json!({"type": "assistant"}));
+        close_cards(&mut cards, "c:1", &json!({"type": "assistant"}), false);
         assert_eq!(ids(&cards), ["a", "b", "c"]);
         // card() has no request id: only the cancel of that request closes its own
-        close_cards(&mut cards, "c:1", &json!({"type": "control_cancel_request", "request_id": "r9"}));
+        close_cards(&mut cards, "c:1", &json!({"type": "control_cancel_request", "request_id": "r9"}), false);
         assert_eq!(ids(&cards), ["a", "b", "c"]);
-        // the tool's result closes the conversation's cards, not another conversation's
-        close_cards(&mut cards, "c:1", &json!({"type": "user"}));
+        // a tool result closes the card of its own call only: a subagent's (another id) leaves it open
+        let mut cards = vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("c", "c:2", 3.0, true)];
+        (cards[0].tool_use_id, cards[1].tool_use_id) = (Some("t1".into()), Some("t3".into()));
+        let result = |id: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id}]}});
+        close_cards(&mut cards, "c:1", &result("t2"), false);
+        assert_eq!(ids(&cards), ["a", "b", "c"]);
+        close_cards(&mut cards, "c:1", &result("t1"), false);
+        assert_eq!(ids(&cards), ["b", "c"]);
+        // the end of the turn closes the conversation's cards, not another conversation's
+        close_cards(&mut cards, "c:1", &json!({"type": "result"}), false);
         assert_eq!(ids(&cards), ["c"]);
-        close_cards(&mut cards, "c:2", &json!({"type": "result"}));
+        close_cards(&mut cards, "c:2", &json!({"type": "result"}), false);
         assert!(cards.is_empty());
     }
 

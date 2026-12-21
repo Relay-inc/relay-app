@@ -42,6 +42,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **A question stays on the phone until you answer it**: a question or permission request vanished from the phone within
+  a second when a background subagent finished a tool call. Now only the result of the request's own tool call, or the
+  end of the turn, closes it
 - **The phone keeps up with a conversation after it was away**: coming back to the app kept the old connection when
   it still looked open, though nothing arrived on it any more, so a conversation stopped updating until the app was
   closed. Now every followed conversation gets a new connection when the app comes back, one that drops is followed
