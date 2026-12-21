@@ -889,12 +889,14 @@ impl Server {
         // a new conversation's first line (its session) must not come before this follows it: as with the line protocol, whose backlog had it
         subscribed.recv_timeout(HANDSHAKE).ok();
     }
-    /// Follow one conversation as a passive subscriber of its broker's host: the state it sends is what `pending` answers
+    /// Follow one conversation as a subscriber of its broker's host: the state it sends is what `pending` answers
     /// from, so a restarted server knows every open card at once; the lines in its events do what `watch` does with them.
     /// Reconnects with its cursor while the broker's socket accepts. False when the broker does not speak the protocol.
     /// `ready` gets a message once the host's state is here (and is dropped when this returns).
     fn watch_host(&self, key: &str, first: UnixStream, ready: std::sync::mpsc::Sender<()>) -> bool {
-        let mut sub = rp::Subscriber::new("notify", true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
+        // not passive: like the `notify` client before it, the server's follower keeps the agent up. Passive would let a
+        // conversation no device opened for GRACE_SECS wind down, which is the plan but a change to decide on its own.
+        let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
         let exited = loop {
             let Some(s) = conn.take().or_else(|| { thread::sleep(Duration::from_millis(200 << fails.min(4))); broker::dial(key) }) else { break None };
