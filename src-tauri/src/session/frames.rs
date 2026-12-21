@@ -5,6 +5,7 @@
 use crate::{commits, worktrees};
 use agent_core::{pending, AgentProvider, Event, Parser};
 use relay_remote::broker;
+use relay_remote::link::rp;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
@@ -57,6 +58,9 @@ pub(crate) trait Sink {
     fn closed(&self, exited: bool);
     /// The replayed frames are through (or there were none): what the frames could not bring can be asked now.
     fn caught_up(&self) {}
+    /// A conversation followed through its host: the state it says now (`whole`: the first, or after a reset, else the one
+    /// an event carries). Its cards, turn and background tasks are this, not what the lines say (Reader::hosted).
+    fn state(&self, _state: &Value, _whole: bool) {}
 }
 
 enum Flow { Next, Exit }
@@ -80,13 +84,17 @@ pub(crate) struct Reader {
     // the same for the repos' reflogs around a tool call that may commit (see commits.rs)
     commit_before: HashMap<String, commits::Snapshot>,
     err: Vec<String>,
+    /// followed through its host: cards, turn and background tasks come from its state, so the lines raise and close no
+    /// card and set no task (the sink counts no turn either)
+    hosted: bool,
 }
 
 impl Reader {
     pub fn new(p: &dyn AgentProvider, backlog: usize, inherit: (bool, bool), root: PathBuf) -> Self { Self::with_parser(p.parser(), backlog, inherit, root) }
     pub fn with_parser(parse: Parser, backlog: usize, inherit: (bool, bool), root: PathBuf) -> Self {
-        Reader { parse, backlog, inherit, root, limited: false, hint: None, worked: false, last: String::new(), wt_before: HashMap::new(), commit_before: HashMap::new(), err: vec![] }
+        Reader { parse, backlog, inherit, root, limited: false, hint: None, worked: false, last: String::new(), wt_before: HashMap::new(), commit_before: HashMap::new(), err: vec![], hosted: false }
     }
+    pub fn hosted(mut self) -> Self { self.hosted = true; self }
 
     /// Reads until the broker says the agent exited or the connection ends, then reports it to the sink.
     pub fn run(&mut self, sink: &dyn Sink, frames: impl BufRead) {
@@ -104,19 +112,42 @@ impl Reader {
         sink.closed(exited);
     }
 
+    /// `run` for a conversation followed through its host, from the updates its link gives (relay_remote::link): a whole state
+    /// has the webview read the transcript again, an event brings a line and the state after it. Returns whether the agent
+    /// exited (else the connection ended); the caller reports that to the sink once it is done with the connection.
+    pub fn run_host(&mut self, sink: &dyn Sink, updates: impl Iterator<Item = rp::Update>) -> bool {
+        let mut exited = false;
+        for u in updates {
+            match u {
+                rp::Update::State(s) => { sink.state(&s, true); sink.emit(json!({"type": "resync"})); }
+                rp::Update::Event(_, e) => {
+                    if e["state"].is_object() { sink.state(&e["state"], false); }
+                    if let Some(l) = e["out"].as_str() { self.line(sink, false, l); }
+                    if let Some(l) = e["err"].as_str() { self.err.push(l.into()); }
+                    if e["exit"].is_number() { exited = true; break; }
+                }
+            }
+        }
+        if !self.err.is_empty() { sink.emit(json!({"type": "stderr", "text": self.err.join("\n")})); }
+        exited
+    }
+
     fn frame(&mut self, sink: &dyn Sink, n: usize, f: &str) -> Flow {
         let line = match broker::frame(f) { broker::Frame::Out(l) => l, broker::Frame::Err(l) => { self.err.push(l); return Flow::Next; } broker::Frame::Other => return Flow::Next, broker::Frame::Exit => return Flow::Exit };
-        let replay = n < self.backlog;
+        self.line(sink, n < self.backlog, &line);
+        Flow::Next
+    }
+
+    fn line(&mut self, sink: &dyn Sink, replay: bool, line: &str) {
         // a card answered elsewhere (the phone) goes away; the desktop's own answer arrives here too, nothing left to close
-        if let Ok(ev) = serde_json::from_str::<Value>(&line) {
-            if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| agent_claude::permission::closes(c, &ev, replay), &ev); }
+        if let Ok(ev) = serde_json::from_str::<Value>(line) {
+            if !self.hosted && matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| agent_claude::permission::closes(c, &ev, replay), &ev); }
         }
         // the events of a provider's own message (a refusal) are not work the turn did
         let mut synthetic = false;
-        for ev in (self.parse)(&line) {
+        for ev in (self.parse)(line) {
             if ev == Event::Synthetic { synthetic = true; } else { self.event(sink, ev, replay, synthetic); }
         }
-        Flow::Next
     }
 
     fn event(&mut self, sink: &dyn Sink, ev: Event, replay: bool, synthetic: bool) {
@@ -139,11 +170,11 @@ impl Reader {
             // the control pipe's traffic stays between the CLI and the app, the webview only hears the commands and the failures
             Event::Control { id, server, message } => { sink.control(id, server.as_deref(), message); return; }
             // the set of background tasks is a level: replayed after a restart, the last one is right
-            Event::Tasks { tasks } => { sink.tasks(tasks); sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
-            Event::TaskEnded { id, .. } => sink.task_ended(id),
+            Event::Tasks { tasks } => { if !self.hosted { sink.tasks(tasks); } sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
+            Event::TaskEnded { id, .. } => if !self.hosted { sink.task_ended(id) },
             Event::Stderr { .. } | Event::Commands { .. } | Event::SideAnswer { .. } => { sink.emit(serde_json::to_value(&ev).unwrap_or_default()); return; }
             // raised in the provider's own protocol: a card like any other, answered through respond()
-            Event::Permission { request } => sink.permission(request),
+            Event::Permission { request } => { if self.hosted { return; } sink.permission(request) }
             Event::Resolved { model, effort } => {
                 if !replay { sink.emit(json!({"type": "resolved", "model": model, "effort": effort, "default_model": self.inherit.0, "default_effort": self.inherit.1})); }
                 return;

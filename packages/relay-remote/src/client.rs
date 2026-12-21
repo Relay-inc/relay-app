@@ -468,6 +468,8 @@ impl Client {
     /// `attach` for a client of the numbered protocol (relay_protocol): the connection with nothing said on it, after the
     /// broker's own greeting.
     pub fn attach_host(&self, key: &str) -> Result<Host, String> { self.stream_host(json!({"op": "attach", "key": key})) }
+    /// `launch` the same way.
+    pub fn launch_host(&self, meta: &Meta, spec: &Spec) -> Result<Host, String> { self.stream_host(json!({"op": "launch", "meta": meta, "spec": spec})) }
     /// `start` the same way.
     pub fn start_host(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
         self.stream_host(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}))

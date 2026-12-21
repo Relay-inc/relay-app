@@ -5,6 +5,7 @@
 
 mod account;
 mod frames;
+mod host;
 mod pipe;
 mod plan;
 mod tauri_sink;
@@ -42,6 +43,8 @@ impl Turns {
     pub fn picked(&mut self) -> bool { let own = self.picked < self.running; if own { self.picked += 1; } own }
     /// A turn end answers every message its turn took up, at least the one that started it.
     pub fn ended(&mut self) -> Option<u32> { let n = self.running.saturating_sub(self.picked.max(1)); self.picked = 0; self.set(n) }
+    /// The turn as a conversation's host says it (its state): running is at least one, idle none.
+    pub fn hosted(&mut self, busy: bool) -> Option<u32> { if busy { self.working() } else { self.picked = 0; self.set(0) } }
     /// A message went in.
     pub fn sent(&mut self) -> Option<u32> { self.set(self.running + 1) }
 }
@@ -66,6 +69,7 @@ impl Proc {
     fn save(&self, turns: Option<u32>) { if let Some(n) = turns { broker::save_turns(&self.key, self.child.id(), n); } }
     pub fn working(&mut self) { let n = self.turns.working(); self.save(n); }
     pub fn turn_ended(&mut self) { let n = self.turns.ended(); self.save(n); }
+    pub fn host_turn(&mut self, busy: bool) { let n = self.turns.hosted(busy); self.save(n); }
     fn sent(&mut self) { let n = self.turns.sent(); self.save(n); }
     fn running(&self) -> Running<'_> { Running { provider: self.provider, account: &self.account, remote: self.remote, opts: &self.opts, busy: self.turns.busy() } }
     /// A process the app takes back after a restart: the turns its broker file says are running, not one assumed.
@@ -81,8 +85,8 @@ impl Proc {
 }
 
 /// What a new process reads: the frames of its broker, the first `backlog` buffered while the app was away, and
-/// whether the model and the effort were left to the CLI.
-struct Feed { frames: Box<dyn BufRead + Send>, backlog: usize, inherit: (bool, bool) }
+/// whether the model and the effort were left to the CLI. `host`: a conversation followed through its host has no frames.
+struct Feed { frames: Box<dyn BufRead + Send>, backlog: usize, inherit: (bool, bool), host: Option<host::HostConn> }
 
 /// What a process starts with, beyond its provider.
 struct Start<'a> {
@@ -161,7 +165,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let (args, env) = mirror::session_args(&info, &bind.cwd);
         cmd.args(args).envs(env);
         if let Some(r) = &repo { cmd.arg("--add-dir").arg(&r.path); }
-        let c = state.machines.client(&m).launch(&meta, &broker::Spec::of(&cmd)).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
+        let c = host::dial(state, &m, project, Some((&meta, &broker::Spec::of(&cmd)))).and_then(|c| c.ok_or_else(|| "relay-server: no broker".to_string())).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
         state.machines.set_bind(project, bind);
         (c, false, true)
     } else {
@@ -179,9 +183,9 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         // `relay` (actions.rs) first on the PATH, and which conversation it speaks for
         let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
         cmd.current_dir(&dir).env("PATH", format!("{bin}{}", state.path)).env(actions::CONVERSATION, project);
-        (broker::launch(&meta, &cmd).map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
+        (broker::launch(&meta, &cmd).map_err(|e| format!("{} start: {e}", p.id()))?.into(), eb.grants.mail, false)
     };
-    let broker::Conn { agent, mut stdin, frames, backlog } = c;
+    let host::Remote { agent, mut stdin, frames, backlog, host } = c;
     // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
     if caps.control {
         let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
@@ -192,7 +196,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let inherit = (fresh && opts.0.is_empty(), fresh && opts.1.is_empty());
     let pid = agent.id();
     let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.into(), remote, tasks: Background::default() };
-    tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit }, account, extra);
+    tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit, host }, account, extra);
     // a chat about a mail, or one that read mail before a restart, starts restricted
     if from_mail { proc.mark_tainted(); }
     Ok(proc)
@@ -480,16 +484,17 @@ pub(crate) fn quit(app: &AppHandle) {
 /// this agent, for at most an hour. False when it is gone (it ended there, or was stopped).
 fn reconnect(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32) -> bool {
     let st = app.state::<App>();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+    // a conversation followed through its host is taken back for as long as it runs there (the host keeps what was missed)
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if st.machines.link(key).is_some() { u32::MAX as u64 } else { 3600 });
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_secs(3));
         if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return true; } // stopped or replaced: nothing to do
         let Some(m) = st.machines.bind_of(key).and_then(|b| machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return false };
-        match st.machines.client(&m).attach(key) {
+        match host::dial(&st, &m, key, None) {
             Ok(Some(c)) if c.agent.id() == pid => {
-                let broker::Conn { agent, stdin, frames, backlog } = c;
+                let host::Remote { agent, stdin, frames, backlog, host } = c;
                 let account = st.procs.lock().unwrap().get_mut(key).map(|x| { x.stdin = stdin; x.child = agent; x.account.clone() }).unwrap_or_default();
-                tauri_sink::read_agent(app, key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
+                tauri_sink::read_agent(app, key, p, pid, Feed { frames, backlog, inherit: (false, false), host }, &account, "");
                 return true;
             }
             Ok(_) => return false,
@@ -530,14 +535,14 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
             }
             // stopped there (listed for its session only): adopted above, nothing to attach to
             if meta.pid == 0 { continue; }
-            let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), c.attach(&meta.key)) else { continue };
-            let broker::Conn { agent, stdin, frames, backlog } = conn;
+            let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), host::dial(&st, &m, &meta.key, None)) else { continue };
+            let host::Remote { agent, stdin, frames, backlog, host } = conn;
             let pid = agent.id();
             // the login it runs on there ("" its own, also for one the phone started), as this Mac names it
             let account = if p.caps().accounts { account::on_machine(&id, &meta.account) } else { String::new() };
             let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true, tasks: Background::default() };
             st.procs.lock().unwrap().insert(meta.key.clone(), x);
-            tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, "");
+            tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false), host }, &account, "");
         }
     }
 }
@@ -557,6 +562,6 @@ pub(crate) fn reattach(app: &AppHandle) {
         app.state::<App>().procs.lock().unwrap().insert(key.clone(), x);
         // the vault it runs in, as its session was saved before the restart
         let vault = app.state::<App>().sids.lock().unwrap().get(&key).map(|s| s.vault.clone()).unwrap_or_default();
-        tauri_sink::read_agent(app, &key, p, pid, Feed { frames, backlog, inherit: (false, false) }, &account, &vault);
+        tauri_sink::read_agent(app, &key, p, pid, Feed { frames, backlog, inherit: (false, false), host: None }, &account, &vault);
     }
 }

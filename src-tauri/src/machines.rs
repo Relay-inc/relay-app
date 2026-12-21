@@ -13,13 +13,14 @@
 // Only Claude Code runs there, and never a conversation about a mail: the mail tools are answered by this app.
 
 use relay_remote::client::Client;
+use relay_remote::link::Link;
 use relay_remote::proto::Info;
 use relay_remote::tls::Identity;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -48,6 +49,9 @@ pub struct Machines {
     /// Requests the Mac answered on its own card, as (conversation, request id): the server's twin of that card stays
     /// hidden until a poll no longer brings it, else it shows from the answer until the server catches up.
     answered: Mutex<Vec<(Value, Value)>>,
+    /// The conversations followed through their broker's host (session/host.rs), by key: for those the host's state is the
+    /// truth about cards, and the poll's list is only as old as its last round.
+    links: Mutex<HashMap<String, Arc<Link>>>,
 }
 /// How old a machine's logins may get before the next read: as this Mac's own limits (the webview's poll).
 const LOGINS_EVERY: Duration = Duration::from_secs(300);
@@ -125,7 +129,7 @@ impl Machines {
         let id = Identity::load_or_create(data, "remote-identity")?;
         let file = data.join("remote.json");
         let binds = crate::util::read_json(&file);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default() })
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default() })
     }
     fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
 
@@ -188,10 +192,14 @@ impl Machines {
         runners(settings).filter_map(|m| m["id"].as_str()).filter(|id| seen.get(*id).is_some_and(|s| s.info.is_some() && s.error.is_none()))
             .filter(|id| logins.get(*id).is_none_or(|(t, _)| t.elapsed() > LOGINS_EVERY)).map(String::from).collect()
     }
-    /// Every machine's open cards, as the poller last saw them.
+    pub fn link(&self, key: &str) -> Option<Arc<Link>> { self.links.lock().unwrap().get(key).cloned() }
+    pub fn host(&self, key: &str, link: Arc<Link>) { self.links.lock().unwrap().insert(key.into(), link); }
+    pub fn unhost(&self, key: &str) { self.links.lock().unwrap().remove(key); }
+    /// Every machine's open cards, as the poller last saw them: not those of a conversation followed through its host.
     pub fn pending(&self) -> Vec<Value> {
         let answered = self.answered.lock().unwrap();
-        self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).filter(|c| !is_answered(&answered, c)).collect()
+        let links = self.links.lock().unwrap();
+        self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).filter(|c| !is_answered(&answered, c) && !c["project"].as_str().is_some_and(|k| links.contains_key(k))).collect()
     }
     /// The Mac answered `card` (its own, not the server's): hide the server's twin from now on.
     pub fn answered_here(&self, card: &Value) {
@@ -259,6 +267,19 @@ mod tests {
         assert_eq!(s.pending.len(), 1, "a good poll resets the count");
         s.heard_cards(Err("x".into()));
         assert!(s.pending.is_empty() && s.error.is_some());
+    }
+    #[test]
+    fn the_polls_cards_of_a_conversation_followed_through_its_host_are_not_shown() {
+        let dir = std::env::temp_dir().join(format!("relay-machines-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = Machines::load(&dir).unwrap();
+        m.seen.lock().unwrap().insert("m1".into(), Seen { pending: vec![json!({"id": "a", "project": "c:1"}), json!({"id": "b", "project": "c:2"})], ..Default::default() });
+        assert_eq!(m.pending().len(), 2);
+        m.host("c:1", Arc::new(Link::new("mac")));
+        assert_eq!(m.pending().iter().map(|c| c["id"].as_str().unwrap()).collect::<Vec<_>>(), ["b"]);
+        m.unhost("c:1");
+        assert_eq!(m.pending().len(), 2, "the poll is the truth again once the host is not followed");
+        std::fs::remove_dir_all(&dir).ok();
     }
     #[test]
     fn an_answered_request_hides_only_its_twin() {

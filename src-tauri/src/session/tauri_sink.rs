@@ -1,13 +1,16 @@
 // The real Sink of the frame loop: the webview, the app's state and files. read_agent starts the loop on its thread.
 use super::frames::{Reader, Sink, TurnEnd};
+use super::host::HostConn;
 use super::{account::limit_key, pipe, reconnect, release, Feed};
 use crate::{agents, broker, home, orch, pending_dir, retry, save_sids, save_worktrees, unlinked_repos, App};
 use agent_core::{pending, AgentProvider};
 use serde_json::{json, Value};
+use std::io::BufRead;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 
-struct TauriSink { app: AppHandle, key: String, p: &'static dyn AgentProvider, pid: u32, account: String, vault: String, pending: PathBuf }
+/// `hosted`: followed through its host, whose state counts the turn (`state`), not the lines.
+struct TauriSink { app: AppHandle, key: String, p: &'static dyn AgentProvider, pid: u32, account: String, vault: String, pending: PathBuf, hosted: bool }
 
 impl TauriSink {
     /// This conversation's process, when it is still the one in its slot.
@@ -21,7 +24,7 @@ impl Sink for TauriSink {
     /// changes, so ones that started while this Mac did not follow never came. The server keeps the last set; asked
     /// after the replay, so an older replayed set does not cover it (the phone does the same, mobile read()).
     fn caught_up(&self) {
-        if self.with_proc(|x| x.remote) != Some(true) { return; }
+        if self.hosted || self.with_proc(|x| x.remote) != Some(true) { return; }
         let st = self.app.state::<App>();
         let Some(m) = st.machines.bind_of(&self.key).and_then(|b| crate::machines::Machines::find(&st.settings.lock().unwrap(), &b.machine)) else { return };
         // an older server has no `tasks`; a conversation missing from it has none running
@@ -33,12 +36,33 @@ impl Sink for TauriSink {
             self.emit(serde_json::to_value(&ev).unwrap_or_default());
         }
     }
+    /// What a conversation's host says: its open cards are the pending folder's for it (the ones it dropped were answered
+    /// elsewhere, the new ones are raised as the lines would), the turn is its turn, the background tasks its set.
+    fn state(&self, state: &Value, whole: bool) {
+        let open = relay_remote::link::open_cards(&self.key, self.p.id(), state);
+        let have: Vec<String> = pending::list(&self.pending).iter().filter(|v| v["project"] == self.key.as_str()).filter_map(|v| v["id"].as_str().map(String::from)).collect();
+        for id in have.iter().filter(|id| !open.iter().any(|r| r.id == **id)) {
+            pending::discard(&self.pending, id);
+            crate::slack::approve::settled(&self.app, id, None, crate::slack::approve::Place::Phone);
+        }
+        for r in open.iter().filter(|r| !have.contains(&r.id)) {
+            self.permission(r);
+            self.emit(json!({"type": "permission", "request": r}));
+        }
+        self.with_proc(|x| x.host_turn(state["turn"] == "running"));
+        // Claude lists its background tasks only when the set changes: the state has the ones from before this Mac followed
+        if state["tasks"].is_array() {
+            for ev in (self.p.parser())(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": state["tasks"]}).to_string()) {
+                if let agent_core::Event::Tasks { tasks } = &ev { self.tasks(tasks); if whole { self.emit(serde_json::to_value(&ev).unwrap_or_default()); } }
+            }
+        }
+    }
     fn emit(&self, ev: Value) { self.app.emit("agent", json!({"project": self.key, "provider": self.p.id(), "event": ev})).ok(); }
     fn spend(&self) { self.app.state::<App>().spent.lock().unwrap().insert(limit_key(self.p, &self.account)); }
     fn control(&self, id: &Value, server: Option<&str>, message: &Value) { pipe::control(&self.app, self.p, &self.key, self.pid, id, server, message); }
-    fn working(&self) { orch::alive(&self.key); self.with_proc(|x| x.working()); }
+    fn working(&self) { orch::alive(&self.key); if !self.hosted { self.with_proc(|x| x.working()); } }
     fn picked(&self) -> bool { self.with_proc(|x| x.turns.picked()).unwrap_or(true) }
-    fn turn_ended(&self) -> String { self.with_proc(|x| { x.turn_ended(); x.opts.0.clone() }).unwrap_or_default() }
+    fn turn_ended(&self) -> String { self.with_proc(|x| { if !self.hosted { x.turn_ended(); } x.opts.0.clone() }).unwrap_or_default() }
     fn tasks(&self, tasks: &[agent_core::Task]) { self.with_proc(|x| x.tasks.set(tasks)); }
     fn task_ended(&self, id: &str) { self.with_proc(|x| x.tasks.ended(id)); }
     fn session(&self, sid: &str) {
@@ -97,6 +121,11 @@ impl Sink for TauriSink {
         if !exited && self.app.state::<App>().machines.bind_of(&self.key).is_some() && reconnect(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
         if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
+        // its host's cards are nobody's truth any more
+        if self.hosted {
+            self.app.state::<App>().machines.unhost(&self.key);
+            for r in pending::list(&self.pending).iter().filter(|v| v["project"] == self.key.as_str()).filter_map(|v| v["id"].as_str()) { pending::discard(&self.pending, r); }
+        }
         if orch::is_worker(&self.key) { orch::exited(&self.app, &self.key); }
         self.emit(json!({"type": "exit"}));
     }
@@ -108,8 +137,18 @@ fn retry_args<'a>(end: &'a TurnEnd) -> (&'a str, bool, Option<i64>, bool) { (&en
 /// The agent's output, from its broker: each stdout line through the provider's parser to the webview as `agent`
 /// events, stderr collected for when it ends (frames.rs). `account`: the one the process runs on.
 pub(super) fn read_agent(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32, feed: Feed, account: &str, vault: &str) {
-    let sink = TauriSink { app: app.clone(), key: key.into(), p, pid, account: account.into(), vault: vault.into(), pending: pending_dir(app) };
-    std::thread::spawn(move || Reader::new(p, feed.backlog, feed.inherit, PathBuf::from(home()).join("projects")).run(&sink, feed.frames));
+    let sink = TauriSink { app: app.clone(), key: key.into(), p, pid, account: account.into(), vault: vault.into(), pending: pending_dir(app), hosted: feed.host.is_some() };
+    let mut reader = Reader::new(p, feed.backlog, feed.inherit, PathBuf::from(home()).join("projects"));
+    let Some(host) = feed.host else { std::thread::spawn(move || reader.run(&sink, feed.frames)); return };
+    std::thread::spawn(move || {
+        let HostConn { link, first, r, mut w, gen } = host;
+        let lines = first.into_iter().chain(r.lines().map_while(Result::ok));
+        let exited = reader.hosted().run_host(&sink, lines.map_while(|l| link.receive(&mut w, &l)).flatten());
+        // the connection is gone before the app is told, so nothing is sent on it while it is taken back
+        link.detach(gen);
+        w.shutdown();
+        sink.closed(exited);
+    });
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A conversation that runs on a server now shows its questions and permission requests, and whether a turn runs, as the server holds them, so they no longer vanish or get lost; messages, answers and stop say whether the server took them, and an answer you give while the connection is down is sent when it is back (#834).
 - On a server on this version, answering a question or permission request from a second device now says it was answered already, instead of reporting success; stopping a conversation goes through the conversation itself (#833).
 - A conversation's title and session that first appeared while the server was down show up in the phone's list after the server is back (#833).
 - The mirror on a work server no longer reads a missing file as a delete when its working copy lost its marker (a RAM disk that came back empty): it restores what is missing from the sealed store and removes nothing from it. A working copy marked as another device's is cleared and rebuilt (#832).

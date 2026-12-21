@@ -9,15 +9,15 @@
 use agent_claude::PROVIDER;
 use agent_core::{pending, AgentProvider, Event, Image, Turn};
 use relay_remote::broker::{frame, Frame};
-use relay_protocol as rp;
 use relay_remote::client::{self, Client};
+use relay_remote::link::{host_cards, held, rp, told, Link, Opened, NO_ANSWER, NO_MESSAGE, WAIT};
 use relay_remote::tls;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use std::{fs, thread};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
@@ -42,73 +42,6 @@ struct Commands;
 impl Write for Commands {
     fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Err(std::io::Error::other("lines go to a hosted conversation as commands")) }
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-}
-
-fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
-
-/// How long a command waits for the host's answer.
-const WAIT: Duration = Duration::from_secs(10);
-const NO_ANSWER: &str = "There is no connection to the server right now: your answer will be sent when the connection is back.";
-const NO_MESSAGE: &str = "There is no connection to the server right now: your message was not sent.";
-
-/// A conversation followed through its broker's host (relay_protocol). Lives as long as the app: a connection that went
-/// resumes from the subscriber's cursor, and the commands that got no result go out again with it.
-struct Link { st: Mutex<LinkState>, changed: Condvar }
-struct LinkState {
-    sub: rp::Subscriber,
-    /// the live connection (and its `gen`), once the hello is out
-    w: Option<(tls::Writer, u64)>,
-    /// the commands someone waits for, with their result once it is in
-    waiting: HashMap<String, Option<rp::Outcome>>,
-}
-impl Link {
-    fn new(device: &str) -> Link {
-        let nonce = u64::from_str_radix(&pending::new_id(), 16).unwrap_or(1);
-        Link { st: Mutex::new(LinkState { sub: rp::Subscriber::new(device, false, nonce), w: None, waiting: HashMap::new() }), changed: Condvar::new() }
-    }
-    /// A command for the host and its result, waited for up to `wait`; None when there was none by then. With `withdraw` a
-    /// command without a result is taken back, so it is never delivered behind the user's back; else it stays in the
-    /// outbox and goes out again when the connection is back (the host applies a command once, by its id).
-    fn run(&self, wait: Duration, kind: &str, body: Value, withdraw: bool) -> Option<rp::Outcome> {
-        let deadline = Instant::now() + wait;
-        let mut g = held(&self.st);
-        // a command carries the epoch of the state it is for: there is none before the first one
-        while g.sub.epoch().is_none() { g = self.nap(g, deadline)?; }
-        let (id, frame) = g.sub.command(kind, body);
-        g.waiting.insert(id.clone(), None);
-        let mut sent = None;
-        let out = loop {
-            if let Some(o) = g.waiting.get_mut(&id).and_then(Option::take) { break Some(o); }
-            // once on each connection (a reconnect's hello sends it too: the host answers a repeat from its ledger)
-            if let Some((mut w, n)) = g.w.clone().filter(|(_, n)| sent != Some(*n)) {
-                sent = Some(n);
-                drop(g);
-                put(&mut w, &frame).ok();
-                g = held(&self.st);
-                continue;
-            }
-            match self.nap(g, deadline) {
-                Some(x) => g = x,
-                None => { g = held(&self.st); break g.waiting.get_mut(&id).and_then(Option::take) }
-            }
-        };
-        g.waiting.remove(&id);
-        if out.is_none() && withdraw { g.sub.withdraw(&id); }
-        out
-    }
-    /// Waits for a change until `deadline`; None once it has passed.
-    fn nap<'a>(&self, g: MutexGuard<'a, LinkState>, deadline: Instant) -> Option<MutexGuard<'a, LinkState>> {
-        let left = deadline.checked_duration_since(Instant::now())?;
-        Some(self.changed.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0)
-    }
-}
-
-/// One frame is one write, so frames from two threads never mix.
-fn put(w: &mut tls::Writer, f: &rp::Frame) -> std::io::Result<()> { w.write_all(format!("{}\n", f.encode()).as_bytes()) }
-
-/// What the user is told about a command: the host's answer, or `none` when it did not come in time.
-fn told(o: Option<rp::Outcome>, none: &str) -> Result<(), String> {
-    match o { Some(rp::Outcome::Applied) => Ok(()), Some(rp::Outcome::Rejected(why)) => Err(why), None => Err(none.into()) }
 }
 
 #[derive(Default)]
@@ -141,17 +74,6 @@ impl App {
 /// the truth, and the server's list is only as old as its last poll.
 fn unhosted(remote: &[pending::Request], links: &HashMap<String, Arc<Link>>) -> Vec<pending::Request> {
     remote.iter().filter(|r| !links.contains_key(&r.project)).cloned().collect()
-}
-
-/// A conversation's cards as the host's state has them: they replace this phone's for it, and the ones that were not
-/// there before come back, to announce.
-fn host_cards(cards: &mut Vec<pending::Request>, key: &str, state: &Value) -> Vec<pending::Request> {
-    let mut open: Vec<pending::Request> = serde_json::from_value(state["cards"].clone()).unwrap_or_default();
-    for r in &mut open { (r.project, r.provider, r.relay) = (key.to_string(), PROVIDER.id().into(), true); }
-    let new = open.iter().filter(|r| !cards.iter().any(|c| c.project == key && c.id == r.id)).cloned().collect();
-    cards.retain(|c| c.project != key);
-    cards.extend(open);
-    new
 }
 
 /// The cards the phone shows: the ones raised in conversations it follows (its own lines, the ones it can answer), plus
@@ -547,19 +469,11 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
 /// resumes the conversation's subscriber.
 fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> Result<bool, String> {
     let link = state.link(key).unwrap_or_else(|| Arc::new(Link::new(device)));
-    let (hello, fresh) = { let g = held(&link.st); (g.sub.connect(), g.sub.epoch().is_none()) };
-    for f in &hello { put(&mut w, f).map_err(|e| e.to_string())?; }
-    let mut first = None;
-    if fresh {
-        let mut l = String::new();
-        if r.read_line(&mut l).unwrap_or(0) == 0 { w.shutdown(); return Ok(false); }
-        first = Some(l);
-    }
+    let first = match link.open(&mut r, &mut w)? { Opened::Old => return Ok(false), Opened::Host(first) => first };
     // only now is the host's state this conversation's truth (`unhosted`)
     held(&state.links).insert(key.into(), link.clone());
     let gen = state.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    held(&link.st).w = Some((w.clone(), gen));
-    link.changed.notify_all();
+    link.attach(&w, gen);
     state.wanted.lock().unwrap().insert(key.into());
     state.live.lock().unwrap().insert(key.into(), Live { stdin: Box::new(Commands), pid, gen });
     let (app, key) = (app.clone(), key.to_string());
@@ -670,22 +584,13 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>,
     let mut parse = PROVIDER.parser();
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
     let cards = |state: &Value| {
-        let new = host_cards(&mut st.cards.lock().unwrap(), key, state);
+        let new = host_cards(&mut st.cards.lock().unwrap(), key, PROVIDER.id(), state);
         for r in new { emit(json!({"type": "permission", "request": r})); }
     };
     let mut exited = false;
     'conn: for l in first.into_iter().chain(r.lines().map_while(Result::ok)) {
-        let Ok(f) = rp::Frame::decode(&l) else { continue };
-        let step = {
-            let mut g = held(&link.st);
-            let step = g.sub.receive(f);
-            for (id, o) in &step.done { if let Some(slot) = g.waiting.get_mut(id) { *slot = Some(o.clone()); } }
-            step
-        };
-        link.changed.notify_all();
-        for f in &step.reply { if put(&mut w, f).is_err() { break 'conn; } }
-        if step.reconnect { break; }
-        match step.update {
+        let Some(update) = link.receive(&mut w, &l) else { break 'conn };
+        match update {
             Some(rp::Update::State(s)) => {
                 cards(&s);
                 let busy = s["turn"] == "running";
@@ -715,7 +620,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>,
             None => {}
         }
     }
-    { let mut g = held(&link.st); if g.w.as_ref().is_some_and(|(_, n)| *n == gen) { g.w = None; } }
+    link.detach(gen);
     w.shutdown();
     // replaced by a newer connection (back from the background): that one goes on
     if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
@@ -852,68 +757,10 @@ mod tests {
         assert!(merged_cards(vec![], &remote, &HashSet::from(["a".to_string()])).is_empty());
     }
 
-    fn link_with_state() -> Link {
-        let l = Link::new("phone");
-        held(&l.st).sub.receive(rp::Frame::State { epoch: 7, seq: 0, state: json!({}) });
-        l
-    }
-
-    #[test]
-    fn the_host_state_replaces_one_conversations_cards_and_announces_the_new_ones() {
-        let mut cards = vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("z", "c:2", 3.0, true)];
-        let state = json!({"cards": [serde_json::to_value(card("b", "", 2.0, false)).unwrap(), serde_json::to_value(card("n", "", 4.0, false)).unwrap()]});
-        let new = host_cards(&mut cards, "c:1", &state);
-        // "a" is gone (answered elsewhere), "b" stays and is not announced again, "n" is new, the other conversation is untouched
-        assert_eq!(new.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["n"]);
-        assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["z", "b", "n"]);
-        // what find_card and the webview need is set on the host's cards
-        assert!(cards.iter().filter(|c| c.project == "c:1").all(|c| c.relay && c.provider == PROVIDER.id()));
-        // a state without cards closes them all
-        host_cards(&mut cards, "c:1", &json!({"cards": []}));
-        assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["z"]);
-    }
-
     #[test]
     fn the_servers_cards_are_not_shown_for_a_conversation_followed_through_its_host() {
         let remote = vec![card("a", "c:1", 1.0, true), card("b", "c:2", 2.0, true)];
         let links = HashMap::from([("c:1".to_string(), Arc::new(Link::new("phone")))]);
         assert_eq!(unhosted(&remote, &links).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b"]);
-    }
-
-    #[test]
-    fn what_the_host_said_is_what_the_user_is_told() {
-        assert_eq!(told(Some(rp::Outcome::Applied), NO_MESSAGE), Ok(()));
-        assert_eq!(told(Some(rp::Outcome::Rejected("answered already".into())), NO_MESSAGE), Err("answered already".into()));
-        assert_eq!(told(None, NO_MESSAGE), Err(NO_MESSAGE.into()));
-    }
-
-    #[test]
-    fn a_message_without_a_connection_is_taken_back_and_an_answer_stays_for_the_reconnect() {
-        let l = link_with_state();
-        let wait = Duration::from_millis(50);
-        assert_eq!(l.run(wait, "input", json!({"line": "hi"}), true), None);
-        assert_eq!(held(&l.st).sub.pending(), 0, "never delivered behind the user's back");
-        assert_eq!(l.run(wait, "answer", json!({"id": "x", "decision": {}}), false), None);
-        let g = held(&l.st);
-        assert_eq!(g.sub.pending(), 1, "sent again with the hello of the next connection");
-        assert!(g.waiting.is_empty());
-    }
-
-    #[test]
-    fn a_command_waits_for_the_first_state_and_returns_the_result_when_it_comes() {
-        // no state yet, so no epoch to carry: nothing is sent or kept
-        let l = Link::new("phone");
-        assert_eq!(l.run(Duration::from_millis(50), "input", json!({}), true), None);
-        assert_eq!(held(&l.st).sub.pending(), 0);
-        let l = Arc::new(link_with_state());
-        let l2 = l.clone();
-        let t = thread::spawn(move || {
-            // the reader thread's part: the result of the command somebody waits for
-            let id = loop { if let Some(id) = held(&l2.st).waiting.keys().next().cloned() { break id } thread::sleep(Duration::from_millis(5)); };
-            held(&l2.st).waiting.insert(id, Some(rp::Outcome::Rejected("answered already".into())));
-            l2.changed.notify_all();
-        });
-        assert_eq!(l.run(Duration::from_secs(5), "answer", json!({}), false), Some(rp::Outcome::Rejected("answered already".into())));
-        t.join().unwrap();
     }
 }
