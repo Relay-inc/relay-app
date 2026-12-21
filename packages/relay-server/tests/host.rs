@@ -81,7 +81,7 @@ fn a_subscriber_gets_the_state_then_the_events() {
     let b = broker("events");
     let (mut s, first) = Sub::open(&b, "phone", false, None);
     assert!(matches!(&first[0], Frame::State { seq: 0, .. }));
-    assert_eq!(state(&first[0]), &json!({"turn": "idle", "cards": [], "tasks": null, "sid": null, "title": null}));
+    assert_eq!(state(&first[0]), &json!({"turn": "idle", "cards": [], "tasks": null, "sid": null, "title": null, "proto": relay_protocol::VERSION}));
     assert_eq!(s.input("say"), Outcome::Applied);
     let Frame::Event { seq, payload } = s.out("assistant") else { unreachable!() };
     assert_eq!((seq, payload["out"].as_str().unwrap().contains("\"type\":\"assistant\"")), (1, true));
@@ -326,4 +326,21 @@ mod mac {
         let (c4, _) = open(&b, &plain, 4);
         assert!(matches!(c4.rx.recv_timeout(Duration::from_secs(10)).unwrap(), rp::Update::State(s) if s.get("replay_to").is_none()));
     }
+}
+
+// the server's replacement of a host from before a protocol change must not cut off a turn that began since it looked
+#[test]
+fn a_stop_if_idle_leaves_a_busy_host_alone() {
+    let b = broker("ifidle");
+    let (mut s, _) = Sub::open(&b, "server", true, None);
+    assert_eq!(s.input("say"), Outcome::Applied);
+    s.out("assistant");
+    assert_eq!(s.cmd("stop-1", "stop", json!({"if_idle": true})), Outcome::Rejected("busy".into()));
+    // the agent still answers
+    s.synced();
+    // an idle one stops
+    let b2 = broker("ifidle2");
+    let (mut idle, _) = Sub::open(&b2, "server", true, None);
+    assert_eq!(idle.cmd("stop-1", "stop", json!({"if_idle": true})), Outcome::Applied);
+    idle.until(|f| matches!(f, Frame::Event { payload, .. } if payload["exit"].is_number()));
 }

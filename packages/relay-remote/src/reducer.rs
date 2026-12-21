@@ -13,6 +13,9 @@ pub enum Turn { Idle, Running, Exited(i32) }
 
 pub struct Reducer { project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String> }
 
+/// A state with no turn running, no open card and no background task: nothing is lost when its agent stops.
+pub fn state_idle(st: &Value) -> bool { st["turn"] == "idle" && st["cards"].as_array().is_none_or(|c| c.is_empty()) && st["tasks"].is_null() }
+
 // true when the slot changed
 fn set<T: PartialEq>(slot: &mut T, v: T) -> bool { let d = *slot != v; *slot = v; d }
 
@@ -20,7 +23,8 @@ impl Reducer {
     /// `project` is the card ids' namespace (agent-claude's `card_id`).
     pub fn new(project: &str) -> Reducer { Reducer { project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None } }
     /// `{turn, cards, tasks, sid, title}`; tasks, sid and title are null while there is none.
-    pub fn state(&self) -> Value { json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks, "sid": self.sid, "title": self.title}) }
+    /// `proto`: the protocol version the host was built with, so a server that outlives it can tell (a state without it is version 1).
+    pub fn state(&self) -> Value { json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks, "sid": self.sid, "title": self.title, "proto": relay_protocol::VERSION}) }
 
     /// One line of the agent's stdout; whether the state changed.
     pub fn line(&mut self, ev: &Value) -> bool {
@@ -156,7 +160,7 @@ mod tests {
         let mut r = Reducer::new("c:1");
         r.line(&ask("r1", "Bash", "toolu_1"));
         r.exited(137);
-        assert_eq!(r.state(), json!({"turn": {"exited": 137}, "cards": [], "tasks": null, "sid": null, "title": null}));
+        assert_eq!(r.state(), json!({"turn": {"exited": 137}, "cards": [], "tasks": null, "sid": null, "title": null, "proto": 1}));
     }
 
     #[test]
