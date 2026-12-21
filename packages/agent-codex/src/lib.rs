@@ -127,6 +127,7 @@ impl AgentProvider for Codex {
         Ok(cmd)
     }
     fn text_only_commands(&self) -> Vec<&'static str> { vec!["compact", "review"] }
+    fn reload(&self) -> Option<String> { Some(app_server::reload()) }
     fn input(&self, turn: &Turn) -> Option<String> { Some(app_server::turn_start(turn).to_string()) }
     fn parser(&self) -> Parser {
         let mut st = app_server::State::default();

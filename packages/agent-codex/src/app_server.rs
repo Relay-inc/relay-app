@@ -6,6 +6,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// The id of [`reload`]'s request, whose answer is [`Event::Reload`] and the commands.
+pub const RELOAD: &str = "reload";
+/// `skills/list` read anew from disk, for the session's folder.
+pub fn reload() -> String { json!({"id": RELOAD, "method": "skills/list", "params": {"cwds": [], "forceReload": true}}).to_string() }
+
 /// The newest rate limits an app-server pushed (`account/rateLimits/updated`): epoch ms and the snapshot.
 pub static LIVE_LIMITS: Mutex<Option<(i64, Value)>> = Mutex::new(None);
 
@@ -203,6 +208,11 @@ impl State {
         let mut out = vec![];
         let p = &m["params"];
         let Some(method) = m["method"].as_str() else {
+            // the app's reload: skills read anew (bridge.rs takes them for /skill:<name> too); codex answers it mid-turn as well
+            if m["id"] == RELOAD {
+                if m.get("error").is_none() { out.extend([Event::Reload { busy: false }, Event::Commands { commands: crate::codex_commands(&m["result"]) }]); }
+                return out;
+            }
             // a response: the thread bridge.rs started or resumed, or an error (a turn that could not start)
             if let Some(e) = m.get("error") {
                 let text = e["message"].as_str().unwrap_or("codex error").to_string();
@@ -356,6 +366,15 @@ mod tests {
         // a turn that could not start
         let refused = json!({"id": 3, "error": {"message": "usage limit reached"}}).to_string();
         assert!(State::default().parse(&refused).iter().any(|e| matches!(e, Event::TurnLimited)));
+    }
+
+    #[test]
+    fn a_reload_answers_with_the_commands_and_no_turn_end() {
+        assert_eq!(serde_json::from_str::<Value>(&reload()).unwrap()["params"], json!({"cwds": [], "forceReload": true}));
+        let done = json!({"id": RELOAD, "result": {"data": [{"skills": [{"name": "writer", "description": "Write", "enabled": true}]}]}}).to_string();
+        let ev = State::default().parse(&done);
+        assert!(matches!(&ev[..], [Event::Reload { busy: false }, Event::Commands { commands }] if commands[2]["name"] == "skill:writer"), "{ev:?}");
+        assert!(State::default().parse(&json!({"id": RELOAD, "error": {"message": "x"}}).to_string()).is_empty());
     }
 
     #[test]
