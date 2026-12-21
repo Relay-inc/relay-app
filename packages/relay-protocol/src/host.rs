@@ -1,4 +1,4 @@
-use crate::{Frame, Outcome, HEARTBEAT_MS};
+use crate::{Frame, Outcome, CAP_BACKLOG, HEARTBEAT_MS, REPLAY_TO};
 use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -19,13 +19,15 @@ pub struct Host {
     ring: VecDeque<Value>,
     cap: usize,
     subs: BTreeMap<String, Sub>,
+    // what each device that went away had acknowledged, for `CAP_BACKLOG`
+    left: BTreeMap<String, u64>,
     ledger: VecDeque<(String, Outcome)>,
     last_ping: u64,
 }
 
 impl Host {
     pub fn new(epoch: u64, state: Value, ring_cap: usize) -> Host {
-        Host { epoch, seq: 0, state, ring: VecDeque::new(), cap: ring_cap, subs: BTreeMap::new(), ledger: VecDeque::new(), last_ping: 0 }
+        Host { epoch, seq: 0, state, ring: VecDeque::new(), cap: ring_cap, subs: BTreeMap::new(), left: BTreeMap::new(), ledger: VecDeque::new(), last_ping: 0 }
     }
 
     pub fn epoch(&self) -> u64 {
@@ -60,7 +62,7 @@ impl Host {
             s.seen = now;
         }
         match frame {
-            Frame::Hello { epoch, cursor, passive, .. } => self.hello(device, epoch, cursor, passive, now),
+            Frame::Hello { epoch, cursor, passive, caps, .. } => self.hello(device, epoch, cursor, passive, caps.iter().any(|c| c == CAP_BACKLOG), now),
             Frame::Ack { seq } => {
                 let top = self.seq;
                 if let Some(s) = self.subs.get_mut(device) {
@@ -88,15 +90,23 @@ impl Host {
         }
     }
 
-    fn hello(&mut self, device: &str, epoch: Option<u64>, cursor: Option<u64>, passive: bool, now: u64) -> Vec<Frame> {
+    fn hello(&mut self, device: &str, epoch: Option<u64>, cursor: Option<u64>, passive: bool, backlog: bool, now: u64) -> Vec<Frame> {
         let floor = self.seq - self.ring.len() as u64;
         let resume = match (epoch, cursor) {
             (Some(e), Some(c)) if e == self.epoch && (floor..=self.seq).contains(&c) => Some(c),
             _ => None,
         };
         let mut out = vec![];
+        // a new instance of a device that left: what it had acknowledged, when the ring still holds what came after
+        let missed = self.left.remove(device).filter(|a| backlog && epoch.is_none() && (floor..self.seq).contains(a));
         let from = match resume {
             Some(c) => c,
+            None if missed.is_some() => {
+                let mut state = self.state.clone();
+                if state.is_object() { state[REPLAY_TO] = self.seq.into(); }
+                out.push(Frame::State { epoch: self.epoch, seq: missed.unwrap_or(0), state });
+                missed.unwrap_or(0)
+            }
             None => {
                 if epoch.is_some() {
                     let reason = if epoch == Some(self.epoch) { "cursor out of range" } else { "epoch changed" };
@@ -114,7 +124,10 @@ impl Host {
     }
 
     pub fn drop_subscriber(&mut self, device: &str) {
-        self.subs.remove(device);
+        if let Some(s) = self.subs.remove(device) {
+            // bounded by the devices there are; a passive one never keeps the ring
+            if !s.passive { self.left.insert(device.to_string(), s.acked); }
+        }
     }
 
     /// The lowest sequence number every non-passive subscriber has confirmed.

@@ -21,6 +21,7 @@ pub struct Step {
 pub struct Subscriber {
     device: String,
     passive: bool,
+    caps: Vec<String>,
     epoch: Option<u64>,
     cursor: u64,
     outbox: Vec<Frame>,
@@ -32,7 +33,13 @@ impl Subscriber {
     /// `nonce` is random per instance: the host answers a command id it saw before from its ledger, so an id
     /// reused after an app restart would be reported applied without being applied.
     pub fn new(device: impl Into<String>, passive: bool, nonce: u64) -> Subscriber {
-        Subscriber { device: device.into(), passive, epoch: None, cursor: 0, outbox: vec![], nonce, next: 0 }
+        Subscriber { device: device.into(), passive, caps: vec![], epoch: None, cursor: 0, outbox: vec![], nonce, next: 0 }
+    }
+
+    /// The capabilities the hello carries (see `CAP_BACKLOG`).
+    pub fn with_caps(mut self, caps: &[&str]) -> Subscriber {
+        self.caps = caps.iter().map(|c| c.to_string()).collect();
+        self
     }
 
     pub fn epoch(&self) -> Option<u64> {
@@ -52,7 +59,7 @@ impl Subscriber {
     pub fn connect(&self) -> Vec<Frame> {
         let hello = Frame::Hello {
             version: VERSION,
-            caps: vec![],
+            caps: self.caps.clone(),
             device: self.device.clone(),
             epoch: self.epoch,
             cursor: self.epoch.map(|_| self.cursor),
