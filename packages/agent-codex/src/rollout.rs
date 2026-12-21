@@ -63,14 +63,71 @@ fn sent_by(cmd: &str) -> Vec<String> {
     }
 }
 
+/// What reading a rollout carries from line to line.
+#[derive(Default)]
+pub struct Replay {
+    /// the files of `relay conversation.send_file` calls until their result comes
+    sends: HashMap<String, Vec<String>>,
+    /// code mode's `exec` calls shown as the commands and edits they ran instead, whose results are left out
+    hidden: HashSet<String>,
+    /// the context in use at the last token count, and before the compaction that runs
+    used: Option<u64>,
+    pre: Option<u64>,
+}
+
+/// A tool item of an `item_completed` event (the rollout's own shape) in the app-server's v2 shape.
+fn v2_item(it: &Value) -> Option<Value> {
+    Some(match it["type"].as_str()? {
+        "CommandExecution" => json!({"type": "commandExecution", "id": it["id"], "command": shell_command(it),
+            "cwd": it["cwd"].as_str().map(|c| c.strip_prefix("file://").unwrap_or(c)), "status": it["status"],
+            "exitCode": it["exit_code"], "aggregatedOutput": it["aggregated_output"]}),
+        "FileChange" => {
+            let changes: Vec<Value> = it["changes"].as_object()?.iter().map(|(path, c)| json!({"path": path, "kind": {"type": c["type"]},
+                "diff": c["unified_diff"].as_str().or(c["content"].as_str()).unwrap_or("")})).collect();
+            json!({"type": "fileChange", "id": it["id"], "changes": changes, "status": it["status"]})
+        }
+        _ => return None,
+    })
+}
+
 /// One rollout line as history: the user's messages (not the harness's `<environment_context>` and the like), the
-/// assistant's text, tool calls and their results. Every such line starts with its time. `sends` holds the files of
-/// `relay conversation.send_file` calls until their result comes: a successful one becomes a `SentFiles`, as Claude's
-/// `SendUserFile` result does.
-pub fn history_line(e: &Value, out: &mut Vec<Event>, sends: &mut HashMap<String, Vec<String>>) {
-    if e["type"] != "response_item" { return; }
+/// assistant's text, tool calls and their results, the context's size and its compactions, as the app-server streams
+/// them. Every such line starts with its time. A `relay conversation.send_file` call that succeeds becomes a
+/// `SentFiles`, as Claude's `SendUserFile` result does.
+pub fn history_line(e: &Value, out: &mut Vec<Event>, r: &mut Replay) {
     let p = &e["payload"];
     let mut ev = vec![];
+    match (e["type"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or("")) {
+        ("compacted", _) => r.pre = r.used.take(),
+        ("event_msg", "token_count") => {
+            let info = &p["info"];
+            r.used = info["last_token_usage"]["total_tokens"].as_u64().filter(|&n| n > 0);
+            if r.used.is_some() { ev.push(Event::Context { used: r.used, window: info["model_context_window"].as_u64() }); }
+        }
+        ("event_msg", "item_completed") => {
+            let it = &p["item"];
+            if it["type"] == "ContextCompaction" { ev.push(Event::Compacted { trigger: None, pre_tokens: r.pre.take(), post_tokens: r.used }); }
+            if let Some(item) = v2_item(it) {
+                // the live conversation shows these, not the code mode `exec` that ran them (it comes just before)
+                let exec = out.iter().rposition(|e| matches!(e, Event::ToolCall { name, .. } if name == "exec"));
+                if let Some(i) = exec.filter(|&i| !out[i..].iter().any(|e| matches!(e, Event::ToolResult { .. }))) {
+                    if let Event::ToolCall { id, .. } = out.remove(i) { r.hidden.insert(id); }
+                }
+                let (name, input) = crate::app_server::tool_call(&item).unwrap();
+                ev.push(Event::ToolCall { id: item["id"].as_str().unwrap_or("").into(), name, input });
+                ev.extend(crate::app_server::finished(&item));
+            }
+        }
+        ("response_item", _) => response_item(p, &mut ev, r),
+        _ => {}
+    }
+    if ev.is_empty() { return; }
+    if let Some(at) = e["timestamp"].as_str() { out.push(Event::Time { at: at.into() }); }
+    out.extend(ev);
+}
+
+fn response_item(p: &Value, ev: &mut Vec<Event>, r: &mut Replay) {
+    let sends = &mut r.sends;
     match p["type"].as_str().unwrap_or("") {
         "message" if p["role"] == "user" => {
             let texts: Vec<String> = text_of(&p["content"], "input_text").into_iter().map(|t| agent_core::envelope::strip(t.trim_start()).to_string()).filter(|t| !t.starts_with('<')).collect();
@@ -108,7 +165,7 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>, sends: &mut HashMap<String,
                 ev.push(Event::ToolCall { id, name: p["name"].as_str().unwrap_or("").into(), input: json!({"input": input}) });
             }
         }
-        "function_call_output" | "custom_tool_call_output" => {
+        "function_call_output" | "custom_tool_call_output" if !r.hidden.contains(p["call_id"].as_str().unwrap_or("")) => {
             let o = args(&p["output"]);
             let code = o["metadata"]["exit_code"].as_i64().or(o["exit_code"].as_i64());
             let (id, error) = (p["call_id"].as_str().unwrap_or("").to_string(), code.is_some_and(|c| c != 0) || o["success"] == false);
@@ -118,9 +175,6 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>, sends: &mut HashMap<String,
         }
         _ => {}
     }
-    if ev.is_empty() { return; }
-    if let Some(at) = e["timestamp"].as_str() { out.push(Event::Time { at: at.into() }); }
-    out.extend(ev);
 }
 
 /// A rollout from byte offset `from`, up to its last whole line, and where to continue.
@@ -131,9 +185,9 @@ pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
     let mut buf = Vec::new();
     f.read_to_end(&mut buf).ok();
     let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
-    let (mut out, mut sends) = (vec![], HashMap::new());
+    let (mut out, mut replay) = (vec![], Replay::default());
     // ponytail: a send_file call whose result is in the next chunk is missed until a full reload; the live event shows it
-    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut sends); } }
+    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut replay); } }
     (out, from + end as u64)
 }
 
@@ -328,8 +382,9 @@ mod tests {
         assert_eq!(ev[4], Event::ToolResult { id: "call_2".into(), error: true });
         assert!(matches!(&ev[5], Event::ToolCall { id, name, input } if id == "call_3" && name == "Edit" && input["file_path"] == "/v/Inbox.md"));
         assert_eq!(ev[6], Event::ToolResult { id: "call_3".into(), error: false });
-        assert_eq!(ev[7], Event::Text { text: "Drie dingen.".into(), delta: false });
-        assert_eq!(ev.len(), 8); // no environment context, reasoning, event_msg copies or other types
+        let (context, ev): (Vec<Event>, Vec<Event>) = ev[7..].iter().cloned().partition(|e| matches!(e, Event::Context { .. }));
+        assert_eq!(ev, [Event::Text { text: "Drie dingen.".into(), delta: false }]); // no environment context, reasoning, event_msg copies or other types
+        assert_eq!(context.last(), Some(&Event::Context { used: Some(110), window: Some(272000) }));
         assert_eq!(history(&p, next).0.len(), 0);
         std::fs::remove_dir_all(d).ok();
     }
@@ -385,7 +440,7 @@ mod tests {
         let text = agent_core::envelope::wrap("Relay", "", "waarom?");
         let line = json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}});
         let mut out = vec![];
-        history_line(&line, &mut out, &mut HashMap::new());
+        history_line(&line, &mut out, &mut Replay::default());
         assert!(out.contains(&Event::User { text: "waarom?".into(), images: vec![] }));
     }
 
@@ -396,7 +451,7 @@ mod tests {
         let result = |id: &str, code: i64| json!({"type": "response_item", "payload": {"type": "function_call_output", "call_id": id,
             "output": json!({"output": "", "metadata": {"exit_code": code}}).to_string()}});
         let mut out = vec![];
-        let mut sends = HashMap::new();
+        let mut sends = Replay::default();
         for l in [call("a", "relay conversation.send_file path='/tmp/a b.pdf' path=/tmp/c.png"), result("a", 0),
             call("b", "relay conversation.send_file path=/tmp/x.png"), result("b", 1), // refused
             call("c", "echo hi; relay conversation.send_file path=/etc/passwd"), result("c", 0), // another command
@@ -448,7 +503,8 @@ mod tests {
         let p = d.join("2026/09/30/rollout-2026-09-30T11-37-25-01a0f39b-6f2e-7661-9201-994c88076205.jsonl");
         std::fs::write(&p, include_str!("../tests/fixtures/rollout-live.jsonl")).unwrap();
         let ev: Vec<Event> = history(&p, 0).0.into_iter().filter(|e| !matches!(e, Event::Time { .. })).collect();
-        assert_eq!(ev, [Event::User { text: "Reply with just the word ok. Do not run any commands.".into(), images: vec![] }, Event::Text { text: "ok".into(), delta: false }]);
+        assert_eq!(ev, [Event::User { text: "Reply with just the word ok. Do not run any commands.".into(), images: vec![] }, Event::Text { text: "ok".into(), delta: false },
+            Event::Context { used: Some(14908), window: Some(258400) }]);
         let mut logs = Logs::default();
         logs.refresh(&d, "/v", 0);
         let r = logs.tail.records();
@@ -458,6 +514,33 @@ mod tests {
         let (at, snap) = logs.limits.clone().unwrap();
         let Limits::On { windows, .. } = limits_of(&snap, at, at) else { panic!() };
         assert_eq!(windows, [Window { id: "primary".into(), label: "limit.week".into(), name: None, pct: 6.0, resets: Some(iso(1791314902)) }]);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn a_live_rollout_shows_what_the_live_conversation_showed() {
+        // the rollout of the run in app-server-live-tools.jsonl (codex-cli 0.179, code mode)
+        let d = tmp("tools");
+        let p = d.join("2026/09/30/rollout-2026-12-21T10-20-23-01a297e6-ed33-7af2-a803-2eb52f3508dd.jsonl");
+        std::fs::write(&p, include_str!("../tests/fixtures/rollout-live-tools.jsonl")).unwrap();
+        let hist: Vec<Event> = history(&p, 0).0.into_iter().filter(|e| !matches!(e, Event::Time { .. })).collect();
+        let mut st = crate::app_server::State::default();
+        let live: Vec<Event> = include_str!("../tests/fixtures/app-server-live-tools.jsonl").lines().flat_map(|l| st.parse(l)).collect();
+        // the tool steps as the app keeps them: a call, its result, its last output and its change
+        let steps = |ev: &[Event]| ev.iter().filter_map(|e| match e {
+            // a command reads without its shell here (`zsh -lc` live)
+            Event::ToolCall { id, name, input } => Some(format!("{id} {name} {}", input["file_path"].as_str().unwrap_or(""))),
+            Event::ToolResult { id, error } => Some(format!("{id} done {error}")),
+            Event::Patch { id, hunks } => Some(format!("{id} {hunks:?}")),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(steps(&hist), steps(&live));
+        assert_eq!(steps(&hist).len(), 9); // three commands and an edit with its change, no code mode `exec`
+        let last_output = |ev: &[Event]| ev.iter().rev().find_map(|e| if let Event::ToolOutput { id, text } = e { Some((id.clone(), text.clone())) } else { None });
+        assert_eq!(last_output(&hist), last_output(&live));
+        let compacted = |ev: &[Event]| ev.iter().find(|e| matches!(e, Event::Compacted { .. })).cloned();
+        assert_eq!(compacted(&hist), Some(Event::Compacted { trigger: None, pre_tokens: Some(12044), post_tokens: Some(14521) }));
+        assert_eq!(compacted(&hist), compacted(&live));
         std::fs::remove_dir_all(d).ok();
     }
 

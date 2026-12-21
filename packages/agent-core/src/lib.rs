@@ -205,7 +205,7 @@ pub enum Event {
     Patch { id: String, hunks: Vec<Hunk> },
     /// The images a tool returned (a Read of a picture, a screenshot), inline as base64, when the provider keeps them.
     ToolImages { id: String, images: Vec<Image> },
-    /// What a command printed, as the agent got it back (Claude Code, Bash only).
+    /// What a command printed, as the agent got it back, whole (Bash only; Codex sends it again as the command runs).
     ToolOutput { id: String, text: String },
     /// A page the agent published as a claude.ai Artifact (Claude Code's `Artifact` tool), from the result it got back.
     Artifact { id: String, artifact: Artifact },
@@ -255,7 +255,7 @@ pub enum Event {
     /// turn (Claude Code only). `category`: blocked, waiting, completed, review_ready or failed; `needs_action` is
     /// empty unless the user has to do something.
     TurnSummary { category: String, detail: String, needs_action: String },
-    /// How full the context is: tokens in use now and/or the model's window, each when the provider says. Claude Code only.
+    /// How full the context is: tokens in use now and/or the model's window, each when the provider says.
     Context { used: Option<u64>, window: Option<u64> },
     /// The next message the user will probably send, predicted after a turn (Claude Code with `--prompt-suggestions`).
     /// The composer shows it as its placeholder. Live only, never in history.
