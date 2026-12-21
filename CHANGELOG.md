@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.100] - 2026-12-21
+
 ### Fixed
 
 - **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
