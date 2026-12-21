@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A conversation you share from your Mac to your phone now shows its questions and permission requests, and whether a turn runs, as the conversation itself holds them, each phone has its own place in it, an answer given without a connection is sent when it is back, and messages and answers say whether the Mac took them; the phone's commands stay signed and checked on the Mac, and an older phone or Mac keeps working as before.
 - A conversation that runs on a server now shows its questions and permission requests, and whether a turn runs, as the server holds them, so they no longer vanish or get lost; messages, answers and stop say whether the server took them, and an answer you give while the connection is down is sent when it is back (#834).
 - On a server on this version, answering a question or permission request from a second device now says it was answered already, instead of reporting success; stopping a conversation goes through the conversation itself (#833).
 - A conversation's title and session that first appeared while the server was down show up in the phone's list after the server is back (#833).

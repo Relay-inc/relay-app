@@ -21,7 +21,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::OnceLock;
 use crate::reducer::Reducer;
 use crate::sock::{UnixListener, UnixStream};
@@ -169,6 +169,20 @@ fn launch_as(meta: &Meta, spec: &Spec, id: &str, project: &str) -> Result<Conn, 
 }
 /// A raw connection to a conversation's broker, for a client of the numbered protocol; None when there is none.
 pub fn dial(key: &str) -> Option<UnixStream> { UnixStream::connect(sock_path(key)).ok() }
+/// A conversation's broker as a client of the numbered protocol: its pid and the socket after its greeting `p <pid> ?`.
+/// None when there is no broker, or one that greets otherwise (from before ids).
+pub fn host(key: &str) -> Option<(u32, UnixStream)> { host_at(&sock_path(key)) }
+pub fn host_at(sock: &Path) -> Option<(u32, UnixStream)> {
+    let mut s = UnixStream::connect(sock).ok()?;
+    s.set_read_timeout(Some(HELLO)).ok()?;
+    // byte by byte: nothing past the greeting is read, the caller's hello is the next thing the broker hears
+    let (mut line, mut b) = (Vec::new(), [0u8]);
+    while line.last() != Some(&b'\n') && line.len() < 64 { if s.read(&mut b).ok()? == 0 { return None; } line.push(b[0]); }
+    s.set_read_timeout(None).ok()?;
+    let line = String::from_utf8(line).ok()?;
+    let mut p = line.trim_end().splitn(3, ' ');
+    match (p.next(), p.next(), p.next()) { (Some("p"), Some(pid), Some("?")) => Some((pid.parse().ok()?, s)), _ => None }
+}
 /// Take back a conversation whose broker outlived the app. None when there is none (it ended, or its grace ran out).
 pub fn reattach(key: &str) -> Option<Conn> { connect(&sock_path(key), APP).ok()?.ok() }
 /// Follow a conversation as `id` beside the apps (a relay-server's notifications): every line from now on, and what
