@@ -127,6 +127,8 @@ impl Sink for TauriSink {
         // a work machine's connection that dropped without the agent ending (the Mac slept, the wifi went): its
         // agent goes on there, take it back once the machine answers again; a local broker's likewise while its socket is there
         if !exited && (self.hosted || self.app.state::<App>().machines.bind_of(&self.key).is_some()) && reconnect(&self.app, &self.key, self.p, self.pid) { return; }
+        // a server that replaced the agent (another login at a usage limit): this end is not the conversation's
+        if exited && self.hosted && super::server_switches(&self.app.state::<App>(), &self.key) && super::follow_moved(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
         if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
         // its host's cards are nobody's truth any more

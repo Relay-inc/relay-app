@@ -2965,6 +2965,10 @@ fn a_turn_refused_for_the_limit_goes_on_on_the_next_login() {
     let _c = laptop.launch_switch(&meta("c:1"), &spec, switch).unwrap();
     let mut n = Numbered::open(&laptop, "c:1");
     say(&mut n, "write the report");
+    // the follower sees the old agent end; asking again right then finds the new one (the server holds that attach until
+    // it runs), where a conversation that really ended has none: that is how a phone keeps following it
+    n.until(|n| n.got.iter().any(|u| matches!(u, relay_protocol::Update::Event(_, e) if e["exit"].is_number())));
+    let pid_after = match laptop.attach_host("c:1").unwrap() { client::Host::Numbered { pid, .. } => pid, _ => panic!("the conversation is gone, not moved") };
     let turns = || std::fs::read_to_string(&log).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>();
     until("the turn was not sent again", || turns().len() >= 2);
     let (own, other) = (turns()[0].clone(), turns()[1].clone());
@@ -2975,6 +2979,7 @@ fn a_turn_refused_for_the_limit_goes_on_on_the_next_login() {
     until("the conversation is not listed on the other login", || laptop.list().unwrap().iter().any(|m| m.key == "c:1" && m.account == second.to_string_lossy()));
     // the app still asks for the login it left: it stays where the server moved it, and attaches to the agent that runs
     let pid = laptop.list().unwrap().iter().find(|m| m.key == "c:1").unwrap().pid;
+    assert_eq!(pid, pid_after);
     let again = laptop.launch_switch(&meta("c:1"), &spec, switch).unwrap();
     assert_eq!(again.agent.id(), pid);
     assert_eq!(laptop.list().unwrap().iter().find(|m| m.key == "c:1").unwrap().account, second.to_string_lossy());

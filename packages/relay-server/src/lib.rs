@@ -560,7 +560,7 @@ impl Server {
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
             "start" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); self.start(ns, &fp, &req, r, w) }
-            "attach" => { self.revoked_closes(&fp, &w); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
+            "attach" => { self.revoked_closes(&fp, &w); self.wait_moving(&key(&req["key"])); let _a = self.attach_guard(&key(&req["key"]), &fp); attach(&key(&req["key"]), r, w) }
             "share" => self.share(ns, &req, r, w),
             // the Mac's Today for its phone: the Mac publishes (and takes the phone's queued commands in the same call), the
             // phone reads it and queues commands; the server stores and passes, it never interprets either

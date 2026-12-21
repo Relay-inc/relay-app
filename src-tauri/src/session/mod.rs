@@ -517,6 +517,32 @@ fn reconnect(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32
     false
 }
 
+/// The host of work machine conversation `key` said its agent (`pid`) exited: when the server replaced it (another login at a
+/// usage limit) the new agent is followed in its place and no end is shown. The server holds this attach until the
+/// replacement runs, so nothing running answers at once. False: it ended, or this Mac let it go.
+pub(crate) fn follow_moved(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, pid: u32) -> bool {
+    let st = app.state::<App>();
+    if !st.procs.lock().unwrap().get(key).is_some_and(|x| x.child.id() == pid) { return false; }
+    let Some(b) = st.machines.bind_of(key) else { return false };
+    let Some(m) = machines::Machines::find(&st.settings.lock().unwrap(), &b.machine) else { return false };
+    let Ok(Some(c)) = host::dial(&st, &m, key, None) else { return false };
+    let login = st.machines.client(&m).list().ok().and_then(|l| l.into_iter().find(|x| x.key == key)).map(|x| x.account).unwrap_or_default();
+    let account = if p.caps().accounts { account::on_machine(&b.machine, &login) } else { String::new() };
+    let host::Remote { agent, stdin, frames, backlog, host } = c;
+    let new = agent.id();
+    {
+        let mut procs = st.procs.lock().unwrap();
+        let Some(x) = procs.get_mut(key) else { return false };
+        (x.stdin, x.child, x.account) = (stdin, agent, account.clone());
+    }
+    {
+        let mut all = st.sids.lock().unwrap();
+        if let Some(s) = all.get_mut(key).filter(|s| s.account != account && !account.is_empty()) { s.account = account.clone(); crate::save_sids(app, &all); }
+    }
+    tauri_sink::read_agent(app, key, p, new, Feed { frames, backlog, inherit: (false, false), host }, &account, "");
+    true
+}
+
 /// After a restart, and every few seconds after that, a work machine's conversations: the ones whose broker runs
 /// there are the app's (again). One this Mac did not start (its phone did, on the same machine) is adopted: bound to
 /// that machine in its mirrored vault, its session recorded, and listed (`remote-chat`), so its history and replies

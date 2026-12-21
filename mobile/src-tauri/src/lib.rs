@@ -488,6 +488,19 @@ fn follow_host(app: &AppHandle, state: &App, key: &str, device: &str, pid: u32, 
     Ok(true)
 }
 
+/// The host of `key` said its agent exited: attach once more, without starting anything. A server that is replacing the
+/// agent (relay-server's switch.rs) holds that attach until the new one runs, so a running host answers at once and is
+/// followed (its first state makes the webview read the conversation again); no host means it really ended, as before,
+/// and a server that never replaces an agent answers the same.
+fn follow_moved(app: &AppHandle, state: &App, key: &str) -> bool {
+    if state.shared.lock().unwrap().contains(key) { return false; }
+    let Ok(c) = server(app) else { return false };
+    match c.attach_host(key) {
+        Ok(client::Host::Numbered { pid, r, w }) => follow_host(app, state, key, &c.me()[..16], pid, r, w).unwrap_or(false),
+        _ => false,
+    }
+}
+
 /// A followed conversation whose connection went while its agent runs on: followed again, first after a second and
 /// then every 30 seconds, until it is or nobody wants it (stop, close). In the background this fails until `Resumed`.
 fn reconnect(app: AppHandle, key: String) {
@@ -632,6 +645,8 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<tls::Reader>,
     // replaced by a newer connection (back from the background): that one goes on
     if !release(&mut st.live.lock().unwrap(), key, gen) { return; }
     if !exited && st.wanted.lock().unwrap().contains(key) { return reconnect(app.clone(), key.to_string()); }
+    // an agent the server replaced (another login at a usage limit) ended like any: it runs on, so no exit is shown
+    if exited && st.wanted.lock().unwrap().contains(key) && follow_moved(app, &st, key) { return; }
     // ended, or stopped here on a connection that went before the exit came: its cards are nobody's truth any more
     st.wanted.lock().unwrap().remove(key);
     st.turns.lock().unwrap().remove(key);

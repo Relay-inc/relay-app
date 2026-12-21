@@ -47,6 +47,8 @@ pub struct State {
     #[serde(skip)] marks: Vec<Mark>,
     #[serde(skip)] fired: HashSet<String>,
     #[serde(skip)] seen: HashMap<String, Value>,
+    /// the conversations whose agent is being replaced: an `attach` waits for the new one instead of finding none
+    #[serde(skip)] moving: HashSet<String>,
 }
 
 /// A login here with its limits as `claude_accounts` reads them (`Limits::json`, Null when not read).
@@ -115,6 +117,12 @@ impl Tracker {
         }
         end
     }
+}
+
+/// `key` is marked as moving until this drops, whichever way `move_to` returns.
+struct Moving<'a>(&'a Server, String);
+impl Drop for Moving<'_> {
+    fn drop(&mut self) { self.0.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.remove(&self.1); }
 }
 
 impl Server {
@@ -212,6 +220,9 @@ impl Server {
     /// else the agent restarts there on the same Claude session. Under the conversation's operation, so a launch or a
     /// stop of it waits.
     fn move_to(self: &Arc<Self>, key: &str, dir: &str, text: &str) -> Result<(), String> {
+        // from before the old agent stops until the new one runs: a device that sees the old one end asks again (`wait_moving`)
+        self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.insert(key.into());
+        let _moving = Moving(self, key.into());
         let rec = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned().ok_or("not started here")?;
         let logins = self.logins();
         let login = logins.iter().find(|a| a.dir == dir).ok_or("no such login")?;
@@ -258,6 +269,7 @@ impl Server {
             self.save_switch(&st);
         }
         drop(op);
+        self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.remove(key);
         // one resend per limit hit: the next refusal of this conversation stays
         {
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
@@ -278,6 +290,13 @@ impl Server {
         drop(conn);
         if sent.is_err() { self.sw.lock().unwrap_or_else(|e| e.into_inner()).fired.remove(key); }
         sent
+    }
+
+    /// A device attaching to a conversation whose agent is being replaced waits (at most 15 s) for the new one: the old
+    /// agent's end then does not look like the conversation's own, and a device that asks again right after it finds the new host.
+    pub(crate) fn wait_moving(&self, key: &str) {
+        let t = Instant::now();
+        while self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.contains(key) && t.elapsed() < Duration::from_secs(15) { thread::sleep(Duration::from_millis(50)); }
     }
 
     /// The retries whose time came. A reset that was only a guess is checked against the limits first.
