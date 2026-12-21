@@ -44,7 +44,12 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   `item/started` / `item/completed` of `commandExecution` → Bash, `fileChange` → Edit (Write when it only adds files),
   `mcpToolCall` → `mcp__<server>__<tool>`, `webSearch` → WebSearch; `turn/completed` → turn end with `durationMs`, the
   error, and the turn's tokens (the thread total from `thread/tokenUsage/updated` minus the total at `turn/started`);
-  `error` (not retried) and JSON-RPC errors → error.
+  `error` (not retried) and JSON-RPC errors → error. `thread/tokenUsage/updated` → context (`last.totalTokens` of
+  `modelContextWindow`); `item/commandExecution/outputDelta` → tool output, the command's whole text so far (the
+  completed item's `aggregatedOutput` after it: the deltas can miss the start); a completed `fileChange` → patch, its
+  files' diffs as hunks one after the other; a `contextCompaction` item → compacting, then compacted with the context
+  before and the token update codex sends during it as after. `thread/prediction/updated` is not mapped: it answers
+  `thread/prediction/request` or a fork in `experimentalPredictionMode` (0.179: "not implemented yet"), never a turn.
 - **Permissions**: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` (and the v1
   `execCommandApproval` / `applyPatchApproval`) become `Event::Permission` (kind "tool", Bash or Edit with the command
   or the file and diff); `tool_use_id` is `v2:<json-rpc id>`. `respond()` answers `{"decision": "accept" | "decline"}`
@@ -54,6 +59,9 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
 - **History**: the thread's rollout, `rollout_path` from `state_5.sqlite` (table `threads`), else found by file name under
   `sessions/`: user messages (not `<environment_context>` and other harness text), assistant text, `shell`/`exec_command`
   calls as Bash, `apply_patch` as Edit/Write, their outputs as results (`exit_code` ≠ 0 is an error), each with its time.
+  The `event_msg` `item_completed` copies of commands and file changes (codex-cli 0.179) give them as live, with output
+  and patch, in place of code mode's `exec` that ran them; `token_count` gives the context, `compacted` and the
+  `ContextCompaction` item a compaction.
 - **Sessions** (the conversation list, `caps.background`): the vault's threads in `state_5.sqlite` (`archived = 0`, cwd the
   vault or below, as given or as its real path), newest first, as idle interactive sessions; without the database, the
   rollouts' `session_meta` stand in. Terminal: `codex resume <id>` in the vault, or `codex` for a new one.
@@ -86,6 +94,11 @@ Not run live: the app itself (spawning through Tauri, the permission card, the U
 approval, `item/fileChange/requestApproval` (codex asked for a shell command in the live run), images, effort and
 model picks on a live turn, a resume that fails (only in the stand-in test), the v1 approval names, the terminal
 commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
+
+3. codex-cli 0.179.0, a python client on `codex app-server` (`approvalPolicy: never`, `workspace-write`): a turn running a
+   command that prints over three seconds, a `cat`, an `apply_patch` and a command writing a file (all in code mode),
+   then `thread/compact/start`. Its notifications and its rollout are `tests/fixtures/*-live-tools.jsonl` (account,
+   MCP and skills notifications, the harness's messages and the compaction's replacement history left out).
 
 ## Known gaps
 
