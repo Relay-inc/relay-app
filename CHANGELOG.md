@@ -17,7 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Added
 
 - A protocol library for numbered, acknowledged conversation streams (`relay-protocol`); nothing uses it yet (#826).
-- A conversation's broker can serve the numbered protocol beside the current one; no app uses it yet.
+- A conversation's broker can serve the numbered protocol beside the current one; no app uses it yet (#827).
 
 ## [0.0.100] - 2026-12-21
 
