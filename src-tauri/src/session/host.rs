@@ -26,6 +26,7 @@ impl From<broker::Conn> for Remote {
     fn from(c: broker::Conn) -> Self { Remote { agent: c.agent, stdin: c.stdin, frames: c.frames, backlog: c.backlog, host: None } }
 }
 
+/// shortcut: callers hold the app's `procs` lock while a line waits for the host (up to WAIT), so a hung local broker stalls the app for up to 10 s; write through a queue on its own thread once a broker is seen to hang
 /// Each line written is an `input` command, applied or refused: the line is never kept for later, so a message that could not
 /// be sent is not sent behind the user's back. Fails at once without a connection (the caller may hold the app's locks).
 struct HostLines { link: Arc<Link>, buf: Vec<u8> }
@@ -81,7 +82,7 @@ pub(super) fn dial_local(state: &App, key: &str, launch: Option<(&broker::Meta, 
         None => match broker::greet(key)? { broker::Greeted::Numbered(pid, s) => (pid, s), broker::Greeted::Old => return Ok(broker::reattach(key).map(Into::into)) },
     };
     // a conversation started now is a new host (a new epoch); one taken back resumes the subscriber it had
-    let link = state.machines.link(key).filter(|_| launch.is_none()).unwrap_or_else(|| Arc::new(Link::new(broker::APP)));
+    let link = state.machines.link(key).filter(|_| launch.is_none()).unwrap_or_else(|| Arc::new(Link::resuming(broker::APP)));
     // the broker pings every heartbeat: a connection silent for two is dead, and a write that stalls is too
     let e = |e: std::io::Error| e.to_string();
     s.set_read_timeout(Some(std::time::Duration::from_millis(2 * rp::HEARTBEAT_MS))).and_then(|_| s.set_write_timeout(Some(WAIT))).map_err(e)?;
@@ -99,7 +100,8 @@ pub(super) fn dial_local(state: &App, key: &str, launch: Option<(&broker::Meta, 
 #[derive(Clone)]
 struct Socket(Arc<Mutex<relay_remote::sock::UnixStream>>);
 impl Write for Socket {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { held(&self.0).write(b) }
+    // the whole write under the lock: a short write must not let another thread's frame in between
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { held(&self.0).write_all(b)?; Ok(b.len()) }
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 

@@ -38,9 +38,13 @@ pub enum Opened {
 }
 
 impl Link {
-    pub fn new(device: &str) -> Link {
+    pub fn new(device: &str) -> Link { Link::with(device, &[]) }
+    /// A link that asks its host for the events its device missed (rp::CAP_BACKLOG), for an app whose conversation outlives it:
+    /// after a restart it gets what it had not acknowledged, marked by the state's `replay_to`.
+    pub fn resuming(device: &str) -> Link { Link::with(device, &[rp::CAP_BACKLOG]) }
+    fn with(device: &str, caps: &[&str]) -> Link {
         let nonce = u64::from_str_radix(&pending::new_id(), 16).unwrap_or(1);
-        Link { st: Mutex::new(LinkState { sub: rp::Subscriber::new(device, false, nonce), w: None, waiting: HashMap::new() }), changed: Condvar::new() }
+        Link { st: Mutex::new(LinkState { sub: rp::Subscriber::new(device, false, nonce).with_caps(caps), w: None, waiting: HashMap::new() }), changed: Condvar::new() }
     }
 
     /// The hello goes out (and each command without a result again). For a conversation not followed before its state is

@@ -183,7 +183,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         // `relay` (actions.rs) first on the PATH, and which conversation it speaks for
         let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
         cmd.current_dir(&dir).env("PATH", format!("{bin}{}", state.path)).env(actions::CONVERSATION, project);
-        let c = if hosted_here(p, project) { host::dial_local(state, project, Some((&meta, &cmd))).and_then(|c| c.ok_or_else(|| "no broker".to_string())) } else { broker::launch(&meta, &cmd).map(Into::into) };
+        let c = if hosted_here(p) { host::dial_local(state, project, Some((&meta, &cmd))).and_then(|c| c.ok_or_else(|| "no broker".to_string())) } else { broker::launch(&meta, &cmd).map(Into::into) };
         (c.map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
     };
     let host::Remote { agent, mut stdin, frames, backlog, host } = c;
@@ -204,10 +204,10 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
 }
 
 /// Whether a conversation of this Mac is followed through its broker's host (the reducer reads Claude's lines: its cards, turn,
-/// tasks and session). The orchestrator's conversations are read by their lines still: what they were sent while the app was
-/// away (a worker's turn end, a tool call on the control pipe) is replayed to the lines' reader, not to a new subscription.
-/// Other providers raise their requests in ways the reducer does not know.
-fn hosted_here(p: &dyn AgentProvider, key: &str) -> bool { p.id() == "claude" && !orch::is_orch(key) }
+/// tasks and session). Other providers raise their requests in ways the reducer does not know. What happened while the app was
+/// away (a tool call on the control pipe, a limit, a turn end) comes back as the host's backlog (rp::CAP_BACKLOG), the
+/// orchestrator's conversations included.
+fn hosted_here(p: &dyn AgentProvider) -> bool { p.id() == "claude" }
 
 /// A message for a conversation, as the webview's `send` command gives it.
 pub(crate) struct Msg {
@@ -567,7 +567,7 @@ pub(crate) fn reattach(app: &AppHandle) {
     for f in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
         let Some(m) = broker::load_meta(&f) else { fs::remove_file(&f).ok(); continue };
         let Ok(p) = agents::get(&m.provider) else { fs::remove_file(&f).ok(); continue };
-        let c = if hosted_here(p, &m.key) { host::dial_local(&app.state::<App>(), &m.key, None) } else { Ok(broker::reattach(&m.key).map(Into::into)) };
+        let c = if hosted_here(p) { host::dial_local(&app.state::<App>(), &m.key, None) } else { Ok(broker::reattach(&m.key).map(Into::into)) };
         let Ok(Some(host::Remote { agent, stdin, frames, backlog, host })) = c else { fs::remove_file(&f).ok(); continue };
         let pid = agent.id();
         let (key, account) = (m.key.clone(), m.account.clone());

@@ -17,6 +17,15 @@ pub const VERSION: u32 = 1;
 /// clock of its own: a read timeout of two intervals on its connection is the same check.
 pub const HEARTBEAT_MS: u64 = 15_000;
 
+/// A hello capability: a subscriber that went away and comes back as a new instance (an app restart, so with no epoch or
+/// cursor of its own) is resumed from what the host last had acknowledged by that device. The state comes first, as for any
+/// new subscription, with `replay_to` (the host's sequence number then) added; the events after the device's last
+/// acknowledgement follow, those numbered up to `replay_to` being the ones it missed. A host that does not know the
+/// capability sends a fresh state alone.
+pub const CAP_BACKLOG: &str = "backlog";
+/// The key `CAP_BACKLOG` adds to the state of a hello it resumed: the events up to this number are the missed ones.
+pub const REPLAY_TO: &str = "replay_to";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Outcome {
     Applied,

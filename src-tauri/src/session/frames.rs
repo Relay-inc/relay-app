@@ -113,17 +113,27 @@ impl Reader {
     }
 
     /// `run` for a conversation followed through its host, from the updates its link gives (relay_remote::link): a whole state
-    /// has the webview read the transcript again, an event brings a line and the state after it. Returns whether the agent
-    /// exited (else the connection ended); the caller reports that to the sink once it is done with the connection.
+    /// has the webview read the transcript again, an event brings a line and the state after it. A state that names
+    /// `replay_to` (rp::CAP_BACKLOG: the app came back) is followed by the events it missed, up to that number: their lines are
+    /// handled as the line path handles its backlog (`replay`), the webview reads the rest from the transcript, and their
+    /// states are not applied, the whole one before them is already the newest. Returns whether the agent exited (else the
+    /// connection ended); the caller reports that to the sink once it is done with the connection.
     pub fn run_host(&mut self, sink: &dyn Sink, updates: impl Iterator<Item = rp::Update>) -> bool {
         let mut exited = false;
+        let mut backlog = 0;
         for u in updates {
             match u {
-                rp::Update::State(s) => { sink.state(&s, true); sink.emit(json!({"type": "resync"})); }
-                rp::Update::Event(_, e) => {
-                    if e["state"].is_object() { sink.state(&e["state"], false); }
-                    if let Some(l) = e["out"].as_str() { self.line(sink, false, l); }
+                rp::Update::State(s) => {
+                    backlog = s[rp::REPLAY_TO].as_u64().unwrap_or(0);
+                    sink.state(&s, true);
+                    if backlog == 0 { sink.emit(json!({"type": "resync"})); }
+                }
+                rp::Update::Event(n, e) => {
+                    let replay = n <= backlog;
+                    if !replay && e["state"].is_object() { sink.state(&e["state"], false); }
+                    if let Some(l) = e["out"].as_str() { self.line(sink, replay, l); }
                     if let Some(l) = e["err"].as_str() { self.err.push(l.into()); }
+                    if replay && n == backlog { sink.emit(json!({"type": "resync"})); }
                     if e["exit"].is_number() { exited = true; break; }
                 }
             }

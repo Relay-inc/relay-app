@@ -241,3 +241,89 @@ fn a_subscriber_that_stops_answering_heartbeats_is_dropped() {
     assert!(t.elapsed() > Duration::from_secs(29), "dropped after {:?}, before two silent heartbeats", t.elapsed());
     alive.until(|f| matches!(f, Frame::Pong { ts: x } if *x == ts));
 }
+
+// The Mac's way to a conversation of its own: `greet` on the socket, a `Link` over the plain stream (relay_remote::link), and
+// after the connection is cut the same link resumes; after an app restart a new link of the same device is given what it missed.
+mod mac {
+    use super::*;
+    use relay_protocol as rp;
+    use relay_remote::broker::{greet_at, Greeted};
+    use relay_remote::link::{told, Link, Opened, WAIT};
+    use std::sync::{mpsc, Arc};
+
+    struct Conn { rx: mpsc::Receiver<rp::Update>, s: UnixStream }
+    impl Conn {
+        fn cut(&self, link: &Link, gen: u64) { self.s.shutdown(std::net::Shutdown::Both).ok(); link.detach(gen); }
+        fn until(&self, f: impl Fn(&rp::Update) -> bool) -> rp::Update {
+            loop { let u = self.rx.recv_timeout(Duration::from_secs(10)).expect("an update in time"); if f(&u) { return u; } }
+        }
+        fn event(&self, has: &str) -> rp::Update { self.until(|u| matches!(u, rp::Update::Event(_, p) if p["out"].as_str().is_some_and(|o| o.contains(has)))) }
+    }
+
+    // what `host::dial_local` does: greet, hello, attach, and a thread that feeds the frames to the link
+    fn open(b: &Broker, link: &Arc<Link>, gen: u64) -> (Conn, bool) {
+        let s = (0..100).find_map(|_| match greet_at(&b.sock) { Ok(Greeted::Numbered(_, s)) => Some(s), _ => { std::thread::sleep(Duration::from_millis(50)); None } }).expect("a numbered broker");
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (mut r, mut w) = (BufReader::new(s.try_clone().unwrap()), s.try_clone().unwrap());
+        let Opened::Host(first) = link.open(&mut r, &mut w).unwrap() else { panic!("old broker") };
+        let fresh = first.is_some();
+        link.attach(s.try_clone().unwrap(), gen);
+        let (tx, rx) = mpsc::channel();
+        let l = link.clone();
+        std::thread::spawn(move || {
+            for line in first.into_iter().chain(r.lines().map_while(Result::ok)) {
+                match l.receive(&mut w, &line) { Some(Some(u)) => { if tx.send(u).is_err() { break } } Some(None) => {} None => break }
+            }
+        });
+        (Conn { rx, s }, fresh)
+    }
+
+    #[test]
+    fn a_link_over_the_plain_stream_follows_answers_writes_resumes_and_is_given_its_backlog() {
+        let b = broker("mac");
+        let link = Arc::new(Link::resuming("app"));
+        let (c, fresh) = open(&b, &link, 1);
+        assert!(fresh);
+        assert!(matches!(c.until(|u| matches!(u, rp::Update::State(_))), rp::Update::State(s) if s["cards"] == json!([]) && s.get("replay_to").is_none()), "a first subscription is no replay");
+        // a card the agent raised is in the state, answered once through the host, a second answer is refused
+        assert_eq!(told(link.run(WAIT, "input", json!({"line": "ask"}), true), "no"), Ok(()));
+        let rp::Update::Event(_, e) = c.event("can_use_tool") else { unreachable!() };
+        let id = e["state"]["cards"][0]["id"].as_str().expect("the card is in the state").to_string();
+        let decision = json!({"decision": {"behavior": "allow"}, "id": id});
+        assert_eq!(link.run(WAIT, "answer", decision.clone(), false), Some(Outcome::Applied));
+        assert_eq!(link.run(WAIT, "answer", decision, false), Some(Outcome::Rejected("answered already".into())));
+        // a message reaches the agent: it answers a `sync` after reading everything before it
+        assert_eq!(link.run(WAIT, "input", json!({"line": "sync"}), true), Some(Outcome::Applied));
+        let cursor_before = match c.event("synced") { rp::Update::Event(n, _) => n, _ => unreachable!() };
+        assert_eq!(std::fs::read_to_string(&b.log).unwrap().lines().count(), 1, "the answer was written once");
+
+        // the connection is cut, events come while it is away, the same link resumes from its cursor: events, no state, no reset
+        c.cut(&link, 1);
+        let (mut other, _) = Sub::open(&b, "phone", false, None);
+        other.input("name");
+        other.out("Name me");
+        let (c2, fresh) = open(&b, &link, 2);
+        assert!(!fresh, "the cursor is kept: no state to wait for");
+        assert!(matches!(c2.rx.recv_timeout(Duration::from_secs(10)).unwrap(), rp::Update::Event(n, p) if n == cursor_before + 1 && p["out"].as_str().unwrap().contains("Name me")));
+
+        // the app restarts: a new link of the same device is given the state and, after it, what it had not acknowledged
+        assert_eq!(link.run(WAIT, "input", json!({"line": "sync"}), true), Some(Outcome::Applied), "every ack before it was read by the host");
+        let seen = match c2.until(|u| matches!(u, rp::Update::Event(_, p) if p["out"].as_str().is_some_and(|o| o.contains("synced")))) { rp::Update::Event(n, _) => n, _ => unreachable!() };
+        c2.cut(&link, 2);
+        other.input("say");
+        other.input("say");
+        other.until(|f| matches!(f, Frame::Event { seq, .. } if *seq == seen + 2));
+        let again = Arc::new(Link::resuming("app"));
+        let (c3, fresh) = open(&b, &again, 3);
+        assert!(fresh);
+        let rp::Update::State(s) = c3.rx.recv_timeout(Duration::from_secs(10)).unwrap() else { panic!("a state first") };
+        assert_eq!(s["replay_to"], json!(seen + 2), "the events up to the host's number then are the missed ones");
+        let got: Vec<u64> = (0..2).map(|_| match c3.rx.recv_timeout(Duration::from_secs(10)).unwrap() { rp::Update::Event(n, _) => n, u => panic!("{u:?}") }).collect();
+        assert_eq!(got, [seen + 1, seen + 2]);
+        // a link that does not ask (the phone, the server) is given the state alone
+        c3.cut(&again, 3);
+        let plain = Arc::new(Link::new("app"));
+        let (c4, _) = open(&b, &plain, 4);
+        assert!(matches!(c4.rx.recv_timeout(Duration::from_secs(10)).unwrap(), rp::Update::State(s) if s.get("replay_to").is_none()));
+    }
+}

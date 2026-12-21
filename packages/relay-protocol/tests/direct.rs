@@ -181,3 +181,48 @@ fn a_withdrawn_command_is_not_resent_and_reports_no_outcome() {
     assert!(s.receive(Frame::Result { id: gone, outcome: Outcome::Applied }).done.is_empty());
     assert_eq!(s.receive(Frame::Result { id: keep.clone(), outcome: Outcome::Applied }).done, [(keep, Outcome::Applied)]);
 }
+
+// a new instance of a device (an app restart) that asks for its backlog gets what it had not acknowledged
+fn left_after(h: &mut Host, acked_up_to: u64) {
+    let mut s = Subscriber::new("a", false, 1);
+    for f in h.receive("a", s.connect().remove(0), 0, no_apply) { s.receive(f); }
+    assert_eq!(s.cursor(), acked_up_to);
+    h.drop_subscriber("a");
+}
+
+#[test]
+fn a_returning_device_with_the_capability_gets_the_events_after_its_last_ack() {
+    let mut h = host_with(3, 16);
+    left_after(&mut h, 3);
+    h.append(ev(4), json!({ "n": 4 }));
+    h.append(ev(5), json!({ "n": 5 }));
+    let mut s = Subscriber::new("a", false, 2).with_caps(&[CAP_BACKLOG]);
+    let out = h.receive("a", s.connect().remove(0), 2, no_apply);
+    assert_eq!(out.len(), 3);
+    let Frame::State { seq, state, .. } = &out[0] else { panic!("{out:?}") };
+    assert_eq!((*seq, state["n"].clone(), state[REPLAY_TO].clone()), (3, json!(5), json!(5)));
+    assert_eq!(out[1..], [Frame::Event { seq: 4, payload: ev(4) }, Frame::Event { seq: 5, payload: ev(5) }]);
+    // the subscriber takes it as an ordinary stream: no gap, no reset
+    for f in out { assert!(!s.receive(f).reconnect); }
+    assert_eq!(s.cursor(), 5);
+}
+
+#[test]
+fn without_the_capability_a_new_instance_gets_a_fresh_state_only() {
+    let mut h = host_with(3, 16);
+    left_after(&mut h, 3);
+    h.append(ev(4), json!({ "n": 4 }));
+    let mut s = Subscriber::new("a", false, 2);
+    let out = h.receive("a", s.connect().remove(0), 2, no_apply);
+    assert_eq!(out, vec![Frame::State { epoch: 7, seq: 4, state: json!({ "n": 4 }) }]);
+}
+
+#[test]
+fn a_backlog_the_ring_no_longer_holds_is_a_fresh_state() {
+    let mut h = host_with(3, 2);
+    left_after(&mut h, 3);
+    for n in 4..=6 { h.append(ev(n), json!({ "n": n })); }
+    let mut s = Subscriber::new("a", false, 2).with_caps(&[CAP_BACKLOG]);
+    let out = h.receive("a", s.connect().remove(0), 2, no_apply);
+    assert_eq!(out, vec![Frame::State { epoch: 7, seq: 6, state: json!({ "n": 6 }) }]);
+}
