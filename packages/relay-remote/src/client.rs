@@ -237,7 +237,9 @@ impl Client {
     }
 
     /// One mirrored folder there, as the other side of a sync round.
-    pub fn root(&self, root: &str) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into() } }
+    pub fn root(&self, root: &str) -> RemoteRoot { self.root_since(root, None) }
+    /// The same, asking for the manifest only when it is not the revision `seen` (an earlier answer's `RemoteRoot::rev`).
+    pub fn root_since(&self, root: &str, seen: Option<String>) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into(), seen, rev: Mutex::new(None) } }
 
     // ---------- shared vaults there (docs/workspaces.md): ciphertext only, the key stays with the members
     /// A new shared vault there, with this device as its admin.
@@ -669,11 +671,22 @@ enum Refused { Old, Failed }
 const OLD_FOR: Duration = Duration::from_secs(600);
 
 /// A mirrored folder on the server, for sync::run.
-pub struct RemoteRoot { c: Client, root: String }
-impl sync::Remote for RemoteRoot {
-    fn manifest(&self) -> Result<Manifest, String> {
-        serde_json::from_value(self.c.call(json!({"op": "sync_manifest", "root": self.root}))?["manifest"].clone()).map_err(|e| e.to_string())
+pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>> }
+impl RemoteRoot {
+    /// The revision of the manifest the last answer was about; None from a server that has none.
+    pub fn rev(&self) -> Option<String> { self.rev.lock().unwrap().clone() }
+    fn ask(&self, seen: Option<&String>) -> Result<Option<Manifest>, String> {
+        let mut req = json!({"op": "sync_manifest", "root": self.root});
+        if let Some(s) = seen { req["rev"] = json!(s); }
+        let v = self.c.call(req)?;
+        *self.rev.lock().unwrap() = v["rev"].as_str().map(String::from);
+        if v["unchanged"] == true && seen.is_some() { return Ok(None); }
+        serde_json::from_value(v["manifest"].clone()).map(Some).map_err(|e| e.to_string())
     }
+}
+impl sync::Remote for RemoteRoot {
+    fn manifest(&self) -> Result<Manifest, String> { self.ask(None).map(Option::unwrap_or_default) }
+    fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.ask(self.seen.as_ref()) }
     fn get(&self, path: &str) -> Result<Vec<u8>, String> {
         self.c.call_bin(json!({"op": "sync_get", "root": self.root, "path": path}), None, Some(MAX_REPLY), Duration::ZERO).map(|(_, b)| b)
     }
@@ -719,6 +732,47 @@ mod tests {
         });
         (addr, hits)
     }
+    /// A server that answers every request with `reply`: its address and the requests it got.
+    fn canned(id: &Identity, reply: Value) -> (String, Arc<Mutex<Vec<Value>>>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, seen, acc) = (l.local_addr().unwrap().to_string(), Arc::new(Mutex::new(vec![])), tls::Acceptor::new(id));
+        let s = seen.clone();
+        std::thread::spawn(move || {
+            for tcp in l.incoming().flatten() {
+                let Ok((d, _)) = acc.accept(tcp, Duration::from_secs(5), Arc::new(|_| true)) else { continue };
+                let (r, mut w) = d.split();
+                if let Ok(req) = proto::read_json(&mut BufReader::new(r), MAX_REPLY) { s.lock().unwrap().push(req); }
+                proto::write_json(&mut w, &reply).ok();
+                w.shutdown();
+            }
+        });
+        (addr, seen)
+    }
+    #[test]
+    fn a_server_without_revisions_answers_in_full_and_one_with_them_can_say_unchanged() {
+        use sync::Remote;
+        let srv = Identity::generate().unwrap();
+        // from before revisions: it ignores `rev` and sends no revision back
+        let (old, got) = canned(&srv, json!({"ok": true, "manifest": {"a.md": {"path": "a.md", "size": 1, "mtime": 0, "hash": "h"}}}));
+        let r = client(&[&old], &srv).root_since("vault", Some("e.3".into()));
+        assert_eq!(r.manifest_unless_same().unwrap().unwrap().len(), 1, "full, as every round was");
+        assert_eq!(r.rev(), None, "and nothing to remember");
+        assert_eq!(got.lock().unwrap()[0]["rev"], "e.3", "it was asked with the revision, which an older server does not read");
+        // with revisions
+        let (new, got) = canned(&srv, json!({"ok": true, "unchanged": true, "rev": "e.3"}));
+        let r = client(&[&new], &srv).root_since("vault", Some("e.3".into()));
+        assert_eq!(r.manifest_unless_same().unwrap(), None);
+        assert_eq!(r.rev().as_deref(), Some("e.3"));
+        // a round that cannot say unchanged (something changed here) asks without it, as does one with no revision known
+        let (full, got) = canned(&srv, json!({"ok": true, "manifest": {}, "rev": "e.4"}));
+        let r = client(&[&full], &srv).root_since("vault", Some("e.3".into()));
+        assert!(r.manifest().unwrap().is_empty());
+        assert_eq!(r.rev().as_deref(), Some("e.4"));
+        let r = client(&[&full], &srv).root("vault");
+        assert!(r.manifest_unless_same().unwrap().unwrap().is_empty());
+        assert!(got.lock().unwrap().iter().all(|q| q["rev"].is_null()), "an app from before sends none either");
+    }
+
     /// A local port nothing listens on: connecting is refused at once.
     fn dead() -> String { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string() }
     fn client(addrs: &[&String], server: &Identity) -> Client {

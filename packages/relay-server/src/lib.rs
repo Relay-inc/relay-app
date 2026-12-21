@@ -24,6 +24,7 @@ pub mod github;
 pub mod mirror;
 mod push;
 mod webpush;
+mod supervisor;
 #[cfg(target_os = "macos")]
 pub mod ramdisk;
 pub mod oidc;
@@ -147,6 +148,21 @@ static CLIENTS: Mutex<()> = Mutex::new(());
 
 pub fn clients(data: &Path) -> Vec<Client> {
     fs::read_to_string(data.join("clients.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+/// Like `clients`, but an error for a file that is missing, unreadable or does not parse: only a list that was read counts as
+/// the truth where absence would mean "revoked" (the sweeps in `run`).
+fn clients_checked(data: &Path) -> Result<Vec<Client>, String> {
+    let p = data.join("clients.json");
+    let b = relay_remote::sync::read_state(&p)?.ok_or_else(|| format!("{} is missing", p.display()))?;
+    serde_json::from_slice(&b).map_err(|e| format!("{} does not parse: {e}", p.display()))
+}
+/// Whether a conversation key belongs to a device that is no longer paired. Every conversation an agent runs here for starts
+/// from a connection of a paired device (`conn`: its fingerprint's first 16 characters, or its parent's, are the key's namespace),
+/// so that shape, 16 lowercase hex characters, with no such device, is a revoked one. Nothing else is: a Slack route
+/// (`<channel>:<ts>`), voice mode's Desk (its key is `c:desk-…` after the device's namespace) and the Mac's shared conversations
+/// (they run on the Mac) never have such a namespace in front.
+fn unpaired_key(key: &str, known: &[String]) -> bool {
+    key.split_once(':').is_some_and(|(ns, _)| ns.len() == 16 && ns.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && !known.iter().any(|x| x == ns))
 }
 /// The name a new device gets from the one it gave: one line of at most 60 characters, `device-<fp>` when empty, and a
 /// number on a name `list` already has, so revoke by name stays unambiguous. For `pair` and a vault's join alike.
@@ -290,9 +306,8 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     /// them: their turn ends are no finish, and a phone that opens one later gets the set (`pending`)
     tasks: Mutex<HashMap<String, Value>>,
     today: Mutex<HashMap<String, Today>>,
-    /// held from the check for a running broker until a new one answers: two devices starting one conversation at once
-    /// would each launch an agent on the same session
-    starting: Mutex<()> }
+    /// start, stop, replace and forget of one conversation, one at a time (supervisor.rs)
+    sup: Arc<supervisor::Supervisor> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
 /// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
@@ -333,7 +348,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), starting: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -344,12 +359,14 @@ impl Server {
         fs::write(self.data.join("serve.json"), json!({"port": port}).to_string())?;
         let me = Arc::new(self);
         let m2 = me.clone();
-        thread::spawn(move || loop {
-            // the shared Slack bot follows slack.json: `relay-server slack set` and `unset` take effect within seconds
-            m2.slack.sync();
-            thread::sleep(Duration::from_secs(5));
-            let known: Vec<String> = clients(&m2.data).iter().map(|c| c.fp[..16].to_string()).collect();
-            m2.mirror.drop_unknown(&known);
+        thread::spawn(move || {
+            let mut said = None;
+            loop {
+                // the shared Slack bot follows slack.json: `relay-server slack set` and `unset` take effect within seconds
+                m2.slack.sync();
+                thread::sleep(Duration::from_secs(5));
+                m2.sweep_unpaired(&mut said);
+            }
         });
         let m3 = me.clone();
         thread::spawn(move || loop { m3.watch_all(); thread::sleep(Duration::from_secs(2)); });
@@ -410,7 +427,8 @@ impl Server {
                 mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::claude_version(&self.info.claude, &self.info.path), ..self.info.clone() }}))),
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); json!({"in_ram": self.mirror.in_ram}) })),
-            "sync_manifest" => reply(&mut w, self.mirror.manifest(ns, req["root"].as_str().unwrap_or("")).map(|m| json!({"manifest": m}))),
+            // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
+            "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).map(|(m, rev)| match m { Some(m) => json!({"manifest": m, "rev": rev}), None => json!({"unchanged": true, "rev": rev}) })),
             "sync_get" => match self.mirror.get(ns, req["root"].as_str().unwrap_or(""), req["path"].as_str().unwrap_or("")) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e)),
@@ -509,7 +527,7 @@ impl Server {
             }
             // a conversation the user got rid of: its agent stops (when one runs) and its session leaves the list
             "forget" => reply(&mut w, Ok(self.forget(&key(&req["key"])))),
-            "kill" => reply(&mut w, kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
+            "kill" => reply(&mut w, self.sup.kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
                 cards.extend(self.open_cards(ns));
@@ -678,7 +696,8 @@ impl Server {
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(2));
             if !m.alive() { return; }
-            if !clients(&s2.data).iter().any(|c| c.fp == fp2) { eprintln!("relay-server: closing a revoked device's session"); m.close(); return; }
+            // only a list that was read counts: an unreadable one is no revoke of every device
+            if clients_checked(&s2.data).is_ok_and(|l| !l.iter().any(|c| c.fp == fp2)) { eprintln!("relay-server: closing a revoked device's session"); m.close(); return; }
         });
         Ok(())
     }
@@ -777,6 +796,35 @@ impl Server {
         }
         v["shared"] = json!(convs.iter().map(|c| c["key"].clone()).collect::<Vec<_>>());
     }
+    /// Look at the paired devices and sweep what belongs to the ones that are gone. Only a list that was read and parsed counts:
+    /// a missing, unreadable or half-written clients.json is no revoke of every device. `said`: what was logged last.
+    fn sweep_unpaired(&self, said: &mut Option<String>) {
+        match clients_checked(&self.data) {
+            Ok(list) => {
+                *said = None;
+                let known: Vec<String> = list.iter().map(|c| c.fp[..16].to_string()).collect();
+                self.mirror.drop_unknown(&known);
+                self.drop_unknown(&known);
+            }
+            Err(e) => if said.as_ref() != Some(&e) { eprintln!("relay-server: no sweep of unpaired devices: {e}"); *said = Some(e); },
+        }
+    }
+    /// A device that is no longer paired (`revoke` runs in another process): its conversations' agents stop, and what the server
+    /// keeps of them goes: their session ids, titles and open cards. What `revoke` already removed stays its business (the sealed
+    /// store, the vault memberships, the push endpoint), and the working copy is the mirror's (`drop_unknown`). The device's
+    /// pipeline snapshot (`work/`) is not touched: it is no agent's, and no conversation reads it.
+    fn drop_unknown(&self, known: &[String]) {
+        let gone = |k: &str| unpaired_key(k, known);
+        let mut keys: HashSet<String> = fs::read_dir(broker::dir()).into_iter().flatten().flatten().map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| broker::load_meta(&p)).map(|m| m.key).filter(|k| gone(k)).collect();
+        keys.extend(self.sids.lock().unwrap().keys().filter(|k| gone(k)).cloned());
+        for key in keys {
+            eprintln!("relay-server: {} stopping {key}: its device is no longer paired", stamp());
+            self.forget(&key);
+            self.forget_state(&key);
+            if let Some((ns, _)) = key.split_once(':') { fs::remove_dir_all(self.data.join("pending").join(ns)).ok(); }
+        }
+    }
     /// A conversation's stream lasts as long as the conversation: once its device is revoked, it ends within seconds,
     /// not at the next connection.
     fn revoked_closes(&self, fp: &str, w: &tls::Writer) {
@@ -784,7 +832,7 @@ impl Server {
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(2));
             if w.is_closed() { return; }
-            if !clients(&data).iter().any(|c| c.fp == fp) { eprintln!("relay-server: closing a revoked device's stream"); w.shutdown(); return; }
+            if clients_checked(&data).is_ok_and(|l| !l.iter().any(|c| c.fp == fp)) { eprintln!("relay-server: closing a revoked device's stream"); w.shutdown(); return; }
         });
     }
 
@@ -918,7 +966,7 @@ impl Server {
         let pre = format!("{ns}:");
         let owner = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, v)| k.starts_with(&pre) && v.iter().any(|c| c.id == id)).map(|(k, _)| k.clone());
         match owner {
-            Some(key) => if let Some(r) = host_cmd(&key, None, "answer", json!({"id": id, "decision": decision})) { return r.map(|_| json!({})); },
+            Some(key) => if let Some(r) = host_cmd(&key, None, None, "answer", json!({"id": id, "decision": decision})) { return r.map(|_| json!({})); },
             // in neither: it was answered (or ended) before this request
             None if agent_core::pending::read(pending, id).is_none() => return Err("answered already".into()),
             None => {}
@@ -927,7 +975,10 @@ impl Server {
     }
 
     fn forget(&self, key: &str) -> Value {
-        if let Some(m) = broker::load_meta(&broker::meta_path(key)) { kill(key, m.pid).ok(); }
+        self.sup.stop_any(key);
+        // the follower's last state (the agent's exit) carries the session: it must land before the session goes, or it puts it back
+        let t = Instant::now();
+        while self.watching.lock().unwrap().contains(key) && t.elapsed() < Duration::from_secs(3) { thread::sleep(Duration::from_millis(10)); }
         self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
@@ -1007,10 +1058,10 @@ impl Server {
             for f in step.reply { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(progressed); } }
             if step.reconnect { break; }
             match step.update {
-                Some(rp::Update::State(st)) => { self.apply_state(key, &st); ready.send(()).ok(); self.push_missed(key); }
+                Some(rp::Update::State(st)) => { self.apply_state(key, sub.epoch(), &st); ready.send(()).ok(); self.push_missed(key); }
                 Some(rp::Update::Event(_, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
-                    if e["state"].is_object() { self.apply_state(key, &e["state"]); }
+                    if e["state"].is_object() { self.apply_state(key, sub.epoch(), &e["state"]); }
                     if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) { self.on_line(key, &ev); }
                     if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
                 }
@@ -1021,7 +1072,7 @@ impl Server {
         if progressed || sub.epoch().is_some() { HostEnd::Dropped(progressed) } else { HostEnd::Old }
     }
     /// The host's state of a conversation into the maps `pending` answers from.
-    fn apply_state(&self, key: &str, st: &Value) {
+    fn apply_state(&self, key: &str, epoch: Option<u64>, st: &Value) {
         let cards: Vec<agent_core::pending::Request> = serde_json::from_value(st["cards"].clone()).unwrap_or_default();
         let open: Vec<String> = cards.iter().map(|c| c.id.clone()).collect();
         let mut m = self.cards.lock().unwrap_or_else(|e| e.into_inner());
@@ -1037,6 +1088,11 @@ impl Server {
         if st["tasks"].is_null() { tasks.remove(key); } else { tasks.insert(key.into(), st["tasks"].clone()); }
         drop(tasks);
         self.edit_pushed(|m| m.get_mut(key).is_some_and(|ids| { let n = ids.len(); ids.retain(|i| open.contains(i)); ids.len() != n }));
+        // a host from before a protocol change goes once it is idle; one that is not is looked at again at its next state
+        if let Some(e) = self.sup.stale(epoch, st) {
+            let (sup, key) = (self.sup.clone(), key.to_string());
+            thread::spawn(move || match sup.stop(&key, e, true) { Ok(_) => eprintln!("relay-server: {} replaced the idle host of {key} (older protocol)", stamp()), Err(e) => eprintln!("relay-server: {key}: not replaced: {e}") });
+        }
     }
     /// Change the record of pushed cards and keep it on disk (written outside the lock; `f` says whether it changed anything).
     /// shortcut: two writers may land out of order, leaving a stale file: a card is then pushed once more after a restart
@@ -1251,22 +1307,22 @@ impl Server {
         // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
         // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
         // stopped and a new one starts on the login asked for (launch_spec clears the socket's path)
-        // nothing is kept in it: a start that panicked must not end every later one
-        let starting = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        // only this conversation's other operations wait for it
+        let op = self.sup.op(&meta.key);
         if UnixStream::connect(sock_of(&meta.key)).is_ok() {
             let running = broker::load_meta(&broker::meta_path(&meta.key));
             let busy = self.busy.lock().unwrap().contains(&meta.key);
             match running.filter(|m| replaces(m, &meta.account, busy)) {
-                Some(m) => { kill(&meta.key, m.pid).ok(); }
+                Some(m) => { self.sup.kill_in(&op, &meta.key, m.pid).ok(); }
                 // attach lives as long as the device: not under the lock
-                None => { drop(starting); return attach(&meta.key, r, w) }
+                None => { drop(op); return attach(&meta.key, r, w) }
             }
         }
         let resume = spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)).map_or("none", |s| s.as_str());
         eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
         let launched = broker::launch_spec(&meta, &spec, &fp[..16]);
-        drop(starting);
+        drop(op);
         match launched {
             Ok(mut c) => {
                 // followed before any device: the session line at the start goes nowhere else first
@@ -1280,7 +1336,7 @@ impl Server {
 }
 
 /// Now, for a log line: the server's stderr has no timestamps of its own.
-fn stamp() -> String { agent_core::usage::rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64, false) }
+pub(crate) fn stamp() -> String { agent_core::usage::rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64, false) }
 
 /// The title in a Claude transcript: its first user message with text.
 fn transcript_title(path: &Path) -> Option<String> {
@@ -1355,25 +1411,17 @@ fn mark_gone(key: &str, pid: u32) {
     if let Some(m) = broker::load_meta(&broker::meta_path(key)).filter(|m| m.pid == pid) { broker::save_meta(&Meta { pid: 0, ..m }); }
 }
 
-/// Stop a conversation's agent: only the pid its broker file names, so a stale request never kills another process.
-fn kill(key: &str, pid: u32) -> Result<Value, String> {
-    let m = broker::load_meta(&broker::meta_path(key)).ok_or("no such conversation")?;
-    if pid == 0 || m.pid != pid { return Err("not that conversation's agent".into()); }
-    eprintln!("relay-server: {} a device stopped the agent of {key} (pid {pid})", stamp());
-    // the host stops its own agent; the pid is for a broker without the protocol, or one that did not answer in time
-    if !matches!(host_cmd(key, Some(pid), "stop", json!({})), Some(Ok(()))) { broker::Agent::from(pid).kill().map_err(|e| e.to_string())?; }
-    broker::forget(key, pid);
-    Ok(json!({}))
-}
-
 /// How long a command to a host may wait for its result.
 const CMD_WAIT: Duration = Duration::from_secs(5);
+/// What a command meant for one epoch gets from a host of another (the host's own word for it, too).
+pub(crate) const EPOCH_CHANGED: &str = "epoch changed";
 
 /// One command to a conversation's host and its outcome. It goes over a connection of its own, passive so it keeps
 /// nothing up: the follower's thread is parked in a blocking read, so reusing its subscription would need a writer lock
 /// and a shared subscriber for the sake of one frame. None when the broker does not speak the numbered protocol (or,
-/// with `pid`, runs another agent): the caller falls back to what it did before.
-fn host_cmd(key: &str, pid: Option<u32>, kind: &str, body: Value) -> Option<Result<(), String>> {
+/// with `pid`, runs another agent): the caller falls back to what it did before. With `epoch`, a host of another epoch
+/// is sent nothing and answers EPOCH_CHANGED.
+fn host_cmd(key: &str, pid: Option<u32>, epoch: Option<u64>, kind: &str, body: Value) -> Option<Result<(), String>> {
     let s = broker::dial(key)?;
     s.set_write_timeout(Some(HANDSHAKE)).ok();
     let deadline = Instant::now() + CMD_WAIT;
@@ -1396,6 +1444,7 @@ fn host_cmd(key: &str, pid: Option<u32>, kind: &str, body: Value) -> Option<Resu
         let step = sub.receive(f);
         for f in step.reply { writeln!(w, "{}", f.encode()).ok(); }
         if let Some((_, o)) = step.done.into_iter().next() { return Some(match o { rp::Outcome::Applied => Ok(()), rp::Outcome::Rejected(why) => Err(why) }); }
+        if let (Some(rp::Update::State(_)), Some(e)) = (&step.update, epoch) { if sub.epoch() != Some(e) { return Some(Err(EPOCH_CHANGED.into())); } }
         // the command carries the epoch of the state it follows
         if let (Some(rp::Update::State(_)), Some(b)) = (step.update, body.take()) { writeln!(w, "{}", sub.command(kind, b).1.encode()).ok(); }
     }
@@ -1591,7 +1640,8 @@ mod launch_tests {
         mark_gone(&key, 7);
         let m = broker::load_meta(&broker::meta_path(&key)).unwrap();
         assert_eq!((m.pid, m.turns), (0, 1));
-        assert!(kill(&key, 7).is_err() && kill(&key, 0).is_err(), "nothing to signal");
+        let sup = supervisor::Supervisor::default();
+        assert!(sup.kill(&key, 7).is_err() && sup.kill(&key, 0).is_err(), "nothing to signal");
         fs::remove_file(broker::meta_path(&key)).ok();
     }
     // a stand-in host on the conversation's socket: `p <pid> ?`, then a numbered host's answers; its listener serves one connection
@@ -1617,24 +1667,50 @@ mod launch_tests {
         let key = format!("test-host-{}", std::process::id());
         let sock = broker::meta_path(&key).with_extension("sock");
         let h = fake_host(&key, Some(rp::Outcome::Applied));
-        assert_eq!(host_cmd(&key, Some(4242), "stop", json!({})), Some(Ok(())));
+        assert_eq!(host_cmd(&key, Some(4242), None, "stop", json!({})), Some(Ok(())));
         assert_eq!(h.join().unwrap(), Some(("stop".to_string(), json!({}))));
         fs::remove_file(&sock).ok();
         let h = fake_host(&key, Some(rp::Outcome::Rejected("answered already".into())));
-        assert_eq!(host_cmd(&key, None, "answer", json!({"id": "x"})), Some(Err("answered already".into())));
+        assert_eq!(host_cmd(&key, None, None, "answer", json!({"id": "x"})), Some(Err("answered already".into())));
         assert_eq!(h.join().unwrap(), Some(("answer".to_string(), json!({"id": "x"}))));
         // another agent than the one asked about: no command is sent
         fs::remove_file(&sock).ok();
         let h = fake_host(&key, Some(rp::Outcome::Applied));
-        assert_eq!(host_cmd(&key, Some(1), "stop", json!({})), None);
+        assert_eq!(host_cmd(&key, Some(1), None, "stop", json!({})), None);
         assert_eq!(h.join().unwrap(), None);
         // a broker without the protocol, and none at all
         fs::remove_file(&sock).ok();
         let h = fake_host(&key, None);
-        assert_eq!(host_cmd(&key, Some(4242), "stop", json!({})), None);
+        assert_eq!(host_cmd(&key, Some(4242), None, "stop", json!({})), None);
         h.join().unwrap();
         fs::remove_file(&sock).ok();
-        assert_eq!(host_cmd(&key, None, "stop", json!({})), None);
+        assert_eq!(host_cmd(&key, None, None, "stop", json!({})), None);
+    }
+    // a stop meant for one epoch does nothing to a host that runs under another, and says so; the pid is never signalled then
+    #[test]
+    fn a_stop_for_another_epoch_does_nothing() {
+        fs::create_dir_all(broker::dir()).unwrap();
+        let key = format!("test-epoch-{}", std::process::id());
+        let sock = broker::meta_path(&key).with_extension("sock");
+        broker::save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 4242, account: String::new(), turns: 0 });
+        let sup = supervisor::Supervisor::default();
+        // the fake host runs under epoch 7
+        let h = fake_host(&key, Some(rp::Outcome::Applied));
+        assert_eq!(host_cmd(&key, Some(4242), Some(8), "stop", json!({})), Some(Err(EPOCH_CHANGED.into())));
+        assert_eq!(h.join().unwrap(), None, "no command was sent");
+        fs::remove_file(&sock).ok();
+        let h = fake_host(&key, Some(rp::Outcome::Applied));
+        assert_eq!(sup.stop(&key, 8, false), Ok(supervisor::Stopped::Gone));
+        h.join().unwrap();
+        assert!(broker::load_meta(&broker::meta_path(&key)).is_some(), "the conversation is still there");
+        fs::remove_file(&sock).ok();
+        let h = fake_host(&key, Some(rp::Outcome::Applied));
+        assert_eq!(sup.stop(&key, 7, true), Ok(supervisor::Stopped::Done));
+        assert_eq!(h.join().unwrap(), Some(("stop".to_string(), json!({"if_idle": true}))));
+        assert!(broker::load_meta(&broker::meta_path(&key)).is_none());
+        // and once it is gone, a stop for any epoch finds nothing
+        assert_eq!(sup.stop(&key, 7, false), Ok(supervisor::Stopped::Gone));
+        fs::remove_file(&sock).ok();
     }
     fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
     // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
@@ -1648,6 +1724,38 @@ mod launch_tests {
         assert!(!replaces(&on("/Users/k/claude-cti"), "/Users/k/claude-cti", false));
         // a turn running is never cut off
         assert!(!replaces(&on(""), "/Users/k/claude-cti", true));
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::*;
+    #[test]
+    fn only_a_conversation_of_a_device_that_is_gone_is_swept() {
+        let known = vec!["0123456789abcdef".to_string()];
+        assert!(unpaired_key("fedcba9876543210:c:1", &known));
+        assert!(unpaired_key("fedcba9876543210:c:desk-7", &known));
+        assert!(!unpaired_key("0123456789abcdef:c:1", &known), "a paired device's");
+        assert!(!unpaired_key("C0123456789ABCDEF:1700000000.1", &known), "a Slack route");
+        assert!(!unpaired_key("c:desk-7", &known), "a Desk key without its device");
+        assert!(!unpaired_key("nocolon", &known));
+        assert!(!unpaired_key("FEDCBA9876543210:c:1", &known), "not a fingerprint's shape");
+        assert!(!unpaired_key("fedcba987654321g:c:1", &known));
+    }
+    #[test]
+    fn only_a_list_that_was_read_and_parsed_counts() {
+        let d = std::env::temp_dir().join(format!("relay-clients-checked-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let p = d.join("clients.json");
+        fs::remove_file(&p).ok();
+        assert!(clients_checked(&d).unwrap_err().contains("missing"));
+        fs::write(&p, r#"[{"name":"a","fp":"0123456789abcdef0123","added":1"#).unwrap();
+        assert!(clients_checked(&d).unwrap_err().contains("does not parse"));
+        fs::write(&p, "garbage").unwrap();
+        assert!(clients_checked(&d).is_err());
+        fs::write(&p, "[]").unwrap();
+        assert_eq!(clients_checked(&d).unwrap().len(), 0, "a genuinely empty list is an answer");
+        fs::remove_dir_all(&d).ok();
     }
 }
 
