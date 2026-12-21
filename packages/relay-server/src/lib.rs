@@ -689,8 +689,8 @@ impl Server {
         let Some(me) = clients(&self.data).into_iter().find(|c| c.fp == fp) else { return bang(&mut w, "not paired") };
         if let Some(e) = self.vaults_wall(Some(&me), fp, op) { return bang(&mut w, &e); }
         // a phone's conversation that its laptop shares is reached through the laptop, every line signed: on a connection of
-        // its own (share_forward); `old` sends the app there
-        if linked && op == "attach" && self.is_shared(ns, req["key"].as_str().unwrap_or("")) { return bang(&mut w, "old"); }
+        // its own (share_forward); `shared` sends the app there
+        if linked && op == "attach" && self.is_shared(ns, req["key"].as_str().unwrap_or("")) { return bang(&mut w, "shared"); }
         self.conversation(ns, fp, &req, r, w)
     }
     fn is_shared(&self, ns: &str, key: &str) -> bool {
@@ -1415,8 +1415,8 @@ impl Peer for tls::Writer {
 }
 impl Peer for mux::StreamWriter {
     fn shutdown(&self) { mux::StreamWriter::shutdown(self) }
-    // a write only queues the line: past its queue's bound the stream is closed
-    fn limit_writes(&self, _: Duration) {}
+    // a write waits for room in the stream's queue that long, then the stream is closed
+    fn limit_writes(&self, d: Duration) { self.set_write_limit(d); }
 }
 
 /// Pass a broker's frames through, both ways, until either side goes. The broker sends its hello (`p <pid>

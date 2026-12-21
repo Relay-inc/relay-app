@@ -487,19 +487,23 @@ impl Client {
         if req["numbered"] != true {
             if let Some(m) = self.session() {
                 // a session that ended since `session` looked is the connection's own path again
-                if let Ok((sr, sw)) = m.open(&req.to_string()) { return self.session_host(sr, sw); }
+                if let Ok((sr, sw)) = m.open(&req.to_string()) {
+                    // `shared`: a conversation its Mac shares, which a connection of its own reaches, signed
+                    if let Some(h) = self.session_host(sr, sw)? { return Ok(h); }
+                }
             }
         }
         self.stream_alone(req)
     }
-    fn session_host(&self, sr: mux::StreamReader, sw: mux::StreamWriter) -> Result<Host, String> {
+    fn session_host(&self, sr: mux::StreamReader, sw: mux::StreamWriter) -> Result<Option<Host>, String> {
         // the server pings every heartbeat: a stream silent for two is dead
         sr.set_read_timeout(Duration::from_millis(2 * relay_protocol::HEARTBEAT_MS)).map_err(|e| e.to_string())?;
         let (mut r, w) = (BufReader::new(HostReader::Stream(sr)), HostWriter::Stream(sw));
         let mut first = String::new();
         // the end before the greeting is the session's: the caller follows again, it is not an older broker
         if r.read_line(&mut first).map_err(|e| e.to_string())? == 0 { return Err("the session ended".into()); }
-        greeting(first, r, w)
+        if first.trim_end() == "! shared" { w.shutdown(); return Ok(None); }
+        greeting(first, r, w).map(Some)
     }
     fn stream_alone(&self, req: Value) -> Result<Host, String> {
         let (r, mut w) = self.open()?;

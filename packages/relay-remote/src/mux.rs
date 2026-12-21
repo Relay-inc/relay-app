@@ -29,6 +29,14 @@ pub const LINE_MAX: usize = 64 << 20;
 pub const QUEUE: usize = 4 << 20;
 /// Streams open on one session at once.
 pub const STREAMS: usize = 64;
+/// How long a write waits for room in its stream's queue unless the caller says otherwise (`StreamWriter::set_write_limit`);
+/// past that the stream is closed and the write fails, as a write that stalls on a connection of its own fails at its timeout.
+pub const WRITE_WAIT: Duration = Duration::from_secs(10);
+/// How long a line for a stream whose reader has QUEUE bytes waiting waits for it to read (`Mux::set_recv_wait`), then only
+/// that stream is closed. The session's reader waits meanwhile, so the peer's writes back up: that is the backpressure.
+/// It must stay under the peer's write timeout on the connection (10 s on a client, 30 s on a server) and under the
+/// two-heartbeat read limit (30 s), or the wait itself would end the session.
+pub const RECV_WAIT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, PartialEq)]
 pub enum Frame<'a> { Open(u32, &'a [u8]), Data(u32, &'a [u8]), More(u32, &'a [u8]), Close(u32), Beat, Unknown }
@@ -67,6 +75,8 @@ impl Outbox {
         if !self.streams.contains_key(&id) { self.turn.push_back(id); }
         self.streams.entry(id).or_default()
     }
+    /// Whether a line of `len` bytes for stream `id` fits now.
+    pub fn room(&self, id: u32, len: usize) -> bool { self.streams.get(&id).map_or(true, |q| q.bytes == 0 || q.bytes + len <= QUEUE) }
     /// A line for stream `id`; Full when its queue already holds QUEUE bytes (or this makes it more, unless it is alone).
     pub fn line(&mut self, id: u32, line: Vec<u8>) -> Result<(), Full> {
         let q = self.queue(id);
@@ -118,14 +128,34 @@ pub fn read_frame(r: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(b))
 }
 
+/// The chunks of lines that come in pieces, per stream, kept only for streams that are open here.
+#[derive(Default)]
+struct Parts(HashMap<u32, Vec<u8>>);
+struct Over;
+impl Parts {
+    /// A chunk for stream `id`: the whole line when it was the last one. Nothing is kept for a stream that is not `known`.
+    fn push(&mut self, id: u32, known: bool, p: &[u8], more: bool) -> Result<Option<Vec<u8>>, Over> {
+        if !known { self.0.remove(&id); return Ok(None); }
+        let buf = self.0.entry(id).or_default();
+        buf.extend_from_slice(p);
+        if buf.len() > LINE_MAX { self.0.remove(&id); return Err(Over); }
+        Ok(if more { None } else { self.0.remove(&id) })
+    }
+    fn drop_id(&mut self, id: u32) { self.0.remove(&id); }
+    fn len(&self) -> usize { self.0.len() }
+    fn retain(&mut self, f: impl Fn(u32) -> bool) { self.0.retain(|i, _| f(*i)); }
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// What a server does with a stream the client opened: its request, and the two ends of the stream.
 pub type OnOpen = Box<dyn Fn(Vec<u8>, StreamReader, StreamWriter) + Send + Sync>;
 
-struct Slot { tx: mpsc::Sender<Vec<u8>>, queued: Arc<AtomicUsize>, closed: Arc<AtomicBool> }
+/// Signalled when a stream's reader took a line or the stream ended: what a line waiting for room in its queue waits on.
+type Room = Arc<(Mutex<()>, Condvar)>;
+struct Slot { tx: mpsc::Sender<Vec<u8>>, queued: Arc<AtomicUsize>, closed: Arc<AtomicBool>, room: Room }
 struct Inner {
-    out: Mutex<Outbox>, wake: Condvar, streams: Mutex<HashMap<u32, Slot>>, dead: AtomicBool, next: AtomicU32,
+    out: Mutex<Outbox>, wake: Condvar, space: Condvar, recv_wait: AtomicU64, streams: Mutex<HashMap<u32, Slot>>, dead: AtomicBool, next: AtomicU32,
     kill: Box<dyn Fn() + Send + Sync>, on_open: Option<OnOpen>,
 }
 /// One end of a session: the streams on it, and the threads that read and write its connection.
@@ -137,12 +167,14 @@ impl Mux {
     /// for that long ends the session). `beat`: a heartbeat when nothing else went out for that long. `kill` shuts the
     /// connection, for a session that ends from here. A server passes `on_open`; a client does not accept streams.
     pub fn start(r: impl BufRead + Send + 'static, w: impl Write + Send + 'static, beat: Duration, kill: impl Fn() + Send + Sync + 'static, on_open: Option<OnOpen>) -> Mux {
-        let m = Mux(Arc::new(Inner { out: Mutex::default(), wake: Condvar::new(), streams: Mutex::default(), dead: AtomicBool::new(false), next: AtomicU32::new(1), kill: Box::new(kill), on_open }));
+        let m = Mux(Arc::new(Inner { out: Mutex::default(), wake: Condvar::new(), space: Condvar::new(), recv_wait: AtomicU64::new(RECV_WAIT.as_millis() as u64), streams: Mutex::default(), dead: AtomicBool::new(false), next: AtomicU32::new(1), kill: Box::new(kill), on_open }));
         let (a, b) = (m.clone(), m.clone());
         std::thread::spawn(move || a.read(r));
         std::thread::spawn(move || b.write(w, beat));
         m
     }
+    /// How long a line waits for a full stream's reader before that stream is closed (RECV_WAIT).
+    pub fn set_recv_wait(&self, d: Duration) { self.0.recv_wait.store(d.as_millis() as u64, Ordering::SeqCst); }
     pub fn alive(&self) -> bool { !self.0.dead.load(Ordering::SeqCst) }
     /// Streams open now.
     pub fn streams(&self) -> usize { lock(&self.0.streams).len() }
@@ -151,9 +183,10 @@ impl Mux {
         if self.0.dead.swap(true, Ordering::SeqCst) { return; }
         (self.0.kill)();
         let all: Vec<Slot> = lock(&self.0.streams).drain().map(|(_, s)| s).collect();
-        for s in all { s.closed.store(true, Ordering::SeqCst); }
+        for s in all { s.closed.store(true, Ordering::SeqCst); drop(lock(&s.room.0)); s.room.1.notify_all(); }
         drop(lock(&self.0.out));
         self.0.wake.notify_all();
+        self.0.space.notify_all();
     }
     /// A new stream with `request`: what it says comes to the reader, what is written to the writer goes out, line by line.
     pub fn open(&self, request: &str) -> io::Result<(StreamReader, StreamWriter)> {
@@ -167,30 +200,39 @@ impl Mux {
     fn register(&self, id: u32) -> io::Result<(StreamReader, StreamWriter)> {
         let (tx, rx) = mpsc::channel();
         let (queued, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+        let room: Room = Default::default();
         {
             let mut s = lock(&self.0.streams);
             if s.len() >= STREAMS { return Err(io::Error::other("too many streams")); }
-            s.insert(id, Slot { tx, queued: queued.clone(), closed: closed.clone() });
+            s.insert(id, Slot { tx, queued: queued.clone(), closed: closed.clone(), room: room.clone() });
         }
         // closed between the check above and the insert: the session's end took no stream of ours
         if !self.alive() { lock(&self.0.streams).remove(&id); return Err(io::Error::new(io::ErrorKind::NotConnected, "the session ended")); }
         let timeout = Arc::new(AtomicU64::new(0));
-        Ok((StreamReader { rx, queued, cur: Vec::new(), pos: 0, timeout, closed: closed.clone() }, StreamWriter { mux: self.clone(), id, buf: Default::default(), closed }))
+        Ok((StreamReader { rx, queued, cur: Vec::new(), pos: 0, timeout, closed: closed.clone(), room }, StreamWriter { mux: self.clone(), id, buf: Default::default(), closed, limit: Arc::new(AtomicU64::new(WRITE_WAIT.as_millis() as u64)) }))
     }
     /// Stream `id` ends here: its local reader sees the end, and its peer is told unless it said so itself.
     fn end(&self, id: u32, purge: bool, tell: bool) {
         let slot = lock(&self.0.streams).remove(&id);
-        if let Some(s) = &slot { s.closed.store(true, Ordering::SeqCst); }
+        if let Some(s) = &slot { s.closed.store(true, Ordering::SeqCst); drop(lock(&s.room.0)); s.room.1.notify_all(); }
         let mut o = lock(&self.0.out);
         if tell && slot.is_some() { o.close(id, purge); } else { o.forget(id); }
         drop(o);
         self.0.wake.notify_all();
+        self.0.space.notify_all();
     }
-    fn send(&self, id: u32, line: Vec<u8>) -> io::Result<()> {
-        let full = lock(&self.0.out).line(id, line).is_err();
-        if full { self.end(id, true, true); return Err(io::Error::other("the stream's queue is full")); }
-        self.0.wake.notify_all();
-        Ok(())
+    /// Queue a line for stream `id`, waiting up to `limit` for room in its queue (the writer thread makes it as it sends);
+    /// the stream is closed when there is none by then. A stream or session that ends meanwhile fails it at once.
+    fn send(&self, id: u32, line: Vec<u8>, closed: &AtomicBool, limit: Duration) -> io::Result<()> {
+        let deadline = Instant::now() + limit;
+        let mut o = lock(&self.0.out);
+        loop {
+            if closed.load(Ordering::SeqCst) || !self.alive() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the stream is closed")); }
+            if o.room(id, line.len()) { o.line(id, line).ok(); drop(o); self.0.wake.notify_all(); return Ok(()); }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() { drop(o); self.end(id, true, true); return Err(io::Error::new(io::ErrorKind::TimedOut, "the stream's queue stayed full")); }
+            o = self.0.space.wait_timeout(o, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
     }
     fn write(&self, mut w: impl Write, beat: Duration) {
         let mut last = Instant::now();
@@ -206,11 +248,12 @@ impl Mux {
                 }
             };
             if w.write_all(&f).and_then(|_| w.flush()).is_err() { return self.close(); }
+            self.0.space.notify_all();
             last = Instant::now();
         }
     }
     fn read(&self, mut r: impl BufRead) {
-        let mut parts: HashMap<u32, Vec<u8>> = HashMap::new();
+        let mut parts = Parts::default();
         while let Ok(Some(line)) = read_frame(&mut r) {
             match Frame::parse(&line) {
                 Frame::Open(id, req) => match &self.0.on_open {
@@ -222,12 +265,16 @@ impl Mux {
                 },
                 f @ (Frame::Data(..) | Frame::More(..)) => {
                     let (id, p, more) = match f { Frame::Data(i, p) => (i, p, false), Frame::More(i, p) => (i, p, true), _ => unreachable!() };
-                    let buf = parts.entry(id).or_default();
-                    buf.extend_from_slice(p);
-                    if buf.len() > LINE_MAX { parts.remove(&id); self.end(id, true, true); continue; }
-                    if !more { let l = parts.remove(&id).unwrap_or_default(); self.deliver(id, l); }
+                    let known = lock(&self.0.streams).contains_key(&id);
+                    match parts.push(id, known, p, more) {
+                        Ok(Some(l)) => self.deliver(id, l),
+                        Ok(None) => {}
+                        Err(Over) => self.end(id, true, true),
+                    }
+                    // what a stream that ended here left behind
+                    if parts.len() > STREAMS { let s = lock(&self.0.streams); parts.retain(|i| s.contains_key(&i)); }
                 }
-                Frame::Close(id) => { parts.remove(&id); self.end(id, false, false); }
+                Frame::Close(id) => { parts.drop_id(id); self.end(id, false, false); }
                 Frame::Beat | Frame::Unknown => {}
             }
         }
@@ -235,16 +282,25 @@ impl Mux {
     }
     /// A line for the local reader of stream `id` (one the session does not know, closed meanwhile, is dropped).
     fn deliver(&self, id: u32, line: Vec<u8>) {
-        let Some((tx, queued)) = lock(&self.0.streams).get(&id).map(|s| (s.tx.clone(), s.queued.clone())) else { return };
-        let now = queued.load(Ordering::SeqCst);
-        if now > 0 && now + line.len() > QUEUE { return self.end(id, true, true); }
+        let Some((tx, queued, room, closed)) = lock(&self.0.streams).get(&id).map(|s| (s.tx.clone(), s.queued.clone(), s.room.clone(), s.closed.clone())) else { return };
+        let deadline = Instant::now() + Duration::from_millis(self.0.recv_wait.load(Ordering::SeqCst));
+        let mut g = lock(&room.0);
+        loop {
+            let now = queued.load(Ordering::SeqCst);
+            if now == 0 || now + line.len() <= QUEUE { break; }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if closed.load(Ordering::SeqCst) || !self.alive() { return; }
+            if left.is_zero() { drop(g); return self.end(id, true, true); }
+            g = room.1.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        drop(g);
         queued.fetch_add(line.len(), Ordering::SeqCst);
         tx.send(line).ok();
     }
 }
 
 /// The lines the peer sends on a stream, as a byte stream with each line's newline put back, like a connection's reader.
-pub struct StreamReader { rx: mpsc::Receiver<Vec<u8>>, queued: Arc<AtomicUsize>, cur: Vec<u8>, pos: usize, timeout: Arc<AtomicU64>, closed: Arc<AtomicBool> }
+pub struct StreamReader { rx: mpsc::Receiver<Vec<u8>>, queued: Arc<AtomicUsize>, cur: Vec<u8>, pos: usize, timeout: Arc<AtomicU64>, closed: Arc<AtomicBool>, room: Room }
 impl StreamReader {
     /// A read that waits longer than `d` fails (the peer pings every heartbeat on a stream that is alive).
     pub fn set_read_timeout(&self, d: Duration) -> io::Result<()> { self.timeout.store(d.as_millis().max(1) as u64, Ordering::SeqCst); Ok(()) }
@@ -256,7 +312,7 @@ impl Read for StreamReader {
             let wait = self.timeout.load(Ordering::SeqCst);
             let got = if wait == 0 { self.rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) } else { self.rx.recv_timeout(Duration::from_millis(wait)) };
             match got {
-                Ok(mut l) => { self.queued.fetch_sub(l.len(), Ordering::SeqCst); l.push(b'\n'); (self.cur, self.pos) = (l, 0); }
+                Ok(mut l) => { self.queued.fetch_sub(l.len(), Ordering::SeqCst); drop(lock(&self.room.0)); self.room.1.notify_all(); l.push(b'\n'); (self.cur, self.pos) = (l, 0); }
                 Err(mpsc::RecvTimeoutError::Timeout) => return Err(io::Error::new(io::ErrorKind::TimedOut, "stream timed out")),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
             }
@@ -272,7 +328,7 @@ impl StreamReader { pub fn is_closed(&self) -> bool { self.closed.load(Ordering:
 /// What is written to a stream: each whole line goes into the stream's queue at once, a partial one waits for its newline.
 /// Clones share the stream. A write never blocks; one that finds the queue full closes the stream and fails.
 #[derive(Clone)]
-pub struct StreamWriter { mux: Mux, id: u32, buf: Arc<Mutex<Vec<u8>>>, closed: Arc<AtomicBool> }
+pub struct StreamWriter { mux: Mux, id: u32, buf: Arc<Mutex<Vec<u8>>>, closed: Arc<AtomicBool>, limit: Arc<AtomicU64> }
 impl Write for StreamWriter {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         if self.is_closed() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the stream is closed")); }
@@ -280,14 +336,15 @@ impl Write for StreamWriter {
         buf.extend_from_slice(b);
         while let Some(i) = buf.iter().position(|&c| c == b'\n') {
             let line: Vec<u8> = buf.drain(..=i).take(i).collect();
-            if self.is_closed() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the stream is closed")); }
-            self.mux.send(self.id, line)?;
+            self.mux.send(self.id, line, &self.closed, Duration::from_millis(self.limit.load(Ordering::SeqCst)))?;
         }
         Ok(b.len())
     }
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 impl StreamWriter {
+    /// A write that waits longer than `d` for room in the stream's queue closes the stream and fails (WRITE_WAIT). Clones share it.
+    pub fn set_write_limit(&self, d: Duration) { self.limit.store(d.as_millis() as u64, Ordering::SeqCst); }
     /// Close the stream after what is queued; its own reader sees the end now.
     pub fn shutdown(&self) { self.mux.end(self.id, false, true); }
     pub fn is_closed(&self) -> bool { self.closed.load(Ordering::SeqCst) }
@@ -378,6 +435,9 @@ mod tests {
         let ((sr, cw, ce), (cr, sw, se)) = (pipe(), pipe());
         let client = Mux::start(cr, cw, Duration::from_millis(100), move || { ce.store(true, Ordering::SeqCst); }, None);
         let server = Mux::start(sr, sw, Duration::from_millis(100), move || { se.store(true, Ordering::SeqCst); }, Some(on_open));
+        // the waits of a full queue, short for the tests
+        client.set_recv_wait(Duration::from_millis(300));
+        server.set_recv_wait(Duration::from_millis(300));
         (client, server)
     }
     fn line(r: &mut impl BufRead) -> String { let mut s = String::new(); r.read_line(&mut s).unwrap(); s.trim_end().into() }
@@ -440,6 +500,46 @@ mod tests {
         while let Ok(k) = slow.read(&mut buf) { if k == 0 { break; } n += k; }
         assert!(n < 80 * 100_001, "{n}");
         assert!(c.alive());
+    }
+
+    #[test]
+    fn a_replay_bigger_than_a_queue_arrives_whole_while_another_stream_goes_on() {
+        const LINES: usize = 3000;
+        // 12 MB, three times QUEUE, written as fast as the queue takes it
+        let replay: OnOpen = Box::new(|req, r, mut w| { std::thread::spawn(move || {
+            if req == b"replay" { for i in 0..LINES { writeln!(w, "{i:05} {}", "z".repeat(4000)).unwrap(); } }
+            else { for l in BufReader::new(r).lines().map_while(Result::ok) { writeln!(w, "echo {l}").unwrap(); } }
+        }); });
+        let (c, _s) = linked(replay);
+        let (r1, _w1) = c.open("replay").unwrap();
+        let (r2, mut w2) = c.open("calm").unwrap();
+        let mut r2 = BufReader::new(r2);
+        let reader = std::thread::spawn(move || {
+            let mut r1 = BufReader::new(r1);
+            for i in 0..LINES {
+                let l = line(&mut r1);
+                assert!(l.starts_with(&format!("{i:05} ")), "line {i}: {}", &l[..l.len().min(20)]);
+                // a normal pace: a little slower than the writer
+                if i % 50 == 0 { std::thread::sleep(Duration::from_millis(5)); }
+            }
+        });
+        for n in 0..5 { writeln!(w2, "{n}").unwrap(); assert_eq!(line(&mut r2), format!("echo {n}")); std::thread::sleep(Duration::from_millis(50)); }
+        reader.join().unwrap();
+        assert!(c.alive());
+    }
+
+    #[test]
+    fn chunks_are_kept_only_for_streams_that_are_open() {
+        let mut p = Parts::default();
+        for _ in 0..1000 { assert!(matches!(p.push(99, false, &[0; 16], true), Ok(None))); }
+        assert_eq!(p.len(), 0);
+        assert!(matches!(p.push(1, true, b"ab", true), Ok(None)));
+        assert_eq!(p.len(), 1);
+        // the stream ended here: its next chunk drops what was kept
+        assert!(matches!(p.push(1, false, b"cd", false), Ok(None)));
+        assert_eq!(p.len(), 0);
+        assert!(matches!(p.push(2, true, b"ab", true), Ok(None)));
+        assert_eq!(p.push(2, true, b"cd", false).ok().flatten().as_deref(), Some(&b"abcd"[..]));
     }
 
     #[test]
