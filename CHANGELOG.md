@@ -42,6 +42,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - **An answer that could not be sent keeps its card**: when the conversation had stopped or the write to it failed, the
   card was already gone and the answer lost. Now the card stays and you see the error, so you can answer again
+- **Answering a card that is already gone says so**: a card another device had answered or closed could still be
+  answered here, and the app reported success though nothing was sent. Now it tells you it was answered already
 
 ## [0.0.98] - 2026-12-20
 

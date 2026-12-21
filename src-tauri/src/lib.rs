@@ -2527,11 +2527,11 @@ fn answer_from(app: &AppHandle, state: &App, id: &str, decision: &Value, place: 
     if req.is_none() && place == slack::approve::Place::Slack { return Err("answered already".into()); }
     // a card of a work machine: its permission tool waits for the answer file there
     if req.is_none() {
-        if let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) {
-            state.machines.client(&m).answer(id, decision)?;
-            state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
-            return Ok(());
-        }
+        // no file here and no machine holds it: it was settled elsewhere, an answer file would only be left behind
+        let Some(m) = state.machines.pending_owner(id).and_then(|m| machines::Machines::find(&state.settings.lock().unwrap(), &m)) else { return Err("answered already".into()) };
+        state.machines.client(&m).answer(id, decision)?;
+        state.machines.seen.lock().unwrap().values_mut().for_each(|s| s.pending.retain(|x| x["id"] != id));
+        return Ok(());
     }
     match req.as_ref().filter(|r| r.relay) {
         Some(r) => {
