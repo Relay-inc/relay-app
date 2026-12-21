@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.99] - 2026-12-21
+
 ### Added
 
 - **Codex plugins in Settings**: Settings › Agents › Codex has the Plugins tab Claude Code has, run on `codex plugin`:
