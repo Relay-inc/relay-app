@@ -17,7 +17,7 @@
 // A client of the numbered protocol (relay-protocol) starts with a JSON line instead of `i <id>` (the broker's first
 // line, `p <pid> ?`, comes first for it too: skip it). The broker is that conversation's host: it reads the agent's
 // output with the reducer (reducer.rs), numbers it as events `{"out": line}`, `{"err": line}`, `{"closed": card}`,
-// `{"exit": code}`, and takes commands `input` ({line}, to the agent's stdin), `answer` ({id, decision}) and `stop`.
+// `{"exit": code}` (each with `state` when it changed it), and takes commands `input` ({line}, to the agent's stdin), `answer` ({id, decision}) and `stop`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -245,6 +245,8 @@ const QUEUE: usize = RING + 256; // a resume replays up to RING events at once
 struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::JoinHandle<()> }
 // host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
 struct Hub { host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant }
+// a thread that panicked under the lock must not take the agent's output threads, and so the line protocol, with it
+fn held(m: &Mutex<Hub>) -> std::sync::MutexGuard<'_, Hub> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl Hub {
     fn new(project: &str) -> Hub {
         let red = Reducer::new(project);
@@ -259,18 +261,21 @@ impl Hub {
     fn remove(&mut self, device: &str) {
         if let Some(s) = self.subs.remove(device) { self.host.drop_subscriber(device); if !s.passive { self.present -= 1; } }
     }
-    fn publish(&mut self, payload: Value) {
-        for (d, f) in self.host.append(payload, self.red.state()) { self.send(&d, f); }
+    // an event that changed the state carries the state after it, so no subscriber reads agent output to know it
+    fn publish(&mut self, mut payload: Value, changed: bool) {
+        let state = self.red.state();
+        if changed { payload["state"] = state.clone(); }
+        for (d, f) in self.host.append(payload, state) { self.send(&d, f); }
     }
     fn line(&mut self, stdout: bool, l: String) {
-        if !stdout { return self.publish(json!({"err": l})); }
-        if let Ok(ev) = serde_json::from_str::<Value>(&l) { self.red.line(&ev); }
-        self.publish(json!({"out": l}));
+        if !stdout { return self.publish(json!({"err": l}), false); }
+        let changed = serde_json::from_str::<Value>(&l).is_ok_and(|ev| self.red.line(&ev));
+        self.publish(json!({"out": l}), changed);
     }
     // the exit is the last event; the writers are returned to be joined, so the broker leaves after they sent it
     fn finish(&mut self, code: i32) -> Vec<thread::JoinHandle<()>> {
         self.red.exited(code);
-        self.publish(json!({"exit": code}));
+        self.publish(json!({"exit": code}), true);
         self.present = 0;
         self.subs.drain().map(|(_, s)| s.writer).collect()
     }
@@ -289,7 +294,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
         w.shutdown(std::net::Shutdown::Both).ok(); // the reader below ends with it
     });
     let gen = {
-        let mut h = hub.lock().unwrap();
+        let mut h = held(&hub);
         h.gen += 1;
         let gen = h.gen;
         h.remove(&device); // a new connection of the same device replaces the old
@@ -304,7 +309,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
         let Ok(frame) = rp::Frame::decode(&l) else { continue };
         let (mut writes, mut stop, mut closed) = (vec![], false, None);
         {
-            let mut h = hub.lock().unwrap();
+            let mut h = held(&hub);
             if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
             let now = h.now();
             let Hub { host, red, .. } = &mut *h;
@@ -322,7 +327,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
             });
             for f in replies { h.send(&device, f); }
             // the answer changed the state: every subscriber gets it now, not with the agent's next line
-            if let Some(id) = closed { h.publish(json!({"closed": id})); }
+            if let Some(id) = closed { h.publish(json!({"closed": id}), true); }
         }
         // the agent's stdin has its own lock, never held with the hub's
         if !writes.is_empty() {
@@ -331,7 +336,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
         if stop { Agent::from(pid).kill().ok(); }
     }
     {
-        let mut h = hub.lock().unwrap();
+        let mut h = held(&hub);
         if h.subs.get(&device).is_some_and(|s| s.gen == gen) { h.remove(&device); }
     }
     if !passive { let mut s = st.lock().unwrap(); if s.clients.is_empty() { s.away = Some(Instant::now()); } } // its grace starts now
@@ -379,7 +384,7 @@ pub fn main(sock: &str, spec: &str) {
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
     let pipe = |r: Box<dyn std::io::Read + Send>, tag: &'static str| {
         let (st, hub) = (st.clone(), hub.clone());
-        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) { st.lock().unwrap().send(format!("{tag} {l}")); hub.lock().unwrap().line(tag == "o", l); })
+        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) { st.lock().unwrap().send(format!("{tag} {l}")); held(&hub).line(tag == "o", l); })
     };
     let out = pipe(Box::new(child.stdout.take().unwrap()), "o");
     let err = pipe(Box::new(child.stderr.take().unwrap()), "e");
@@ -395,7 +400,7 @@ pub fn main(sock: &str, spec: &str) {
         // killed by a signal: 128 + its number, as a shell reports it, so a log tells a kill (137) from a crash
         let code = child.wait().ok().and_then(|s| { use std::os::unix::process::ExitStatusExt; s.code().or(s.signal().map(|n| 128 + n)) }).unwrap_or(-1);
         st2.lock().unwrap().send(format!("x {code}"));
-        let writers = hub2.lock().unwrap().finish(code);
+        let writers = held(&hub2).finish(code);
         for w in writers { w.join().ok(); }
         remove_own(&sock2, ino);
         std::process::exit(0);
@@ -405,13 +410,13 @@ pub fn main(sock: &str, spec: &str) {
     spawn(move || loop {
         thread::sleep(Duration::from_secs(30));
         let mut s = st3.lock().unwrap();
-        if s.clients.is_empty() && hub3.lock().unwrap().present == 0 && s.away.is_some_and(|t| t.elapsed() > grace()) { s.winding = true; *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
+        if s.clients.is_empty() && held(&hub3).present == 0 && s.away.is_some_and(|t| t.elapsed() > grace()) { s.winding = true; *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
     });
     // the heartbeat of the numbered protocol: a ping for every subscriber, and those that went silent are dropped
     let hub5 = hub.clone();
     spawn(move || loop {
         thread::sleep(Duration::from_secs(5));
-        let mut h = hub5.lock().unwrap();
+        let mut h = held(&hub5);
         let now = h.now();
         for (d, f) in h.host.pings(now) { h.send(&d, f); }
         for d in h.host.dead(now) { h.remove(&d); }

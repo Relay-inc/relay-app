@@ -95,7 +95,9 @@ fn an_answer_is_applied_once_and_closes_the_card_for_everyone() {
     let (mut a, _) = Sub::open(&b, "phone", false, None);
     let (mut other, _) = Sub::open(&b, "mac", false, None);
     a.input("ask");
-    a.out("can_use_tool");
+    // the line that opens the card carries the state after it: a subscriber never reads agent output to know what is open
+    let opened = a.out("can_use_tool");
+    assert!(matches!(&opened, Frame::Event { payload, .. } if payload["state"]["cards"][0]["tool_name"] == "Bash"), "{opened:?}");
     let (mut late, first) = Sub::open(&b, "late", true, None);
     let cards = state(&first[0])["cards"].as_array().unwrap().clone();
     assert_eq!((cards.len(), cards[0]["tool_name"].as_str()), (1, Some("Bash")));
@@ -104,7 +106,7 @@ fn an_answer_is_applied_once_and_closes_the_card_for_everyone() {
 
     assert_eq!(a.cmd("c1", "answer", json!({"id": id, "decision": decision})), Outcome::Applied);
     // the card is closed for the others at once, without another line from the agent
-    for s in [&mut other, &mut late] { s.until(|f| matches!(f, Frame::Event { payload, .. } if payload["closed"] == id.as_str())); }
+    for s in [&mut other, &mut late] { s.until(|f| matches!(f, Frame::Event { payload, .. } if payload["closed"] == id.as_str() && payload["state"]["cards"] == json!([]))); }
     // the same command again: the same answer, nothing more written; another command for the card: too late
     assert_eq!(a.cmd("c1", "answer", json!({"id": id, "decision": decision})), Outcome::Applied);
     assert_eq!(a.cmd("c2", "answer", json!({"id": id, "decision": json!({"behavior": "deny"})})), Outcome::Rejected("answered already".into()));
