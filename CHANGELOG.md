@@ -22,6 +22,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   in the keychain, the account's row gets a Reconnect button. It opens the connect steps with the address and server
   filled in, so only the new password is left to type (#819)
 
+### Fixed
+
+- After a server restart, questions and permission requests that were already waiting show up again on the phone at once (#828).
+
 ## [0.0.100] - 2026-12-21
 
 ### Fixed
