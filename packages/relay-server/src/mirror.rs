@@ -22,7 +22,7 @@ use relay_remote::sync::{self, Filter, Manifest, Walker};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use ring::{hkdf, hmac};
 use ring::rand::{SecureRandom, SystemRandom};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -48,6 +48,14 @@ const SALT: &[u8] = b"relay mirror v2";
 /// built from it. Never sealed or synced: it sits beside the roots, not in one.
 const ID: &str = "id";
 const MARKER: &str = ".relay-store-id";
+/// Every blob the flush removed for a file that is gone, one sealed record per line (hex), appended and fsynced before
+/// the blob goes: <store>/deletes.journal. Records older than `JOURNAL_KEEP` are dropped at an unlock.
+const JOURNAL: &str = "deletes.journal";
+const JOURNAL_KEEP: u64 = 30 * 86400;
+/// A mass delete (over a fifth of a root, `sync::delete_cap_of`) waits this long, continuously over the cap with the marker
+/// verified in every round, before it goes through: a working copy that is being unmounted or wiped loses its marker
+/// meanwhile, a real clean-up by an agent does not.
+const HOLD: u64 = 600;
 
 /// The sealing key and the naming key, both derived from the device's raw key.
 fn derive(raw: &[u8]) -> (LessSafeKey, hmac::Key) {
@@ -87,6 +95,10 @@ struct Open {
     // root -> path -> hash, of what is sealed on disk
     sealed: HashMap<String, HashMap<String, String>>,
     walkers: HashMap<String, Walker>,
+    // root -> paths that were sealed and absent in the last flush round: a delete needs a second look (in memory, a restart only delays it)
+    gone: HashMap<String, HashSet<String>>,
+    // root -> (when the over-cap wait began, how many deletes wait), in memory like `gone`
+    hold: HashMap<String, (u64, usize)>,
 }
 
 // `unlocking`: one unlock at a time. A first unlock of a big store (converting it, unpacking thousands of files) takes
@@ -161,7 +173,8 @@ impl Mirror {
             Some(_) => return Err(format!("the store id {} is damaged", store.join(ID).display())),
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
-        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new() };
+        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new() };
+        self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
         let clear = self.foreign_marker(ns, &o.id);
@@ -239,6 +252,7 @@ impl Mirror {
         }
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
+        if let Some(h) = o.sealed.get(root).and_then(|s| s.get(rel)) { self.journal(ns, &o.key, root, rel, h)?; }
         fs::remove_file(self.blob(o, ns, root, rel)).ok();
         if let Some(s) = o.sealed.get_mut(root) { s.remove(rel); }
         Ok(())
@@ -332,7 +346,8 @@ impl Mirror {
     }
 
     /// Seal what the agents changed in a device's working copy since the last time, and drop what they deleted.
-    pub fn flush(&self, ns: &str) {
+    pub fn flush(&self, ns: &str) { self.flush_at(ns, crate::now()) }
+    fn flush_at(&self, ns: &str, at: u64) {
         let mut open = self.open.lock().unwrap();
         let Some(o) = open.get_mut(ns) else { return };
         // Absence reads as "deleted" below, so only a working copy with its marker is trusted: one without (a RAM disk
@@ -342,24 +357,81 @@ impl Mirror {
             eprintln!("relay-server: the working copy of {ns} has no marker of this store: restoring it from the sealed store");
             let clear = self.foreign_marker(ns, &o.id);
             if let Err(e) = self.load(ns, o, clear) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
+            o.hold.clear();
+            o.gone.clear(); // the two looks of a delete are consecutive rounds with the marker in place
             return;
         }
         for root in SEALED {
             let dir = self.work_of(ns).join(root);
-            let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { continue };
+            let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { o.gone.remove(root); o.hold.remove(root); continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
-            // shortcut: an empty working copy never deletes the store (a remounted RAM disk looks the same); an agent that deletes a root's last file keeps it sealed, upgrade when flush can tell the two apart
-            if now.is_empty() && !sealed.is_empty() { continue; }
             for (path, e) in &now {
                 if sealed.get(path) == Some(&e.hash) || e.size > MAX_FILE { continue; }
                 if let Ok(b) = fs::read(dir.join(path)) { self.seal_file(o, ns, root, path, &b).ok(); }
             }
-            // absence in the scan is not intent: the filter may have changed, so a blob goes only with its file
-            for path in sealed.keys().filter(|p| !now.contains_key(*p) && !dir.join(p).exists()) {
-                fs::remove_file(self.blob(o, ns, root, path)).ok();
-                o.sealed.get_mut(root).unwrap().remove(path);
+            // Absence in the scan is not intent: the filter may have changed, so a blob goes only with its file, absent in
+            // two rounds in a row (the marker held in both) and recorded in the journal first; a mass delete waits `HOLD` more.
+            let mut absent: HashSet<String> = sealed.keys().filter(|p| !now.contains_key(*p) && !dir.join(p).exists()).cloned().collect();
+            let due: Vec<String> = o.gone.remove(root).map(|before| absent.intersection(&before).cloned().collect()).unwrap_or_default();
+            let over = due.len() > sync::delete_cap_of(sealed.len());
+            // the wait restarts when files come back (fewer waiting than before)
+            let began = if over { let h = o.hold.entry(root.into()).or_insert_with(|| { eprintln!("relay-server: {ns}/{root}: {} of {} sealed files are gone from the working copy at once: their blobs wait {HOLD}s before they go", due.len(), sealed.len()); (at, due.len()) }); if due.len() < h.1 { *h = (at, due.len()); } Some(h.0) } else { None };
+            if began.is_some_and(|t| at < t + HOLD) {
+            } else {
+                if began.is_some() { eprintln!("relay-server: {ns}/{root}: the {} deletes waited {HOLD}s with the marker in place: removing their blobs", due.len()); }
+                else if o.hold.contains_key(root) { eprintln!("relay-server: {ns}/{root}: the deletes that waited are back within the limit or gone: nothing held"); }
+                o.hold.remove(root);
+                for path in due {
+                    if let Err(e) = self.journal(ns, &o.key, root, &path, &sealed[&path]) { eprintln!("relay-server: the delete journal of {ns}: {e}; {root}/{path} stays sealed"); continue; }
+                    match fs::remove_file(self.blob(o, ns, root, &path)) { Ok(()) => {} Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} Err(_) => continue }
+                    o.sealed.get_mut(root).unwrap().remove(&path);
+                    absent.remove(&path);
+                }
             }
+            o.gone.insert(root.into(), absent);
         }
+    }
+    fn journal_path(&self, ns: &str) -> PathBuf { self.store(ns).join(JOURNAL) }
+    /// Append one record, durably: the line is written and fsynced (and the folder entry of a new journal) before this
+    /// returns, and callers remove the blob only after that.
+    fn journal(&self, ns: &str, key: &LessSafeKey, root: &str, rel: &str, hash: &str) -> Result<(), String> {
+        use std::io::Write;
+        let line = relay_remote::tls::hex(&seal(key, b"journal", format!("{}\0{root}\0{hash}\0{rel}", crate::now()).as_bytes())?);
+        let path = self.journal_path(ns);
+        let new = !path.exists();
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| e.to_string())?;
+        writeln!(f, "{line}").and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
+        if new { if let Some(d) = path.parent() { fs::File::open(d).and_then(|d| d.sync_all()).ok(); } }
+        Ok(())
+    }
+    /// (when, root, hash, path) of every record that opens; a torn last line or another key's record is skipped.
+    fn read_journal(&self, ns: &str, key: &LessSafeKey) -> Result<Vec<(u64, String, String, String)>, String> {
+        let Some(b) = sync::read_state(&self.journal_path(ns))? else { return Ok(vec![]) };
+        Ok(String::from_utf8_lossy(&b).lines().filter_map(|l| {
+            let plain = String::from_utf8(open(key, b"journal", &relay_remote::tls::unhex(l)?)?).ok()?;
+            let mut f = plain.splitn(4, '\0');
+            Some((f.next()?.parse().ok()?, f.next()?.into(), f.next()?.into(), f.next()?.into()))
+        }).collect())
+    }
+    /// At an unlock, before the working copy is loaded: finish a delete that was journaled but not carried out (a crash
+    /// between the record and the removal). The blob goes only when the working copy is this store's, the file is still
+    /// absent and the blob is still the content that was recorded; otherwise the record is void. Records older than
+    /// `JOURNAL_KEEP` are dropped.
+    fn recover(&self, ns: &str, o: &Open) -> Result<(), String> {
+        let recs = self.read_journal(ns, &o.key)?;
+        let trusted = sync::read_state(&self.work_of(ns).join(MARKER))?.as_deref() == Some(o.id.as_bytes());
+        for (_, root, hash, rel) in &recs {
+            if !trusted || !SEALED.contains(&root.as_str()) || !sync::safe_rel(rel) || self.work_of(ns).join(root).join(rel).exists() { continue; }
+            let blob = self.store(ns).join(root).join(blob_name(&o.names, root, rel));
+            let sealed_hash = fs::read(&blob).ok().and_then(|b| open(&o.key, root.as_bytes(), &b)).and_then(|p| unpack(&p).map(|(_, c)| sync::sha256_hex(c)));
+            if sealed_hash.as_deref() == Some(hash) { fs::remove_file(&blob).map_err(|e| e.to_string())?; eprintln!("relay-server: completed the journaled delete of {root}/{rel} for {ns}"); }
+        }
+        let now = crate::now();
+        if recs.iter().any(|r| r.0 + JOURNAL_KEEP < now) {
+            let keep: String = recs.iter().filter(|r| r.0 + JOURNAL_KEEP >= now).map(|(at, root, hash, rel)| Ok(format!("{}\n", relay_remote::tls::hex(&seal(&o.key, b"journal", format!("{at}\0{root}\0{hash}\0{rel}").as_bytes())?)))).collect::<Result<_, String>>()?;
+            sync::write_atomic(&self.journal_path(ns), keep.as_bytes(), None).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
     fn archive_dir(&self, ns: &str) -> PathBuf { self.store(ns).join("archive") }
 
@@ -734,6 +806,8 @@ mod tests {
         fs::write(m.work_of("dev").join("vault/b.md"), b"beta").unwrap();
         fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
         m.flush("dev");
+        assert_eq!(names_in(&blobs).len(), 2, "one look does not delete");
+        m.flush("dev");
         assert_eq!(names_in(&blobs).len(), 1);
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
@@ -767,6 +841,7 @@ mod tests {
         // a copy with its marker is trusted: an agent's delete goes through
         fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
         fs::write(m.work_of("dev").join("vault/b.md"), b"beta").unwrap();
+        m.flush("dev");
         m.flush("dev");
         assert_eq!(blobs(&m, "vault"), 1);
         assert_eq!(m.get("dev", "vault", "b.md").unwrap(), b"beta");
@@ -865,7 +940,139 @@ mod tests {
         assert!(blob.exists() && w.join("vault").join(rel).exists());
         fs::remove_file(w.join("vault").join(rel)).unwrap();
         m.flush("dev");
+        m.flush("dev");
         assert!(!blob.exists());
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    fn journal_of(m: &Mirror) -> Vec<(u64, String, String, String)> { m.read_journal("dev", &derive(&RAW).0).unwrap() }
+    fn seed(m: &Mirror, n: usize) {
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        for i in 0..n { m.put("dev", "vault", &format!("n{i}.md"), format!("note {i}").as_bytes(), 0, None).unwrap(); }
+    }
+
+    #[test]
+    fn a_delete_needs_two_looks_and_leaves_a_record() {
+        let m = mirror("twolooks");
+        seed(&m, 3);
+        let w = m.work_of("dev").join("vault");
+        fs::remove_file(w.join("n0.md")).unwrap();
+        m.flush("dev");
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (3, 0), "the first look only notes it");
+        m.flush("dev");
+        assert_eq!(blobs(&m, "vault"), 2);
+        let j = journal_of(&m);
+        assert_eq!((j.len(), j[0].1.as_str(), j[0].2.as_str(), j[0].3.as_str()), (1, "vault", sync::sha256_hex(b"note 0").as_str(), "n0.md"));
+        let on_disk = fs::read(m.journal_path("dev")).unwrap();
+        assert!(!String::from_utf8_lossy(&on_disk).contains("n0.md"), "sealed, like the blobs");
+        // a file that comes back between the looks is kept, and its first look is forgotten
+        fs::remove_file(w.join("n1.md")).unwrap();
+        m.flush("dev");
+        fs::write(w.join("n1.md"), b"note 1").unwrap();
+        m.flush("dev");
+        fs::remove_file(w.join("n1.md")).unwrap();
+        m.flush("dev");
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (2, 1), "back in between: the count starts again");
+        // a round without the marker in between breaks the run of looks too
+        fs::remove_file(marker(&m)).unwrap();
+        m.flush("dev");
+        fs::remove_file(w.join("n1.md")).unwrap();
+        m.flush("dev");
+        assert_eq!(blobs(&m, "vault"), 2);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_journaled_delete_is_completed_only_while_the_file_is_still_absent() {
+        let m = mirror("crash");
+        seed(&m, 3);
+        let (key, w) = (derive(&RAW).0, m.work_of("dev").join("vault"));
+        let record = |rel: &str, body: &[u8]| m.journal("dev", &key, "vault", rel, &sync::sha256_hex(body)).unwrap();
+        // the crash fell between the record and the removal: n0 is gone from the copy, n1 is back, n2 changed since
+        record("n0.md", b"note 0"); record("n1.md", b"note 1"); record("n2.md", b"note 2 as it was");
+        fs::remove_file(w.join("n0.md")).unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(blobs(&m, "vault"), 2, "n0 completed");
+        assert!(!w.join("n0.md").exists(), "and not restored");
+        assert_eq!(fs::read(w.join("n1.md")).unwrap(), b"note 1", "the record of n1 is void");
+        assert_eq!(fs::read(w.join("n2.md")).unwrap(), b"note 2", "so is the one of another content");
+        // the working copy lost its marker: absence proves nothing, the record is void
+        record("n1.md", b"note 1");
+        fs::remove_file(w.join("n1.md")).unwrap();
+        fs::remove_file(marker(&m)).unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!((blobs(&m, "vault"), fs::read(w.join("n1.md")).unwrap()), (2, b"note 1".to_vec()));
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_journal_drops_old_records_at_an_unlock() {
+        let m = mirror("bound");
+        seed(&m, 1);
+        let key = derive(&RAW).0;
+        m.journal("dev", &key, "vault", "new.md", "h").unwrap();
+        let old = format!("{}\0vault\0h\0old.md", crate::now() - JOURNAL_KEEP - 10);
+        let mut f = fs::OpenOptions::new().append(true).open(m.journal_path("dev")).unwrap();
+        std::io::Write::write_all(&mut f, format!("{}\ntorn line", hex(&seal(&key, b"journal", old.as_bytes()).unwrap())).as_bytes()).unwrap();
+        assert_eq!(journal_of(&m).len(), 2);
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(journal_of(&m).iter().map(|r| r.3.as_str()).collect::<Vec<_>>(), ["new.md"]);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_mass_delete_waits_and_then_goes_through() {
+        let m = mirror("mass");
+        seed(&m, 30);
+        let w = m.work_of("dev").join("vault");
+        let t0 = crate::now();
+        for i in 0..10 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); } // the cap of 30 is 6
+        m.flush_at("dev", t0);
+        m.flush_at("dev", t0 + 1); // confirmed, over the cap: the wait begins
+        m.flush_at("dev", t0 + HOLD - 1);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (30, 0), "nothing before the time");
+        // a round without the marker restarts the wait
+        fs::remove_file(marker(&m)).unwrap();
+        m.flush_at("dev", t0 + HOLD); // restores the files from the store
+        for i in 0..10 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        m.flush_at("dev", t0 + HOLD + 1);
+        m.flush_at("dev", t0 + HOLD + 2);
+        m.flush_at("dev", t0 + 2 * HOLD);
+        assert_eq!(blobs(&m, "vault"), 30, "the clock began again at {}", t0 + HOLD + 2);
+        m.flush_at("dev", t0 + HOLD + 2 + HOLD);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (20, 10), "after the time they go, each journaled");
+        assert!(m.open.lock().unwrap()["dev"].hold.is_empty());
+        // files that come back before the time: nothing goes, and a delete within the cap is never delayed
+        for i in 10..20 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        let t1 = t0 + 10 * HOLD;
+        m.flush_at("dev", t1);
+        m.flush_at("dev", t1 + 1);
+        for i in 10..20 { fs::write(w.join(format!("n{i}.md")), format!("note {i}")).unwrap(); }
+        m.flush_at("dev", t1 + HOLD + 5);
+        assert_eq!(blobs(&m, "vault"), 20);
+        for i in 10..15 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        m.flush_at("dev", t1 + HOLD + 6);
+        m.flush_at("dev", t1 + HOLD + 7);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (15, 15), "within the cap (5): no wait");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_last_file_of_a_root_can_be_deleted() {
+        let m = mirror("last");
+        seed(&m, 2);
+        let w = m.work_of("dev").join("vault");
+        fs::remove_file(w.join("n0.md")).unwrap();
+        fs::remove_file(w.join("n1.md")).unwrap();
+        m.flush("dev");
+        m.flush("dev");
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (0, 2));
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(!w.join("n0.md").exists(), "stays deleted after a restart");
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
