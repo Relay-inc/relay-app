@@ -4214,6 +4214,7 @@ dependencies = [
  "agent-core",
  "base64 0.23.1",
  "jni 0.21.1",
+ "relay-protocol",
  "relay-remote",
  "serde",
  "serde_json",

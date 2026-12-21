@@ -17,6 +17,7 @@ tauri-utils = { version = "2", features = ["build-2"] }
 tauri = { version = "2", features = [] }
 serde_json.workspace = true
 relay-remote = { path = "../../packages/relay-remote" }
+relay-protocol = { path = "../../packages/relay-protocol" }
 agent-core.workspace = true
 agent-claude = { path = "../../packages/agent-claude" }
 base64 = "0.23"
