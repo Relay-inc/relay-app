@@ -114,6 +114,10 @@ struct Open {
     // `sessions` path -> how its sealed copy is laid out; paths whose chunks did not all prove out at the last load
     tails: HashMap<String, Tail>,
     damaged: HashSet<String>,
+    // root -> what the manifest last was: its digest and how many times it changed
+    revs: HashMap<String, (Vec<u8>, u64)>,
+    // names this unlock's revisions: a restart or a new unlock never repeats one the app may still hold
+    epoch: String,
 }
 
 /// A chunked file's sealed layout: the length of its whole blob (`head`, and the hash of it that chunks name), the
@@ -198,7 +202,7 @@ impl Mirror {
             Some(_) => return Err(format!("the store id {} is damaged", store.join(ID).display())),
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
-        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new() };
+        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new(), revs: HashMap::new(), epoch: relay_remote::tls::random_key()[..16].into() };
         self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
@@ -260,12 +264,26 @@ impl Mirror {
     }
 
     /// The manifest of a root's working copy, as the app compares it.
-    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> {
+    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> { self.manifest_rev(ns, root, None).map(|(m, _)| m.unwrap_or_default()) }
+    /// The manifest and its revision, which goes up whenever the manifest differs from the one before (each answer scans
+    /// the working copy, so an agent's write is seen at once, not at the next flush). With `seen`, the revision the app
+    /// holds, no manifest when it is still the current one. Revisions live in memory and carry this unlock's epoch, so a
+    /// restart can only make the next answer a full one.
+    pub fn manifest_rev(&self, ns: &str, root: &str, seen: Option<&str>) -> Result<(Option<Manifest>, String), String> {
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
         let w = o.walkers.get_mut(root).ok_or("unknown root")?;
-        w.scan(&self.work_of(ns).join(root), &Filter::for_root(root)).map(|(m, _)| m).map_err(|e| e.to_string())
+        let (m, _) = w.scan(&self.work_of(ns).join(root), &Filter::for_root(root)).map_err(|e| e.to_string())?;
+        let mut ctx = digest::Context::new(&digest::SHA256);
+        for e in m.values() { ctx.update(format!("{}\0{}\0{}\0{}\n", e.path, e.size, e.mtime, e.hash).as_bytes()); }
+        let d = ctx.finish().as_ref().to_vec();
+        let r = o.revs.entry(root.into()).or_insert_with(|| (d.clone(), 0));
+        if r.0 != d { *r = (d, r.1 + 1); }
+        let rev = format!("{}.{}", o.epoch, r.1);
+        Ok(((seen != Some(&rev)).then_some(m), rev))
     }
+    /// A write of the app's changes the manifest whatever the next scan will say.
+    fn bump(o: &mut Open, root: &str) { if let Some(r) = o.revs.get_mut(root) { r.1 += 1; } }
     pub fn get(&self, ns: &str, root: &str, rel: &str) -> Result<Vec<u8>, String> {
         self.check(ns, root, rel)?;
         fs::read(self.work_of(ns).join(root).join(rel)).map_err(|e| e.to_string())
@@ -282,6 +300,7 @@ impl Mirror {
         sync::write_atomic(&p, data, Some(mtime)).map_err(|e| e.to_string())?;
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
+        Self::bump(o, root);
         self.seal_file(o, ns, root, rel, data)
     }
     /// Delete a file, only while it still has `hash`.
@@ -295,6 +314,7 @@ impl Mirror {
         }
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
+        Self::bump(o, root);
         if let Some(h) = o.sealed.get(root).and_then(|s| s.get(rel)) { self.journal(ns, &o.key, root, rel, h)?; }
         fs::remove_file(self.blob(o, ns, root, rel)).ok();
         if let Some(s) = o.sealed.get_mut(root) { s.remove(rel); }
@@ -1604,6 +1624,53 @@ mod tests {
         assert_eq!(fs::read(&f).unwrap(), want);
         assert!(m.damaged("dev").is_empty(), "leftovers inside the chain are not damage");
         assert_eq!(nchunks(&m), after, "and they are cleared");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_manifest_revision_goes_up_with_every_change_and_never_says_unchanged_when_it_changed() {
+        let m = mirror("rev");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "a.md", b"one", 0, None).unwrap();
+        let rev = |m: &Mirror, seen: Option<&str>| m.manifest_rev("dev", "vault", seen).unwrap();
+        let (full, r0) = rev(&m, None);
+        assert_eq!(full.unwrap().len(), 1);
+        let (none, again) = rev(&m, Some(&r0));
+        assert!(none.is_none() && again == r0, "nothing changed: unchanged, the same revision");
+        assert!(rev(&m, Some("not a revision")).0.is_some() && rev(&m, Some("")).0.is_some());
+        // an agent writes (no flush yet): seen at once
+        fs::write(m.work_of("dev").join("vault/b.md"), b"agent").unwrap();
+        let (full, r1) = rev(&m, Some(&r0));
+        assert!(full.unwrap().contains_key("b.md") && r1 != r0);
+        // the flush seals it: the manifest is the same, so is the revision
+        m.flush("dev");
+        assert_eq!(rev(&m, Some(&r1)).0, None);
+        // an agent edits, then deletes
+        fs::write(m.work_of("dev").join("vault/b.md"), b"agent, again").unwrap();
+        let (full, r2) = rev(&m, Some(&r1));
+        assert!(full.is_some() && r2 != r1);
+        fs::remove_file(m.work_of("dev").join("vault/b.md")).unwrap();
+        let (full, r3) = rev(&m, Some(&r2));
+        assert!(full.unwrap().len() == 1 && r3 != r2);
+        // a write from the app, and one that changes nothing the scan could see, and a delete from the app
+        m.put("dev", "vault", "c.md", b"app", 5, None).unwrap();
+        let (full, r4) = rev(&m, Some(&r3));
+        assert!(full.is_some() && r4 != r3);
+        m.put("dev", "vault", "c.md", b"app", 5, None).unwrap();
+        let r5 = rev(&m, Some(&r4));
+        assert!(r5.0.is_some() && r5.1 != r4, "a write always counts");
+        m.delete("dev", "vault", "c.md", &sync::sha256_hex(b"app")).unwrap();
+        let r6 = rev(&m, Some(&r5.1));
+        assert!(r6.0.is_some() && r6.1 != r5.1);
+        // each root has its own
+        assert_eq!(m.manifest_rev("dev", "memory", Some(&r6.1)).unwrap().0.map(|m| m.len()), Some(0), "another root's revision is not this one's");
+        // a restart: the same files, a revision that was never given out
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let (full, r7) = rev(&m, Some(&r6.1));
+        assert!(full.is_some() && r7 != r6.1, "the next round after a restart is a full one");
+        // and a manifest that is the same by content as before the restart is still not the old revision
+        assert_ne!(r7, r0);
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 

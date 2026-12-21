@@ -249,6 +249,9 @@ pub fn merge_lines(local: &str, remote: &str) -> String {
 
 pub trait Remote {
     fn manifest(&self) -> Result<Manifest, String>;
+    /// The manifest, or None when the remote says it has not changed since the last answer this round was started from.
+    /// Only asked when nothing changed here either; a remote with no revisions always answers in full.
+    fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.manifest().map(Some) }
     fn get(&self, path: &str) -> Result<Vec<u8>, String>;
     /// write only if the remote file still has `expect` ("" = it must not exist), else Err: an agent there wrote it
     /// after the manifest was taken, and the next round sees both changes
@@ -304,7 +307,10 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
     progress(0, 0);
     let mut rep = Report::default();
     let (mut local, mut skipped) = match walker.scan(root, filter) { Ok(x) => x, Err(e) => { rep.errors.push(format!("scan: {e}")); return (base.clone(), rep); } };
-    let all = match remote.manifest() { Ok(m) => m, Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
+    // nothing here changed since the last round settled (every path as the base has it) and the remote may say the same: no plan
+    let same_here = skipped.is_empty() && local.len() == base.len() && local.iter().all(|(p, e)| base.get(p).is_some_and(|b| b.hash == e.hash));
+    let fetched = if same_here { remote.manifest_unless_same() } else { remote.manifest().map(Some) };
+    let all = match fetched { Ok(Some(m)) => m, Ok(None) => return (base.clone(), rep), Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
     let (mut rm, folded) = (Manifest::new(), filter.folded());
     for (p, e) in all {
         // a name NTFS refuses would land as another file there (`a:b` a stream of `a`, `a.` as `a`, `CON` a device)
@@ -785,6 +791,48 @@ mod tests {
         assert_eq!((r.pushed.len(), r.errors.clone()), (1099, vec!["n/0007.md: refused".to_string()]));
         assert!(!base.contains_key("n/0007.md") && base.contains_key("n/0008.md"), "the refused file is retried next round");
         assert_eq!(last.get(), (1100, 1100));
+    }
+
+    // a server with revisions: `seen` is what the round was started from, `rev` goes up with every write there
+    struct Revised<'a> { mem: &'a Mem, seen: u64, rev: Cell<u64>, full: Cell<usize> }
+    impl Remote for Revised<'_> {
+        fn manifest(&self) -> Result<Manifest, String> { self.full.set(self.full.get() + 1); self.mem.manifest() }
+        fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { if self.seen == self.rev.get() { Ok(None) } else { self.manifest().map(Some) } }
+        fn get(&self, p: &str) -> Result<Vec<u8>, String> { self.mem.get(p) }
+        fn put(&self, p: &str, d: &[u8], t: i64, x: &str) -> Result<(), String> { self.rev.set(self.rev.get() + 1); self.mem.put(p, d, t, x) }
+        fn delete(&self, p: &str, h: &str) -> Result<(), String> { self.rev.set(self.rev.get() + 1); self.mem.delete(p, h) }
+    }
+    #[test]
+    fn a_round_with_nothing_changed_on_either_side_does_not_fetch_or_plan() {
+        let (t, mem) = (Tmp::new("unchanged"), Mem::default());
+        t.put("a.md", "one");
+        mem.set("b.md", "two");
+        let go = |base: &Manifest, seen: u64, rev: u64| { let r = Revised { mem: &mem, seen, rev: Cell::new(rev), full: Cell::new(0) }; let (n, rep) = run(Mode::TwoWay, &t.0, base, &mut Walker::default(), &Filter::default(), &r, &|p| p.into(), &|_| false, OPEN, &|_, _| {}); (n, rep, r.full.get()) };
+        let (base, rep, full) = go(&Manifest::new(), 0, 0);
+        assert_eq!((rep.pushed.len(), rep.pulled.len(), full), (1, 1, 1), "a first round is full");
+        // settled, same revision: no manifest, nothing planned, the base stays
+        let (next, rep, full) = go(&base, 0, 0);
+        assert_eq!((full, next == base, rep == Report::default()), (0, true, true));
+        // the remote moved on: full
+        mem.set("c.md", "three");
+        let (base, rep, full) = go(&base, 0, 1);
+        assert_eq!((full, rep.pulled), (1, vec!["c.md".to_string()]));
+        // a change here, even with the same revision: full, and it is sent
+        t.put("a.md", "one, edited");
+        let (base, rep, full) = go(&base, 1, 1);
+        assert_eq!((full, rep.pushed), (1, vec!["a.md".to_string()]));
+        // a new file here, a file gone here: full too
+        t.put("new.md", "n");
+        assert_eq!(go(&base, 2, 2).2, 1);
+        fs::remove_file(t.0.join("c.md")).unwrap();
+        assert_eq!(go(&base, 2, 2).2, 1);
+        // a remote without revisions always answers in full
+        let m = Mem::default();
+        m.set("x.md", "x");
+        let (n, _) = run(Mode::TwoWay, &t.0, &Manifest::new(), &mut Walker::default(), &Filter::default(), &m, &|p| p.into(), &|_| false, OPEN, &|_, _| {});
+        assert!(n.contains_key("x.md"));
+        let (_, rep) = run(Mode::TwoWay, &t.0, &n, &mut Walker::default(), &Filter::default(), &m, &|p| p.into(), &|_| false, OPEN, &|_, _| {});
+        assert!(rep.errors.is_empty());
     }
 
     // a server that refuses every write, as it does a reader's

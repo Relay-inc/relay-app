@@ -30,7 +30,10 @@ pub struct Progress { pub root: &'static str, pub step: usize, pub done: usize, 
 /// `allow`: the machines whose next round may delete more than the brake lets through (the user said so).
 pub struct Mirrors { walkers: Mutex<HashMap<String, Walker>>, pub status: Mutex<HashMap<String, Status>>, pub progress: Mutex<HashMap<String, Progress>>, busy: Mutex<std::collections::HashSet<String>>, allow: Mutex<std::collections::HashSet<String>>,
     // `asked`: the machines whose next round does not wait for its interval; `last`: when each one's last round ended
-    asked: Mutex<std::collections::HashSet<String>>, last: Mutex<HashMap<String, std::time::Instant>> }
+    asked: Mutex<std::collections::HashSet<String>>, last: Mutex<HashMap<String, std::time::Instant>>,
+    // `revs`: "<machine>/<root>" -> the revision of its manifest at the end of a round that settled everything: the next
+    // round asks for the manifest only if that changed (and only when nothing here changed either)
+    revs: Mutex<HashMap<String, String>> }
 
 /// Where a round keeps what it deletes or mostly empties here: <data>/mirror-trash/<machine>/<round's minute>/<root>/<path>.
 fn trash(data: &Path, id: &str) -> PathBuf { data.join("mirror-trash").join(id) }
@@ -184,8 +187,15 @@ impl Mirrors {
                 let to = trash(data, &id).join(&stamp).join(root);
                 let keep = |p: &str, d: &[u8]| sync::write_atomic(&to.join(p), d, None);
                 let guard = Guard { allow_deletes, allowed: &[], moved: &[], keep: &keep };
-                let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, w, &filter(root, m), &client.root(root), &copy, &mergeable, &guard, &progress);
+                let rev_key = format!("{id}/{root}");
+                let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned());
+                let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, w, &filter(root, m), &remote, &copy, &mergeable, &guard, &progress);
                 drop(walkers);
+                // a round with anything left to retry (an error, a held delete, a change not sent) asks in full next time
+                match remote.rev().filter(|_| r.errors.is_empty() && r.held.is_empty() && r.unsent.is_empty()) {
+                    Some(v) => { self.revs.lock().unwrap().insert(rev_key, v); }
+                    None => { self.revs.lock().unwrap().remove(&rev_key); }
+                }
                 // only a round that changed something writes: the manifests are megabytes and a round comes every few seconds
                 if next != base { if let Err(e) = Self::save_base(data, &id, root, &next) { st.errors.push(format!("{root}: {e}")); } }
                 st.pushed += r.pushed.len() + r.deleted_remote.len();
@@ -239,6 +249,7 @@ impl Mirrors {
         std::fs::remove_dir_all(trash(data, id)).ok();
         self.status.lock().unwrap().remove(id);
         self.walkers.lock().unwrap().retain(|k, _| !k.starts_with(&format!("{id}/")));
+        self.revs.lock().unwrap().retain(|k, _| !k.starts_with(&format!("{id}/")));
     }
 }
 
