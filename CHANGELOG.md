@@ -47,6 +47,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Questions no longer vanish on a bad connection**: when a work machine did not answer once, its open questions and
   permission requests disappeared and came back with a new notification. They now stay until it has failed to answer
   three times in a row
+- **A question answered on your phone does not flash up again on the Mac**: after another device answered, the Mac
+  closed its card but could show the same question once more until the next refresh
 
 ## [0.0.98] - 2026-12-20
 
