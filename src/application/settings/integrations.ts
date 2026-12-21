@@ -316,6 +316,18 @@ async function runStep(step: "connect" | "advanced", work: () => Promise<void>) 
   });
   return added;
 }
+/** Reconnect a saved account: the add fields start from its address and server, the password is typed again. A
+ *  connect that works replaces the account, `keep` matches on the address. */
+export const reconnectMail = (account: MailAcct) =>
+  change(draft => {
+    draft.mail.draft = {
+      ...NO_MAIL_DRAFT,
+      email: account.email,
+      host: account.host ?? "",
+      port: String(account.port ?? 993),
+    };
+    draft.mail.message = null;
+  });
 /** A new add step starts without the last try's message. */
 export const clearMailMessage = () => mailSaid(null);
 /** Connect with the typed address and app password (Gmail), or a password and server (`imap`): the backend stores the
