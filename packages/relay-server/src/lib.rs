@@ -33,6 +33,7 @@ pub mod upgrade;
 pub mod vaults;
 
 use relay_remote::broker::{self, Meta, Spec};
+use relay_remote::reducer::title_of;
 use relay_protocol as rp;
 use relay_remote::proto::{self, Info, MAX_LINE, MAX_SESSION, PROTO};
 use relay_remote::tls::{self, Acceptor, Identity};
@@ -44,7 +45,7 @@ use relay_remote::sock::UnixStream;
 use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 
 /// How long a pairing code stays open, and how many wrong proofs it takes.
@@ -513,7 +514,7 @@ impl Server {
                 cards.extend(self.open_cards(ns));
                 reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns), "tasks": self.running_tasks(ns)})))
             }
-            "answer" => reply(&mut w, agent_core::pending::answer(&pending, req["id"].as_str().unwrap_or(""), &req["decision"]).map(|_| json!({}))),
+            "answer" => reply(&mut w, self.answer(ns, &pending, req["id"].as_str().unwrap_or(""), &req["decision"])),
             "history" | "agent_history" => reply(&mut w, self.history(&req, parent.is_some().then_some(ns))),
             "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
@@ -860,6 +861,20 @@ impl Server {
         Ok(json!({}))
     }
 
+    /// The host that has the card open takes the answer and applies one per card (a second gets "answered already"). The
+    /// pending folder takes it for a broker without the protocol, and for a card only the folder has.
+    fn answer(&self, ns: &str, pending: &Path, id: &str, decision: &Value) -> Result<Value, String> {
+        let pre = format!("{ns}:");
+        let owner = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, v)| k.starts_with(&pre) && v.iter().any(|c| c.id == id)).map(|(k, _)| k.clone());
+        match owner {
+            Some(key) => if let Some(r) = host_cmd(&key, None, "answer", json!({"id": id, "decision": decision})) { return r.map(|_| json!({})); },
+            // in neither: it was answered (or ended) before this request
+            None if agent_core::pending::read(pending, id).is_none() => return Err("answered already".into()),
+            None => {}
+        }
+        agent_core::pending::answer(pending, id, decision).map(|_| json!({}))
+    }
+
     fn forget(&self, key: &str) -> Value {
         if let Some(m) = broker::load_meta(&broker::meta_path(key)) { kill(key, m.pid).ok(); }
         self.set_sid(key, None);
@@ -964,6 +979,9 @@ impl Server {
         let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         if st["turn"] == "running" { busy.insert(key.into()); } else { busy.remove(key); }
         drop(busy);
+        // from the first state on: a session or title first said while this server was down is in it, not in any live line
+        if let Some(sid) = st["sid"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
+        if let Some(t) = st["title"].as_str() { self.titles.lock().unwrap().entry(key.into()).or_insert_with(|| t.into()); }
         let mut tasks = self.tasks.lock().unwrap_or_else(|e| e.into_inner());
         if st["tasks"].is_null() { tasks.remove(key); } else { tasks.insert(key.into(), st["tasks"].clone()); }
         drop(tasks);
@@ -1213,15 +1231,6 @@ impl Server {
 /// Now, for a log line: the server's stderr has no timestamps of its own.
 fn stamp() -> String { agent_core::usage::rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64, false) }
 
-/// A conversation's title from one of its lines: the text of a user message, on one line, at most 80 characters. A
-/// tool result (also a user message) has no text block and names nothing.
-fn title_of(ev: &Value) -> Option<String> {
-    if ev["type"] != "user" { return None; }
-    let c = &ev["message"]["content"];
-    let text = c.as_str().map(String::from).or_else(|| c.as_array()?.iter().find(|b| b["type"] == "text").and_then(|b| b["text"].as_str()).map(String::from))?;
-    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!one.is_empty()).then(|| one.chars().take(80).collect())
-}
 /// The title in a Claude transcript: its first user message with text.
 fn transcript_title(path: &Path) -> Option<String> {
     let f = fs::File::open(path).ok()?;
@@ -1300,9 +1309,47 @@ fn kill(key: &str, pid: u32) -> Result<Value, String> {
     let m = broker::load_meta(&broker::meta_path(key)).ok_or("no such conversation")?;
     if pid == 0 || m.pid != pid { return Err("not that conversation's agent".into()); }
     eprintln!("relay-server: {} a device stopped the agent of {key} (pid {pid})", stamp());
-    broker::Agent::from(pid).kill().map_err(|e| e.to_string())?;
+    // the host stops its own agent; the pid is for a broker without the protocol, or one that did not answer in time
+    if !matches!(host_cmd(key, Some(pid), "stop", json!({})), Some(Ok(()))) { broker::Agent::from(pid).kill().map_err(|e| e.to_string())?; }
     broker::forget(key, pid);
     Ok(json!({}))
+}
+
+/// How long a command to a host may wait for its result.
+const CMD_WAIT: Duration = Duration::from_secs(5);
+
+/// One command to a conversation's host and its outcome. It goes over a connection of its own, passive so it keeps
+/// nothing up: the follower's thread is parked in a blocking read, so reusing its subscription would need a writer lock
+/// and a shared subscriber for the sake of one frame. None when the broker does not speak the numbered protocol (or,
+/// with `pid`, runs another agent): the caller falls back to what it did before.
+fn host_cmd(key: &str, pid: Option<u32>, kind: &str, body: Value) -> Option<Result<(), String>> {
+    let s = broker::dial(key)?;
+    s.set_write_timeout(Some(HANDSHAKE)).ok();
+    let deadline = Instant::now() + CMD_WAIT;
+    let (Ok(mut w), mut r) = (s.try_clone(), BufReader::new(s)) else { return None };
+    let line = |r: &mut BufReader<UnixStream>| {
+        r.get_ref().set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))).ok();
+        let mut l = String::new();
+        r.read_line(&mut l).ok().filter(|n| *n > 0).map(|_| l)
+    };
+    // as in host_session: only a broker that says `p <pid> ?` is sent a numbered hello
+    let first = line(&mut r)?;
+    let mut p = first.trim_end().splitn(3, ' ');
+    let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return None };
+    if pid.is_some_and(|x| id != x.to_string()) { return None; }
+    let mut sub = rp::Subscriber::new(format!("cmd-{}", agent_core::pending::new_id()), true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
+    for f in sub.connect() { writeln!(w, "{}", f.encode()).ok(); }
+    let mut body = Some(body);
+    while let Some(l) = line(&mut r) {
+        let Ok(f) = rp::Frame::decode(l.trim_end()) else { continue };
+        let step = sub.receive(f);
+        for f in step.reply { writeln!(w, "{}", f.encode()).ok(); }
+        if let Some((_, o)) = step.done.into_iter().next() { return Some(match o { rp::Outcome::Applied => Ok(()), rp::Outcome::Rejected(why) => Err(why) }); }
+        // the command carries the epoch of the state it follows
+        if let (Some(rp::Update::State(_)), Some(b)) = (step.update, body.take()) { writeln!(w, "{}", sub.command(kind, b).1.encode()).ok(); }
+    }
+    // no state ever came: a broker that closes on the hello has not heard of the protocol
+    sub.epoch().map(|_| Err("the conversation's host did not answer".into()))
 }
 
 /// Pass a broker's frames through, both ways, until either side goes. The broker sends its hello (`p <pid>
@@ -1482,6 +1529,48 @@ mod launch_tests {
         assert_eq!((m.pid, m.turns), (0, 1));
         assert!(kill(&key, 7).is_err() && kill(&key, 0).is_err(), "nothing to signal");
         fs::remove_file(broker::meta_path(&key)).ok();
+    }
+    // a stand-in host on the conversation's socket: `p <pid> ?`, then a numbered host's answers; its listener serves one connection
+    // and the thread gives back the command it applied
+    fn fake_host(key: &str, outcome: Option<rp::Outcome>) -> thread::JoinHandle<Option<(String, Value)>> {
+        let l = relay_remote::sock::UnixListener::bind(broker::meta_path(key).with_extension("sock")).unwrap();
+        thread::spawn(move || {
+            let (c, _) = l.accept().unwrap();
+            let (mut w, r) = (c.try_clone().unwrap(), BufReader::new(c));
+            writeln!(w, "p 4242 ?").unwrap();
+            // a broker that does not know the protocol closes on the hello
+            let Some(outcome) = outcome else { return None };
+            let (mut host, mut seen) = (rp::Host::new(7, json!({"cards": []}), 8), None);
+            for l in r.lines().map_while(Result::ok) {
+                for f in host.receive("cmd", rp::Frame::decode(&l).unwrap(), 0, |k, b| { seen = Some((k.to_string(), b.clone())); outcome.clone() }) { writeln!(w, "{}", f.encode()).unwrap(); }
+            }
+            seen
+        })
+    }
+    #[test]
+    fn a_command_reaches_the_host_and_its_outcome_comes_back() {
+        fs::create_dir_all(broker::dir()).unwrap();
+        let key = format!("test-host-{}", std::process::id());
+        let sock = broker::meta_path(&key).with_extension("sock");
+        let h = fake_host(&key, Some(rp::Outcome::Applied));
+        assert_eq!(host_cmd(&key, Some(4242), "stop", json!({})), Some(Ok(())));
+        assert_eq!(h.join().unwrap(), Some(("stop".to_string(), json!({}))));
+        fs::remove_file(&sock).ok();
+        let h = fake_host(&key, Some(rp::Outcome::Rejected("answered already".into())));
+        assert_eq!(host_cmd(&key, None, "answer", json!({"id": "x"})), Some(Err("answered already".into())));
+        assert_eq!(h.join().unwrap(), Some(("answer".to_string(), json!({"id": "x"}))));
+        // another agent than the one asked about: no command is sent
+        fs::remove_file(&sock).ok();
+        let h = fake_host(&key, Some(rp::Outcome::Applied));
+        assert_eq!(host_cmd(&key, Some(1), "stop", json!({})), None);
+        assert_eq!(h.join().unwrap(), None);
+        // a broker without the protocol, and none at all
+        fs::remove_file(&sock).ok();
+        let h = fake_host(&key, None);
+        assert_eq!(host_cmd(&key, Some(4242), "stop", json!({})), None);
+        h.join().unwrap();
+        fs::remove_file(&sock).ok();
+        assert_eq!(host_cmd(&key, None, "stop", json!({})), None);
     }
     fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
     // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
