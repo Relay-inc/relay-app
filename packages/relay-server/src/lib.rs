@@ -1172,6 +1172,8 @@ fn attach(key: &str, mut r: BufReader<tls::Reader>, mut w: tls::Writer) -> io::R
     let Ok(sock) = UnixStream::connect(sock_of(key)) else { return bang(&mut w, "gone") };
     let mut from_broker = sock.try_clone()?;
     let w2 = w.clone();
+    // a device that stopped reading is dropped, it gets the lines again when it comes back
+    w.set_write_timeout(Duration::from_secs(30)).ok();
     let out = thread::spawn(move || { io::copy(&mut from_broker, &mut w).ok(); w.shutdown(); });
     // what the app writes goes to the agent's stdin, through the broker; the app gone closes our side of the socket
     let mut to_broker = sock.try_clone()?;

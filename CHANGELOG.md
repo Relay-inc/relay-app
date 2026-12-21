@@ -38,6 +38,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
 
+### Fixed
+
+- **A phone that loses its connection notices and keeps reconnecting**: a dead connection to your laptop is closed
+  instead of hanging on, a device that stopped reading is dropped instead of holding its conversation open, and a
+  phone that could not reconnect within its first minute keeps trying every 30 seconds instead of giving up.
+
 ## [0.0.98] - 2026-12-20
 
 ### Fixed
