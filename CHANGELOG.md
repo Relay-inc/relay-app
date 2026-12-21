@@ -17,10 +17,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
-  the server deleted every sealed file of that device. Now an empty working copy deletes nothing
+  the server deleted every sealed file of that device. Now an empty working copy deletes nothing (#823).
 - **The mirror's key and bookkeeping survive a crash**: a crash while the mirror wrote its key, its base manifest or
   its store check could leave a half-written file. These files are now written whole or not at all, and a damaged key
-  file is reported instead of being replaced by a new key
+  file is reported instead of being replaced by a new key (#823).
 
 ## [0.0.99] - 2026-12-21
 
