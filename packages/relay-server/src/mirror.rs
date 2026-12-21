@@ -52,6 +52,10 @@ const MARKER: &str = ".relay-store-id";
 /// the blob goes: <store>/deletes.journal. Records older than `JOURNAL_KEEP` are dropped at an unlock.
 const JOURNAL: &str = "deletes.journal";
 const JOURNAL_KEEP: u64 = 30 * 86400;
+/// A mass delete (over a fifth of a root, `sync::delete_cap_of`) waits this long, continuously over the cap with the marker
+/// verified in every round, before it goes through: a working copy that is being unmounted or wiped loses its marker
+/// meanwhile, a real clean-up by an agent does not.
+const HOLD: u64 = 600;
 
 /// The sealing key and the naming key, both derived from the device's raw key.
 fn derive(raw: &[u8]) -> (LessSafeKey, hmac::Key) {
@@ -93,8 +97,8 @@ struct Open {
     walkers: HashMap<String, Walker>,
     // root -> paths that were sealed and absent in the last flush round: a delete needs a second look (in memory, a restart only delays it)
     gone: HashMap<String, HashSet<String>>,
-    // root -> how many deletes the brake holds, to log a change once and not every second
-    held: HashMap<String, usize>,
+    // root -> (when the over-cap wait began, how many deletes wait), in memory like `gone`
+    hold: HashMap<String, (u64, usize)>,
 }
 
 // `unlocking`: one unlock at a time. A first unlock of a big store (converting it, unpacking thousands of files) takes
@@ -169,7 +173,7 @@ impl Mirror {
             Some(_) => return Err(format!("the store id {} is damaged", store.join(ID).display())),
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
-        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), held: HashMap::new() };
+        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new() };
         self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
@@ -342,7 +346,8 @@ impl Mirror {
     }
 
     /// Seal what the agents changed in a device's working copy since the last time, and drop what they deleted.
-    pub fn flush(&self, ns: &str) {
+    pub fn flush(&self, ns: &str) { self.flush_at(ns, crate::now()) }
+    fn flush_at(&self, ns: &str, at: u64) {
         let mut open = self.open.lock().unwrap();
         let Some(o) = open.get_mut(ns) else { return };
         // Absence reads as "deleted" below, so only a working copy with its marker is trusted: one without (a RAM disk
@@ -352,25 +357,30 @@ impl Mirror {
             eprintln!("relay-server: the working copy of {ns} has no marker of this store: restoring it from the sealed store");
             let clear = self.foreign_marker(ns, &o.id);
             if let Err(e) = self.load(ns, o, clear) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
+            o.hold.clear();
             o.gone.clear(); // the two looks of a delete are consecutive rounds with the marker in place
             return;
         }
         for root in SEALED {
             let dir = self.work_of(ns).join(root);
-            let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { o.gone.remove(root); continue };
+            let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { o.gone.remove(root); o.hold.remove(root); continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
             for (path, e) in &now {
                 if sealed.get(path) == Some(&e.hash) || e.size > MAX_FILE { continue; }
                 if let Ok(b) = fs::read(dir.join(path)) { self.seal_file(o, ns, root, path, &b).ok(); }
             }
             // Absence in the scan is not intent: the filter may have changed, so a blob goes only with its file, absent in
-            // two rounds in a row (the marker held in both), recorded in the journal first, and not as part of a mass delete.
+            // two rounds in a row (the marker held in both) and recorded in the journal first; a mass delete waits `HOLD` more.
             let mut absent: HashSet<String> = sealed.keys().filter(|p| !now.contains_key(*p) && !dir.join(p).exists()).cloned().collect();
             let due: Vec<String> = o.gone.remove(root).map(|before| absent.intersection(&before).cloned().collect()).unwrap_or_default();
-            if due.len() > sync::delete_cap_of(sealed.len()) {
-                if o.held.insert(root.into(), due.len()) != Some(due.len()) { eprintln!("relay-server: {ns}/{root}: {} of {} sealed files are gone from the working copy at once: keeping their blobs (a mass delete waits)", due.len(), sealed.len()); }
+            let over = due.len() > sync::delete_cap_of(sealed.len());
+            // the wait restarts when files come back (fewer waiting than before)
+            let began = if over { let h = o.hold.entry(root.into()).or_insert_with(|| { eprintln!("relay-server: {ns}/{root}: {} of {} sealed files are gone from the working copy at once: their blobs wait {HOLD}s before they go", due.len(), sealed.len()); (at, due.len()) }); if due.len() < h.1 { *h = (at, due.len()); } Some(h.0) } else { None };
+            if began.is_some_and(|t| at < t + HOLD) {
             } else {
-                o.held.remove(root);
+                if began.is_some() { eprintln!("relay-server: {ns}/{root}: the {} deletes waited {HOLD}s with the marker in place: removing their blobs", due.len()); }
+                else if o.hold.contains_key(root) { eprintln!("relay-server: {ns}/{root}: the deletes that waited are back within the limit or gone: nothing held"); }
+                o.hold.remove(root);
                 for path in due {
                     if let Err(e) = self.journal(ns, &o.key, root, &path, &sealed[&path]) { eprintln!("relay-server: the delete journal of {ns}: {e}; {root}/{path} stays sealed"); continue; }
                     match fs::remove_file(self.blob(o, ns, root, &path)) { Ok(()) => {} Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} Err(_) => continue }
@@ -1014,23 +1024,39 @@ mod tests {
     }
 
     #[test]
-    fn a_mass_delete_is_held_and_deletes_nothing() {
+    fn a_mass_delete_waits_and_then_goes_through() {
         let m = mirror("mass");
         seed(&m, 30);
         let w = m.work_of("dev").join("vault");
-        for i in 0..10 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); } // cap of 30 is 6
-        for _ in 0..4 { m.flush("dev"); }
-        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (30, 0));
-        assert_eq!(m.open.lock().unwrap()["dev"].held["vault"], 10);
-        // the files come back (a disk that returned): nothing was lost, and the hold ends
-        for i in 0..10 { fs::write(w.join(format!("n{i}.md")), format!("note {i}")).unwrap(); }
-        m.flush("dev");
-        assert!(m.open.lock().unwrap()["dev"].gone["vault"].is_empty());
-        // a delete within the cap goes through
-        for i in 0..6 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
-        m.flush("dev");
-        m.flush("dev");
-        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (24, 6));
+        let t0 = crate::now();
+        for i in 0..10 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); } // the cap of 30 is 6
+        m.flush_at("dev", t0);
+        m.flush_at("dev", t0 + 1); // confirmed, over the cap: the wait begins
+        m.flush_at("dev", t0 + HOLD - 1);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (30, 0), "nothing before the time");
+        // a round without the marker restarts the wait
+        fs::remove_file(marker(&m)).unwrap();
+        m.flush_at("dev", t0 + HOLD); // restores the files from the store
+        for i in 0..10 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        m.flush_at("dev", t0 + HOLD + 1);
+        m.flush_at("dev", t0 + HOLD + 2);
+        m.flush_at("dev", t0 + 2 * HOLD);
+        assert_eq!(blobs(&m, "vault"), 30, "the clock began again at {}", t0 + HOLD + 2);
+        m.flush_at("dev", t0 + HOLD + 2 + HOLD);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (20, 10), "after the time they go, each journaled");
+        assert!(m.open.lock().unwrap()["dev"].hold.is_empty());
+        // files that come back before the time: nothing goes, and a delete within the cap is never delayed
+        for i in 10..20 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        let t1 = t0 + 10 * HOLD;
+        m.flush_at("dev", t1);
+        m.flush_at("dev", t1 + 1);
+        for i in 10..20 { fs::write(w.join(format!("n{i}.md")), format!("note {i}")).unwrap(); }
+        m.flush_at("dev", t1 + HOLD + 5);
+        assert_eq!(blobs(&m, "vault"), 20);
+        for i in 10..15 { fs::remove_file(w.join(format!("n{i}.md"))).unwrap(); }
+        m.flush_at("dev", t1 + HOLD + 6);
+        m.flush_at("dev", t1 + HOLD + 7);
+        assert_eq!((blobs(&m, "vault"), journal_of(&m).len()), (15, 15), "within the cap (5): no wait");
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
