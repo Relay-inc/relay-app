@@ -19,6 +19,15 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   policy) and then passes lines through. It fills in the thread id (and model and effort) of each `turn/start` the Rust
   side writes, and declines server requests the app has no card for (dynamic tool calls, auth token refreshes, …),
   so a turn never waits on something nobody can answer. Closing its stdin stops codex.
+- **Fork** (`caps.fork`): `thread/fork` of the given thread (`excludeTurns`, with the new thread's own params) instead of
+  `thread/start`; when codex refuses it, a new thread.
+- **Model switch** (`caps.liveModel`): `set_model` writes the bridge's own `relay/setModel`; the bridge puts that model
+  on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
+  without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.
+- **Interrupt**: `turn/interrupt` with the turn id of the last `turn/started`; the turn ends `interrupted`, the
+  process and thread stay. The app sends it before it stops a conversation for a move; Stop itself kills the process,
+  as for every provider.
+- **Title** (`caps.title`): Claude Code's title prompt through `write` (`codex exec`, no tools).
 - **Account**: `OPENAI_API_KEY` and `CODEX_API_KEY` are removed from the environment, so it runs on the ChatGPT login,
   unless Settings › Agents › Codex › Account is "OPENAI_API_KEY from the environment".
 - **Sandbox and approvals** (Settings › Agents › Codex, stored as `settings.agents.providers.codex.{sandbox, approval}`):
@@ -90,6 +99,10 @@ Ran against the installed codex-cli 0.159.2 on its ChatGPT login, each bounded t
    in, the answer in `respond()`'s shape (`decline`) went back, the command ended `declined`, no file was written, the
    turn completed.
 
+3. codex-cli 0.179 (`interrupt_and_model_switch_on_a_live_app_server`, `--ignored`): a turn interrupted mid-answer
+   ended `interrupted`, the next turn on a model switched over the pipe ran on it (the rollout's `turn_context`), a
+   `thread/fork` of that thread answered from its history, and `title()` named a conversation.
+
 Not run live: the app itself (spawning through Tauri, the permission card, the Usage view, Settings), accepting an
 approval, `item/fileChange/requestApproval` (codex asked for a shell command in the live run), images, effort and
 model picks on a live turn, a resume that fails (only in the stand-in test), the v1 approval names, the terminal
@@ -97,7 +110,8 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
 
 ## Known gaps
 
-- No subagents, no fork, no AI titles.
+- No subagents.
+- Fork is in the provider only: the app forks terminal sessions, which it lists from Claude Code's transcripts.
 - "Accept for the session" and exec-policy amendments are not offered: a card is allow or deny once.
 - Sessions from the thread index are all reported idle, so the app does not follow a Codex turn running in a terminal.
 - Tokens are unpriced (no public per-token prices for the ChatGPT plan's models); the Usage view counts them as such.
