@@ -34,6 +34,15 @@ impl Filter {
     pub fn vault_default() -> Filter {
         Filter { names: [".obsidian", ".git", ".trash", ".relay", "node_modules", ".DS_Store", ".stversions", ".stfolder"].map(String::from).to_vec(), max_size: 20 << 20, ..Default::default() }
     }
+    /// What a root of a mirror leaves out, for the app and the server alike: the vault's filter, a plugin or context
+    /// folder without its `node_modules` and git checkouts, and the server's own transcripts untouched.
+    pub fn for_root(root: &str) -> Filter {
+        match root {
+            "vault" => Filter::vault_default(),
+            "sessions" => Filter::default(),
+            _ => Filter { names: vec![".git".into(), "node_modules".into(), ".DS_Store".into()], max_size: 20 << 20, ..Default::default() },
+        }
+    }
     /// Every segment is checked, not only the last, so a server can judge a single incoming path the same way a walk does.
     /// Without regard to case: on a Mac's disk `.Git` or `System/Settings.json` from the other side is the very file
     /// a name here keeps out.
@@ -503,6 +512,16 @@ pub fn write_atomic(path: &Path, data: &[u8], mtime: Option<i64>) -> io::Result<
     r
 }
 
+/// A durable state file (written with `write_atomic`): None when there is none, an error when it is there and cannot
+/// be read. Callers must not turn that error into an empty default: a damaged file is not an absent one.
+pub fn read_state(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{} is unreadable: {e}", path.display())),
+    }
+}
+
 /// Reject paths that would escape the root: absolute, "..", "." segments, empty segments, NUL, backslashes. Used by both
 /// sides before touching disk.
 pub fn safe_rel(rel: &str) -> bool {
@@ -623,6 +642,14 @@ mod tests {
         let (m, skipped) = Walker::default().scan(&t.0, &f).unwrap();
         assert_eq!(keys(&m), vec!["Communication/n.md", "ok.md"]);
         assert_eq!(skipped, vec![s("big.bin")]);
+    }
+    #[test] fn a_state_file_is_absent_or_read_never_defaulted() {
+        let t = Tmp::new("state");
+        assert_eq!(read_state(&t.0.join("none")).unwrap(), None);
+        t.put("f", "x");
+        assert_eq!(read_state(&t.0.join("f")).unwrap().as_deref(), Some(&b"x"[..]));
+        fs::create_dir(t.0.join("d")).unwrap(); // exists but cannot be read as a file
+        assert!(read_state(&t.0.join("d")).is_err());
     }
     #[test] fn vault_default_skips_syncthing_folders() {
         let t = Tmp::new("syncthing");

@@ -6,12 +6,12 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Broker { child: Child, sock: std::path::PathBuf, log: std::path::PathBuf }
 impl Drop for Broker { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); std::fs::remove_file(&self.sock).ok(); std::fs::remove_file(&self.log).ok(); } }
 
-// the agent: `say` and `ask` (a permission request) produce output, a control response is logged, `quit` exits, `sync` answers once the lines before it are done
+// the agent: `say`, `name` (a user message in a session) and `ask` (a permission request) produce output, `flood` 20000 lines, a control response is logged, `quit` exits, `sync` answers once the lines before it are done
 fn broker(name: &str) -> Broker {
     let base = std::env::temp_dir().join(format!("relay-host-{name}-{}", std::process::id()));
     let (sock, log) = (base.with_extension("sock"), base.with_extension("log"));
@@ -19,6 +19,8 @@ fn broker(name: &str) -> Broker {
     let script = format!(r#"while IFS= read -r l; do case "$l" in
  say) echo '{{"type":"assistant","message":{{"content":[]}}}}';;
  ask) echo '{{"type":"control_request","request_id":"r1","request":{{"subtype":"can_use_tool","tool_name":"Bash","input":{{"command":"ls"}},"tool_use_id":"toolu_1"}}}}';;
+ name) echo '{{"type":"user","session_id":"ab-12","message":{{"content":"Name me"}}}}';;
+ flood) i=0; while [ $i -lt 20000 ]; do echo '{{"type":"system","subtype":"noise","pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}'; i=$((i+1)); done;;
  quit) exit 3;;
  sync) echo '{{"type":"system","subtype":"synced"}}';;
  *control_response*) echo "$l" >> {};;
@@ -79,7 +81,7 @@ fn a_subscriber_gets_the_state_then_the_events() {
     let b = broker("events");
     let (mut s, first) = Sub::open(&b, "phone", false, None);
     assert!(matches!(&first[0], Frame::State { seq: 0, .. }));
-    assert_eq!(state(&first[0]), &json!({"turn": "idle", "cards": [], "tasks": null}));
+    assert_eq!(state(&first[0]), &json!({"turn": "idle", "cards": [], "tasks": null, "sid": null, "title": null}));
     assert_eq!(s.input("say"), Outcome::Applied);
     let Frame::Event { seq, payload } = s.out("assistant") else { unreachable!() };
     assert_eq!((seq, payload["out"].as_str().unwrap().contains("\"type\":\"assistant\"")), (1, true));
@@ -171,4 +173,71 @@ fn the_exit_reaches_the_subscriber_before_the_broker_goes() {
     let (mut s, _) = Sub::open(&b, "phone", false, None);
     s.input("quit");
     s.until(|f| matches!(f, Frame::Event { payload, .. } if payload["exit"] == 3));
+}
+
+// A session and a title said before a subscriber came are in its first state: it reads no agent output to learn them.
+#[test]
+fn the_state_has_the_session_and_the_title_for_a_subscriber_that_comes_later() {
+    let b = broker("sid");
+    let (mut a, _) = Sub::open(&b, "phone", false, None);
+    a.input("name");
+    a.out("Name me");
+    let (_late, first) = Sub::open(&b, "late", true, None);
+    assert_eq!((state(&first[0])["sid"].as_str(), state(&first[0])["title"].as_str()), (Some("ab-12"), Some("Name me")));
+}
+
+// A subscriber that does not read while the agent floods is dropped once its queue is full, the agent and the others go on,
+// and it comes back with its cursor. The queue holds more than the host remembers, so the cursor is out of range by then:
+// the host says so and sends the state, which is what a returning subscriber needs.
+#[test]
+fn a_subscriber_whose_queue_is_full_is_dropped_and_comes_back_with_a_reset() {
+    let b = broker("full");
+    let (mut slow, first) = Sub::open(&b, "slow", false, None);
+    let Frame::State { epoch, .. } = first[0] else { panic!() };
+    slow.input("flood");
+    // the host's own count says when the flood is over, whoever reads
+    let t = Instant::now();
+    let total = loop {
+        let (_p, first) = Sub::open(&b, "probe", true, None);
+        if let Frame::State { seq, .. } = first[0] { if seq >= 20000 { break seq; } }
+        assert!(t.elapsed() < Duration::from_secs(30), "the flood did not finish");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // what it had in its socket comes, then the end
+    let mut cursor = 0;
+    loop {
+        let mut l = String::new();
+        if slow.r.read_line(&mut l).expect("the connection ends, it does not stall") == 0 { break; }
+        if let Ok(Frame::Event { seq, .. }) = Frame::decode(l.trim_end()) { cursor = seq; }
+    }
+    assert!(cursor > 0 && cursor < total, "{cursor} of {total}");
+    let (mut back, first) = Sub::open(&b, "slow", false, Some((epoch, cursor)));
+    assert!(matches!(&first[0], Frame::Reset { reason, .. } if reason == "cursor out of range"), "{first:?}");
+    assert!(matches!(back.until(|f| matches!(f, Frame::State { .. })), Frame::State { seq, .. } if seq >= total));
+    // the agent was never held up by it (the host's ledger knows `slow-1`: the count goes on, as a subscriber that lives on does)
+    back.n = slow.n;
+    assert_eq!(back.input("sync"), Outcome::Applied);
+    back.out("synced");
+}
+
+// A subscriber that sends nothing for two heartbeats is dropped (about 30 to 35 seconds); one that sends something now and
+// then stays, whatever it is (a ping is enough).
+#[test]
+fn a_subscriber_that_stops_answering_heartbeats_is_dropped() {
+    let b = broker("mute");
+    let (mut mute, _) = Sub::open(&b, "mute", false, None);
+    let (mut alive, _) = Sub::open(&b, "alive", false, None);
+    mute.r.get_ref().set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let t = Instant::now();
+    let mut ts = 0;
+    loop {
+        assert!(t.elapsed() < Duration::from_secs(60), "still connected");
+        let mut l = String::new();
+        // the pings that come are not answered; a timeout just means no frame yet
+        if let Ok(0) = mute.r.read_line(&mut l) { break; }
+        ts += 1;
+        writeln!(alive.w, "{}", Frame::Ping { ts }.encode()).unwrap();
+    }
+    assert!(t.elapsed() > Duration::from_secs(29), "dropped after {:?}, before two silent heartbeats", t.elapsed());
+    alive.until(|f| matches!(f, Frame::Pong { ts: x } if *x == ts));
 }
