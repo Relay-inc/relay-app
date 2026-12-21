@@ -2411,6 +2411,7 @@ export default {
   "mail.errNet":
     "Der Mailserver ist nicht erreichbar. Prüf deine Internetverbindung und den Servernamen und versuch es noch einmal.",
   "mail.test": "Testen",
+  "mail.reconnect": "Neu verbinden",
   "mail.remove": "Entfernen",
   "mail.invalid": "Gib eine gültige E-Mail-Adresse ein (und bei Erweitert auch Dienst und Konto).",
   "mail.duplicate": "Dieses Konto ist schon in der Liste.",
