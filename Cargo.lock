@@ -4264,6 +4264,7 @@ dependencies = [
  "junction",
  "libc",
  "minisign-verify",
+ "relay-protocol",
  "relay-remote",
  "relay-slack",
  "ring",

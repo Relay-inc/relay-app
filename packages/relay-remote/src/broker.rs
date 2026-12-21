@@ -13,12 +13,21 @@
 // replaces the first. Without any app the broker buffers the agent's output and replays it on reconnect. After its grace without the app it
 // closes the agent's stdin and removes its socket: the agent finishes its turn and exits, as it did before brokers,
 // so nothing lingers when the app stays closed.
+//
+// A client of the numbered protocol (relay-protocol) starts with a JSON line instead of `i <id>` (the broker's first
+// line, `p <pid> ?`, comes first for it too: skip it). The broker is that conversation's host: it reads the agent's
+// output with the reducer (reducer.rs), numbers it as events `{"out": line}`, `{"err": line}`, `{"closed": card}`,
+// `{"exit": code}`, and takes commands `input` ({line}, to the agent's stdin), `answer` ({id, decision}) and `stop`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::OnceLock;
+use crate::reducer::Reducer;
 use crate::sock::{UnixListener, UnixStream};
+use relay_protocol as rp;
+use serde_json::{json, Value};
+use std::sync::mpsc::{sync_channel, SyncSender};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -226,6 +235,108 @@ impl State {
     }
 }
 
+// ---------- the numbered protocol
+
+// Events a returning subscriber can resume from; a subscriber more than QUEUE frames behind is dropped, it resumes from its cursor.
+// shortcut: counted in events, and one Claude line can carry a whole file (RING large lines is unbounded memory); bound it by bytes like MAX_BACKLOG when a conversation shows it
+const RING: usize = 4096;
+const QUEUE: usize = RING + 256; // a resume replays up to RING events at once
+// a subscriber: frames queued for its own writer thread, so no socket write happens under the hub's lock
+struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::JoinHandle<()> }
+// host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
+struct Hub { host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant }
+impl Hub {
+    fn new(project: &str) -> Hub {
+        let red = Reducer::new(project);
+        let epoch = u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1);
+        Hub { host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now() }
+    }
+    fn now(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
+    // a full or gone queue drops the subscriber
+    fn send(&mut self, device: &str, f: rp::Frame) {
+        if self.subs.get(device).is_some_and(|s| s.tx.try_send(f.encode()).is_err()) { self.remove(device); }
+    }
+    fn remove(&mut self, device: &str) {
+        if let Some(s) = self.subs.remove(device) { self.host.drop_subscriber(device); if !s.passive { self.present -= 1; } }
+    }
+    fn publish(&mut self, payload: Value) {
+        for (d, f) in self.host.append(payload, self.red.state()) { self.send(&d, f); }
+    }
+    fn line(&mut self, stdout: bool, l: String) {
+        if !stdout { return self.publish(json!({"err": l})); }
+        if let Ok(ev) = serde_json::from_str::<Value>(&l) { self.red.line(&ev); }
+        self.publish(json!({"out": l}));
+    }
+    // the exit is the last event; the writers are returned to be joined, so the broker leaves after they sent it
+    fn finish(&mut self, code: i32) -> Vec<thread::JoinHandle<()>> {
+        self.red.exited(code);
+        self.publish(json!({"exit": code}));
+        self.present = 0;
+        self.subs.drain().map(|(_, s)| s.writer).collect()
+    }
+}
+
+// One subscriber of the numbered protocol, on its own thread, after its hello line.
+fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process::ChildStdin>>, pid: u32, hello: &str, r: BufReader<UnixStream>, w: UnixStream) {
+    let Ok(hello) = rp::Frame::decode(hello.trim_end()) else { return };
+    let rp::Frame::Hello { device, passive, .. } = &hello else { return };
+    let (device, passive) = (device.clone(), *passive);
+    w.set_write_timeout(Some(STALL)).ok();
+    let (tx, rx) = sync_channel::<String>(QUEUE);
+    let writer = spawn(move || {
+        let mut w = w;
+        for f in rx { if writeln!(w, "{f}").is_err() { break; } }
+        w.shutdown(std::net::Shutdown::Both).ok(); // the reader below ends with it
+    });
+    let gen = {
+        let mut h = hub.lock().unwrap();
+        h.gen += 1;
+        let gen = h.gen;
+        h.remove(&device); // a new connection of the same device replaces the old
+        let now = h.now();
+        let replies = h.host.receive(&device, hello, now, |_, _| rp::Outcome::Rejected("hello".into()));
+        h.subs.insert(device.clone(), Sub { tx, gen, passive, writer });
+        if !passive { h.present += 1; }
+        for f in replies { h.send(&device, f); }
+        gen
+    };
+    for l in r.lines().map_while(Result::ok) {
+        let Ok(frame) = rp::Frame::decode(&l) else { continue };
+        let (mut writes, mut stop, mut closed) = (vec![], false, None);
+        {
+            let mut h = hub.lock().unwrap();
+            if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
+            let now = h.now();
+            let Hub { host, red, .. } = &mut *h;
+            let replies = host.receive(&device, frame, now, |kind, body| match kind {
+                "input" => match body["line"].as_str() { Some(l) => { writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
+                "answer" => match body["id"].as_str().and_then(|id| red.answer(id)) {
+                    None => rp::Outcome::Rejected("answered already".into()),
+                    Some(card) => match agent_claude::permission::respond(&card, &body["decision"]) {
+                        Some(line) => { writes.push(line); closed = Some(card.id); rp::Outcome::Applied }
+                        None => rp::Outcome::Rejected("no request id".into()),
+                    },
+                },
+                "stop" => { stop = true; rp::Outcome::Applied }
+                _ => rp::Outcome::Rejected("unknown command".into()),
+            });
+            for f in replies { h.send(&device, f); }
+            // the answer changed the state: every subscriber gets it now, not with the agent's next line
+            if let Some(id) = closed { h.publish(json!({"closed": id})); }
+        }
+        // the agent's stdin has its own lock, never held with the hub's
+        if !writes.is_empty() {
+            if let Some(i) = &mut *stdin.lock().unwrap() { for l in &writes { if writeln!(i, "{l}").and_then(|_| i.flush()).is_err() { break; } } }
+        }
+        if stop { Agent::from(pid).kill().ok(); }
+    }
+    {
+        let mut h = hub.lock().unwrap();
+        if h.subs.get(&device).is_some_and(|s| s.gen == gen) { h.remove(&device); }
+    }
+    if !passive { let mut s = st.lock().unwrap(); if s.clients.is_empty() { s.away = Some(Instant::now()); } } // its grace starts now
+}
+
 /// Removes the socket at `sock` when it is still the one this broker bound (`ino`). A conversation restarted on another
 /// account or effort gets a new broker on the same path before the old one has seen its agent die: the old broker's
 /// cleanup must not take the new socket with it ("broker: no socket" on the first message after an account switch).
@@ -262,17 +373,18 @@ pub fn main(sock: &str, spec: &str) {
         }
     };
     let pid = child.id();
+    let hub = Arc::new(Mutex::new(Hub::new(sock)));
     let st = Arc::new(Mutex::new(State { clients: Vec::new(), seen: HashMap::new(), ring: VecDeque::new(), first: 0, bytes: 0, gen: 0, away: Some(Instant::now()), winding: false }));
     // its own lock: a write that blocks on a full pipe must not hold up the output threads
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
     let pipe = |r: Box<dyn std::io::Read + Send>, tag: &'static str| {
-        let st = st.clone();
-        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) { st.lock().unwrap().send(format!("{tag} {l}")); })
+        let (st, hub) = (st.clone(), hub.clone());
+        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) { st.lock().unwrap().send(format!("{tag} {l}")); hub.lock().unwrap().line(tag == "o", l); })
     };
     let out = pipe(Box::new(child.stdout.take().unwrap()), "o");
     let err = pipe(Box::new(child.stderr.take().unwrap()), "e");
     // the agent ends: the rest of its output, its exit code, then the broker goes
-    let (st2, sock2) = (st.clone(), sock.to_string());
+    let (st2, hub2, sock2) = (st.clone(), hub.clone(), sock.to_string());
     spawn(move || {
         // Windows: what the agent started may still hold its output pipes, so the job ends it first and the reads
         // then see the end. The output already in the pipes is still read.
@@ -283,21 +395,32 @@ pub fn main(sock: &str, spec: &str) {
         // killed by a signal: 128 + its number, as a shell reports it, so a log tells a kill (137) from a crash
         let code = child.wait().ok().and_then(|s| { use std::os::unix::process::ExitStatusExt; s.code().or(s.signal().map(|n| 128 + n)) }).unwrap_or(-1);
         st2.lock().unwrap().send(format!("x {code}"));
+        let writers = hub2.lock().unwrap().finish(code);
+        for w in writers { w.join().ok(); }
         remove_own(&sock2, ino);
         std::process::exit(0);
     });
     // the app away longer than GRACE: close the agent's stdin and the socket, the agent winds down on its own
-    let (st3, in3, sock3) = (st.clone(), stdin.clone(), sock.to_string());
+    let (st3, hub3, in3, sock3) = (st.clone(), hub.clone(), stdin.clone(), sock.to_string());
     spawn(move || loop {
         thread::sleep(Duration::from_secs(30));
         let mut s = st3.lock().unwrap();
-        if s.clients.is_empty() && s.away.is_some_and(|t| t.elapsed() > grace()) { s.winding = true; *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
+        if s.clients.is_empty() && hub3.lock().unwrap().present == 0 && s.away.is_some_and(|t| t.elapsed() > grace()) { s.winding = true; *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
+    });
+    // the heartbeat of the numbered protocol: a ping for every subscriber, and those that went silent are dropped
+    let hub5 = hub.clone();
+    spawn(move || loop {
+        thread::sleep(Duration::from_secs(5));
+        let mut h = hub5.lock().unwrap();
+        let now = h.now();
+        for (d, f) in h.host.pings(now) { h.send(&d, f); }
+        for d in h.host.dead(now) { h.remove(&d); }
     });
     for conn in listener.incoming() {
         let Ok(c) = conn else { continue };
         if st.lock().unwrap().winding { continue; } // winding down: the app follows the transcript instead
         // its own thread: waiting for an app's id must not hold up the others
-        let (st4, in4) = (st.clone(), stdin.clone());
+        let (st4, in4, hub4) = (st.clone(), stdin.clone(), hub.clone());
         spawn(move || {
             let Ok(mut c2) = c.try_clone() else { return };
             if writeln!(c2, "p {pid} ?").is_err() { return; }
@@ -306,6 +429,7 @@ pub fn main(sock: &str, spec: &str) {
             r.get_ref().set_read_timeout(Some(HELLO)).ok();
             if r.read_line(&mut hello).is_err() { return; }
             r.get_ref().set_read_timeout(None).ok();
+            if hello.starts_with('{') { return serve(&hub4, &st4, &in4, pid, &hello, r, c2); }
             let Some(id) = hello.strip_prefix("i ").map(|i| i.trim_end().to_string()) else { return };
             // a stalled app (a phone gone out of range) must not hold up the agent or the others: it is dropped, and
             // gets the lines again when it comes back
