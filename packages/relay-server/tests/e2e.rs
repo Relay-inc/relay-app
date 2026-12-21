@@ -2751,7 +2751,9 @@ fn a_session_and_a_title_said_while_the_server_was_down_are_known_after_it_retur
     assert_eq!((sids.get("c:1").map(String::as_str), titles.get("c:1").map(String::as_str)), (Some("ab-12"), Some("Name me")));
 }
 
+#[cfg(unix)]
 fn alive(pid: u32) -> bool { unsafe { libc::kill(pid as libc::pid_t, 0) == 0 } }
+#[cfg(unix)]
 fn wait_until(secs: u64, f: impl Fn() -> bool) -> bool {
     let t = Instant::now();
     while !f() { if t.elapsed() > Duration::from_secs(secs) { return false; } std::thread::sleep(Duration::from_millis(50)); }
