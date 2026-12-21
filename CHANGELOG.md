@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- **Codex asks in a card**: a question Codex asks you (request_user_input), a form or link an MCP server asks for and a
+  request for more sandbox permissions show in the same card as Claude Code's questions and permissions, and your answer
+  goes back to Codex (#PR)
+
 ## [0.0.98] - 2026-12-20
 
 ### Fixed

@@ -1,6 +1,6 @@
 //! OpenAI Codex as an agent provider. Every conversation is one `codex app-server` (JSON-RPC over stdio) behind
 //! the bridge (bridge.rs, run as `relay --codex-bridge`), in the vault, on the ChatGPT login (OPENAI_API_KEY removed unless the settings say otherwise).
-//! Command and patch approvals come in as server requests and go to the permission cards ([`Event::Permission`]),
+//! Command, patch and permission approvals, questions (request_user_input) and MCP elicitations come in as server requests and go to the permission cards ([`Event::Permission`]),
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
@@ -75,7 +75,7 @@ impl AgentProvider for Codex {
     fn id(&self) -> &'static str { "codex" }
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
-        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: false, subagents: false, fork: false,
+        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: false,
             terminal: true, background: true, effort: true, limits: true, title: false, write: true, accounts: false, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
