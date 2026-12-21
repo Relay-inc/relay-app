@@ -1,0 +1,9 @@
+[package]
+name = "relay-protocol"
+version.workspace = true
+edition = "2021"
+description = "The numbered, acknowledged protocol between a conversation's host and its subscribers (no I/O)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
