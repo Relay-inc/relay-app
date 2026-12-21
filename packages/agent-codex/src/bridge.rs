@@ -179,8 +179,6 @@ fn prepare_turn(message: &Value, skills: &HashMap<String, Value>) -> Result<Valu
     Ok(message)
 }
 
-/// The bridge on `input`/`out`; `gone(code)` is called (from a thread) when codex ends by itself, the process exit in
-/// the app. Returns the exit code.
 /// The enabled skills of a `skills/list` result by name, the first of a name winning.
 fn skill_map(result: &Value) -> HashMap<String, Value> {
     let mut skills = HashMap::new();
@@ -192,6 +190,8 @@ fn skill_map(result: &Value) -> HashMap<String, Value> {
     skills
 }
 
+/// The bridge on `input`/`out`; `gone(code)` is called (from a thread) when codex ends by itself, the process exit in
+/// the app. Returns the exit code.
 pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRead, out: W, gone: fn(i32)) -> i32 {
     let mut cmd = Command::new(bin);
     cmd.arg("app-server").stdin(Stdio::piped()).stdout(Stdio::piped());
