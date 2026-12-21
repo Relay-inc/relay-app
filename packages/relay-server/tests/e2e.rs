@@ -38,7 +38,7 @@ fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
-    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
+    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" || tag == "twostarts" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
         .envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
@@ -402,6 +402,29 @@ fn a_stopped_conversation_keeps_its_session() {
     let _c = laptop.start("k:1", "K", "", "", sid.as_deref()).unwrap();
     let args = std::fs::read_to_string(&log).unwrap();
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
+}
+
+/// Two devices that start one conversation at once end with one agent: the second finds the first's broker.
+#[cfg(unix)]
+#[test]
+fn two_starts_of_one_conversation_run_one_agent() {
+    let s = start("twostarts");
+    let fake = s.data.join("fake-claude");
+    let log = s.data.join("args.log");
+    std::fs::write(&fake, format!("#!/bin/sh\necho \"spawn $$ $*\" | tr \"\\n\" \" \" >> {}; echo >> {}\nwhile IFS= read -r l; do :; done\n", log.display(), log.display())).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+    let barrier = std::sync::Barrier::new(8);
+    let conns: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8).map(|_| sc.spawn(|| { barrier.wait(); laptop.start("k:1", "K", "", "", None).unwrap() })).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    // (the server also runs `claude --version` now and then)
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().filter(|l| l.contains("--input-format")).count(), 1, "one agent, not two");
+    assert_eq!(conns[0].agent.id(), conns[1].agent.id());
 }
 
 /// Forgetting a conversation stops its agent and takes its session off the list.

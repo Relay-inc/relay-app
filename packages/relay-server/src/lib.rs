@@ -283,7 +283,10 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     /// the conversations with background tasks still running (a shell, a subagent, a monitor), with Claude's last set of
     /// them: their turn ends are no finish, and a phone that opens one later gets the set (`pending`)
     tasks: Mutex<HashMap<String, Value>>,
-    today: Mutex<HashMap<String, Today>> }
+    today: Mutex<HashMap<String, Today>>,
+    /// held from the check for a running broker until a new one answers: two devices starting one conversation at once
+    /// would each launch an agent on the same session
+    starting: Mutex<()> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
 /// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
@@ -317,7 +320,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default(), starting: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -879,6 +882,7 @@ impl Server {
     /// the conversation goes along (ntfy.sh is a public server), only that something waits.
     fn watch(&self, key: &str, c: broker::Conn) {
         let _stdin = c.stdin;
+        let pid = c.agent.id();
         let ns = key.split_once(':').map_or("", |x| x.0);
         let mut exited = false;
         for l in c.frames.lines().map_while(Result::ok) {
@@ -908,7 +912,7 @@ impl Server {
             // the laptop's ntfy topic is no one device's: only while no device follows
             if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
         }
-        if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); }
+        if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); } else { mark_gone(key, pid); }
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -1052,18 +1056,23 @@ impl Server {
         // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
         // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
         // stopped and a new one starts on the login asked for (launch_spec clears the socket's path)
+        // nothing is kept in it: a start that panicked must not end every later one
+        let starting = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         if UnixStream::connect(sock_of(&meta.key)).is_ok() {
             let running = broker::load_meta(&broker::meta_path(&meta.key));
             let busy = self.busy.lock().unwrap().contains(&meta.key);
             match running.filter(|m| replaces(m, &meta.account, busy)) {
                 Some(m) => { kill(&meta.key, m.pid).ok(); }
-                None => return attach(&meta.key, r, w),
+                // attach lives as long as the device: not under the lock
+                None => { drop(starting); return attach(&meta.key, r, w) }
             }
         }
         let resume = spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)).map_or("none", |s| s.as_str());
         eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
-        match broker::launch_spec(&meta, &spec, &fp[..16]) {
+        let launched = broker::launch_spec(&meta, &spec, &fp[..16]);
+        drop(starting);
+        match launched {
             Ok(mut c) => {
                 // followed before any device: the session line at the start goes nowhere else first
                 self.watch_key(&meta.key);
@@ -1152,6 +1161,12 @@ pub fn sweep_brokers() {
         let sock = f.with_extension("sock");
         if UnixStream::connect(&sock).is_err() { fs::remove_file(&sock).ok(); fs::remove_file(&f).ok(); }
     }
+}
+
+/// The agent with this pid exited on its own: its meta says pid 0, as a stopped conversation's does, so a later stop
+/// signals nothing (the OS may have given the pid to another process). Not if a newer agent already wrote its own.
+fn mark_gone(key: &str, pid: u32) {
+    if let Some(m) = broker::load_meta(&broker::meta_path(key)).filter(|m| m.pid == pid) { broker::save_meta(&Meta { pid: 0, ..m }); }
 }
 
 /// Stop a conversation's agent: only the pid its broker file names, so a stale request never kills another process.
@@ -1328,6 +1343,20 @@ mod windows_tests {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+    #[test]
+    fn an_agent_that_exited_leaves_pid_0_and_stops_nothing() {
+        fs::create_dir_all(broker::dir()).unwrap();
+        let key = format!("test-gone-{}", std::process::id());
+        let meta = |pid| Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid, account: String::new(), turns: 1 };
+        broker::save_meta(&meta(7));
+        mark_gone(&key, 8); // an exit line of another process of the conversation: not this file
+        assert_eq!(broker::load_meta(&broker::meta_path(&key)).unwrap().pid, 7);
+        mark_gone(&key, 7);
+        let m = broker::load_meta(&broker::meta_path(&key)).unwrap();
+        assert_eq!((m.pid, m.turns), (0, 1));
+        assert!(kill(&key, 7).is_err() && kill(&key, 0).is_err(), "nothing to signal");
+        fs::remove_file(broker::meta_path(&key)).ok();
+    }
     fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
     // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
     // old login: every turn was refused again on the account it had just left

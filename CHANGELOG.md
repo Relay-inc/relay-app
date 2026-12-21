@@ -16,6 +16,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
+  agents on one session (#824).
+- **Stop never hits another program**: when a conversation's agent ends by itself, stopping or forgetting that
+  conversation afterwards no longer signals the old process number, which the system may have given to something else (#824).
 - **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
   the server deleted every sealed file of that device. Now an empty working copy deletes nothing (#823).
 - **The mirror's key and bookkeeping survive a crash**: a crash while the mirror wrote its key, its base manifest or
