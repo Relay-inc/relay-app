@@ -12,7 +12,7 @@ mod tauri_sink;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use account::{account_of, here, limit_key, list_there, machine_of, read_there};
+pub(crate) use account::{account_of, here, limit_key, list_there, machine_of, read_there, server_switches, switch_of};
 pub(crate) use pipe::pipe_reply;
 
 use crate::{actions, agents, broker, env_of, machine_git, machines, mirror, need_vault, orch, provider_of, tr, trc, trc_v, ui_lang_of, App, EnvBuf};
@@ -165,7 +165,8 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let (args, env) = mirror::session_args(&info, &bind.cwd);
         cmd.args(args).envs(env);
         if let Some(r) = &repo { cmd.arg("--add-dir").arg(&r.path); }
-        let c = host::dial(state, &m, project, Some((&meta, &broker::Spec::of(&cmd)))).and_then(|c| c.ok_or_else(|| "relay-server: no broker".to_string())).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
+        let switch = switch_of(&settings, p, &state.pins.lock().unwrap().get(project).cloned().unwrap_or_default());
+        let c = host::dial(state, &m, project, Some((&meta, &broker::Spec::of(&cmd), switch))).and_then(|c| c.ok_or_else(|| "relay-server: no broker".to_string())).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
         state.machines.set_bind(project, bind);
         (c, false, true)
     } else {
@@ -545,13 +546,21 @@ pub(crate) fn reattach_remote(app: &AppHandle) {
                     app.emit("remote-chat", json!({"key": meta.key, "title": titles.get(&meta.key), "provider": meta.provider})).ok();
                 }
             }
+            // the login there ("" its own, also for one the phone started), as this Mac names it: a server that moved the
+            // conversation to another at its limit is followed, so the next launch asks for that login, not the spent one
+            let account = if agents::get(&meta.provider).is_ok_and(|p| p.caps().accounts) { account::on_machine(&id, &meta.account) } else { String::new() };
+            {
+                let mut all = st.sids.lock().unwrap();
+                if let Some(s) = all.get_mut(&meta.key).filter(|s| s.provider == meta.provider && s.account != account && !account.is_empty()) {
+                    s.account = account.clone();
+                    crate::save_sids(app, &all);
+                }
+            }
             // stopped there (listed for its session only): adopted above, nothing to attach to
             if meta.pid == 0 { continue; }
             let (Ok(p), Ok(Some(conn))) = (agents::get(&meta.provider), host::dial(&st, &m, &meta.key, None)) else { continue };
             let host::Remote { agent, stdin, frames, backlog, host } = conn;
             let pid = agent.id();
-            // the login it runs on there ("" its own, also for one the phone started), as this Mac names it
-            let account = if p.caps().accounts { account::on_machine(&id, &meta.account) } else { String::new() };
             let x = Proc { child: agent, stdin, opts: (meta.model, meta.effort), provider: p.id(), tainted: false, key: meta.key.clone(), turns: Turns::new(1), account: account.clone(), remote: true, tasks: Background::default() };
             st.procs.lock().unwrap().insert(meta.key.clone(), x);
             tauri_sink::read_agent(app, &meta.key, p, pid, Feed { frames, backlog, inherit: (false, false), host }, &account, "");

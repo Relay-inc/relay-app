@@ -3,7 +3,7 @@
 //! a few milliseconds.
 
 use crate::broker::{self, Conn, Meta, Spec, Stop};
-use crate::proto::{self, DeviceCode, Github, Info, PairLine, RepoStatus, Snapshot, MAX_REPLY, MAX_SESSION, PROTO};
+use crate::proto::{self, DeviceCode, Github, Info, PairLine, RepoStatus, Snapshot, Switch, MAX_REPLY, MAX_SESSION, PROTO};
 use crate::share;
 use crate::sync::{self, Manifest};
 use crate::tls::{self, Identity};
@@ -375,8 +375,10 @@ impl Client {
 
     /// Start a broker there for `spec` and connect to it: the same Conn a local broker gives, its agent stopped
     /// through the server.
-    pub fn launch(&self, meta: &Meta, spec: &Spec) -> Result<Conn, String> {
-        self.stream(json!({"op": "launch", "meta": meta, "spec": spec}), &meta.key)?.ok_or_else(|| "relay-server: no broker".into())
+    pub fn launch(&self, meta: &Meta, spec: &Spec) -> Result<Conn, String> { self.launch_switch(meta, spec, Switch::default()) }
+    /// `launch` saying how the server handles a usage limit of this conversation (proto::Switch).
+    pub fn launch_switch(&self, meta: &Meta, spec: &Spec, switch: Switch) -> Result<Conn, String> {
+        self.stream(json!({"op": "launch", "meta": meta, "spec": spec, "switch": switch}), &meta.key)?.ok_or_else(|| "relay-server: no broker".into())
     }
     /// How this Mac starts Claude there, for a phone that starts conversations while this Mac is closed: its Claude
     /// settings (`opts`) and the mirror's flags (`args`, `env`).
@@ -474,7 +476,7 @@ impl Client {
     /// The device id this phone has on a Mac's host (share::device_of).
     pub fn phone_device(&self) -> Result<String, String> { Ok(share::Signer::new(&self.id, "", "", "")?.device()) }
     /// `launch` the same way.
-    pub fn launch_host(&self, meta: &Meta, spec: &Spec) -> Result<Host, String> { self.stream_host(json!({"op": "launch", "meta": meta, "spec": spec})) }
+    pub fn launch_host(&self, meta: &Meta, spec: &Spec, switch: Switch) -> Result<Host, String> { self.stream_host(json!({"op": "launch", "meta": meta, "spec": spec, "switch": switch})) }
     /// `start` the same way.
     pub fn start_host(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
         self.stream_host(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}))
