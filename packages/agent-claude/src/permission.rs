@@ -28,6 +28,22 @@ pub fn card(project: &str, ev: &Value) -> Option<Request> {
     Some(r)
 }
 
+/// Whether a line of the conversation closes a card, as the app, the phone and relay-server all read it: a cancel closes that
+/// request's card; a tool result closes the card of that tool call (a card without a call id: any `user` line); a
+/// `result` (the turn's end) closes them all. The blanket rules skip the frames replayed from while the app was closed,
+/// they may be older than a card still waiting.
+pub fn closes(card: &Request, ev: &Value, replay: bool) -> bool {
+    match ev["type"].as_str() {
+        Some("control_cancel_request") => card.request_id.is_some() && card.request_id.as_deref() == ev["request_id"].as_str(),
+        Some("user") => match &card.tool_use_id {
+            Some(id) => ev["message"]["content"].as_array().into_iter().flatten().any(|c| c["type"] == "tool_result" && c["tool_use_id"] == id.as_str()),
+            None => !replay,
+        },
+        Some("result") => !replay,
+        _ => false,
+    }
+}
+
 /// The control response line for the user's decision on a card: allow (with the input, a question's answers in it,
 /// and `updatedPermissions` for "always allow") or deny.
 pub fn respond(req: &Request, decision: &Value) -> Option<String> {
@@ -117,5 +133,30 @@ mod tests {
         pending::take(&d, &r.id);
         assert_eq!(pending::list(&d).len(), 1);
         std::fs::remove_dir_all(d).ok();
+    }
+    fn waiting(tool: Option<&str>, request: Option<&str>) -> Request {
+        let mut r = Request::new("tool", "Bash", json!({}));
+        (r.tool_use_id, r.request_id) = (tool.map(Into::into), request.map(Into::into));
+        r
+    }
+    #[test]
+    fn a_line_closes_the_card_it_answers() {
+        let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}});
+        assert!(closes(&waiting(Some("t1"), None), &result, false));
+        assert!(closes(&waiting(Some("t1"), None), &result, true));
+        assert!(!closes(&waiting(Some("t2"), None), &result, false));
+        // no call id: any user line, but not a replayed one
+        assert!(closes(&waiting(None, None), &result, false));
+        assert!(!closes(&waiting(None, None), &result, true));
+        // a subagent's tool result is a `user` line too: another call's card stays open
+        assert!(!closes(&waiting(Some("t1"), None), &json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2"}]}}), false));
+        let cancel = json!({"type": "control_cancel_request", "request_id": "r1"});
+        assert!(closes(&waiting(None, Some("r1")), &cancel, true));
+        assert!(!closes(&waiting(None, Some("r2")), &cancel, false));
+        assert!(!closes(&waiting(None, None), &cancel, false));
+        let end = json!({"type": "result"});
+        assert!(closes(&waiting(Some("t1"), None), &end, false));
+        assert!(!closes(&waiting(Some("t1"), None), &end, true));
+        assert!(!closes(&waiting(None, None), &json!({"type": "assistant"}), false));
     }
 }

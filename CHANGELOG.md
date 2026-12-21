@@ -25,6 +25,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   three times in a row (#821).
 - **A question answered on your phone does not flash up again on the Mac**: after another device answered, the Mac
   closed its card but could show the same question once more until the next refresh (#821).
+- **A question stays on the phone until you answer it**: a question or permission request vanished from the phone within
+  a second when a background subagent finished a tool call. Now only the result of the request's own tool call, or the
+  end of the turn, closes it (#820).
+- **A question that got lost on a dropped connection shows up again**: when the connection to a conversation dropped as
+  Claude asked something, the phone never showed it while the conversation was open. Now the phone also shows what the
+  server still has waiting, except what you just answered (#820).
 
 ## [0.0.99] - 2026-12-21
 
