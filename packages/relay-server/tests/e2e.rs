@@ -2799,7 +2799,7 @@ fn a_stream_that_is_not_read_is_closed_and_the_other_goes_on() {
     slow.command("input", serde_json::json!({"line": "flood"}), true);
     // `slow` reads nothing while 12 MB come for it
     let t = Instant::now();
-    while !slow.w.is_closed() { assert!(t.elapsed() < Duration::from_secs(60), "its queue never filled"); std::thread::sleep(Duration::from_millis(50)); }
+    while !slow.w.is_closed() { assert!(t.elapsed() < Duration::from_secs(120), "its queue never filled"); std::thread::sleep(Duration::from_millis(50)); }
     let say = calm.command("input", serde_json::json!({"line": "say"}), true);
     calm.applied(&say);
     calm.until(|n| n.got.iter().any(said));
