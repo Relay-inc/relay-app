@@ -48,16 +48,19 @@ struct App {
     /// what the server saw at the last list: the cards open in ALL conversations (also those this phone does not
     /// follow) and the conversations whose turn runs
     remote: Mutex<(Vec<pending::Request>, HashSet<String>)>,
+    /// the cards this phone answered: the server may list them until the conversation's next line closes them
+    answered: Mutex<HashSet<String>>,
     /// the last connection number handed out (Live::gen)
     gen: std::sync::atomic::AtomicU64,
 }
 
 /// The cards the phone shows: the ones raised in conversations it follows (its own lines, the ones it can answer), plus
-/// the server's for every other conversation, so the list says what waits before any is opened. The server's old
-/// cards (not answered through the pipe) never count.
-fn merged_cards(mut local: Vec<pending::Request>, remote: &[pending::Request], followed: &HashSet<String>) -> Vec<pending::Request> {
+/// the server's, so a card whose line went with a dead connection shows too, and the list says what waits before any is
+/// opened. Not the ones answered here, which the server may still list. The server's old cards (not answered through
+/// the pipe) never count.
+fn merged_cards(mut local: Vec<pending::Request>, remote: &[pending::Request], answered: &HashSet<String>) -> Vec<pending::Request> {
     for r in remote {
-        if r.relay && !followed.contains(&r.project) && !local.iter().any(|l| l.id == r.id) { local.push(r.clone()); }
+        if r.relay && !answered.contains(&r.id) && !local.iter().any(|l| l.id == r.id) { local.push(r.clone()); }
     }
     local.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
     local
@@ -262,8 +265,7 @@ fn work_cmd(app: AppHandle, cmd: Value) -> Result<Value, String> { server(&app)?
 /// The open cards, as the desktop's `pending` gives them.
 #[tauri::command]
 fn pending(state: State<App>) -> Vec<Value> {
-    let followed: HashSet<String> = state.live.lock().unwrap().keys().cloned().collect();
-    let cards = merged_cards(state.cards.lock().unwrap().clone(), &state.remote.lock().unwrap().0, &followed);
+    let cards = merged_cards(state.cards.lock().unwrap().clone(), &state.remote.lock().unwrap().0, &state.answered.lock().unwrap());
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
 }
 
@@ -279,6 +281,7 @@ fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Res
         let x = live.get_mut(&r.project).ok_or("the conversation went away")?;
         writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;
     }
+    state.answered.lock().unwrap().insert(id.clone());
     state.cards.lock().unwrap().retain(|c| c.id != id);
     state.remote.lock().unwrap().0.retain(|c| c.id != id);
     Ok(())
@@ -451,7 +454,10 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     let mut synced = backlog == 0;
     // followed again: a turn's end may have gone with the old connection, so whether the server still runs one goes
     // with the resync (null when it does not say), and a turn this phone counted that ended there is over
-    let busy = if !again { None } else { server(app).and_then(|c| c.pending_state()).ok().map(|(_, b)| b.iter().any(|k| k == key)) };
+    let now = if !again { None } else { server(app).and_then(|c| c.pending_state()).ok() };
+    let busy = now.as_ref().map(|(_, b)| b.iter().any(|k| k == key));
+    // and the cards whose lines went with it
+    if let Some((cards, b)) = now { *st.remote.lock().unwrap() = (cards.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(), b.into_iter().collect()); }
     if busy == Some(false) { st.turns.lock().unwrap().remove(key); }
     let resync = json!({"type": "resync", "busy": busy});
     // followed again: lines on their way to the connection that went are in no backlog, only in the transcript
@@ -470,7 +476,8 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             emit(json!({"type": "permission", "request": r}));
             continue;
         }
-        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v, replay); }
+        // the server's copy of a followed conversation's cards is as old as its last list: it closes by the same lines
+        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v, replay); close_cards(&mut st.remote.lock().unwrap().0, key, v, replay); }
         for ev in parse(&line) {
             match &ev {
                 Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited => continue,
@@ -496,6 +503,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         st.wanted.lock().unwrap().remove(key);
         st.turns.lock().unwrap().remove(key);
         st.cards.lock().unwrap().retain(|r| r.project != key);
+        st.remote.lock().unwrap().0.retain(|r| r.project != key);
         emit(json!({"type": "exit"}));
     }
 }
@@ -551,7 +559,7 @@ mod tests {
     fn the_list_knows_cards_of_conversations_it_does_not_follow() {
         let local = vec![card("a", "c:1", 5.0, true)];
         let remote = vec![card("b", "c:2", 3.0, true), card("old", "c:3", 1.0, false)];
-        let cards = merged_cards(local, &remote, &HashSet::from(["c:1".to_string()]));
+        let cards = merged_cards(local, &remote, &HashSet::new());
         // c:2 from the server, oldest first; the server's card of c:3 is a dead one from before
         assert_eq!(cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
     }
@@ -613,12 +621,13 @@ mod tests {
     }
 
     #[test]
-    fn a_followed_conversation_is_what_this_phone_saw() {
-        // answered here: the server may still list it until the conversation says more
+    fn a_followed_conversation_shows_a_card_only_the_server_knows_until_answered_here() {
+        // a card whose line went with a dead connection: only the server has it
         let remote = vec![card("a", "c:1", 5.0, true)];
-        let followed = HashSet::from(["c:1".to_string()]);
-        assert!(merged_cards(vec![], &remote, &followed).is_empty());
-        // before it follows c:1 the same card shows
         assert_eq!(merged_cards(vec![], &remote, &HashSet::new()).len(), 1);
+        // one this phone also has shows once
+        assert_eq!(merged_cards(vec![card("a", "c:1", 5.0, true)], &remote, &HashSet::new()).len(), 1);
+        // answered here: the server may still list it until the conversation says more
+        assert!(merged_cards(vec![], &remote, &HashSet::from(["a".to_string()])).is_empty());
     }
 }
