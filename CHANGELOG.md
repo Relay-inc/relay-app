@@ -19,7 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - **Codex plugins in Settings**: Settings › Agents › Codex has the Plugins tab Claude Code has, run on `codex plugin`:
   install and remove plugins from Codex's marketplaces, add, refresh and remove marketplaces. `/plugin` in a Codex
   conversation opens it. Turning a plugin off and updating one stay in the codex terminal, the CLI has no command for
-  them (#PR)
+  them (#816)
 
 ## [0.0.98] - 2026-12-20
 
