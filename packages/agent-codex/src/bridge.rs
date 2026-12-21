@@ -16,7 +16,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 // server requests the Rust side turns into permission cards (src/app_server.rs)
-const ASKS: [&str; 4] = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval", "applyPatchApproval"];
+const ASKS: [&str; 7] = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval", "applyPatchApproval",
+    "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/permissions/requestApproval"];
 
 /// `bridge_main(bin, config json)`: the exit code.
 pub fn main(bin: &str, cfg: &str) -> i32 {

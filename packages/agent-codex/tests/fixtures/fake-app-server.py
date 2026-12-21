@@ -37,4 +37,4 @@ for line in sys.stdin:
         if turns > 1:
             continue
         say({"id": 5, "method": "item/commandExecution/requestApproval", "params": {"threadId": m["params"]["threadId"], "turnId": "t1", "itemId": "c1", "command": "ls", "cwd": "/v"}})
-        say({"id": 6, "method": "item/tool/requestUserInput", "params": {}})
+        say({"id": 6, "method": "item/tool/call", "params": {}})

@@ -17,7 +17,7 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   The bridge starts `codex app-server` (JSON-RPC 2.0 over stdio), does the handshake (`initialize`, `initialized`,
   `thread/resume` for a known session, else `thread/start`, with cwd, model, `model_reasoning_effort`, sandbox and approval
   policy) and then passes lines through. It fills in the thread id (and model and effort) of each `turn/start` the Rust
-  side writes, and declines server requests the app has no card for (`item/tool/requestUserInput`, MCP elicitations, …),
+  side writes, and declines server requests the app has no card for (dynamic tool calls, auth token refreshes, …),
   so a turn never waits on something nobody can answer. Closing its stdin stops codex.
 - **Fork** (`caps.fork`): `thread/fork` of the given thread (`excludeTurns`, with the new thread's own params) instead of
   `thread/start`; when codex refuses it, a new thread.
@@ -57,7 +57,15 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
 - **Permissions**: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` (and the v1
   `execCommandApproval` / `applyPatchApproval`) become `Event::Permission` (kind "tool", Bash or Edit with the command
   or the file and diff); `tool_use_id` is `v2:<json-rpc id>`. `respond()` answers `{"decision": "accept" | "decline"}`
-  (v1: `"approved"` / `{"denied": …}`). No questions: Codex's `requestUserInput` is declined by the bridge.
+  (v1: `"approved"` / `{"denied": …}`). `item/permissions/requestApproval` (more sandbox access) is a "Permissions"
+  card with the paths for Relay's guard (`perm:<id>`): allow grants the profile asked for for the turn, "always" for
+  the session, deny grants nothing.
+- **Questions**: `item/tool/requestUserInput` (`input:<id>`, Codex's request_user_input tool, which 0.179 offers in
+  plan mode) is a question card, answered `{"answers": {<question id>: {"answers": [<the card's answer>]}}}`; skipped,
+  no answers. `mcpServer/elicitation/request` (`elicit:<id>`): a form of plain fields (text, number, boolean, enums)
+  is a question card per field, its answers sent back as typed `content`; a URL or another form is a card to accept
+  or decline. A secret question shows as plain text, and a request codex resolves itself (`serverRequest/resolved`)
+  leaves its card until answered.
 - **Models and efforts**: the CLI's own `~/.codex/models_cache.json` (visibility "list", by priority); efforts are the
   ones any listed model supports (minimal … ultra), else low/medium/high. "" is Codex's default from its config.
 - **History**: the thread's rollout, `rollout_path` from `state_5.sqlite` (table `threads`), else found by file name under
@@ -102,7 +110,7 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
 
 ## Known gaps
 
-- No questions (Codex's `requestUserInput` is declined), no subagents.
+- No subagents.
 - Fork is in the provider only: the app forks terminal sessions, which it lists from Claude Code's transcripts.
 - "Accept for the session" and exec-policy amendments are not offered: a card is allow or deny once.
 - Sessions from the thread index are all reported idle, so the app does not follow a Codex turn running in a terminal.
