@@ -38,6 +38,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
 
+### Fixed
+
+- **One agent per conversation**: two devices opening the same conversation at the same moment no longer start two
+  agents on one session
+
 ## [0.0.98] - 2026-12-20
 
 ### Fixed

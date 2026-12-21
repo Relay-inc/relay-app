@@ -283,7 +283,10 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     /// the conversations with background tasks still running (a shell, a subagent, a monitor), with Claude's last set of
     /// them: their turn ends are no finish, and a phone that opens one later gets the set (`pending`)
     tasks: Mutex<HashMap<String, Value>>,
-    today: Mutex<HashMap<String, Today>> }
+    today: Mutex<HashMap<String, Today>>,
+    /// held from the check for a running broker until a new one answers: two devices starting one conversation at once
+    /// would each launch an agent on the same session
+    starting: Mutex<()> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
 /// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
@@ -317,7 +320,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), tasks: Mutex::default(), today: Mutex::default(), starting: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -1054,18 +1057,22 @@ impl Server {
         // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
         // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
         // stopped and a new one starts on the login asked for (launch_spec clears the socket's path)
+        let starting = self.starting.lock().unwrap();
         if UnixStream::connect(sock_of(&meta.key)).is_ok() {
             let running = broker::load_meta(&broker::meta_path(&meta.key));
             let busy = self.busy.lock().unwrap().contains(&meta.key);
             match running.filter(|m| replaces(m, &meta.account, busy)) {
                 Some(m) => { kill(&meta.key, m.pid).ok(); }
-                None => return attach(&meta.key, r, w),
+                // attach lives as long as the device: not under the lock
+                None => { drop(starting); return attach(&meta.key, r, w) }
             }
         }
         let resume = spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)).map_or("none", |s| s.as_str());
         eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
-        match broker::launch_spec(&meta, &spec, &fp[..16]) {
+        let launched = broker::launch_spec(&meta, &spec, &fp[..16]);
+        drop(starting);
+        match launched {
             Ok(mut c) => {
                 // followed before any device: the session line at the start goes nowhere else first
                 self.watch_key(&meta.key);
