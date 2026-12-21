@@ -46,9 +46,9 @@ impl Write for HostLines {
 
 /// The conversation `key` on machine `m`, started there (`launch`) or taken back: through its host when its broker speaks
 /// the numbered protocol, else by its lines. None when there is no broker any more (taking back only).
-pub(super) fn dial(state: &App, m: &Value, key: &str, launch: Option<(&broker::Meta, &broker::Spec)>) -> Result<Option<Remote>, String> {
+pub(super) fn dial(state: &App, m: &Value, key: &str, launch: Option<(&broker::Meta, &broker::Spec, relay_remote::proto::Switch)>) -> Result<Option<Remote>, String> {
     let c = state.machines.client(m);
-    let host = match launch { Some((meta, spec)) => c.launch_host(meta, spec)?, None => c.attach_host(key)? };
+    let host = match launch { Some((meta, spec, switch)) => c.launch_host(meta, spec, switch)?, None => c.attach_host(key)? };
     match host {
         Host::Numbered { pid, mut r, mut w } => {
             // a connection that went resumes the conversation's subscriber

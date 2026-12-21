@@ -56,7 +56,7 @@ pub fn retry_cancel(app: AppHandle, key: String) {
 }
 
 /// What a conversation is asked when its refused turn goes on (prompts/conversation/usage-limit-resume.md, the page has the same).
-pub const RESUME: &str = agent_core::prompt::text(include_str!("../../prompts/conversation/usage-limit-resume.md"));
+pub const RESUME: &str = agent_core::account::RESUME;
 
 /// A turn of `key` refused for its limit on `account`, while auto-switch has another account free: it goes on there
 /// right away instead of waiting for the reset. A conversation of the page through the page (its own message again
@@ -71,10 +71,6 @@ pub fn switched(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
     true
 }
 
-/// The latest reset of the windows that are full for `model`, epoch ms.
-fn reset_of(limits: &Value, model: &str) -> Option<i64> {
-    agents::full(limits, model).filter_map(|w| chrono::DateTime::parse_from_rfc3339(w["resets"].as_str()?).ok()).map(|d| d.timestamp_millis()).max()
-}
 /// The account's limits read now (a network call), also into the cache the usage view and auto-switch read. One on a
 /// work machine is read there, with that machine's other logins.
 fn read(app: &AppHandle, p: &'static dyn AgentProvider, account: &str) -> Value {
@@ -112,7 +108,7 @@ pub fn turn_end(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
     if super::account_of(&st, p, key, model) != account { return; }
     let (app, key, account, model) = (app.clone(), key.to_string(), account.to_string(), model.to_string());
     std::thread::spawn(move || {
-        let reset = hint.or_else(|| if p.caps().limits { reset_of(&read(&app, p, &account), &model) } else { None });
+        let reset = hint.or_else(|| if p.caps().limits { agent_core::account::reset_of(&read(&app, p, &account), &model) } else { None });
         let r = Retry { key, provider: p.id().into(), account, model, at: reset.map_or(now() + RECHECK, |x| x.max(now()) + MARGIN), known: reset.is_some(), fresh };
         let mut q = QUEUE.lock().unwrap();
         q.retain(|x| x.key != r.key);
@@ -136,7 +132,7 @@ fn tick(app: &AppHandle) {
         if !r.known && p.caps().limits {
             let v = read(app, p, &r.account);
             if v["ok"] != true || agents::used_up(&v, &r.model) {
-                let reset = reset_of(&v, &r.model);
+                let reset = agent_core::account::reset_of(&v, &r.model);
                 let mut q = QUEUE.lock().unwrap();
                 if let Some(x) = q.iter_mut().find(|x| x.key == r.key) {
                     (x.at, x.known) = (reset.map_or(now() + RECHECK, |x| x + MARGIN), reset.is_some());
@@ -165,17 +161,4 @@ pub fn start(app: &AppHandle) {
         tick(&app);
         std::thread::sleep(std::time::Duration::from_secs(30));
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn the_reset_of_the_full_windows_for_the_model() {
-        let w = |name: Value, pct: f64, resets: &str| json!({"name": name, "pct": pct, "resets": resets});
-        let v = json!({"ok": true, "windows": [w(Value::Null, 100.0, "2026-10-04T13:00:00Z"), w(json!("Opus"), 100.0, "2026-10-06T09:00:00+00:00"), w(Value::Null, 40.0, "2026-10-09T00:00:00Z")]});
-        assert_eq!(reset_of(&v, "sonnet"), Some(chrono::DateTime::parse_from_rfc3339("2026-10-04T13:00:00Z").unwrap().timestamp_millis()));
-        assert_eq!(reset_of(&v, "claude-opus-5-5"), Some(chrono::DateTime::parse_from_rfc3339("2026-10-06T09:00:00Z").unwrap().timestamp_millis()));
-        assert_eq!(reset_of(&json!({"ok": true, "windows": [{"name": null, "pct": 100.0, "resets": null}]}), ""), None);
-    }
 }

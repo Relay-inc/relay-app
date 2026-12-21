@@ -58,6 +58,7 @@ fn paired(s: &Server, tag: &str) -> Client {
     let id = device(tag);
     let (l, info) = client::pair(&pair_line(s), &id, tag).unwrap();
     assert_eq!(info.proto, relay_remote::proto::PROTO);
+    assert!(info.account_switch, "a server that moves a conversation at its limit says so");
     Client::new(&l.host, l.port, &l.fp, id)
 }
 /// A stand-in agent: echoes each line, `later` answers after a second.
@@ -3042,4 +3043,122 @@ fn an_unreadable_device_list_sweeps_nothing() {
     writeln!(conn.stdin, "alive").unwrap();
     conn.stdin.flush().unwrap();
     assert_eq!(next(&mut conn.frames), "got alive");
+}
+
+// A turn refused for a usage limit: the server moves the conversation to its next login and sends the turn again, the
+// app asking for the login it left does not move it back, and with no login free the turn waits for the reset (kept
+// in switch.json, so a restart of the server sends it then).
+/// The stand-in agent of the limit tests: on the login whose folder ends in `second` a turn works, on any other it is
+/// refused with a reset far ahead. Logs `<login>|<what was said>|<its arguments>` for each turn it is sent.
+#[cfg(unix)]
+fn limited_agent(log: &std::path::Path) -> Spec {
+    let script = format!(r#"while IFS= read -r l; do case "$l" in
+ *'"type":"user"'*)
+  echo '{{"type":"system","subtype":"init","session_id":"0b1e2c3d-0000-4000-8000-0000000000aa"}}'
+  t=$(printf '%s' "$l" | sed 's/.*"text":"\([^"]*\)".*/\1/')
+  echo "$CLAUDE_CONFIG_DIR|$t|$*" >> {}
+  echo "{{\"type\":\"user\",\"isReplay\":true,\"message\":{{\"role\":\"user\",\"content\":\"$t\"}}}}"
+  case "$CLAUDE_CONFIG_DIR" in
+   *second) echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"done"}}]}}}}'; echo '{{"type":"result","subtype":"success","is_error":false,"result":"done"}}';;
+   *) echo '{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","resetsAt":4102444800}}}}'; echo '{{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit"}}';;
+  esac;;
+esac; done"#, log.display());
+    Spec { program: "/bin/sh".into(), args: vec!["-c".into(), script, "agent".into()], env: vec![], cwd: Some(std::env::temp_dir().to_string_lossy().into_owned()) }
+}
+/// A login folder the server lists and reads as signed in with an expired token: no network, no limit read, ready.
+#[cfg(unix)]
+fn signed_in(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":1}}"#).unwrap();
+}
+/// A home folder with no other claude.ai login in it: the server lists every `.claude*` folder there.
+#[cfg(unix)]
+fn empty_home(tag: &str) -> String {
+    let h = std::env::temp_dir().join(format!("relay-e2e-home-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&h).unwrap();
+    h.to_string_lossy().into_owned()
+}
+#[cfg(unix)]
+fn until(what: &str, f: impl Fn() -> bool) {
+    let t = Instant::now();
+    while !f() { assert!(t.elapsed() < Duration::from_secs(30), "{what}"); std::thread::sleep(Duration::from_millis(100)); }
+}
+#[cfg(unix)]
+fn say(n: &mut Numbered, text: &str) {
+    let line = serde_json::json!({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}).to_string();
+    let id = n.command("input", serde_json::json!({"line": line}), true);
+    n.applied(&id);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_turn_refused_for_the_limit_goes_on_on_the_next_login() {
+    use relay_remote::proto::Switch;
+    let second = std::env::temp_dir().join(format!("relay-e2e-switch-login-{}/second", std::process::id()));
+    signed_in(&second);
+    let s = start_env("switch", 0, vec![("RELAY_CLAUDE_ACCOUNTS".into(), second.to_string_lossy().into_owned()), ("HOME".into(), empty_home("switch"))]);
+    signed_in(&s.data.join("claude"));
+    let laptop = paired(&s, "laptop");
+    let log = s.data.join("turns.log");
+    let spec = limited_agent(&log);
+    let switch = Switch { auto: true, retry: false };
+    let _c = laptop.launch_switch(&meta("c:1"), &spec, switch).unwrap();
+    let mut n = Numbered::open(&laptop, "c:1");
+    say(&mut n, "write the report");
+    // the follower sees the old agent end; asking again right then finds the new one (the server holds that attach until
+    // it runs), where a conversation that really ended has none: that is how a phone keeps following it
+    n.until(|n| n.got.iter().any(|u| matches!(u, relay_protocol::Update::Event(_, e) if e["exit"].is_number())));
+    let pid_after = match laptop.attach_host("c:1").unwrap() { client::Host::Numbered { pid, .. } => pid, _ => panic!("the conversation is gone, not moved") };
+    let turns = || std::fs::read_to_string(&log).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>();
+    until("the turn was not sent again", || turns().len() >= 2);
+    let (own, other) = (turns()[0].clone(), turns()[1].clone());
+    // refused on the server's own login, then its own message again on the other, in the same Claude session
+    assert!(own.starts_with(&format!("{}|write the report|", s.data.join("claude").display())), "{own}");
+    assert_eq!(other, format!("{}|write the report|--resume 0b1e2c3d-0000-4000-8000-0000000000aa", second.display()));
+    // listed on the login it runs on now
+    until("the conversation is not listed on the other login", || laptop.list().unwrap().iter().any(|m| m.key == "c:1" && m.account == second.to_string_lossy()));
+    // the app still asks for the login it left: it stays where the server moved it, and attaches to the agent that runs
+    let pid = laptop.list().unwrap().iter().find(|m| m.key == "c:1").unwrap().pid;
+    assert_eq!(pid, pid_after);
+    let again = laptop.launch_switch(&meta("c:1"), &spec, switch).unwrap();
+    assert_eq!(again.agent.id(), pid);
+    assert_eq!(laptop.list().unwrap().iter().find(|m| m.key == "c:1").unwrap().account, second.to_string_lossy());
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+    std::fs::remove_dir_all(second.parent().unwrap()).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_login_free_the_turn_waits_for_the_reset_and_survives_a_restart() {
+    use relay_remote::proto::Switch;
+    let s = start_env("switchwait", 0, vec![("HOME".into(), empty_home("switchwait"))]);
+    signed_in(&s.data.join("claude"));
+    let laptop = paired(&s, "laptop");
+    let log = s.data.join("turns.log");
+    let _c = laptop.launch_switch(&meta("c:1"), &limited_agent(&log), Switch { auto: true, retry: true }).unwrap();
+    let mut n = Numbered::open(&laptop, "c:1");
+    say(&mut n, "write the report");
+    let file = s.data.join("switch.json");
+    let retries = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap_or_default()).map(|v| v["retries"].clone()).unwrap_or_default();
+    until("no retry was scheduled", || retries().as_array().is_some_and(|r| !r.is_empty()));
+    // the reset it named, a minute after; on the server's own login, the only one
+    let r = retries()[0].clone();
+    assert_eq!((r["at"].as_i64(), r["known"].as_bool(), r["account"].as_str(), r["text"].as_str()), (Some(4_102_444_800_000 + 60_000), Some(true), Some(""), Some("write the report")));
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    // the server restarts after the reset: what waits is sent
+    let mut s = s;
+    s.child.kill().ok();
+    s.child.wait().ok();
+    let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    saved["retries"][0]["at"] = serde_json::json!(1);
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let s = bounce(s);
+    until("the retry was not sent", || std::fs::read_to_string(&log).unwrap().lines().count() >= 2);
+    assert!(std::fs::read_to_string(&log).unwrap().lines().nth(1).unwrap().contains("|write the report|"));
+    until("the retry stays in the file", || retries().as_array().is_some_and(|r| r.is_empty()));
+    // refused again: that stays, nothing is sent a third time
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 2);
+    assert_eq!(retries(), serde_json::json!([]));
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
 }

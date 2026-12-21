@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- A server now carries on a conversation by itself when a turn hits a usage limit, with the Mac closed: it restarts the agent on the server's next claude.ai login with room, on the same session, and sends the turn again; with no login free it waits for the earliest reset and sends it then, also after a restart of the server. Settings › Agents' auto-switch (and the conversation's pin) and auto-retry decide, for conversations started from the Mac and from the phone. The Mac leaves such a conversation to the server and follows the login it moves to; with an older server it does both as before (#840).
+
 ### Changed
 
 - Your phone and your Mac now follow all their conversations on a server over one connection per server instead of one each, so the server knows right away when a device is gone, one conversation that cannot keep up is closed and picks up where it was without holding the others back, and an older server or app keeps working as before (#841).

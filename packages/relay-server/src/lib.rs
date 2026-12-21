@@ -25,6 +25,7 @@ pub mod mirror;
 mod push;
 mod webpush;
 mod supervisor;
+pub mod switch;
 #[cfg(target_os = "macos")]
 pub mod ramdisk;
 pub mod oidc;
@@ -286,7 +287,7 @@ pub fn info(data: &Path, path: &str) -> Info {
     });
     Info { host: hostname(), os: std::env::consts::OS.into(), version: env!("CARGO_PKG_VERSION").into(), proto: PROTO, home, path: path.into(), claude,
         pending: data.join("pending").to_string_lossy().into(),
-        arch: std::env::consts::ARCH.into(), update: upgrade::can(), repos: github::repos_dir().to_string_lossy().into(), ..Default::default() }
+        arch: std::env::consts::ARCH.into(), update: upgrade::can(), repos: github::repos_dir().to_string_lossy().into(), account_switch: true, ..Default::default() }
 }
 
 // ---------- serving
@@ -307,7 +308,9 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     tasks: Mutex<HashMap<String, Value>>,
     today: Mutex<HashMap<String, Today>>,
     /// start, stop, replace and forget of one conversation, one at a time (supervisor.rs)
-    sup: Arc<supervisor::Supervisor> }
+    sup: Arc<supervisor::Supervisor>,
+    /// what limit handling keeps per conversation, and the retries that wait (switch.rs)
+    sw: Mutex<switch::State> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
 /// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
@@ -348,7 +351,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default() })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default(), sw: Mutex::new(Server::load_switch(data)) })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -370,6 +373,9 @@ impl Server {
         });
         let m3 = me.clone();
         thread::spawn(move || loop { m3.watch_all(); thread::sleep(Duration::from_secs(2)); });
+        // the turns that wait for a limit to reset (switch.rs)
+        let m4 = me.clone();
+        thread::spawn(move || loop { m4.retries_due(agent_core::usage::now_ms()); thread::sleep(Duration::from_secs(15)); });
         for tcp in listener.incoming() {
             let Ok(tcp) = tcp else { continue };
             let me = me.clone();
@@ -672,7 +678,8 @@ impl Server {
             // a conversation of the laptop's Mac never forks onto this machine from the phone
             "start" if self.is_shared(ns, req["key"].as_str().unwrap_or("")) => bang(&mut w, "this conversation runs on the Mac: open Relay there"),
             "start" => { let _a = self.attach_guard(&key(&req["key"]), fp); self.start(ns, fp, req, r, w) }
-            "attach" => { let _a = self.attach_guard(&key(&req["key"]), fp); attach(&key(&req["key"]), r, w) }
+            // a conversation being moved to another login (switch.rs): its new agent, not "gone"
+            "attach" => { self.wait_moving(&key(&req["key"])); let _a = self.attach_guard(&key(&req["key"]), fp); attach(&key(&req["key"]), r, w) }
             _ => bang(&mut w, "a session carries conversations only"),
         }
     }
@@ -932,7 +939,9 @@ impl Server {
                 json!({"dir": a.dir, "email": agent_claude::usage_log::login_email(&home, &path), "limits": limits})
             })
         }).collect();
-        json!({"accounts": reads.into_iter().filter_map(|t| t.join().ok()).collect::<Vec<_>>()})
+        let accounts = json!(reads.into_iter().filter_map(|t| t.join().ok()).collect::<Vec<_>>());
+        self.note_limits(&accounts);
+        json!({"accounts": accounts})
     }
     /// A file shared from the phone: into the mirrored vault under `Attachments/Shared/`, where every conversation here
     /// starts, so the agent reads it by the path in the reply. The name is cut down to what any disk takes.
@@ -980,6 +989,7 @@ impl Server {
         let t = Instant::now();
         while self.watching.lock().unwrap().contains(key) && t.elapsed() < Duration::from_secs(3) { thread::sleep(Duration::from_millis(10)); }
         self.set_sid(key, None);
+        self.forget_switch(key);
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
         self.busy.lock().unwrap().remove(key);
@@ -1017,14 +1027,15 @@ impl Server {
     /// from, so a restarted server knows every open card at once; the lines in its events do what `watch` does with them.
     /// Reconnects with its cursor while the broker's socket accepts. False when the broker does not speak the protocol.
     /// `ready` gets a message once the host's state is here (and is dropped when this returns).
-    fn watch_host(&self, key: &str, first: UnixStream, ready: std::sync::mpsc::Sender<()>) -> bool {
+    fn watch_host(self: &Arc<Self>, key: &str, first: UnixStream, ready: std::sync::mpsc::Sender<()>) -> bool {
         // not passive: like the `notify` client before it, the server's follower keeps the agent up. Passive would let a
         // conversation no device opened for GRACE_SECS wind down, which is the plan but a change to decide on its own.
         let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
+        let mut tracker = switch::Tracker::new();
         let exited = loop {
             let Some(s) = conn.take().or_else(|| { thread::sleep(Duration::from_millis(200 << fails.min(4))); broker::dial(key) }) else { break None };
-            match self.host_session(key, &mut sub, s, &mut pid, &ready) {
+            match self.host_session(key, &mut sub, &mut tracker, s, &mut pid, &ready) {
                 HostEnd::Old => return false,
                 HostEnd::Exited(code) => break Some(code),
                 HostEnd::Dropped(progressed) => fails = if progressed { 0 } else { fails + 1 },
@@ -1038,7 +1049,7 @@ impl Server {
         true
     }
     /// One connection to the host, until it ends.
-    fn host_session(&self, key: &str, sub: &mut rp::Subscriber, s: UnixStream, pid: &mut u32, ready: &std::sync::mpsc::Sender<()>) -> HostEnd {
+    fn host_session(self: &Arc<Self>, key: &str, sub: &mut rp::Subscriber, tracker: &mut switch::Tracker, s: UnixStream, pid: &mut u32, ready: &std::sync::mpsc::Sender<()>) -> HostEnd {
         // the host pings every heartbeat: silence for two is a dead connection
         s.set_read_timeout(Some(Duration::from_millis(2 * rp::HEARTBEAT_MS))).ok();
         s.set_write_timeout(Some(HANDSHAKE)).ok();
@@ -1050,7 +1061,7 @@ impl Server {
         let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return HostEnd::Old };
         *pid = id.parse().unwrap_or(0);
         for f in sub.connect() { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(false); } }
-        let mut progressed = false;
+        let (mut progressed, mut backlog) = (false, 0);
         for l in r.lines().map_while(Result::ok) {
             let Ok(f) = rp::Frame::decode(&l) else { continue };
             progressed = true;
@@ -1058,11 +1069,13 @@ impl Server {
             for f in step.reply { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(progressed); } }
             if step.reconnect { break; }
             match step.update {
-                Some(rp::Update::State(st)) => { self.apply_state(key, sub.epoch(), &st); ready.send(()).ok(); self.push_missed(key); }
-                Some(rp::Update::Event(_, e)) => {
+                Some(rp::Update::State(st)) => { backlog = st[rp::REPLAY_TO].as_u64().unwrap_or(0); self.apply_state(key, sub.epoch(), &st); ready.send(()).ok(); self.push_missed(key); }
+                Some(rp::Update::Event(n, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
                     if e["state"].is_object() { self.apply_state(key, sub.epoch(), &e["state"]); }
                     if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) { self.on_line(key, &ev); }
+                    // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
+                    if let Some(end) = e["out"].as_str().and_then(|o| tracker.line(o)).filter(|_| n > backlog) { self.turn_ended(key, end); }
                     if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
                 }
                 None => {}
@@ -1269,8 +1282,11 @@ impl Server {
         if desk { cmd.args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""]); }
         else { cmd.args(profile["args"].as_array().into_iter().flatten().filter_map(Value::as_str)); }
         for kv in profile["env"].as_array().into_iter().flatten() { if let (Some(k), Some(v)) = (kv[0].as_str(), kv[1].as_str()) { cmd.env(k, v); } }
-        let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account: String::new(), turns: 0 };
-        self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd)}), agent_claude::PROVIDER.control_init(&[]), r, w)
+        // the profile says whether a spent login may be passed over: then the first free one (the server's own is "")
+        let switch = serde_json::from_value::<proto::Switch>(profile["switch"].clone()).unwrap_or_default();
+        let account = self.first_free("", s("model"), switch);
+        let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account, turns: 0 };
+        self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}), agent_claude::PROVIDER.control_init(&[]), r, w)
     }
 
     /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs. `fp`: the
@@ -1279,12 +1295,17 @@ impl Server {
         let parsed = serde_json::from_value::<Meta>(req["meta"].clone()).and_then(|m| Ok((m, serde_json::from_value::<Spec>(req["spec"].clone())?)));
         let (mut meta, mut spec) = match parsed { Ok(x) => x, Err(e) => return bang(&mut w, &format!("bad launch: {e}")) };
         meta.key = format!("{ns}:{}", meta.key);
+        // what the app says about a usage limit of this conversation; absent (an app from before): off
+        let switch = serde_json::from_value::<proto::Switch>(req["switch"].clone()).unwrap_or_default();
         // the server's own Claude config folder wins: the laptop's (a path there, or removed for ~/.claude) would send
         // Claude here to ~/.claude.json, outside the volume, gone with every new container
         spec.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
         // the login the laptop picked here (accounts.rs; "" the own one), and the transcript of a resumed conversation
         // that ran on another login carried to it, as on the laptop
         let logins = self.logins();
+        // a conversation this server moved to another login at its limit stays there, whatever the app still believes
+        let (account, moved) = self.launch_account(&meta.key, &meta.account, switch, &logins);
+        meta.account = account;
         let Some(login) = logins.iter().find(|a| a.dir == meta.account) else {
             return bang(&mut w, &format!("no claude.ai login in {} on {}", meta.account, self.info.host));
         };
@@ -1322,6 +1343,7 @@ impl Server {
         eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
         let launched = broker::launch_spec(&meta, &spec, &fp[..16]);
+        if launched.is_ok() { self.note_launch(&meta, &spec, switch, moved); }
         drop(op);
         match launched {
             Ok(mut c) => {
@@ -1818,7 +1840,7 @@ mod task_tests {
     #[test]
     fn a_broker_without_the_numbered_protocol_is_left_to_the_line_protocol() {
         let d = std::env::temp_dir().join(format!("relay-oldbroker-{}", std::process::id()));
-        let s = Server::new(&d).unwrap();
+        let s = Arc::new(Server::new(&d).unwrap());
         for (first, hears_hello) in [("p 5 ?\n", true), ("p 5 3\n", false)] {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let broker = thread::spawn(move || {

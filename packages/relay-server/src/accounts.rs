@@ -1,7 +1,8 @@
 //! The claude.ai logins on this server: its own config folder (CLAUDE_CONFIG_DIR or ~/.claude), plus every other
 //! folder with a login, so a conversation started here can run on whichever has room, as on the laptop. Relay picks
 //! the account (src-tauri session/account.rs); this server says which it has, how full each is, and runs a
-//! conversation on the one it is given (`launch` with `meta.account`).
+//! conversation on the one it is given (`launch` with `meta.account`). At a usage limit it moves a conversation to
+//! another login itself (switch.rs).
 //!
 //! The other folders, in this order: those `RELAY_CLAUDE_ACCOUNTS` lists (separated as PATH is), the folders in the
 //! home folder and next to the own one whose name starts with `.claude` or `claude`, and the folders in

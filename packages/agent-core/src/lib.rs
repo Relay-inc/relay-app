@@ -19,6 +19,7 @@ use std::process::{Command, Stdio};
 pub const WRITE_MAX: usize = 20_000;
 /// What Claude's `write` takes (on stdin): ~85k tokens, a meeting transcript of hours. Same value as in limits.ts.
 pub const CLAUDE_WRITE_MAX: usize = 300_000;
+pub mod account;
 pub mod discover;
 pub use discover::{discover_commands, discover_within, http_get, Probe};
 pub mod envelope;
