@@ -38,6 +38,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
   card, whose button runs `codex login` and opens the ChatGPT sign-in in the browser. Codex installed outside npm and
   Homebrew also updates itself from Settings › Updates (#815)
 
+### Fixed
+
+- **A server whose working copy went missing keeps its sealed copy**: when the RAM disk was ejected or came back empty,
+  the server deleted every sealed file of that device. Now an empty working copy deletes nothing
+
 ## [0.0.98] - 2026-12-20
 
 ### Fixed

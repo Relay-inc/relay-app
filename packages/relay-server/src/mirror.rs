@@ -310,6 +310,8 @@ impl Mirror {
             let dir = self.work_of(ns).join(root);
             let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::default()) else { continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
+            // shortcut: an empty working copy never deletes the store (a remounted RAM disk looks the same); an agent that deletes a root's last file keeps it sealed, upgrade when flush can tell the two apart
+            if now.is_empty() && !sealed.is_empty() { continue; }
             for (path, e) in &now {
                 if sealed.get(path) == Some(&e.hash) || e.size > MAX_FILE { continue; }
                 if let Ok(b) = fs::read(dir.join(path)) { self.seal_file(o, ns, root, path, &b).ok(); }
@@ -671,6 +673,28 @@ mod tests {
         assert!(m.put("dev", "vault", "a.md", b"three", 0, Some(&one)).is_err(), "an agent's two is not pushed over");
         m.put("dev", "vault", "a.md", b"three", 0, None).unwrap(); // an older app sends no expect: no check
         assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"three");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_vanished_working_copy_keeps_the_store() {
+        let m = mirror("vanished");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "a.md", b"alpha", 0, None).unwrap();
+        m.put("dev", "vault", "b.md", b"beta", 0, None).unwrap();
+        let blobs = m.store("dev").join("vault");
+        assert_eq!(names_in(&blobs).len(), 2);
+        // the RAM disk was ejected or remounted empty: the working folder is gone
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.flush("dev");
+        assert_eq!(names_in(&blobs).len(), 2, "an empty working copy deletes nothing");
+        // an agent deletes one file of two: only its blob goes
+        fs::create_dir_all(m.work_of("dev").join("vault")).unwrap();
+        fs::write(m.work_of("dev").join("vault/a.md"), b"alpha").unwrap();
+        fs::write(m.work_of("dev").join("vault/b.md"), b"beta").unwrap();
+        fs::remove_file(m.work_of("dev").join("vault/a.md")).unwrap();
+        m.flush("dev");
+        assert_eq!(names_in(&blobs).len(), 1);
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
