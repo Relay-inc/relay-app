@@ -894,6 +894,9 @@ impl Server {
 
     fn forget(&self, key: &str) -> Value {
         self.sup.stop_any(key);
+        // the follower's last state (the agent's exit) carries the session: it must land before the session goes, or it puts it back
+        let t = Instant::now();
+        while self.watching.lock().unwrap().contains(key) && t.elapsed() < Duration::from_secs(3) { thread::sleep(Duration::from_millis(10)); }
         self.set_sid(key, None);
         self.titles.lock().unwrap().remove(key);
         self.cards.lock().unwrap().remove(key);
