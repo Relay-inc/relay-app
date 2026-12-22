@@ -24,6 +24,18 @@ for line in sys.stdin:
         say({"id": m["id"], "error": {"code": -32600, "message": "no rollout found for thread id " + m["params"]["threadId"]}})
     elif m["method"] == "thread/start":
         say({"id": m["id"], "result": {"thread": {"id": "019a0000-ffff-7000-8000-00000000000f"}, "model": m["params"].get("model")}})
+    elif m["method"] == "config/read":
+        say({"id": m["id"], "result": {"config": {"mcp_servers": {"mine": {}}}}})
+    elif m["method"] == "thread/fork" and m["params"].get("ephemeral"):
+        fork = m["params"]
+        say({"method": "thread/started", "params": {"thread": {"id": "side", "ephemeral": True}}})
+        say({"id": m["id"], "result": {"thread": {"id": "side"}}})
+    elif m["method"] == "turn/start" and m["params"]["threadId"] == "side":
+        say({"id": m["id"], "result": {}})
+        say({"method": "turn/started", "params": {"threadId": "side", "turn": {"id": "s1"}}})
+        said = json.dumps({"fork": fork, "text": m["params"]["input"][0]["text"]})
+        say({"method": "item/completed", "params": {"threadId": "side", "item": {"type": "agentMessage", "text": said}}})
+        say({"method": "turn/completed", "params": {"threadId": "side", "turn": {"id": "s1", "status": "completed"}}})
     elif m["method"] == "thread/fork":
         say({"id": m["id"], "result": {"thread": {"id": "019a0000-ffff-7000-8000-0000000000f2"}, "model": "m0", "forked": m["params"]}})
     elif m["method"] == "model/list":

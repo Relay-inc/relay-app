@@ -441,9 +441,9 @@ pub trait AgentProvider: Sync {
     fn reload(&self) -> Option<String> { None }
     /// `caps.bridge`: the stdin line that turns Remote Control on or off, answered by [`Event::Remote`].
     fn remote_control(&self, _on: bool) -> Option<String> { None }
-    /// `caps.control`: the stdin line that asks the running process a side question (`/btw`), answered from the
+    /// `caps.aside`: the stdin line that asks the running process a side question (`/btw`), answered from the
     /// conversation's context without joining it and also while a turn runs, as an [`Event::SideAnswer`] for `id`.
-    /// `history`: the earlier `{question, response}` pairs of the same aside. Claude Code only.
+    /// `history`: the earlier `{question, response}` pairs of the same aside.
     fn side_question(&self, _id: &str, _question: &str, _history: &Value) -> Option<String> { None }
     /// Slash commands (without the slash) that take no attachments: refused in the webview before they are sent.
     fn text_only_commands(&self) -> Vec<&'static str> { vec![] }

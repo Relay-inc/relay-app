@@ -5,7 +5,8 @@
 //! It does the handshake the app cannot (initialize, initialized, thread/start, thread/resume or thread/fork, which gives
 //! the thread id) and then passes lines both ways: every line codex writes goes to stdout unchanged, every line the app
 //! writes goes to codex with the thread id, model and effort filled in (the Rust side writes `turn/start` without them),
-//! `turn/interrupt` with the turn running. [`SET_MODEL`] is the bridge's own: the model of the turns after it. Server requests
+//! `turn/interrupt` with the turn running. [`SET_MODEL`] is the bridge's own: the model of the turns after it, and so is
+//! [`ASIDE`]: a side question, asked on a copy of the thread whose messages stay in here. Server requests
 //! the app has no card for are declined here, so a turn never waits on an answer nobody can give. When the app closes
 //! stdin (or is gone) codex is stopped.
 
@@ -25,6 +26,67 @@ pub fn main(bin: &str, cfg: &str) -> i32 { bridge::main(cfg, |cfg, input, out, g
 
 /// The app's model switch (lib.rs `set_model`), kept here: codex takes a model per `turn/start`, not between turns.
 pub const SET_MODEL: &str = "relay/setModel";
+
+/// A side question ({id, text}) and, back to the app, its answer ({id, text, error}).
+pub const ASIDE: &str = "relay/aside";
+/// The asides under way: `asked` until their copy of the thread is there, by the request that makes it, then `open` by
+/// that thread, with what it said last.
+#[derive(Default)]
+struct Asides { asked: HashMap<String, (Value, Value)>, open: HashMap<String, (Value, String)> }
+impl Asides {
+    /// The request that copies `thread` for an aside: ephemeral, without a tool of any kind (codex's own, `mcp`, the web).
+    fn ask(&mut self, m: &Value, thread: &str, cfg: &Value, mcp: &[String], model: Option<&str>) -> Value {
+        let mut cfg = cfg.clone();
+        for (k, v) in [("sandbox", "read-only"), ("approval", "never"), ("effort", "low")] { cfg[k] = v.into(); }
+        if let Some(m) = model { cfg["model"] = m.into(); }
+        let mut p = thread_params(&cfg, mcp, false);
+        p["config"]["features"] = crate::APPS.iter().chain(&crate::SHELL).chain(&["plugins"]).map(|f| (f.to_string(), json!(false))).collect::<Map<_, _>>().into();
+        p["config"]["mcp_servers"] = off(mcp);
+        p["config"]["web_search"] = "disabled".into();
+        p["ephemeral"] = true.into();
+        let id = format!("aside:{}", m["params"]["id"].as_str().unwrap_or(""));
+        self.asked.insert(id.clone(), (m["params"].clone(), p.clone()));
+        p["threadId"] = thread.into();
+        p["excludeTurns"] = true.into();
+        json!({"id": id, "method": "thread/fork", "params": p})
+    }
+    /// A message from codex: None when it is not an aside's, else what to send codex and the app for it.
+    fn take(&mut self, m: &Value) -> Option<(Option<Value>, Option<Value>)> {
+        let answer = |id: &Value, text: &str, error: bool| Some(json!({"method": ASIDE, "params": {"id": id, "text": text, "error": error}}));
+        if let Some(id) = m["id"].as_str().filter(|_| m.get("method").is_none()) {
+            if id == "aside-done" { return Some((None, None)); }
+            if let Some(id) = id.strip_prefix("turn:aside:") {
+                let Some(why) = m["error"]["message"].as_str() else { return Some((None, None)) };
+                self.open.retain(|_, (q, _)| q != id);
+                return Some((None, answer(&json!(id), why, true)));
+            }
+            let (q, start) = self.asked.remove(id)?;
+            let Some(t) = m["result"]["thread"]["id"].as_str() else {
+                let why = m["error"]["message"].as_str().unwrap_or("");
+                // nothing said in the conversation yet: a thread of its own answers
+                if why.starts_with("no rollout found") && !start.is_null() {
+                    self.asked.insert(id.into(), (q, Value::Null));
+                    return Some((Some(json!({"id": id, "method": "thread/start", "params": start})), None));
+                }
+                return Some((None, answer(&q["id"], why, true)));
+            };
+            self.open.insert(t.into(), (q["id"].clone(), String::new()));
+            return Some((Some(json!({"id": format!("turn:{id}"), "method": "turn/start", "params": {"threadId": t, "input": [{"type": "text", "text": q["text"], "text_elements": []}]}})), None));
+        }
+        let p = &m["params"];
+        // a copy announces itself before the answer that names it
+        if m["method"] == "thread/started" && p["thread"]["ephemeral"] == true { return Some((None, None)); }
+        let t = p["threadId"].as_str().filter(|t| self.open.contains_key(*t))?;
+        if m.get("id").is_some() { return Some((Some(json!({"id": m["id"], "error": {"code": -32601, "message": "not in a side question"}})), None)); }
+        if m["method"] == "item/completed" && p["item"]["type"] == "agentMessage" { self.open.get_mut(t)?.1 = p["item"]["text"].as_str().unwrap_or("").into(); }
+        if m["method"] != "turn/completed" { return Some((None, None)); }
+        let (id, text) = self.open.remove(t)?;
+        let failed = p["turn"]["error"]["message"].as_str();
+        Some((Some(json!({"id": "aside-done", "method": "thread/unsubscribe", "params": {"threadId": t}})), answer(&id, failed.unwrap_or(&text), failed.is_some() || text.is_empty())))
+    }
+}
+/// These MCP servers switched off, as codex config.
+fn off(mcp: &[String]) -> Value { mcp.iter().map(|n| (n.clone(), json!({"enabled": false}))).collect::<Map<_, _>>().into() }
 
 const EOF: i32 = i32::MIN; // codex ended during the handshake
 
@@ -128,7 +190,7 @@ fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
     if cfg["fenced"] == true {
         opts["approvalsReviewer"] = "user".into();
         config.insert("features".into(), json!({"plugins": false, "apps": false}));
-        config.insert("mcp_servers".into(), mcp.iter().map(|n| (n.clone(), json!({"enabled": false}))).collect::<Map<_, _>>().into());
+        config.insert("mcp_servers".into(), off(mcp));
         // codex takes a sandbox or a profile, not both: both modes a workspace allows become Relay's profile
         opts.as_object_mut().unwrap().remove("sandbox");
         config.extend(profile(cfg["home"].as_str().unwrap_or(""), sandbox == "workspace-write"));
@@ -200,12 +262,11 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let out = Out::new(out);
     // the answer to request `rid`, what comes before it passed on
     let until = |cout: &mut BufReader<_>, rid: i64| bridge::answer(cout, rid, &out).ok_or(EOF);
-    let hs = (|| -> Result<(String, HashMap<String, Value>, Option<String>), i32> {
+    let hs = (|| -> Result<(String, HashMap<String, Value>, Option<String>, Vec<String>), i32> {
         let io = |_| 0;
         cin.send(&json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"}, "capabilities": null}})).map_err(io)?;
         let init = until(&mut cout, 0)?;
         cin.send(&json!({"method": "initialized"})).map_err(io)?;
-        let mut mcp = vec![];
         let ua = init["result"]["userAgent"].as_str().unwrap_or("");
         let fenced = cfg["fenced"] == true;
         let mut open_socket = socket(cfg).is_some() && at_least(ua, MIN_SOCKET);
@@ -215,18 +276,14 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             agent_core::terminate(pid);
             return Err(1);
         }
-        if fenced || open_socket {
-            // the config codex gives this folder (the user's, and a project layer's)
-            cin.send(&json!({"id": 4, "method": "config/read", "params": {"cwd": cfg["cwd"]}})).map_err(io)?;
-            let c = until(&mut cout, 4)?;
-            if fenced {
-                if c.get("error").is_some() { out.json(&json!({"id": 2, "error": c["error"]})); agent_core::terminate(pid); return Err(1); }
-                // its MCP servers, to switch off
-                mcp = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-            }
-            // unreadable, or settings of the user's own: the plain sandbox, where an action asks as before
-            open_socket = open_socket && c.get("error").is_none() && plain_sandbox(&c["result"]["config"]);
-        }
+        // the config codex gives this folder (the user's, and a project layer's)
+        cin.send(&json!({"id": 4, "method": "config/read", "params": {"cwd": cfg["cwd"]}})).map_err(io)?;
+        let c = until(&mut cout, 4)?;
+        if fenced && c.get("error").is_some() { out.json(&json!({"id": 2, "error": c["error"]})); agent_core::terminate(pid); return Err(1); }
+        // its MCP servers, to switch off: fenced, and in a side question
+        let mcp: Vec<String> = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        // unreadable, or settings of the user's own: the plain sandbox, where an action asks as before
+        open_socket = open_socket && c.get("error").is_none() && plain_sandbox(&c["result"]["config"]);
         let opts = thread_params(cfg, &mcp, open_socket);
         let mut r = None;
         if let Some(id) = text(cfg, "resume") {
@@ -264,20 +321,27 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                 list["result"]["data"].as_array().into_iter().flatten().find(|m| m["isDefault"] == true).and_then(|m| text(m, "model"))
             }
         };
-        Ok((thread, skills, default))
+        Ok((thread, skills, default, mcp))
     })();
-    let (thread, skills, default) = match hs { Ok(h) => h, Err(EOF) => return exit_code(&mut codex), Err(c) => return c };
+    let (thread, skills, default, mcp) = match hs { Ok(h) => h, Err(EOF) => return exit_code(&mut codex), Err(c) => return c };
     let skills = Arc::new(Mutex::new(skills));
 
     // the turn running, for turn/interrupt
     let turn: Arc<Mutex<Option<String>>> = Arc::default();
+    let asides: Arc<Mutex<Asides>> = Arc::default();
     let pump = {
-        let (cin, out, turn, skills) = (cin.clone(), out.clone(), turn.clone(), skills.clone());
+        let (cin, out, turn, skills, asides) = (cin.clone(), out.clone(), turn.clone(), skills.clone(), asides.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
             while read_line(&mut cout, &mut line) {
+                let m = serde_json::from_str::<Value>(&line);
+                if let Some((send, tell)) = m.as_ref().ok().and_then(|m| asides.lock().unwrap().take(m)) {
+                    if let Some(s) = send { let _ = cin.send(&s); }
+                    if let Some(t) = tell { out.json(&t); }
+                    continue;
+                }
                 out.line(&line);
-                let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
+                let Ok(m) = m else { continue };
                 match m["method"].as_str() {
                     Some("turn/started") => *turn.lock().unwrap() = text(&m["params"]["turn"], "id"),
                     Some("turn/completed") => *turn.lock().unwrap() = None,
@@ -302,6 +366,11 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         if m["method"] == SET_MODEL {
             // shortcut: "" with no default known (model/list failed) sends none, so codex keeps the last one; a restart resets it
             model = text(&m["params"], "model").or_else(|| default.clone());
+            continue;
+        }
+        if m["method"] == ASIDE {
+            let ask = asides.lock().unwrap().ask(&m, &thread, cfg, &mcp, model.as_deref());
+            if cin.send(&ask).is_err() { break; }
             continue;
         }
         if m["method"] == "turn/interrupt" {

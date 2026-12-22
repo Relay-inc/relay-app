@@ -18,8 +18,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Update a Mac that runs as a machine from your phone or another Mac, as you can a Linux server: Relay there installs the newest version and restarts. When conversations are working on that Mac it says how many would stop and asks first. That Mac needs this version once, updated at the Mac itself (#858).
 - Codex conversations do more of what Claude Code's do: they move along with their project to another workspace, deleting one puts its session file in the Trash, the notes they read and wrote show in Recent and the Pages graph, they count for Time from sessions, and Cmd-K has Reload skills and plugins for them (#860).
-
 - Codex does Relay's own jobs too: page actions, filing the Inbox, fixing properties from the vault check, finding project icons and writing a closed Codex conversation's decisions to the vault. They used to need Claude Code. The agent that does them is your default one, and the buttons name it (#862).
+- `/btw` works in a Codex conversation: ask something on the side, also while it works, without it becoming part of the conversation (#863).
 
 ### Fixed
 

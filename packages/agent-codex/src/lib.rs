@@ -34,6 +34,7 @@ fn instructions(guest: bool) -> String {
     const SEND_FILE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-file-action.md"));
     if guest { agent_core::envelope::HINT.into() } else { format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT) }
 }
+const ASIDE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/side-question.md"));
 const TITLE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title.md"));
 const TITLE_SYSTEM: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title-system.md"));
 /// `cmd` on the login the settings say: without the environment's API keys unless they are what to use.
@@ -120,7 +121,7 @@ impl AgentProvider for Codex {
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, mcp: true, plugins: true,
-            reload: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
+            reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -187,6 +188,12 @@ impl AgentProvider for Codex {
     fn respond(&self, req: &agent_core::pending::Request, decision: &Value) -> Option<String> { app_server::respond(req, decision) }
     /// For the bridge, which puts it on the turns after it (turn/start takes a model per turn).
     fn set_model(&self, model: &str) -> Option<String> { Some(json!({"method": bridge::SET_MODEL, "params": {"model": model}}).to_string()) }
+    /// For the bridge, which asks it on a copy of the thread (`thread/fork`) and gives back only the answer.
+    fn side_question(&self, id: &str, question: &str, history: &Value) -> Option<String> {
+        let earlier: String = history.as_array().into_iter().flatten()
+            .map(|p| format!("\n\nAsked before: {}\nYour answer: {}", p["question"].as_str().unwrap_or(""), p["response"].as_str().unwrap_or(""))).collect();
+        Some(json!({"method": bridge::ASIDE, "params": {"id": id, "text": format!("{ASIDE}{earlier}\n\nThe question: {question}")}}).to_string())
+    }
     /// The bridge fills in the thread and the turn running.
     fn interrupt(&self) -> Option<String> { Some(json!({"method": "turn/interrupt", "params": {"threadId": "", "turnId": ""}}).to_string()) }
 
@@ -381,6 +388,33 @@ mod tests {
         assert!(!title.is_empty() && title.len() <= 60 && !title.contains('\n'), "{title}");
         eprintln!("title: {title}");
     }
+    /// The real CLI: a side question while a command runs is answered from the conversation, whose turn goes on.
+    #[test]
+    #[ignore]
+    fn a_side_question_on_a_live_app_server() {
+        use super::*;
+        use std::io::{BufRead, BufReader, Write};
+        let bin = PROVIDER.default_bin(&std::env::var("HOME").unwrap());
+        let cfg = json!({"cwd": std::env::temp_dir(), "model": "gpt-6-luna", "effort": "low", "sandbox": "read-only", "approval": "never"});
+        let (stdin_r, mut stdin) = std::io::pipe().unwrap();
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let bridge = std::thread::spawn(move || bridge::run(&bin, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+        let mut st = app_server::State::default();
+        let mut lines = BufReader::new(out_r).lines().map_while(Result::ok);
+        let mut until = |want: &dyn Fn(&Event) -> bool| loop { if let Some(e) = st.parse(&lines.next().expect("bridge ended")).into_iter().find(|e| want(e)) { break e; } };
+        until(&|e| matches!(e, Event::Session { .. }));
+        // before the first message there is nothing to copy: a thread of its own answers
+        writeln!(stdin, "{}", PROVIDER.side_question("a", "What is 2 + 3? Digits only.", &json!([])).unwrap()).unwrap();
+        assert_eq!(until(&|e| matches!(e, Event::SideAnswer { .. })), Event::SideAnswer { id: "a".into(), text: "5".into(), error: false });
+        writeln!(stdin, "{}", PROVIDER.input(&Turn { text: "The roof is teal. Run `sleep 10` in the shell once, then answer: done".into(), images: vec![], human: false }).unwrap()).unwrap();
+        until(&|e| matches!(e, Event::ToolCall { .. }));
+        writeln!(stdin, "{}", PROVIDER.side_question("b", "Which colour is the roof? One word.", &json!([])).unwrap()).unwrap();
+        let Event::SideAnswer { id, text, error } = until(&|e| matches!(e, Event::SideAnswer { .. } | Event::TurnEnd { .. })) else { panic!("the turn ended first") };
+        assert!(id == "b" && !error && text.to_lowercase().contains("teal"), "{text}");
+        until(&|e| matches!(e, Event::TurnEnd { .. }));
+        drop(stdin);
+        bridge.join().unwrap();
+    }
     #[test]
     fn skills_exclude_disabled_and_keep_built_ins_distinct() {
         let skills = json!({"data": [{"skills": [{"name": "review", "description": "Review skill"}, {"name": "hidden", "enabled": false}, {"name": "review"}]}]});
@@ -496,7 +530,7 @@ mod tests {
         assert_eq!(echo["params"]["threadId"], "019a0000-ffff-7000-8000-00000000000f");
         assert_eq!((echo["params"]["model"].as_str(), echo["params"]["effort"].as_str()), (Some("m1"), Some("high")));
         assert_eq!(echo["params"]["input"][0]["text"], "hoi");
-        assert_eq!(echo["seen"], json!(["initialize", "initialized", "thread/resume", "thread/start", "skills/list", "model/list", "turn/start"]));
+        assert_eq!(echo["seen"], json!(["initialize", "initialized", "config/read", "thread/resume", "thread/start", "skills/list", "model/list", "turn/start"]));
         assert_eq!(next().1, [Event::Working]);
         let (_, ev) = next();
         let Some(Event::Permission { request }) = ev.first() else { panic!("{ev:?}") };
@@ -517,6 +551,15 @@ mod tests {
         };
         assert_eq!(turn_model("m2"), (Some("m2".into()), Some("high".into())));
         assert_eq!(turn_model(""), (Some("m0".into()), Some("high".into())));
+        // a side question: only its answer reaches the app, not the copy of the thread it is asked on
+        writeln!(stdin, "{}", PROVIDER.side_question("btw-1", "Which colour?", &json!([{"question": "Q1", "response": "A1"}])).unwrap()).unwrap();
+        let (m, ev) = loop { let x = next(); if x.0["method"] != "turn/started" { break x; } };
+        let Some(Event::SideAnswer { id, text, error: false }) = ev.first() else { panic!("{m} {ev:?}") };
+        assert_eq!(id, "btw-1");
+        let asked: Value = serde_json::from_str(text).unwrap();
+        assert_eq!((asked["fork"]["ephemeral"].as_bool(), asked["fork"]["sandbox"].as_str(), asked["fork"]["approvalPolicy"].as_str(), asked["fork"]["model"].as_str()), (Some(true), Some("read-only"), Some("never"), Some("m0")));
+        assert_eq!((asked["fork"]["config"]["features"]["shell_tool"].as_bool(), asked["fork"]["config"]["mcp_servers"]["mine"]["enabled"].as_bool()), (Some(false), Some(false)));
+        assert!(asked["text"].as_str().unwrap().ends_with("Asked before: Q1\nYour answer: A1\n\nThe question: Which colour?"));
         drop(stdin); // the app closed it: codex is stopped, the bridge ends
         assert!(lines.all(|l| l.contains("turn/started")));
         bridge.join().unwrap();

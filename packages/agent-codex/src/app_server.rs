@@ -228,6 +228,7 @@ impl State {
         };
         let ask = m.get("id").filter(|_| m.get("params").is_some()).cloned();
         match method {
+            crate::bridge::ASIDE => out.push(Event::SideAnswer { id: p["id"].as_str().unwrap_or("").into(), text: p["text"].as_str().unwrap_or("").into(), error: p["error"] == true }),
             "thread/started" => self.session(p["thread"]["id"].as_str(), &mut out),
             // a resumed thread reports its old total first: the turn's tokens are what it adds
             "turn/started" => { self.base = self.total.clone(); out.push(Event::Working); },

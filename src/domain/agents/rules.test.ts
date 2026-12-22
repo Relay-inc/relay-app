@@ -55,7 +55,7 @@ test("what is known of the built-in providers before the status arrives", () => 
     picked: false,
     remote: false,
     bridge: false,
-    aside: false,
+    aside: true,
     reload: true,
     files: true,
   });
