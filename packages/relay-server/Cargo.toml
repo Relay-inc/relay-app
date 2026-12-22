@@ -12,6 +12,7 @@ relay-remote = { path = "../relay-remote" }
 relay-slack = { path = "../relay-slack" }
 agent-core.workspace = true
 agent-claude = { path = "../agent-claude" }
+agent-registry = { path = "../agent-registry" }
 # the broker's numbered protocol, followed by the watcher (and spoken by tests/host.rs)
 relay-protocol = { path = "../relay-protocol" }
 ring = "0.17"

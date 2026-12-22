@@ -30,7 +30,7 @@ impl Sink for TauriSink {
         let Ok(mut all) = st.machines.client(&m).tasks() else { return };
         if !all.is_object() { return; }
         let tasks = match all[self.key.as_str()].take() { Value::Null => json!([]), t => t };
-        for ev in (self.p.parser())(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) {
+        if let Some(ev) = self.p.tasks_event(&tasks) {
             if let agent_core::Event::Tasks { tasks } = &ev { self.tasks(tasks); }
             self.emit(serde_json::to_value(&ev).unwrap_or_default());
         }
@@ -57,7 +57,7 @@ impl Sink for TauriSink {
         self.with_proc(|x| x.host_turn(state["turn"] == "running"));
         // Claude lists its background tasks only when the set changes: the state has the ones from before this Mac followed
         if state["tasks"].is_array() {
-            for ev in (self.p.parser())(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": state["tasks"]}).to_string()) {
+            if let Some(ev) = self.p.tasks_event(&state["tasks"]) {
                 if let agent_core::Event::Tasks { tasks } = &ev { self.tasks(tasks); if whole { self.emit(serde_json::to_value(&ev).unwrap_or_default()); } }
             }
         }

@@ -1,23 +1,18 @@
-// The agent providers (packages/agent-*), registered in one place, and what the app keeps about them:
+// The agent providers (packages/agent-registry) and what the app keeps about them:
 // settings.agents (switched on, default, binary override) and sessions.json (conversation -> provider + session).
 
 use agent_core::AgentProvider;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
+pub use agent_registry::{get_or_first, PROVIDERS};
 pub use agent_core::account::{no_login, pick_account, room, used_up};
 
-/// Every agent provider, in the order of the settings and the composer. A new one is one line here and one in
-/// src/agents/index.ts.
-pub static PROVIDERS: &[&dyn AgentProvider] = &[&agent_claude::PROVIDER, &agent_codex::PROVIDER, &agent_opencode::PROVIDER, &agent_pi::PROVIDER, &agent_antigravity::PROVIDER];
 /// The provider of everything from before the providers: sessions.json strings, old pending files, `t:<sid>`.
 pub const FIRST: &str = "claude";
 
 pub fn get(id: &str) -> Result<&'static dyn AgentProvider, String> {
-    PROVIDERS.iter().copied().find(|p| p.id() == id).ok_or_else(|| super::trc_v("err.no_agent", id))
-}
-pub fn get_or_first(id: Option<&str>) -> &'static dyn AgentProvider {
-    id.and_then(|i| get(i).ok()).unwrap_or(PROVIDERS[0])
+    agent_registry::get(id).ok_or_else(|| super::trc_v("err.no_agent", id))
 }
 
 /// `settings.agents = {default, providers: {<id>: {on, bin}}}`, filled in: Claude Code on, the default a

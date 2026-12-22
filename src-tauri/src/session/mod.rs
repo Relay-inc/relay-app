@@ -207,11 +207,11 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     Ok(proc)
 }
 
-/// Whether a conversation of this Mac is followed through its broker's host (the reducer reads Claude's lines: its cards, turn,
-/// tasks and session). Other providers raise their requests in ways the reducer does not know. What happened while the app was
+/// Whether a conversation of this Mac is followed through its broker's host: one of an agent whose lines say where it
+/// stands (`AgentProvider::standing`), as a machine's need to. What happened while the app was
 /// away (a tool call on the control pipe, a limit, a turn end) comes back as the host's backlog (rp::CAP_BACKLOG), the
 /// orchestrator's conversations included.
-fn hosted_here(p: &dyn AgentProvider) -> bool { p.id() == "claude" }
+fn hosted_here(p: &dyn AgentProvider) -> bool { p.caps().remote }
 
 /// A message for a conversation, as the webview's `send` command gives it.
 pub(crate) struct Msg {

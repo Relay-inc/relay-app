@@ -16,6 +16,6 @@ export const PROVIDERS: BoardProvider[] = [productive, trello, linear, githubPro
 export const provider = (id: string) => PROVIDERS.find(x => x.id === id);
 
 /** Every agent provider (packages/agent-*), in the order of the settings and the composer. A new one is one line
- * here and one in src-tauri/src/agents.rs. */
+ * here and one in packages/agent-registry. */
 export const AGENTS: AgentProvider[] = [claude, codex, opencode, pi, antigravity];
 export const agent = (id: string | undefined) => AGENTS.find(x => x.id === id);

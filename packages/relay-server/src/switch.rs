@@ -97,7 +97,7 @@ pub struct Ended { pub limited: bool, pub hint: Option<i64>, pub fresh: bool, pu
 /// Reads the agent's lines like the app's reader (src-tauri session/frames.rs) and reports each turn's end.
 pub struct Tracker { parse: Parser, worked: bool, limited: bool, hint: Option<i64>, said: Vec<String> }
 impl Tracker {
-    pub fn new() -> Tracker { Tracker { parse: agent_claude::PROVIDER.parser(), worked: false, limited: false, hint: None, said: vec![] } }
+    pub fn new(agent: &dyn AgentProvider) -> Tracker { Tracker { parse: agent.parser(), worked: false, limited: false, hint: None, said: vec![] } }
     pub fn line(&mut self, line: &str) -> Option<Ended> {
         // the events of a provider's own message (a refusal) are not work the turn did
         let (mut synthetic, mut end) = (false, None);
@@ -217,13 +217,14 @@ impl Server {
     }
 
     /// Send `text` as the conversation's next turn on login `dir`: through the running agent when it is on that login,
-    /// else the agent restarts there on the same Claude session. Under the conversation's operation, so a launch or a
+    /// else the agent restarts there on the same session. Under the conversation's operation, so a launch or a
     /// stop of it waits.
     fn move_to(self: &Arc<Self>, key: &str, dir: &str, text: &str) -> Result<(), String> {
         // from before the old agent stops until the new one runs: a device that sees the old one end asks again (`wait_moving`)
         self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.insert(key.into());
         let _moving = Moving(self, key.into());
         let rec = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned().ok_or("not started here")?;
+        let agent = agent_registry::get_or_first(Some(&rec.meta.provider));
         let logins = self.logins();
         let login = logins.iter().find(|a| a.dir == dir).ok_or("no such login")?;
         let op = self.sup.op(key);
@@ -240,29 +241,27 @@ impl Server {
                 while self.watching.lock().unwrap_or_else(|e| e.into_inner()).contains(key) && t.elapsed() < Duration::from_secs(5) { thread::sleep(Duration::from_millis(10)); }
             }
             let mut spec = rec.spec.clone();
-            spec.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
-            if !dir.is_empty() { spec.env.push(("CLAUDE_CONFIG_DIR".into(), Some(dir.into()))); }
-            // the same session goes on there: its transcript goes along, and a fork is no fork any more
+            if let Some(k) = agent.account_env() {
+                spec.env.retain(|(x, _)| x != k);
+                if !dir.is_empty() { spec.env.push((k.into(), Some(dir.into()))); }
+            }
+            // the same session goes on there: its transcript goes along
             if let Some(sid) = self.sids.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned() {
-                spec.args.retain(|a| a != "--fork-session");
-                match spec.args.iter().position(|a| a == "--resume") {
-                    Some(i) if i + 1 < spec.args.len() => spec.args[i + 1] = sid.clone(),
-                    _ => spec.args.extend(["--resume".into(), sid.clone()]),
-                }
+                agent.resume_with(&mut spec.args, &sid);
                 if let Some(cwd) = spec.cwd.as_deref() {
                     let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
                     let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
                     let cwd = std::fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
                     let pending = self.data.join("pending");
                     let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
-                    agent_claude::carry(&env, &sid)?;
+                    agent.carry(&env, &sid)?;
                 }
             }
             let meta = Meta { account: dir.into(), pid: 0, ..rec.meta.clone() };
             eprintln!("relay-server: {} moving {key} to login {dir:?}", stamp());
             let mut c = broker::launch_spec(&meta, &spec, "server")?;
             self.watch_key(key);
-            if let Some(l) = agent_claude::PROVIDER.control_init(&[]) { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
+            if let Some(l) = agent.control_init(&[]) { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
             conn = Some(c);
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(r) = st.launched.get_mut(key) { (r.meta.account, r.spec, r.moved) = (dir.into(), spec, true); }
@@ -277,7 +276,7 @@ impl Server {
             st.retries.retain(|r| r.key != key);
             self.save_switch(&st);
         }
-        let line = agent_claude::PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true }).ok_or("no input")?;
+        let line = agent.input(&Turn { text: text.into(), images: vec![], human: true }).ok_or("no input")?;
         let t = Instant::now();
         let sent = loop {
             // the new host is not always numbered yet
@@ -389,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_turn_end_says_whether_the_limit_refused_it_and_what_was_said() {
-        let mut t = Tracker::new();
+        let mut t = Tracker::new(&agent_claude::PROVIDER);
         let user = json!({"type": "user", "isReplay": true, "message": {"role": "user", "content": "write the report"}}).to_string();
         let rejected = json!({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1_760_000_000}}).to_string();
         let refusal = json!({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your limit"}]}}).to_string();

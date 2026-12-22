@@ -66,6 +66,7 @@ pub(crate) trait Sink {
 enum Flow { Next, Exit }
 
 pub(crate) struct Reader {
+    p: &'static dyn AgentProvider,
     parse: Parser,
     /// the first `backlog` frames came in while the app was closed: their effects still happen, but the webview
     /// only hears the turn end, it reads the rest from the transcript
@@ -90,9 +91,9 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    pub fn new(p: &dyn AgentProvider, backlog: usize, inherit: (bool, bool), root: PathBuf) -> Self { Self::with_parser(p.parser(), backlog, inherit, root) }
+    pub fn new(p: &'static dyn AgentProvider, backlog: usize, inherit: (bool, bool), root: PathBuf) -> Self { Reader { p, ..Self::with_parser(p.parser(), backlog, inherit, root) } }
     pub fn with_parser(parse: Parser, backlog: usize, inherit: (bool, bool), root: PathBuf) -> Self {
-        Reader { parse, backlog, inherit, root, limited: false, hint: None, worked: false, last: String::new(), wt_before: HashMap::new(), commit_before: HashMap::new(), err: vec![], hosted: false }
+        Reader { p: crate::agents::PROVIDERS[0], parse, backlog, inherit, root, limited: false, hint: None, worked: false, last: String::new(), wt_before: HashMap::new(), commit_before: HashMap::new(), err: vec![], hosted: false }
     }
     pub fn hosted(mut self) -> Self { self.hosted = true; self }
 
@@ -151,7 +152,7 @@ impl Reader {
     fn line(&mut self, sink: &dyn Sink, replay: bool, line: &str) {
         // a card answered elsewhere (the phone) goes away; the desktop's own answer arrives here too, nothing left to close
         if let Ok(ev) = serde_json::from_str::<Value>(line) {
-            if !self.hosted && matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) { sink.close_cards(&|c| agent_claude::permission::closes(c, &ev, replay), &ev); }
+            if !self.hosted && self.p.standing("", &ev).closing { sink.close_cards(&|c| self.p.closes(c, &ev, replay), &ev); }
         }
         // the events of a provider's own message (a refusal) are not work the turn did
         let mut synthetic = false;
