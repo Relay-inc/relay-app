@@ -36,7 +36,29 @@ fn instructions(guest: bool) -> String {
 }
 const TITLE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title.md"));
 const TITLE_SYSTEM: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title-system.md"));
-fn pick<'a>(env: &'a Env, key: &str, from: &[&'a str]) -> &'a str { from.iter().copied().find(|c| *c == env.opt(key)).unwrap_or(from[0]) }
+/// `cmd` on the login the settings say: without the environment's API keys unless they are what to use.
+fn on_login<'c>(cmd: &'c mut Command, env: &Env) -> &'c mut Command {
+    if env.pick("auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
+    cmd
+}
+/// `codex exec` in `dir` with `off` switched off, on what `prompt` says: no user config, rules or session, no web
+/// search, a read-only sandbox. The answer is read from `-o`.
+fn exec(env: &Env, dir: &Path, off: &[&str], prompt: &str) -> Result<String, String> {
+    use std::io::Write;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let out_file = std::env::temp_dir().join(format!("relay-codex-exec-{}-{nanos}.txt", std::process::id()));
+    let mut cmd = Command::new(env.bin);
+    cmd.args(["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "-c", "web_search=disabled"]);
+    for f in off { cmd.args(["--disable", f]); }
+    let mut child = on_login(&mut cmd, env).arg("-o").arg(&out_file).arg("-").current_dir(dir).env("PATH", env.path)
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped())
+        .spawn().map_err(|e| e.to_string())?;
+    child.stdin.take().ok_or("no stdin")?.write_all(prompt.as_bytes()).map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let t = std::fs::read_to_string(&out_file).unwrap_or_default().trim().to_string();
+    let _ = std::fs::remove_file(&out_file);
+    if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()) }
+}
 
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
 /// Relay's own /compact and /review, then one `skill:<name>` per enabled skill (never shadowing a built-in).
@@ -87,20 +109,20 @@ impl AgentProvider for Codex {
     /// `codex login`: the ChatGPT sign-in, in the browser through a local callback, ending once signed in. None with
     /// the settings' API key: that key is the environment's, there is nothing to sign in to.
     fn login(&self, env: &Env) -> Option<Command> {
-        if pick(env, "auth", &AUTH) == "api-key" { return None; }
+        if env.pick("auth", &AUTH) == "api-key" { return None; }
         let mut cmd = Command::new(env.bin);
         cmd.arg("login").env("PATH", env.path).env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
         Some(cmd)
     }
     fn default_bin(&self, home: &str) -> String {
         let c = ["/opt/homebrew/bin/codex".to_string(), "/usr/local/bin/codex".into(), format!("{home}/.local/bin/codex"), format!("{home}/.npm-global/bin/codex")];
-        c.iter().find(|p| Path::new(p).is_file()).unwrap_or(&c[0]).clone()
+        agent_core::first_file(&c)
     }
     fn detect(&self, env: &Env) -> Detect {
         let installed = Path::new(env.bin).is_file();
         let version = if installed { agent_core::version(env.bin, env.path) } else { None };
         // only whether the login file is there: its contents are credentials
-        let logged_in = codex_home(env.home).join("auth.json").is_file() || (pick(env, "auth", &AUTH) == "api-key" && std::env::var_os("OPENAI_API_KEY").is_some());
+        let logged_in = codex_home(env.home).join("auth.json").is_file() || (env.pick("auth", &AUTH) == "api-key" && std::env::var_os("OPENAI_API_KEY").is_some());
         let note = if !installed { Some("npm install -g @openai/codex".into()) } else if !logged_in { Some("codex login".into()) } else { None };
         Detect { installed, bin: env.bin.into(), version, logged_in: Some(logged_in), note }
     }
@@ -124,9 +146,9 @@ impl AgentProvider for Codex {
         // grants.fenced (a workspace or another vault folder): Relay's guard sees only what codex asks, so codex keeps its
         // sandbox, asks, and asks the user rather than its own reviewer (bridge.rs)
         let fenced = env.grants.fenced;
-        let sandbox = match pick(env, "sandbox", &SANDBOX) { "danger-full-access" if fenced => "workspace-write", s => s };
-        let approval = match pick(env, "approval", &APPROVAL) { "never" if fenced => "on-request", a => a };
-        let reviewer = if fenced { "user" } else { pick(env, "reviewer", &REVIEWER) };
+        let sandbox = match env.pick("sandbox", &SANDBOX) { "danger-full-access" if fenced => "workspace-write", s => s };
+        let approval = match env.pick("approval", &APPROVAL) { "never" if fenced => "on-request", a => a };
+        let reviewer = if fenced { "user" } else { env.pick("reviewer", &REVIEWER) };
         // the app's socket for `relay` actions (src-tauri actions.rs), which the bridge opens in the sandbox: on macOS,
         // where that is measured, and not for a workspace or a guest, who get no actions
         let sock = (cfg!(target_os = "macos") && !fenced && !env.grants.guest).then(|| agent_core::agents_dir().join("relay.sock"));
@@ -134,7 +156,7 @@ impl AgentProvider for Codex {
             "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest), "sock": sock});
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
-        if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
+        on_login(&mut cmd, env);
         Ok(cmd)
     }
     fn text_only_commands(&self) -> Vec<&'static str> { vec!["compact", "review"] }
@@ -183,46 +205,20 @@ impl AgentProvider for Codex {
     fn title(&self, env: &Env, text: &str) -> Result<String, String> {
         let text: String = text.chars().take(2000).collect();
         let t = self.write(env, TITLE_SYSTEM, &agent_core::prompt::fill(TITLE, &[("text", &text)]))?;
-        let t: String = t.lines().next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'' || c == '.').chars().take(60).collect();
-        if t.is_empty() { Err("codex gave no title".into()) } else { Ok(t) }
+        agent_core::title_of(&t).ok_or_else(|| "codex gave no title".into())
     }
     /// `codex exec` on the instruction and the text, isolated like Claude's: no user config, rules, session or tools
     /// (shell, browser, apps and code mode off, read-only sandbox in the temp folder), the answer from `-o`.
     fn write(&self, env: &Env, system: &str, text: &str) -> Result<String, String> {
-        use std::io::Write;
         let text: String = text.chars().take(agent_core::WRITE_MAX).collect();
-        let out_file = std::env::temp_dir().join(format!("relay-codex-write-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-        let mut cmd = Command::new(env.bin);
-        cmd.args(["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "-c", "web_search=disabled"]);
-        if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
-        for f in ["shell_tool", "unified_exec", "apps", "browser_use", "computer_use", "in_app_browser", "code_mode_host", "tool_suggest", "sleep_tool"] { cmd.args(["--disable", f]); }
-        let mut child = cmd.arg("-o").arg(&out_file).arg("-").current_dir(std::env::temp_dir()).env("PATH", env.path)
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped())
-            .spawn().map_err(|e| e.to_string())?;
-        child.stdin.take().ok_or("no stdin")?.write_all(format!("{system}\n\n{text}").as_bytes()).map_err(|e| e.to_string())?;
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
-        let t = std::fs::read_to_string(&out_file).unwrap_or_default().trim().to_string();
-        let _ = std::fs::remove_file(&out_file);
-        if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()) }
+        let off = ["shell_tool", "unified_exec", "apps", "browser_use", "computer_use", "in_app_browser", "code_mode_host", "tool_suggest", "sleep_tool"];
+        exec(env, &std::env::temp_dir(), &off, &format!("{system}\n\n{text}"))
     }
     /// `codex exec` in the checkout like `write`, but with its shell in the read-only sandbox, so it can read the code
     /// and run git around the diff; still no user config, rules, session, browser or apps.
     fn review(&self, env: &Env, dir: &str, system: &str, text: &str) -> Result<String, String> {
-        use std::io::Write;
-        let out_file = std::env::temp_dir().join(format!("relay-codex-review-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-        let mut cmd = Command::new(env.bin);
-        cmd.args(["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "-c", "web_search=disabled"]);
-        if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
         // code mode stays on: it is how codex reads files (with it off, it tries and fails, and reviews the diff blind)
-        for f in ["apps", "browser_use", "computer_use", "in_app_browser", "tool_suggest", "sleep_tool"] { cmd.args(["--disable", f]); }
-        let mut child = cmd.arg("-o").arg(&out_file).arg("-").current_dir(dir).env("PATH", env.path)
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped())
-            .spawn().map_err(|e| e.to_string())?;
-        child.stdin.take().ok_or("no stdin")?.write_all(format!("{system}\n\n{text}").as_bytes()).map_err(|e| e.to_string())?;
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
-        let t = std::fs::read_to_string(&out_file).unwrap_or_default().trim().to_string();
-        let _ = std::fs::remove_file(&out_file);
-        if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()) }
+        exec(env, Path::new(dir), &["apps", "browser_use", "computer_use", "in_app_browser", "tool_suggest", "sleep_tool"], &format!("{system}\n\n{text}"))
     }
     /// The newest rate limits: pushed by a running app-server, else the last token_count of the rollouts.
     fn limits(&self, env: &Env) -> usage::Limits {
@@ -232,7 +228,7 @@ impl AgentProvider for Codex {
         let newest = [live, from_logs].into_iter().flatten().max_by_key(|(at, _)| *at);
         match newest {
             Some((at, snap)) => rollout::limits_of(&snap, at, now),
-            None if !codex_home(env.home).join("auth.json").is_file() && pick(env, "auth", &AUTH) == "chatgpt" => usage::Limits::Off("no-login".into()),
+            None if !codex_home(env.home).join("auth.json").is_file() && env.pick("auth", &AUTH) == "chatgpt" => usage::Limits::Off("no-login".into()),
             None => usage::Limits::Off("no-data".into()),
         }
     }
@@ -415,7 +411,7 @@ mod tests {
         let Some(Event::Permission { request }) = ev.first() else { panic!("{ev:?}") };
         writeln!(stdin, "{}", PROVIDER.respond(request, &json!({"behavior": "allow", "updatedInput": {}})).unwrap()).unwrap();
         let got = loop { let (m, _) = next(); if m["method"] == "got" { break m; } }; // the request without a card passes by
-        assert_eq!(got["params"], json!([{"id": 5, "result": {"decision": "accept"}}, {"id": 6, "error": {"code": -32601, "message": "not supported by the vault app"}}]));
+        assert_eq!(got["params"], json!([{"id": 5, "result": {"decision": "accept"}}, {"id": 6, "error": {"code": -32601, "message": "not supported by Relay"}}]));
         // Stop: the turn running, by its id, as a request
         writeln!(stdin, "{}", PROVIDER.interrupt().unwrap()).unwrap();
         let (echo, _) = next();

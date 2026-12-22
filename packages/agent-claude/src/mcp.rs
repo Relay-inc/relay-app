@@ -4,9 +4,8 @@
 //! its settings), so a conversation started afterwards has them; a running one keeps the servers it has.
 
 use crate::{control_cmd, on_account, account};
-use agent_core::{discover_within, Env, Probe};
+use agent_core::{Env, Probe};
 use serde_json::{json, Value};
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 type R<T> = Result<T, String>;
@@ -19,12 +18,9 @@ const POLL: Duration = Duration::from_secs(1);
 
 /// `op`: `{op: "status"}`, or `{op: "signin" | "reconnect" | "toggle", server, on?}`; the answer is the servers after it.
 pub fn run(env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
-    if env.vault.is_empty() || !Path::new(env.bin).is_file() { return Err("claude is not installed".into()); }
     let kind = op["op"].as_str().unwrap_or_default();
     let limit = if kind == "signin" { SIGNIN + SETTLE + Duration::from_secs(10) } else { Duration::from_secs(40) };
-    let mut answer = Err("claude did not answer".to_string());
-    discover_within(env, limit, |p| { answer = session(p, env, op, open); Ok(Value::Null) });
-    answer
+    agent_core::asked(env, "claude", limit, |p| session(p, env, op, open))
 }
 
 fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
@@ -93,6 +89,7 @@ fn signin(p: &mut Probe, c: usize, server: &str, open: &dyn Fn(&str)) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use agent_core::NO_GRANTS;
     use std::path::PathBuf;
 

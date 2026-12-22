@@ -2,10 +2,8 @@
 //! covers startup and every request, and every child (with its process group) is killed and reaped.
 
 use crate::Env;
-use base64::Engine;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -58,57 +56,32 @@ impl Probe<'_> {
         if v.get("error").is_some() { return Err("Provider rejected metadata request".into()); }
         Ok(v["result"].clone())
     }
-    /// `bin serve` on a free local port behind a random password; returns the (host:port, auth header) to `http_get`.
-    pub fn http_server(&mut self, bin: &str, cwd: &str) -> R<(String, String)> {
-        let mut random = [0u8; 24];
-        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut random)).map_err(|e| e.to_string())?;
-        let password: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let mut cmd = Command::new(bin);
-        cmd.args(["serve", "--hostname", "127.0.0.1", "--port", "0"]).current_dir(cwd).env("OPENCODE_SERVER_PASSWORD", &password);
-        let p = self.start(cmd)?;
-        let mut out = self.sessions[p].stdout.take().unwrap();
+    /// The next line on stdout as it is, for a program that does not speak JSON there.
+    pub fn line(&mut self, p: usize) -> R<String> {
         let mut line = String::new();
-        let addr = loop {
-            line.clear();
-            if out.read_line(&mut line).map_err(|e| e.to_string())? == 0 { return Err("Provider server did not start".into()); }
-            if let Some(a) = line.contains("listening").then(|| url_host(&line)).flatten() { break a; }
-        };
-        std::thread::spawn(move || { let _ = std::io::copy(&mut out, &mut std::io::sink()); });
-        let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}")));
-        Ok((addr, auth))
+        let n = self.sessions[p].stdout.as_mut().ok_or("Provider output is taken")?.read_line(&mut line).map_err(|e| e.to_string())?;
+        if n == 0 { Err("Provider exited before answering".into()) } else { Ok(line) }
+    }
+    /// Reads the rest of stdout away, so the program never waits on a full pipe. Nothing can be read from it after.
+    pub fn drain(&mut self, p: usize) {
+        if let Some(mut out) = self.sessions[p].stdout.take() { std::thread::spawn(move || { let _ = std::io::copy(&mut out, &mut std::io::sink()); }); }
     }
 }
 
-/// The host:port of the first http:// URL in `line` (what the python regex `https?://[\w.:\[\]-]+` matched).
-fn url_host(line: &str) -> Option<String> {
-    let rest = &line[line.find("http://")? + 7..];
-    let end = rest.find(|c: char| !(c.is_alphanumeric() || "_.:[]-".contains(c))).unwrap_or(rest.len());
-    Some(rest[..end].to_string()).filter(|a| !a.is_empty())
+/// An action from the settings (`{op, …}`, see [`crate::AgentProvider::mcp`] and [`crate::AgentProvider::plugins`]).
+pub struct Op<'a>(pub &'a Value);
+impl<'a> Op<'a> {
+    pub fn word(&self, k: &str) -> Option<&'a str> { self.0[k].as_str().map(str::trim).filter(|s| !s.is_empty()) }
+    pub fn need(&self, k: &str) -> R<&'a str> { self.word(k).ok_or_else(|| format!("{k} is missing")) }
 }
 
-/// GET `path` with basic auth, the JSON body of a 2xx answer. Plain HTTP; handles chunked bodies.
-pub fn http_get(addr: &str, auth: &str, path: &str) -> R<Value> {
-    let mut s = TcpStream::connect(addr).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
-    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: {auth}\r\nAccept: application/json\r\nConnection: close\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
-    let at = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("Malformed response")?;
-    let head = String::from_utf8_lossy(&raw[..at]).to_lowercase();
-    if head.split_whitespace().nth(1).map_or(true, |c| !c.starts_with('2')) { return Err("Provider request failed".into()); }
-    let mut body = &raw[at + 4..];
-    let mut decoded = Vec::new();
-    if head.contains("transfer-encoding: chunked") {
-        loop {
-            let eol = body.windows(2).position(|w| w == b"\r\n").ok_or("Malformed chunk")?;
-            let size = usize::from_str_radix(String::from_utf8_lossy(&body[..eol]).split(';').next().unwrap().trim(), 16).map_err(|e| e.to_string())?;
-            if size == 0 { break; }
-            decoded.extend_from_slice(body.get(eol + 2..eol + 2 + size).ok_or("Truncated chunk")?);
-            body = body.get(eol + 4 + size..).ok_or("Truncated chunk")?;
-        }
-        body = &decoded;
-    }
-    serde_json::from_slice(body).map_err(|e| e.to_string())
+/// [`discover_within`] for an action whose failure the settings show: the probe's own error, "<name> did not answer"
+/// when it never got to one, "<name> is not installed" without the CLI.
+pub fn asked(env: &Env, name: &str, limit: Duration, probe: impl FnOnce(&mut Probe) -> R<Value>) -> R<Value> {
+    env.installed(name)?;
+    let mut answer = Err(format!("{name} did not answer"));
+    discover_within(env, limit, |p| { answer = probe(p); Ok(Value::Null) });
+    answer
 }
 
 /// Runs `probe` under a 15 second deadline. Null when there is nothing to run; `{}` when the probe fails or
@@ -150,7 +123,6 @@ pub fn discover_within(env: &Env, limit: Duration, probe: impl FnOnce(&mut Probe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -188,25 +160,14 @@ mod tests {
     }
 
     #[test]
-    fn http_get_reads_plain_and_chunked_bodies() {
-        for chunked in [false, true] {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = l.local_addr().unwrap().to_string();
-            std::thread::spawn(move || {
-                let (mut s, _) = l.accept().unwrap();
-                let mut buf = [0; 1024];
-                let n = s.read(&mut buf).unwrap();
-                assert!(String::from_utf8_lossy(&buf[..n]).contains("Authorization: Basic x\r\n"));
-                let body = if chunked { "Transfer-Encoding: chunked\r\n\r\n4\r\n[{\"a\r\n5\r\n\":1}]\r\n0\r\n\r\n" } else { "\r\n[{\"a\":1}]" };
-                write!(s, "HTTP/1.1 200 OK\r\n{body}").unwrap();
-            });
-            assert_eq!(http_get(&addr, "Basic x", "/command").unwrap(), json!([{"a": 1}]));
-        }
-    }
-
-    #[test]
-    fn finds_the_url_in_the_listening_line() {
-        assert_eq!(url_host("opencode server listening on http://127.0.0.1:4096\n").as_deref(), Some("127.0.0.1:4096"));
-        assert_eq!(url_host("no url"), None);
+    fn a_settings_action_answers_with_its_own_error() {
+        let pending = PathBuf::new();
+        let mut e = env(&pending);
+        assert_eq!(asked(&e, "x", Duration::from_secs(5), |_| Err("refused".into())), Err("refused".into()));
+        e.bin = "/no/such/cli";
+        assert_eq!(asked(&e, "x", Duration::from_secs(5), |_| Ok(json!(1))), Err("x is not installed".into()));
+        let v = json!({"plugin": " a@b ", "source": " "});
+        assert_eq!(Op(&v).need("plugin"), Ok("a@b"));
+        assert_eq!(Op(&v).need("source"), Err("source is missing".into()));
     }
 }

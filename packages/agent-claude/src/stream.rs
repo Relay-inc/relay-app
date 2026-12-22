@@ -439,18 +439,13 @@ pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, f
 pub fn agent_history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true) }
 
 fn read(path: &Path, from: u64, sidechain: bool) -> (Vec<Event>, u64) {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return (vec![], 0) };
-    if f.seek(SeekFrom::Start(from)).is_err() { return (vec![], from); }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok();
-    let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let (text, end) = agent_core::lines_from(path, from);
     let mut out = vec![];
-    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(mut v) = serde_json::from_str::<Value>(l) {
+    for l in text.lines() { if let Ok(mut v) = serde_json::from_str::<Value>(l) {
         if sidechain { v["isSidechain"] = Value::Bool(false); }
         history_line(&v, &mut out);
     } }
-    (out, from + end as u64)
+    (out, end)
 }
 
 #[cfg(test)]

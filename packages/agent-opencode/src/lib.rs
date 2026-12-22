@@ -4,7 +4,7 @@
 //! `opencode models` (the configured providers); history, the session list and token usage with cost from its
 //! SQLite storage (see [`store`]). OpenCode reports no plan or rate limits.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, LastBin, Memo, Parser, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, Models, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
@@ -22,19 +22,9 @@ pub static PROVIDER: OpenCode = OpenCode;
 /// Settings › Agents, the first one the default: the app makes edits, commands and web fetches ask (so they come to
 /// the permission cards), or leaves permissions to the user's own OpenCode config.
 pub const PERMS: [&str; 2] = ["ask", "config"];
-fn pick<'a>(env: &'a Env, key: &str, from: &[&'a str]) -> &'a str { from.iter().copied().find(|c| *c == env.opt(key)).unwrap_or(from[0]) }
 
-/// The program the last `detect` saw (the settings' override), for the model list, which has no env.
-static BIN: LastBin = LastBin::new();
-/// `opencode models --verbose` takes a second or two: kept for a few minutes per program.
-static MODELS: Memo<(Vec<Choice>, Vec<Choice>)> = Memo::new();
-fn models_of(bin: &str) -> (Vec<Choice>, Vec<Choice>) {
-    if !Path::new(bin).is_file() { return (vec![], vec![]); }
-    MODELS.get(bin, Duration::from_secs(300), || {
-        let path = std::env::var("PATH").unwrap_or_default();
-        agent_core::run(bin, &path, &["models", "--verbose"]).map(|s| store::parse_models(&s)).unwrap_or_default()
-    })
-}
+/// `opencode models --verbose` takes a second or two.
+static MODELS: Models<(Vec<Choice>, Vec<Choice>)> = Models::new(&["models", "--verbose"], Duration::from_secs(60), store::parse_models);
 
 /// The usage query, again only when the database changed (its -wal file is where new messages land first).
 static USAGE: Mutex<Option<(String, Vec<usage::Record>)>> = Mutex::new(None);
@@ -58,29 +48,23 @@ impl AgentProvider for OpenCode {
     fn default_bin(&self, home: &str) -> String {
         let c = [format!("{home}/.opencode/bin/opencode"), "/opt/homebrew/bin/opencode".into(), "/usr/local/bin/opencode".into(),
             format!("{home}/.local/bin/opencode"), format!("{home}/.npm-global/bin/opencode"), format!("{home}/.bun/bin/opencode")];
-        c.iter().find(|p| Path::new(p).is_file()).unwrap_or(&c[0]).clone()
+        agent_core::first_file(&c)
     }
     fn detect(&self, env: &Env) -> Detect {
         let installed = Path::new(env.bin).is_file();
-        BIN.set(env.bin);
+        let models = MODELS.detected(env.bin).0;
         let version = if installed { agent_core::version(env.bin, env.path) } else { None };
         // providers log in with `opencode auth login` or run on an API key in the environment, and OpenCode Zen's free
         // models need neither: there is no one login to check
         let note = if !installed { Some("npm install -g opencode-ai".into()) }
-            else if models_of(env.bin).0.is_empty() { Some("opencode auth login".into()) } else { None };
+            else if models.is_empty() { Some("opencode auth login".into()) } else { None };
         Detect { installed, bin: env.bin.into(), version, logged_in: None, note }
     }
-    fn models(&self) -> Vec<Choice> { models_of(&self.bin()).0 }
+    fn models(&self) -> Vec<Choice> { self.listed().0 }
     fn commands(&self, env: &Env) -> Value {
-        agent_core::discover_commands(env, |p| {
-            let (addr, auth) = p.http_server(env.bin, env.vault)?;
-            let commands = agent_core::http_get(&addr, &auth, "/command")?;
-            Ok(Value::Array(commands.as_array().ok_or("Unexpected commands")?.iter().map(|c| json!({
-                "name": c["name"], "description": c["description"].as_str().unwrap_or(""),
-                "argumentHint": c["hints"].as_array().map_or(String::new(), |h| h.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))})).collect()))
-        })
+        agent_core::discover_commands(env, |p| bridge::commands(p, env))
     }
-    fn efforts(&self) -> Vec<Choice> { models_of(&self.bin()).1 }
+    fn efforts(&self) -> Vec<Choice> { self.listed().1 }
     fn valid_session(&self, id: &str) -> bool { store::valid(id) }
 
     fn command(&self, env: &Env, l: &Launch) -> Result<Command, String> {
@@ -88,7 +72,7 @@ impl AgentProvider for OpenCode {
         // opencode models are provider/model: anything else is its default
         let model = if l.model.contains('/') && agent_core::safe_model(l.model) { l.model } else { "" };
         let cfg = json!({"cwd": env.vault, "model": model, "variant": l.effort, "resume": ok(l.resume), "fork": ok(l.fork),
-            "ask": pick(env, "permissions", &PERMS) == "ask", "system": agent_core::envelope::HINT});
+            "ask": env.pick("permissions", &PERMS) == "ask", "system": agent_core::envelope::HINT});
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--opencode-bridge").arg(env.bin).arg(cfg.to_string());
         Ok(cmd)
@@ -140,9 +124,7 @@ impl AgentProvider for OpenCode {
 }
 
 impl OpenCode {
-    fn bin(&self) -> String {
-        BIN.get_or(|| self.default_bin(&home()))
-    }
+    fn listed(&self) -> (Vec<Choice>, Vec<Choice>) { MODELS.get(|| self.default_bin(&home())) }
 }
 
 #[cfg(test)]

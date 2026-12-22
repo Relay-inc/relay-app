@@ -3,10 +3,9 @@
 //! and adds, upgrades and removes marketplaces; it has no scopes, no switch to turn a plugin off and no plugin update,
 //! so `can` in the answer leaves those out and the page hides them.
 
-use crate::{pick, AUTH};
-use agent_core::Env;
+use crate::on_login;
+use agent_core::{Env, Op};
 use serde_json::{json, Value};
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 type R<T> = Result<T, String>;
@@ -18,16 +17,15 @@ const CAN: [&str; 5] = ["install", "uninstall", "marketplace_add", "marketplace_
 /// `{op: "marketplace_remove", name}` or `{op: "marketplace_update", name?}`. The answer is `{installed, available,
 /// marketplaces, can}`; `changed` says whether a conversation should reload.
 pub fn run(env: &Env, op: &Value) -> R<Value> {
-    if env.vault.is_empty() || !Path::new(env.bin).is_file() { return Err("codex is not installed".into()); }
-    let word = |k: &str| op[k].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let need = |k: &str| word(k).ok_or_else(|| format!("{k} is missing"));
+    env.installed("codex")?;
+    let o = Op(op);
     let args: Vec<&str> = match op["op"].as_str().unwrap_or_default() {
         "list" => vec![],
-        "install" => vec!["plugin", "add", need("plugin")?, "--json"],
-        "uninstall" => vec!["plugin", "remove", need("plugin")?, "--json"],
-        "marketplace_add" => vec!["plugin", "marketplace", "add", need("source")?, "--json"],
-        "marketplace_remove" => vec!["plugin", "marketplace", "remove", need("name")?, "--json"],
-        "marketplace_update" => { let mut a = vec!["plugin", "marketplace", "upgrade"]; a.extend(word("name")); a.push("--json"); a }
+        "install" => vec!["plugin", "add", o.need("plugin")?, "--json"],
+        "uninstall" => vec!["plugin", "remove", o.need("plugin")?, "--json"],
+        "marketplace_add" => vec!["plugin", "marketplace", "add", o.need("source")?, "--json"],
+        "marketplace_remove" => vec!["plugin", "marketplace", "remove", o.need("name")?, "--json"],
+        "marketplace_update" => { let mut a = vec!["plugin", "marketplace", "upgrade"]; a.extend(o.word("name")); a.push("--json"); a }
         "enable" | "disable" | "update" => return Err("Codex cannot do that from its CLI: turn a plugin off or update it in the codex terminal (/plugins)".into()),
         other => return Err(format!("unknown plugin action {other}")),
     };
@@ -51,8 +49,7 @@ fn upgrade_errors(out: &str) -> R<()> {
 fn exec(env: &Env, args: &[&str]) -> R<String> {
     let mut cmd = Command::new(env.bin);
     cmd.args(args).current_dir(env.vault).env("PATH", env.path).stdin(Stdio::null());
-    if pick(env, "auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    let out = on_login(&mut cmd, env).output().map_err(|e| e.to_string())?;
     if out.status.success() { return Ok(String::from_utf8_lossy(&out.stdout).into()); }
     Err(failure(&String::from_utf8_lossy(&out.stderr), &String::from_utf8_lossy(&out.stdout)))
 }

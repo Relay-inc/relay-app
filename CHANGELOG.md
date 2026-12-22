@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A Pi session you continue as a copy can no longer take over the token usage of the session it was copied from (#PR1).
 - The page of a Mac that runs as a machine no longer shows Docker commands to update it, but where to do it on that Mac (#858).
 
 ## [0.0.104] - 2026-12-22

@@ -60,15 +60,10 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
 
 /// A session file from byte offset `from`, up to its last whole line, and where to continue.
 pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return (vec![], 0) };
-    if f.seek(SeekFrom::Start(from)).is_err() { return (vec![], from); }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok();
-    let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let (text, end) = agent_core::lines_from(path, from);
     let mut out = vec![];
-    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out); } }
-    (out, from + end as u64)
+    for l in text.lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out); } }
+    (out, end)
 }
 
 /// The session id at the end of a file name, `<time>_<id>.jsonl`.
@@ -79,15 +74,11 @@ pub fn sid_of(path: &Path) -> String {
 /// A session's file, by its name.
 pub fn find(dir: &Path, sid: &str) -> Option<PathBuf> { agent_core::find_session_file(dir, sid, '_') }
 
-/// What a session file said before the lines read now: its session and folder, its name or first message.
-#[derive(Clone, Default)]
-pub struct Meta { pub session: String, pub cwd: String, pub updated: i64, pub title: String }
-
 /// The session files read so far: the token records and each file's meta.
 #[derive(Default)]
 pub struct Logs { pub vault: String, pub tail: Tail<Record>, pub meta: HashMap<PathBuf, Meta> }
 
-pub use agent_core::usage::in_vault;
+pub use agent_core::usage::{first_line, in_vault, Meta};
 
 /// Whole new lines of one session file as token records. A forked session starts with a copy of its parent's
 /// entries (same ids and times): one already counted is skipped.
@@ -102,11 +93,11 @@ pub fn parse_chunk(path: &Path, text: &str, seen: &mut HashSet<String>, meta: &m
                 if let Some(id) = e["id"].as_str() { meta.session = id.into(); }
                 if let Some(c) = e["cwd"].as_str() { meta.cwd = c.into(); }
             }
-            "session_info" => if let Some(n) = e["name"].as_str().filter(|n| !n.trim().is_empty()) { meta.title = n.lines().next().unwrap_or("").chars().take(80).collect(); },
+            "session_info" => if let Some(n) = e["name"].as_str().filter(|n| !n.trim().is_empty()) { meta.title = first_line(n); },
             "message" => {
                 let m = &e["message"];
                 if m["role"] == "user" && meta.title.is_empty() {
-                    if let Event::User { text, .. } = user(&m["content"]) { meta.title = text.lines().next().unwrap_or("").chars().take(80).collect(); }
+                    if let Event::User { text, .. } = user(&m["content"]) { meta.title = first_line(&text); }
                 }
                 let u = &m["usage"];
                 if m["role"] != "assistant" || !u.is_object() { continue; }
@@ -199,11 +190,11 @@ mod tests {
         let cut = RESUMED.match_indices('\n').nth(3).unwrap().0 + 1;
         std::fs::write(&a, &RESUMED[..cut]).unwrap();
         let mut logs = Logs::default();
-        logs.refresh(&d, "/tmp/pi-probe/work", 0);
+        logs.refresh(&d, "/private/tmp/pi-probe/work", 0);
         assert!(logs.tail.records().is_empty());
         std::fs::write(&a, RESUMED).unwrap();
         std::fs::write(&b, FORK).unwrap();
-        logs.refresh(&d, "/tmp/pi-probe/work", 0);
+        logs.refresh(&d, "/private/tmp/pi-probe/work", 0);
         let mut recs = logs.tail.records();
         recs.sort_by_key(|r| r.at);
         // three assistant messages in the first session; the fork repeats them and adds none of its own yet

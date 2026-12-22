@@ -179,16 +179,11 @@ fn response_item(p: &Value, ev: &mut Vec<Event>, r: &mut Replay) {
 
 /// A rollout from byte offset `from`, up to its last whole line, and where to continue.
 pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return (vec![], 0) };
-    if f.seek(SeekFrom::Start(from)).is_err() { return (vec![], from); }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok();
-    let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let (text, end) = agent_core::lines_from(path, from);
     let (mut out, mut replay) = (vec![], Replay::default());
     // ponytail: a send_file call whose result is in the next chunk is missed until a full reload; the live event shows it
-    for l in String::from_utf8_lossy(&buf[..end]).lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut replay); } }
-    (out, from + end as u64)
+    for l in text.lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut replay); } }
+    (out, end)
 }
 
 /// The thread id at the end of a rollout's file name.
@@ -199,10 +194,6 @@ pub fn sid_of(path: &Path) -> String {
 /// A thread's rollout, by its file name, when the state database does not say.
 pub fn find(dir: &Path, sid: &str) -> Option<PathBuf> { agent_core::find_session_file(dir, sid, '-') }
 
-/// What a rollout said before the lines read now: its thread, folder and model.
-#[derive(Clone, Default)]
-pub struct Meta { pub session: String, pub cwd: String, pub model: String, pub updated: i64, pub title: String }
-
 /// The rollouts read so far: the token records, each file's meta, the newest rate limits (epoch ms, snapshot) and the
 /// files touched.
 #[derive(Default)]
@@ -210,7 +201,7 @@ pub struct Logs { pub vault: String, pub tail: Tail<Record>, pub meta: HashMap<P
     /// the files the tool calls touched, and each rollout's folder so far for them
     pub touches: Tail<Touch>, cwds: HashMap<PathBuf, String> }
 
-pub use agent_core::usage::in_vault;
+pub use agent_core::usage::{first_line, in_vault, Meta};
 
 /// Whole new lines of one rollout as token records. token_count carries the thread's running total: one already
 /// counted (the same total again, as after a rate-limit-only update) is skipped.
@@ -232,7 +223,7 @@ pub fn parse_chunk(path: &Path, text: &str, seen: &mut HashSet<String>, meta: &m
                 if let Some(c) = p["cwd"].as_str() { meta.cwd = c.into(); }
             }
             ("event_msg", "user_message") if meta.title.is_empty() => {
-                meta.title = p["message"].as_str().unwrap_or("").lines().next().unwrap_or("").chars().take(80).collect();
+                meta.title = first_line(p["message"].as_str().unwrap_or(""));
             }
             ("event_msg", "token_count") => {
                 if p["rate_limits"].is_object() && limits.as_ref().is_none_or(|(t, _)| at >= *t) { *limits = Some((at, p["rate_limits"].clone())); }

@@ -4,9 +4,8 @@
 //! signs one in (codex listens on localhost for the redirect). A conversation started afterwards has the change; a
 //! running one keeps the servers it has.
 
-use agent_core::{discover_within, Env, Probe};
+use agent_core::{Env, Probe};
 use serde_json::{json, Value};
-use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -18,12 +17,9 @@ const SIGNIN: u64 = 180;
 /// `op`: `{op: "status" | "reconnect"}`, or `{op: "signin" | "toggle", server, on?}`; the answer is the servers after it.
 /// A reconnect is a status: each list starts the servers anew.
 pub fn run(env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
-    if env.vault.is_empty() || !Path::new(env.bin).is_file() { return Err("codex is not installed".into()); }
     // a stdio server that never answers holds the list for codex's startup timeout
     let limit = Duration::from_secs(if op["op"] == "signin" { SIGNIN + 60 } else { 60 });
-    let mut answer = Err("codex did not answer".to_string());
-    discover_within(env, limit, |p| { answer = session(p, env, op, open); Ok(Value::Null) });
-    answer
+    agent_core::asked(env, "codex", limit, |p| session(p, env, op, open))
 }
 
 fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
@@ -87,6 +83,7 @@ fn servers(page: &Value, config: &Value) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use agent_core::NO_GRANTS;
     use std::path::PathBuf;
 

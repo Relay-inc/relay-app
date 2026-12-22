@@ -9,10 +9,11 @@
 //! the app has no card for are declined here, so a turn never waits on an answer nobody can give. When the app closes
 //! stdin (or is gone) codex is stopped.
 
+use agent_core::bridge::{self, exit_code, read_line, text, In, Out};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 // server requests the Rust side turns into permission cards (src/app_server.rs)
@@ -20,17 +21,12 @@ const ASKS: [&str; 7] = ["item/commandExecution/requestApproval", "item/fileChan
     "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/permissions/requestApproval"];
 
 /// `bridge_main(bin, config json)`: the exit code.
-pub fn main(bin: &str, cfg: &str) -> i32 {
-    let Ok(cfg) = serde_json::from_str::<Value>(cfg) else { return 1 };
-    run(bin, &cfg, std::io::stdin().lock(), std::io::stdout(), |c| std::process::exit(c))
-}
+pub fn main(bin: &str, cfg: &str) -> i32 { bridge::main(cfg, |cfg, input, out, gone| run(bin, cfg, input, out, gone)) }
 
 /// The app's model switch (lib.rs `set_model`), kept here: codex takes a model per `turn/start`, not between turns.
 pub const SET_MODEL: &str = "relay/setModel";
 
 const EOF: i32 = i32::MIN; // codex ended during the handshake
-
-fn text(v: &Value, k: &str) -> Option<String> { v[k].as_str().filter(|s| !s.is_empty()).map(String::from) }
 
 // what a fenced conversation's profile keeps read-only in the workspace: the agents' config and instructions.
 // `.claude` covers the folder it links to (codex resolves the link). `.codex`, `.agents` and `.git` are what
@@ -195,58 +191,34 @@ fn skill_map(result: &Value) -> HashMap<String, Value> {
 pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRead, out: W, gone: fn(i32)) -> i32 {
     let mut cmd = Command::new(bin);
     cmd.arg("app-server").stdin(Stdio::piped()).stdout(Stdio::piped());
-    #[cfg(unix)]
-    let Ok(mut codex) = cmd.spawn() else { return 1 };
-    // Windows: codex and the commands it runs in a Job Object, ended when this bridge goes
-    #[cfg(windows)]
-    let Some((_job, mut codex)) = agent_core::job::Job::new().ok().and_then(|j| j.spawn(&mut cmd).ok().map(|c| (j, c))) else { return 1 };
+    let Some((_kept, mut codex)) = bridge::spawn(&mut cmd) else { return 1 };
     let pid = codex.id();
-    let cin = Arc::new(Mutex::new(codex.stdin.take().unwrap()));
+    let cin = In::new(codex.stdin.take().unwrap());
     let mut cout = BufReader::new(codex.stdout.take().unwrap());
-    let out = Arc::new(Mutex::new(out));
-    let send = |cin: &Mutex<ChildStdin>, m: &Value| -> std::io::Result<()> {
-        let mut w = cin.lock().unwrap();
-        writeln!(w, "{m}")?;
-        w.flush()
-    };
-    let emit = |out: &Mutex<W>, line: &str| {
-        let mut w = out.lock().unwrap();
-        let _ = w.write_all(line.as_bytes());
-        if !line.ends_with('\n') { let _ = w.write_all(b"\n"); }
-        let _ = w.flush();
-    };
-    // pass codex's lines on until the response to request `rid`, and return that one (not passed on)
-    let until = |cout: &mut BufReader<_>, rid: i64| -> Result<Value, i32> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if read_line(cout, &mut line) == 0 { return Err(EOF); }
-            let m: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-            if m["id"] == rid && m.get("method").is_none() { return Ok(m); }
-            emit(&out, &line);
-        }
-    };
+    let out = Out::new(out);
+    // the answer to request `rid`, what comes before it passed on
+    let until = |cout: &mut BufReader<_>, rid: i64| bridge::answer(cout, rid, &out).ok_or(EOF);
     let hs = (|| -> Result<(String, HashMap<String, Value>, Option<String>), i32> {
         let io = |_| 0;
-        send(&cin, &json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"}, "capabilities": null}})).map_err(io)?;
+        cin.send(&json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"}, "capabilities": null}})).map_err(io)?;
         let init = until(&mut cout, 0)?;
-        send(&cin, &json!({"method": "initialized"})).map_err(io)?;
+        cin.send(&json!({"method": "initialized"})).map_err(io)?;
         let mut mcp = vec![];
         let ua = init["result"]["userAgent"].as_str().unwrap_or("");
         let fenced = cfg["fenced"] == true;
         let mut open_socket = socket(cfg).is_some() && at_least(ua, MIN_SOCKET);
         // an older codex ignores the profile and would fall back to the user's own sandbox_mode: refuse instead
         if fenced && !at_least(ua, MIN_FENCED) {
-            emit(&out, &json!({"id": 2, "error": {"message": format!("Codex {}.{} or newer is needed in a workspace", MIN_FENCED.0, MIN_FENCED.1)}}).to_string());
+            out.json(&json!({"id": 2, "error": {"message": format!("Codex {}.{} or newer is needed in a workspace", MIN_FENCED.0, MIN_FENCED.1)}}));
             agent_core::terminate(pid);
             return Err(1);
         }
         if fenced || open_socket {
             // the config codex gives this folder (the user's, and a project layer's)
-            send(&cin, &json!({"id": 4, "method": "config/read", "params": {"cwd": cfg["cwd"]}})).map_err(io)?;
+            cin.send(&json!({"id": 4, "method": "config/read", "params": {"cwd": cfg["cwd"]}})).map_err(io)?;
             let c = until(&mut cout, 4)?;
             if fenced {
-                if c.get("error").is_some() { emit(&out, &json!({"id": 2, "error": c["error"]}).to_string()); agent_core::terminate(pid); return Err(1); }
+                if c.get("error").is_some() { out.json(&json!({"id": 2, "error": c["error"]})); agent_core::terminate(pid); return Err(1); }
                 // its MCP servers, to switch off
                 mcp = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
             }
@@ -258,41 +230,41 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         if let Some(id) = text(cfg, "resume") {
             let mut p = opts.clone();
             p["threadId"] = id.into();
-            send(&cin, &json!({"id": 1, "method": "thread/resume", "params": p})).map_err(io)?;
+            cin.send(&json!({"id": 1, "method": "thread/resume", "params": p})).map_err(io)?;
             r = Some(until(&mut cout, 1)?);
         }
         if let Some(id) = text(cfg, "fork").filter(|_| r.is_none()) {
             let mut p = opts.clone();
             p["threadId"] = id.into();
             p["excludeTurns"] = true.into(); // the copy's history is read from its rollout, not this response
-            send(&cin, &json!({"id": 5, "method": "thread/fork", "params": p})).map_err(io)?;
+            cin.send(&json!({"id": 5, "method": "thread/fork", "params": p})).map_err(io)?;
             r = Some(until(&mut cout, 5)?);
         }
         if r.as_ref().is_none_or(|r| r.get("error").is_some()) { // nothing to resume or fork, or codex no longer has it: a new thread
-            send(&cin, &json!({"id": 2, "method": "thread/start", "params": opts})).map_err(io)?;
+            cin.send(&json!({"id": 2, "method": "thread/start", "params": opts})).map_err(io)?;
             r = Some(until(&mut cout, 2)?);
         }
         let r = r.unwrap();
-        emit(&out, &r.to_string()); // the Rust side reads the thread id (or the error) from it
+        out.json(&r); // the Rust side reads the thread id (or the error) from it
         let Some(thread) = r["result"]["thread"]["id"].as_str().filter(|s| !s.is_empty()).map(String::from) else {
             agent_core::terminate(pid);
             return Err(1);
         };
         let cwd = cfg["cwd"].as_str().filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
-        send(&cin, &json!({"id": 3, "method": "skills/list", "params": {"cwds": [cwd], "forceReload": true}})).map_err(io)?;
+        cin.send(&json!({"id": 3, "method": "skills/list", "params": {"cwds": [cwd], "forceReload": true}})).map_err(io)?;
         let skills = skill_map(&until(&mut cout, 3)?["result"]);
         // the CLI's own model, for a switch back to it: what the thread resolved to when started without one
         let default = match text(cfg, "model") {
             None => r["result"]["model"].as_str().map(String::from),
             Some(_) => {
-                send(&cin, &json!({"id": 6, "method": "model/list", "params": {}})).map_err(io)?;
+                cin.send(&json!({"id": 6, "method": "model/list", "params": {}})).map_err(io)?;
                 let list = until(&mut cout, 6)?;
                 list["result"]["data"].as_array().into_iter().flatten().find(|m| m["isDefault"] == true).and_then(|m| text(m, "model"))
             }
         };
         Ok((thread, skills, default))
     })();
-    let (thread, skills, default) = match hs { Ok(h) => h, Err(EOF) => return codex_code(&mut codex), Err(c) => return c };
+    let (thread, skills, default) = match hs { Ok(h) => h, Err(EOF) => return exit_code(&mut codex), Err(c) => return c };
     let skills = Arc::new(Mutex::new(skills));
 
     // the turn running, for turn/interrupt
@@ -301,10 +273,8 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         let (cin, out, turn, skills) = (cin.clone(), out.clone(), turn.clone(), skills.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
-            loop {
-                line.clear();
-                if read_line(&mut cout, &mut line) == 0 { break; }
-                emit(&out, &line);
+            while read_line(&mut cout, &mut line) {
+                out.line(&line);
                 let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
                 match m["method"].as_str() {
                     Some("turn/started") => *turn.lock().unwrap() = text(&m["params"]["turn"], "id"),
@@ -313,10 +283,10 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                 }
                 if m["id"] == crate::app_server::RELOAD && m["result"].is_object() { *skills.lock().unwrap() = skill_map(&m["result"]); }
                 if m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x)) {
-                    let _ = send(&cin, &json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by the vault app"}}));
+                    let _ = cin.send(&json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by Relay"}}));
                 }
             }
-            let code = codex_code(&mut codex);
+            let code = exit_code(&mut codex);
             gone(code); // codex is gone: so is the conversation's process
             code
         })
@@ -349,23 +319,14 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         let m = if m["method"] == "turn/start" {
             match prepare_turn(&m, &skills.lock().unwrap()) {
                 Ok(p) => p,
-                Err(e) => { emit(&out, &json!({"id": m["id"], "error": {"message": e}}).to_string()); continue; }
+                Err(e) => { out.json(&json!({"id": m["id"], "error": {"message": e}})); continue; }
             }
         } else { m };
-        if send(&cin, &m).is_err() { break; }
+        if cin.send(&m).is_err() { break; }
     }
     agent_core::terminate(pid);
     pump.join().unwrap_or(1)
 }
-
-fn read_line<R: BufRead>(r: &mut R, line: &mut String) -> usize {
-    let mut buf = vec![];
-    let n = r.read_until(b'\n', &mut buf).unwrap_or(0);
-    line.push_str(&String::from_utf8_lossy(&buf));
-    n
-}
-
-fn codex_code(c: &mut Child) -> i32 { c.wait().ok().and_then(|s| s.code()).unwrap_or(1) }
 
 #[cfg(test)]
 mod tests {

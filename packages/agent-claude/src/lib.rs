@@ -469,8 +469,7 @@ impl AgentProvider for Claude {
         let prompt = agent_core::prompt::fill(TITLE, &[("text", &text)]);
         let out = finish(oneshot(env, OneShot { model: Some("haiku"), system: Some(TITLE_SYSTEM), prompt: Some(&prompt), ..Default::default() }))?;
         let t = String::from_utf8_lossy(&out.stdout);
-        let t: String = t.lines().next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'' || c == '.').chars().take(60).collect();
-        if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+        agent_core::title_of(&t).filter(|_| out.status.success()).ok_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
     /// One call in the checkout without settings, MCP or a transcript, on the CLI's default model: Read, Grep, Glob and
     /// read-only git, the rest refused (in print mode a tool that is not allowed is denied, nobody is asked).
