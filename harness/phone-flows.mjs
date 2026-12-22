@@ -33,6 +33,17 @@ const ask = () =>
       input: { questions: [{ question: "Is the chart clear?", options: [{ label: "Yes" }, { label: "No" }] }] },
     }),
   );
+// a finger dragged sideways over a conversation in the list, `dx` px, over `ms`
+const swipe = async (title, dx, ms = 0) => {
+  const box = await page.getByText(title).first().boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(180, y);
+  await page.mouse.down();
+  await page.mouse.move(180 + dx / 2, y, { steps: 4 });
+  await page.mouse.move(180 + dx, y, { steps: 4 });
+  if (ms) await page.waitForTimeout(ms);
+  await page.mouse.up();
+};
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -104,6 +115,32 @@ const flows = {
     await words.waitFor({ state: "detached" });
     await button("Capture").click();
     assert.doesNotMatch(await words.inputValue(), /printer/);
+  },
+  "a swipe archives a conversation, undo brings it back": async () => {
+    await start();
+    await button("Chats").click();
+    const row = page.getByRole("button", { name: /^Pipeline chart/ });
+    await swipe("Pipeline chart", -60);
+    assert.equal(await row.count(), 1, "a short swipe does nothing");
+    // held out longer than a long press: still a swipe, its menu stays away
+    await swipe("Pipeline chart", -130, 700);
+    await row.waitFor({ state: "detached" });
+    assert.equal(await button("Cancel").count(), 0);
+    await button("Undo").click();
+    await row.waitFor();
+    await swipe("Pipeline chart", 130);
+    await row.waitFor({ state: "detached" });
+    await button("Undo").click();
+    await row.click();
+    await inConversation();
+  },
+  "a swipe on a working conversation asks first": async () => {
+    await start();
+    await button("Chats").click();
+    await swipe("Billing sync double balances", -130);
+    await button("Archive").waitFor();
+    await button("Cancel").click();
+    await page.getByText("Billing sync double balances").first().waitFor();
   },
 };
 

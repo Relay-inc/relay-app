@@ -679,6 +679,30 @@ const VIEWS = {
     await button("New").click();
     await page.locator("textarea").fill("Check why the export skips archived orders");
   },
+  // a conversation in the phone's list halfway a swipe: what it will do shows behind it
+  "phone-swipe-archive": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    const box = await page.getByText("Pipeline chart").first().boundingBox();
+    await page.mouse.move(250, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(120, box.y + 5, { steps: 5 });
+    await settle(page);
+  },
+  // and after it: archived, with undo
+  "phone-swipe-archived": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    const box = await page.getByText("Pipeline chart").first().boundingBox();
+    await page.mouse.move(250, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(120, box.y + 5, { steps: 5 });
+    await page.mouse.up();
+    await waitText("Undo");
+    await settle(page);
+  },
   "phone-list-dark": async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
