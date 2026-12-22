@@ -214,7 +214,7 @@ const en = {
   "mig.chatCame": "Moved to {name}: it continues there",
   "mig.chatsGo_one": "{n} conversation goes along and continues there",
   "mig.chatsGo_other": "{n} conversations go along and continue there",
-  "mig.whyProvider": "not Claude Code: other agents run in your own vault only",
+  "mig.whyProvider": "not Claude Code or Codex: other agents run in your own vault only",
   "mig.whyMail": "it read mail, which stays out of a team workspace",
   "mig.whyElsewhere": "it runs in another workspace",
   "mig.teamChats":
@@ -3562,7 +3562,7 @@ const en = {
   "set.autoKeepChangesInfo":
     "What Relay’s Claude runs write to the vault (captures, page actions, briefings) no longer waits in Changes for Keep: it comes in kept, under Reviewed, where you can still look at it.",
   "set.timeFromSessionsInfo":
-    "From 16:00, Today proposes the day's <b>Productive</b> time entries from when you wrote in your conversations (Claude Code). Nothing is booked without your approval. Off: Relay doesn't read the transcripts for this.",
+    "From 16:00, Today proposes the day's <b>Productive</b> time entries from when you wrote in your conversations (Claude Code and Codex). Nothing is booked without your approval. Off: Relay doesn't read the transcripts for this.",
   "set.autoRetryInfo":
     "When a conversation is refused because the provider's usage limit is reached and there's no other account to switch to, Relay sends it again once the limit resets. The Mac stays awake until then if <b>Keep the Mac awake</b> is on.",
   "set.tab.plugins": "Plugins",

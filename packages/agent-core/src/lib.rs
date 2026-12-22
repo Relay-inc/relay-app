@@ -82,6 +82,31 @@ pub struct Caps {
     pub bridge: bool,
     /// Installs and removes plugins and their marketplaces ([`AgentProvider::plugins`]): Settings › Agents › Plugins.
     pub plugins: bool,
+    /// Lists the vault's skills with where each comes from ([`AgentProvider::skills`]): Settings › Agents › Skills.
+    pub skills: bool,
+    /// Takes up skills and plugins changed on disk while it runs ([`AgentProvider::reload`]).
+    pub reload: bool,
+    /// Answers a side question (`/btw`) without it joining the conversation ([`AgentProvider::side_question`]).
+    pub aside: bool,
+    /// Does a job on its own, with tools and nobody to ask ([`AgentProvider::job`]): page actions, filing the Inbox.
+    pub jobs: bool,
+    /// Keeps each session in files of its own ([`AgentProvider::session_files`]): a deleted conversation's go to the
+    /// Trash, and the day's time is read from them.
+    pub files: bool,
+    /// Who keeps a conversation in another vault than the main one inside it.
+    pub fence: Fence,
+}
+/// How an agent is held to its vault in a workspace or another vault folder than the main one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fence {
+    /// Nothing does: it runs in the main vault only.
+    #[default]
+    None,
+    /// The CLI applies the app's deny rules itself ([`Grants::deny`]).
+    Own,
+    /// The CLI does not read them: the app checks each permission request it raises.
+    App,
 }
 
 /// Where the provider runs. `bin` is the settings' override or [`AgentProvider::default_bin`].
@@ -180,6 +205,25 @@ pub struct Launch<'a> {
     pub fork: Option<&'a str>,
     /// Per-turn providers: the message this process answers. Always None for persistent ones.
     pub turn: Option<&'a Turn>,
+}
+
+/// One call that does a job on its own, no conversation and nobody to ask: the prompt goes to its stdin, what it says
+/// at the end is its stdout.
+pub struct Job<'a> {
+    /// The vault it works in, with that vault's own instructions; None: outside any vault, without settings.
+    pub dir: Option<&'a str>,
+    pub tools: JobTools,
+    /// It continues a copy of this session (not kept).
+    pub copy_of: Option<&'a str>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JobTools {
+    /// Web search only.
+    Web,
+    /// Reading and searching the vault's files.
+    Read,
+    /// Reading and writing them.
+    Write,
 }
 
 /// What the webview draws, normalised. Emitted as the Tauri event `agent` with `{project, provider, event}`,
@@ -390,6 +434,22 @@ pub trait AgentProvider: Sync {
 
     /// A session's messages from byte offset `from` of its transcript, and the offset to continue from.
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64);
+    /// The files a session is kept in, its transcript first, those that are there. None for an agent that keeps its
+    /// sessions in a database.
+    fn session_files(&self, _env: &Env, _sid: &str) -> Vec<PathBuf> { vec![] }
+    /// The (from, to) copies that let a resume in the vault `to` find a session of `env`'s vault, none when a resume
+    /// finds it anyway. None: a session of this agent stays in the vault it started in.
+    fn move_session(&self, _env: &Env, _sid: &str, _to: &str) -> Option<Vec<(PathBuf, PathBuf)>> { None }
+    /// The project the session's first message names ([`envelope::wrap`]).
+    fn session_project(&self, _env: &Env, _sid: &str) -> Option<String> { None }
+    /// When the user wrote in a session (epoch ms), oldest first.
+    fn user_times(&self, env: &Env, sid: &str) -> Vec<i64> { user_times(&self.history(env, sid, 0).0) }
+    /// The files a session's tool calls read and wrote since `since` (epoch ms).
+    fn session_touches(&self, env: &Env, sid: &str, since: i64) -> Vec<usage::Touch> { touches(&self.history(env, sid, 0).0, env.vault, since) }
+    /// The address of an account's login ("" the CLI's own), as the CLI keeps it: how two machines tell they hold the same one.
+    fn login_email(&self, _home: &str, _account: &str) -> Option<String> { None }
+    /// `caps.jobs`: the process for a job, without stdio (the caller sets it).
+    fn job(&self, _env: &Env, _job: &Job) -> Result<Command, String> { Err("unsupported".into()) }
     /// `caps.remote`: a session's whole transcript, as moving the conversation to another machine takes it along.
     fn read_session(&self, _env: &Env, _sid: &str) -> Result<Vec<u8>, String> { Err("unsupported".into()) }
     /// `caps.remote`: stores a transcript as the session's own for `env`'s vault and account, so a resume finds it.
@@ -422,6 +482,44 @@ pub trait AgentProvider: Sync {
     /// The files its tool calls read, wrote and searched since `since` (epoch ms), read incrementally like `usage`;
     /// the app keeps the vault's for the Usage view's Vault tab.
     fn vault_touches(&self, _env: &Env, _since: i64) -> Vec<usage::Touch> { vec![] }
+}
+
+/// When the user wrote, from a session's history: the time of the line each of their messages is in.
+pub fn user_times(history: &[Event]) -> Vec<i64> {
+    let (mut at, mut out) = (None, vec![]);
+    for e in history {
+        match e {
+            Event::Time { at: t } => at = usage::parse_ts(t),
+            // one line can give a text and images: one time
+            Event::User { .. } => out.extend(at.take()),
+            _ => {}
+        }
+    }
+    out
+}
+/// The files a session's tool calls touched since `since`, from its history: the file tools by their path, a command by
+/// the notes it names. `cwd` is what a relative path is taken from.
+pub fn touches(history: &[Event], cwd: &str, since: i64) -> Vec<usage::Touch> {
+    use usage::{Act, Touch};
+    let (mut at, mut out) = (0, vec![]);
+    for e in history {
+        match e {
+            Event::Time { at: t } => at = usage::parse_ts(t).unwrap_or(at),
+            Event::ToolCall { name, input, .. } if at >= since => {
+                let file = |act| input["file_path"].as_str().map(|p| vec![(act, usage::resolve(p, cwd))]).unwrap_or_default();
+                let acts = match name.as_str() {
+                    "Read" => file(Act::Read),
+                    "Write" => file(Act::Write),
+                    "Edit" | "MultiEdit" => file(Act::Edit),
+                    "Bash" => usage::shell_touches(input["command"].as_str().unwrap_or(""), cwd),
+                    _ => vec![],
+                };
+                out.extend(acts.into_iter().map(|(act, path)| Touch { at, act, path }));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// A turn's error that says the account's limit is used up: "You've hit your limit", "You've hit your weekly limit ·
@@ -587,6 +685,19 @@ mod tests {
         assert!(at.elapsed() < Duration::from_secs(5));
         let (bin, _) = script("fails", "echo half; exit 1");
         assert_eq!(run_within(bin.to_str().unwrap(), "/bin", &[], Duration::from_secs(5)), None);
+    }
+    #[test]
+    fn times_and_touches_come_from_any_history() {
+        let time = |s: &str| Event::Time { at: format!("2026-10-05T08:00:{s}Z") };
+        let user = || Event::User { text: "hoi".into(), images: vec![] };
+        let call = |name: &str, input: Value| Event::ToolCall { id: "1".into(), name: name.into(), input };
+        let h = [time("00"), user(), time("05"), call("Read", serde_json::json!({"file_path": "a.md"})), time("09"), call("Bash", serde_json::json!({"command": "echo x > /v/b.md"})),
+            time("10"), user(), user(), call("Edit", serde_json::json!({"file_path": "/v/c.md"}))];
+        let t0 = usage::parse_ts("2026-10-05T08:00:00Z").unwrap();
+        assert_eq!(user_times(&h), [t0, t0 + 10_000]);
+        let got = touches(&h, "/v", t0 + 6_000);
+        assert_eq!(got.iter().map(|t| (t.at - t0, t.act, t.path.as_str())).collect::<Vec<_>>(), [(9_000, usage::Act::Write, "/v/b.md"), (10_000, usage::Act::Edit, "/v/c.md")]);
+        assert_eq!(touches(&h, "/v", 0)[0].path, "/v/a.md");
     }
     #[test]
     fn events_serialise_for_the_webview() {

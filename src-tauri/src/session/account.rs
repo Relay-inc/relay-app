@@ -77,7 +77,7 @@ pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &
     let cur = agents::pinned(&pin, &list).or(own).unwrap_or_else(|| {
         if active == agents::MOST_ROOM { return agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)); }
         let dir = if active.is_empty() { format!("{}/.claude", crate::home()) } else { active };
-        let email = agent_claude::usage_log::login_email(&crate::home(), &dir);
+        let email = p.login_email(&crate::home(), &dir);
         same_login(&logins, email.as_deref()).map_or(mine, |d| on_machine(id, &d))
     });
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))

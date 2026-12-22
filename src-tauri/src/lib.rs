@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_deep_link::DeepLinkExt;
-use agent_core::{pending, usage, AgentProvider, Terminal};
+use agent_core::{pending, usage, AgentProvider, Fence, Job, JobTools, Terminal};
 
 mod actions;
 mod util;
@@ -398,8 +398,8 @@ const TEXT: &[(&str, [&str; 4])] = &[
         "Une conversation dans un espace de travail ou un autre dossier de coffre tourne sur ce Mac : une machine de travail n'a que le coffre principal", "Ein Gespräch in einem Workspace oder einem anderen Vault-Ordner läuft auf diesem Mac: Eine Arbeitsmaschine hat nur den Haupt-Vault"]),
     ("err.vault_agents", ["A conversation in a workspace or another vault folder runs in Relay with Claude Code or Codex: only those keep the conversation inside that folder", "Een gesprek in een workspace of een andere vaultmap loopt in Relay met Claude Code of Codex: enkel die houden het gesprek binnen die map",
         "Une conversation dans un espace de travail ou un autre dossier de coffre tourne dans Relay avec Claude Code ou Codex : eux seuls la gardent dans ce dossier", "Ein Gespräch in einem Workspace oder einem anderen Vault-Ordner läuft in Relay mit Claude Code oder Codex: Nur sie halten das Gespräch in diesem Ordner"]),
-    ("err.mig_provider", ["Only a Claude Code conversation moves to another workspace or vault folder with its history", "Enkel een gesprek met Claude Code verhuist met zijn geschiedenis naar een andere workspace of vaultmap",
-        "Seule une conversation avec Claude Code déménage avec son historique vers un autre espace de travail ou dossier de coffre", "Nur ein Gespräch mit Claude Code zieht mit seinem Verlauf in einen anderen Workspace oder Vault-Ordner um"]),
+    ("err.mig_provider", ["Only a Claude Code or Codex conversation moves to another workspace or vault folder with its history", "Enkel een gesprek met Claude Code of Codex verhuist met zijn geschiedenis naar een andere workspace of vaultmap",
+        "Seule une conversation avec Claude Code ou Codex déménage avec son historique vers un autre espace de travail ou dossier de coffre", "Nur ein Gespräch mit Claude Code oder Codex zieht mit seinem Verlauf in einen anderen Workspace oder Vault-Ordner um"]),
     ("err.machine_mail", ["A conversation about a mail runs on this Mac, not on a work machine", "Een gesprek over een mail loopt op deze Mac, niet op een werkmachine",
         "Une conversation sur un mail tourne sur ce Mac, pas sur une machine de travail", "Ein Gespräch über eine Mail läuft auf diesem Mac, nicht auf einer Arbeitsmaschine"]),
     ("err.machine_down", ["Work machine unreachable: {v}", "Werkmachine niet bereikbaar: {v}", "Machine de travail injoignable : {v}", "Arbeitsmaschine nicht erreichbar: {v}"]),
@@ -690,18 +690,16 @@ async fn ui_state_set(app: AppHandle, window: tauri::WebviewWindow, key: String,
     Ok(())
 }
 
-/// For each of these conversation keys with a Claude session, the project its first message names: what a conversation
-/// that lost its saved record (boot.ts `adoptLegacyKeys`) is put back under. Other providers: none.
+/// For each of these conversation keys with a session, the project its first message names: what a conversation that
+/// lost its saved record (boot.ts `adoptLegacyKeys`) is put back under. None for an agent whose sessions do not say.
 #[tauri::command]
 async fn chat_projects(app: AppHandle, keys: Vec<String>) -> HashMap<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<App>();
-        let sess: Vec<(String, agents::Sess)> = { let s = state.sids.lock().unwrap(); keys.into_iter().filter_map(|k| Some((k.clone(), s.get(&k)?.clone()))).collect() };
-        // shortcut: Claude's transcripts only, the other providers' formats are not read; upgrade when one needs it
-        sess.into_iter().filter(|(_, s)| s.provider == agents::FIRST).filter_map(|(k, s)| {
-            let p: &'static dyn AgentProvider = &agent_claude::PROVIDER;
-            let env = in_vault(env_of(&app, &state, p), s.vault.clone());
-            Some((k, agent_claude::first_project(&env.env(), &s.sid)?))
+        keys.into_iter().filter_map(|k| {
+            let (p, sid) = sid_of(&state, &k)?;
+            let name = p.session_project(&env_for(&app, &state, p, &k).env(), &sid)?;
+            Some((k, name))
         }).collect()
     }).await.unwrap_or_default()
 }
@@ -743,13 +741,27 @@ fn project_icons(app: AppHandle, state: State<App>) -> Value {
     }
     Value::Object(icons)
 }
-/// Websites for projects, found by Claude: one Sonnet call for all of them, outside the vault, without settings, MCP
-/// or a transcript, and with web search as its only tool. (Haiku searched too rarely: the same input gave a site
-/// one run and null the next; Sonnet answered the same twice, in about 11 s.) `projects`: [{name, context, summary}]. Returns
-/// {name: domain} for the ones it is sure about; the favicon run turns those into icons.
+/// The agent that does a job on its own (a page action, filing the Inbox, finding icons): the default one when it can,
+/// else the first switched-on one that can.
+fn job_agent(s: &Value) -> Result<&'static dyn AgentProvider, String> {
+    let on: Vec<_> = agents::enabled(s).into_iter().filter(|p| p.caps().jobs).collect();
+    on.iter().find(|p| s["agents"]["default"] == p.id()).or(on.first()).copied().ok_or_else(|| trc("err.icons_no_claude"))
+}
+/// Gives a started job its prompt on stdin (as an argument a CLI's list flag would swallow it) and waits: what it answered.
+fn job_answer(mut child: std::process::Child, prompt: &str) -> Result<String, String> {
+    let sent = child.stdin.take().unwrap().write_all(prompt.as_bytes());
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    // one that stopped before it read its prompt says why itself
+    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect()); }
+    sent.map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+/// Websites for projects, found by an agent: one call for all of them, outside the vault, without settings, MCP or a
+/// transcript, and with web search as its only tool. `projects`: [{name, context, summary}]. Returns {name: domain} for
+/// the ones it is sure about; the favicon run turns those into icons.
 #[tauri::command]
 async fn find_icon_sites(app: AppHandle, state: State<'_, App>, projects: Vec<Value>) -> Result<Value, String> {
-    let p = agents::enabled(&state.settings.lock().unwrap()).into_iter().find(|p| p.id() == "claude").ok_or_else(|| trc("err.icons_no_claude"))?;
+    let p = job_agent(&state.settings.lock().unwrap())?;
     let mut eb = env_of(&app, &state, p);
     // on the account a new conversation gets now, never one inherited from the app's environment
     eb.opts["account"] = json!(account_of(&state, p, "", "sonnet"));
@@ -770,53 +782,37 @@ async fn find_icon_sites(app: AppHandle, state: State<'_, App>, projects: Vec<Va
         search the web for every project you do not know for sure. Give the most likely official site; use null only for a purely \
         personal topic, a meeting or a plan with no company, product or tool behind it. Answer with only a JSON object \
         {{\"<project name>\": \"domain.tld\" or null}}, no other text.\n\n{}", serde_json::to_string(&list).unwrap());
-    // the prompt on stdin: --allowedTools takes a list and would swallow it as an argument
-    let mut c = agent_claude::oneshot(&eb.env(), agent_claude::OneShot { model: Some("sonnet"), tools: &["WebSearch"], allowed: &["WebSearch"], ..Default::default() });
+    let mut c = p.job(&eb.env(), &Job { dir: None, tools: JobTools::Web, copy_of: None })?;
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let out = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<std::process::Output> {
-        let mut c = c.spawn()?;
-        c.stdin.take().unwrap().write_all(prompt.as_bytes())?;
-        c.wait_with_output()
-    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect()); }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = tauri::async_runtime::spawn_blocking(move || job_answer(c.spawn().map_err(|e| e.to_string())?, &prompt)).await.map_err(|e| e.to_string())??;
     let json = text.find('{').zip(text.rfind('}')).and_then(|(a, b)| serde_json::from_str::<serde_json::Map<String, Value>>(&text[a..=b]).ok()).unwrap_or_default();
     let names: Vec<&str> = projects.iter().filter_map(|x| x["name"].as_str()).collect();
     Ok(Value::Object(json.into_iter().filter(|(n, _)| names.contains(&n.as_str()))
         .filter_map(|(n, d)| Some((n, json!(relay_config::site_of(d.as_str()?)?)))).collect()))
 }
 const CAPTURE_PROMPT: &str = agent_core::prompt::text(include_str!("../../prompts/conversation/vault-capture.md"));
-/// Claude, run once in `eb.vault` with its CLAUDE.md, rules and hooks but no MCP, allowed to read, edit and write notes
-/// (a capture's resumed fork, a page action): fenced in like a conversation of that vault (it runs unasked, on what was
-/// said or written there), and started under the vault lock like a conversation: a vault change waits for it or stops
-/// it. `resume`: the session whose fork it is. Returns what Claude answered.
+/// An agent, run once in `eb.vault` with that vault's instructions but no MCP (a capture's copy of its conversation, a
+/// page action, the Inbox's proposals): fenced in like a conversation of that vault (it runs unasked, on what was said
+/// or written there), and started under the vault lock like a conversation: a vault change waits for it or stops it.
+/// `copy_of`: the session it continues a copy of. Returns what the agent answered.
 /// ponytail: no timeout on the run; a hung one holds the queue (application/capture) until Relay quits
-async fn claude_job(app: &AppHandle, state: &State<'_, App>, eb: EnvBuf, account: String, resume: Option<String>, prompt: String) -> Result<String, String> {
-    claude_run(app, state, eb, account, resume, prompt, "Read,Glob,Grep,Edit,Write").await
-}
-/// `claude_job` with the tools it may use: a job that only reads (the Inbox's proposals) is given no Edit or Write.
-async fn claude_run(app: &AppHandle, state: &State<'_, App>, mut eb: EnvBuf, account: String, resume: Option<String>, prompt: String, tools: &'static str) -> Result<String, String> {
-    let mut child = {
+#[allow(clippy::too_many_arguments)]
+async fn agent_job(app: &AppHandle, state: &State<'_, App>, p: &'static dyn AgentProvider, mut eb: EnvBuf, account: String, copy_of: Option<String>, prompt: String, tools: JobTools) -> Result<String, String> {
+    let child = {
         let _gate = state.vault_gate.lock().unwrap();
         fence_in(app, state, &mut eb);
         eb.opts["account"] = json!(account);
         // the fence's denies and, in a shared vault, no hook either, as in the conversation it closes
-        let mut c = agent_claude::oneshot(&eb.env(), agent_claude::OneShot { cwd: Some(&eb.vault), model: Some("sonnet"), tools: &[tools], allowed: &[tools],
-            own_settings: true, fork_of: resume.as_deref(), ..Default::default() });
+        let mut c = p.job(&eb.env(), &Job { dir: Some(&eb.vault), tools, copy_of: copy_of.as_deref() })?;
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let child = c.spawn().map_err(|e| e.to_string())?;
         policy::CAPTURES.lock().unwrap().push(child.id());
         child
     };
     let pid = child.id();
-    let out = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<std::process::Output> {
-        child.stdin.take().unwrap().write_all(prompt.as_bytes())?;
-        child.wait_with_output()
-    }).await;
+    let out = tauri::async_runtime::spawn_blocking(move || job_answer(child, &prompt)).await;
     policy::CAPTURES.lock().unwrap().retain(|p| *p != pid);
-    let out = out.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect()); }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    out.map_err(|e| e.to_string())?
 }
 /// A job's writes as one entry of the Changes feed (changes.rs): `run` is the job, `source` and `subject` say what it
 /// was. The notes it changed are recorded even when the job failed halfway. The webview hears of a new entry.
@@ -830,21 +826,20 @@ async fn recorded(app: &AppHandle, root: &str, source: String, subject: String, 
     ran.map(|_| ())?;
     made.map(|_| ())
 }
-/// What a closed conversation leaves for the vault, written straight in: one Sonnet call that resumes a fork of its
-/// session (not kept), in the vault with its CLAUDE.md, rules and hooks but no MCP. What it wrote is reviewable in the
-/// Changes feed, one entry per run, with Undo. Only a Claude session of this Mac: a work machine's transcript is not here.
+/// What a closed conversation leaves for the vault, written straight in: one job of its agent that continues a copy of
+/// its session (not kept). What it wrote is reviewable in the Changes feed, one entry per run, with Undo. Only a session
+/// of this Mac, of an agent that does jobs: a work machine's transcript is not here.
 #[tauri::command]
 async fn capture_vault(app: AppHandle, state: State<'_, App>, key: String, title: Option<String>) -> Result<(), String> {
-    let sid = state.sids.lock().unwrap().get(&key).filter(|s| s.provider == "claude").map(|s| s.sid.clone());
-    let p = agents::enabled(&state.settings.lock().unwrap()).into_iter().find(|p| p.id() == "claude");
-    let (Some(sid), Some(p)) = (sid, p) else { return Ok(()) };
-    if !p.valid_session(&sid) || state.machines.bind_of(&key).is_some() { return Ok(()); }
+    let Some((p, sid)) = sid_of(&state, &key) else { return Ok(()) };
+    let on = agents::enabled(&state.settings.lock().unwrap()).iter().any(|x| x.id() == p.id());
+    if !on || !p.caps().jobs || state.machines.bind_of(&key).is_some() { return Ok(()); }
     let eb = env_for(&app, &state, p, &key);
     if eb.vault.is_empty() { return Ok(()); }
     // on the account the session was recorded on, its transcript is there
     let account = account_of(&state, p, &key, "sonnet");
     let vault = eb.vault.clone();
-    recorded(&app, &vault, "capture".into(), title.unwrap_or_default(), claude_job(&app, &state, eb, account, Some(sid), CAPTURE_PROMPT.into())).await
+    recorded(&app, &vault, "capture".into(), title.unwrap_or_default(), agent_job(&app, &state, p, eb, account, Some(sid), CAPTURE_PROMPT.into(), JobTools::Write)).await
 }
 const ACTION_PROMPTS: [(&str, &str); 6] = [
     ("summarise", agent_core::prompt::text(include_str!("../../prompts/conversation/page-action-summarise.md"))),
@@ -863,7 +858,7 @@ async fn page_action(app: AppHandle, state: State<'_, App>, workspace: String, p
     let (s, _) = workspace_side(&state, &workspace)?;
     let root = PathBuf::from(vault::canon(&workspace));
     changes::note_in(&root, &path)?;
-    let p = agents::enabled(&s).into_iter().find(|p| p.id() == "claude").ok_or_else(|| trc("err.icons_no_claude"))?;
+    let p = job_agent(&s)?;
     let eb = in_vault(env_of(&app, &state, p), workspace.clone());
     let account = account_of(&state, p, "", "sonnet");
     let abs = root.join(&path).to_string_lossy().into_owned();
@@ -872,7 +867,7 @@ async fn page_action(app: AppHandle, state: State<'_, App>, workspace: String, p
         prompt = format!("{prompt}\n\nOnly this part of the note, which the user selected, is meant. {}\n\n{}", agent_core::prompt::untrusted_note(&["selection"]), agent_core::prompt::untrusted("selection", &sel));
     }
     let subject = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
-    recorded(&app, &workspace, format!("action:{action}"), subject, claude_job(&app, &state, eb, account, None, prompt)).await
+    recorded(&app, &workspace, format!("action:{action}"), subject, agent_job(&app, &state, p, eb, account, None, prompt, JobTools::Write)).await
 }
 /// The garden's "Ask Claude" (vaultcheck.rs `garden`): one page action over several notes at once (`action`: properties
 /// or about), at most `GARDEN_ASK` of them, as one entry of the Changes feed with Undo. Nothing is written by this call
@@ -885,14 +880,14 @@ async fn garden_ask(app: AppHandle, state: State<'_, App>, workspace: String, ac
     let root = PathBuf::from(vault::canon(&workspace));
     let paths: Vec<String> = paths.into_iter().take(GARDEN_ASK).collect();
     for p in &paths { changes::note_in(&root, p)?; }
-    let p = agents::enabled(&s).into_iter().find(|p| p.id() == "claude").ok_or_else(|| trc("err.icons_no_claude"))?;
+    let p = job_agent(&s)?;
     let eb = in_vault(env_of(&app, &state, p), workspace.clone());
     let account = account_of(&state, p, "", "sonnet");
     let list: Vec<String> = paths.iter().map(|p| root.join(p).to_string_lossy().into_owned()).collect();
     let prompt = format!("{job}\n\nThe notes:\n{}", list.join("\n"));
     let stem = |p: &str| p.rsplit('/').next().unwrap_or(p).trim_end_matches(".md").to_string();
     let subject = match paths.len() { 0 | 1 => paths.first().map(|p| stem(p)).unwrap_or_default(), n => format!("{} +{}", stem(&paths[0]), n - 1) };
-    recorded(&app, &workspace, format!("action:{action}"), subject, claude_job(&app, &state, eb, account, None, prompt)).await
+    recorded(&app, &workspace, format!("action:{action}"), subject, agent_job(&app, &state, p, eb, account, None, prompt, JobTools::Write)).await
 }
 /// A meeting's project picked in the garden: its `about:` set to a link to `project`. The note is written as the app's
 /// own edit; a shared workspace's document takes it like a change's Undo.
@@ -1035,15 +1030,14 @@ async fn migrate_project(app: AppHandle, project: String, to: String, context: S
     let chats = chats.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || migrate_run(&app, &project, &to, &context, mode == "move", dry, &chats)).await.map_err(|e| e.to_string())?
 }
-/// On a move, which of the project's conversations go along to `to`, and their transcripts' folders: a Claude Code one
+/// On a move, which of the project's conversations go along to `to`, and the copies of their transcripts that takes: one
 /// that ran in the project's vault, except one that read mail when `to` is a team workspace (the mail would reach the
-/// team's notes). Only Claude Code's transcripts move (err.mig_provider), so the others stay. The whole move
+/// team's notes). One of an agent whose sessions stay in their vault stays too (err.mig_provider). The whole move
 /// is refused while one of them runs a turn, waits on a card, runs on a work machine or is shared with the phone: its
 /// session would change folders under it.
-fn migrate_chats(app: &AppHandle, from_vault: &str, to: &str, team: bool, chats: &[Value]) -> Result<(Vec<Value>, Vec<(String, migrate::Carry)>), String> {
+fn migrate_chats(app: &AppHandle, from_vault: &str, to: &str, team: bool, chats: &[Value]) -> Result<(Vec<Value>, Vec<(String, migrate::Copies)>), String> {
     let state = app.state::<App>();
     let main = need_vault(&state)?;
-    let p: &'static dyn AgentProvider = &agent_claude::PROVIDER;
     let (mut out, mut carries) = (vec![], vec![]);
     for c in chats {
         let (key, title) = (c["key"].as_str().unwrap_or(""), c["title"].as_str().unwrap_or(""));
@@ -1053,14 +1047,13 @@ fn migrate_chats(app: &AppHandle, from_vault: &str, to: &str, team: bool, chats:
         let (busy, tainted) = state.procs.lock().unwrap().get(key).map_or((false, false), |x| (x.turns.busy(), x.tainted));
         if busy || pending::list(&pending_dir(app)).into_iter().any(|x| x["project"] == key) { return Err(trc_v("err.mig_busy", title)); }
         let ran_in = if sess.vault.is_empty() { main.clone() } else { sess.vault.clone() };
-        let why = if sess.provider != "claude" { "provider" } else if team && (tainted || c["mail"] == true) { "mail" } else if ran_in != from_vault { "elsewhere" } else { "" };
-        out.push(json!({"key": key, "title": title, "moves": why.is_empty(), "why": why}));
-        if !why.is_empty() { continue; }
-        let mut eb = in_vault(env_of(app, &state, p), ran_in);
+        let p = agents::get_or_first(Some(&sess.provider));
+        let mut eb = in_vault(env_of(app, &state, p), ran_in.clone());
         eb.opts["account"] = json!(session::here(&sess.account));
-        let from = PathBuf::from(agent_claude::transcripts_of(&eb.env(), &sess.sid));
-        let to_dir = from.with_file_name(agent_claude::slug(to));
-        carries.push((key.to_string(), migrate::Carry { from, to: to_dir, sid: sess.sid }));
+        let copies = p.move_session(&eb.env(), &sess.sid, to);
+        let why = if copies.is_none() { "provider" } else if team && (tainted || c["mail"] == true) { "mail" } else if ran_in != from_vault { "elsewhere" } else { "" };
+        out.push(json!({"key": key, "title": title, "moves": why.is_empty(), "why": why}));
+        if why.is_empty() { carries.push((key.to_string(), copies.unwrap_or_default())); }
     }
     Ok((out, carries))
 }
@@ -1104,10 +1097,11 @@ fn migrate_run(app: &AppHandle, project: &str, to: &str, context: &str, mv: bool
 /// Conversations to the vault `to` with their transcripts, `then` (the project's files) between the copy and the switch:
 /// their agents stop first, so the transcripts are complete, and the next message resumes each one in the new vault.
 /// The one place a started conversation changes vault.
-fn carry_chats(app: &AppHandle, carries: Vec<(String, migrate::Carry)>, to: &str, then: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+fn carry_chats(app: &AppHandle, carries: Vec<(String, migrate::Copies)>, to: &str, then: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let state = app.state::<App>();
     for (key, _) in &carries { if let Some(mut x) = state.procs.lock().unwrap().remove(key) { x.child.kill().ok(); } }
-    let (keys, list): (Vec<String>, Vec<migrate::Carry>) = carries.into_iter().unzip();
+    let (keys, list): (Vec<String>, Vec<migrate::Copies>) = carries.into_iter().unzip();
+    let list = list.concat();
     let written = migrate::copy_transcripts(&list)?;
     if let Err(e) = then() {
         migrate::undo(&written);
@@ -1122,7 +1116,7 @@ fn carry_chats(app: &AppHandle, carries: Vec<(String, migrate::Carry)>, to: &str
     Ok(())
 }
 /// One conversation moved to the workspace `to` with its transcript, as a general conversation there. Refused like a
-/// project move's (migrate_chats), and when it is not Claude Code or read mail (`mail`, or its agent did) and `to` is a
+/// project move's (migrate_chats), and when its agent's sessions stay in their vault or it read mail (`mail`, or its agent did) and `to` is a
 /// team workspace. One that never started has nothing on disk: the webview moves it alone.
 #[tauri::command]
 async fn move_chat_workspace(app: AppHandle, key: String, title: String, mail: bool, to: String) -> Result<(), String> {
@@ -1386,7 +1380,7 @@ const FILE_PROMPT: &str = agent_core::prompt::text(include_str!("../../prompts/c
 async fn inbox_propose(app: AppHandle, state: State<'_, App>, workspace: String) -> Result<Value, String> {
     let (s, _) = workspace_side(&state, &workspace)?;
     let root = changes_root(&state, &workspace)?;
-    let p = agents::enabled(&s).into_iter().find(|p| p.id() == "claude").ok_or_else(|| trc("err.icons_no_claude"))?;
+    let p = job_agent(&s)?;
     let (r, year) = (root.clone(), chrono::Local::now().format("%Y").to_string());
     let (prompt, paths, known) = on_files(move || {
         let reg = types::load(&r);
@@ -1397,7 +1391,7 @@ async fn inbox_propose(app: AppHandle, state: State<'_, App>, workspace: String)
     if paths.is_empty() { return Ok(json!({"at": usage::now_ms(), "items": []})); }
     let eb = in_vault(env_of(&app, &state, p), workspace.clone());
     let account = account_of(&state, p, "", "sonnet");
-    let answer = claude_run(&app, &state, eb, account, None, prompt, "Read,Glob,Grep").await?;
+    let answer = agent_job(&app, &state, p, eb, account, None, prompt, JobTools::Read).await?;
     let items: Vec<Value> = inbox::parse(&answer, &paths, &known).iter().map(inbox::item_json).collect();
     Ok(json!({"at": usage::now_ms(), "items": items}))
 }
@@ -2415,26 +2409,33 @@ fn history_sid_now(app: &AppHandle, state: &App, sid: String, from: Option<u64>,
     json!({"items": items, "next": next})
 }
 
-/// When the user wrote in each of these Claude Code sessions on `date` (YYYY-MM-DD, local day), in ms: the base of "Time
-/// from sessions". Other providers and a work machine's sessions are not read; a session without that day is left out.
+/// When the user wrote in each of these sessions on `date` (YYYY-MM-DD, local day), in ms: the base of "Time from
+/// sessions". An agent that keeps no session files and a work machine's sessions are not read; a session without that
+/// day is left out.
 #[tauri::command]
-async fn activity(app: AppHandle, state: State<'_, App>, date: String, sessions: Vec<String>) -> Result<HashMap<String, Vec<i64>>, String> {
+async fn activity(app: AppHandle, date: String, sessions: Vec<String>) -> Result<HashMap<String, Vec<i64>>, String> {
     use chrono::{Local, NaiveDate, TimeZone};
     let day = NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| e.to_string())?;
     let midnight = |d: NaiveDate| Local.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|t| t.timestamp_millis());
     let from = midnight(day).ok_or("bad date")?;
     let to = day.succ_opt().and_then(midnight).ok_or("bad date")?; // the next local midnight, so a DST day is 23 or 25 hours
-    let p: &'static dyn AgentProvider = &agent_claude::PROVIDER;
-    let env = env_of(&app, &state, p);
-    let files: Vec<(String, PathBuf)> = sessions.into_iter().filter(|s| agent_core::safe_id(s))
-        .map(|s| { let f = PathBuf::from(agent_claude::transcripts_of(&env.env(), &s)).join(format!("{s}.jsonl")); (s, f) }).collect();
-    tauri::async_runtime::spawn_blocking(move || files.into_iter().filter_map(|(sid, f)| {
-        // a transcript last written before the day has nothing in it
-        if fs::metadata(&f).and_then(|m| m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() < from as u128 { return None; }
-        let at: Vec<i64> = agent_claude::stream::user_times(&fs::read_to_string(&f).ok()?).iter()
-            .filter_map(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis()).filter(|t| (from..to).contains(t)).collect();
-        (!at.is_empty()).then_some((sid, at))
-    }).collect()).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<App>();
+        let known: HashMap<String, agents::Sess> = state.sids.lock().unwrap().values().map(|s| (s.sid.clone(), s.clone())).collect();
+        sessions.into_iter().filter_map(|sid| {
+            let s = known.get(&sid);
+            let p = agents::get_or_first(s.map(|s| s.provider.as_str()));
+            let eb = in_vault(env_of(&app, &state, p), s.map(|s| s.vault.clone()).unwrap_or_default());
+            if !written_since(p, &eb.env(), &sid, from) { return None; }
+            let at: Vec<i64> = p.user_times(&eb.env(), &sid).into_iter().filter(|t| (from..to).contains(t)).collect();
+            (!at.is_empty()).then_some((sid, at))
+        }).collect()
+    }).await.map_err(|e| e.to_string())
+}
+/// Whether a session's transcript was written at or after `since` (ms): one that was not has nothing newer in it.
+fn written_since(p: &dyn AgentProvider, env: &agent_core::Env, sid: &str, since: i64) -> bool {
+    p.session_files(env, sid).first().and_then(|f| fs::metadata(f).and_then(|m| m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|d| d.as_millis() as i64 >= since)
 }
 
 /// The provider and session id behind a conversation key: `t:…` for a terminal session, else the app's own.
@@ -2443,17 +2444,15 @@ fn sid_of(state: &App, key: &str) -> Option<(&'static dyn AgentProvider, String)
         .filter(|(p, s)| p.valid_session(s))
 }
 
-/// Delete's last step, once its Undo is gone: a Claude Code conversation's transcript and its folder (subagents, tool
-/// results) go to the Trash, so they can still come back from there. A terminal session, another agent or a
-/// conversation on a work machine keeps its transcript, as before. The number of items moved.
+/// Delete's last step, once its Undo is gone: the files the conversation's agent keeps its session in go to the Trash, so
+/// they can still come back from there. A terminal session, an agent without such files or a conversation on a work
+/// machine keeps its transcript. The number of items moved.
 #[tauri::command]
 async fn trash_conversation(app: AppHandle, state: State<'_, App>, key: String) -> Result<usize, String> {
     let on_this_mac = state.sids.lock().unwrap().get(&key).map(|s| s.account.is_empty() || !session::here(&s.account).is_empty());
     if on_this_mac != Some(true) { return Ok(0); }
     let Some((p, sid)) = sid_of(&state, &key) else { return Ok(0) };
-    if p.id() != agent_claude::PROVIDER.id() { return Ok(0); }
-    let dir = PathBuf::from(agent_claude::transcripts_of(&env_for(&app, &state, p, &key).env(), &sid));
-    let items: Vec<PathBuf> = [dir.join(format!("{sid}.jsonl")), dir.join(&sid)].into_iter().filter(|f| f.exists()).collect();
+    let items = p.session_files(&env_for(&app, &state, p, &key).env(), &sid);
     tauri::async_runtime::spawn_blocking(move || {
         let mut moved = 0;
         for f in &items { if files::to_trash(f)? { moved += 1; } }
@@ -2634,9 +2633,9 @@ fn terminal_cmd(app: &AppHandle, state: &App, project: &str, session: Option<Str
         (false, None, Some(v)) => eb.vault = v,
         _ => {}
     }
-    // the terminal's claude gets the same fence as the conversation in Relay, and a shared vault Claude Code only: a
-    // terminal's codex asks in the terminal, past Relay's guard (policy::guard)
-    if eb.vault != need_vault(state)? && p.id() != "claude" { return Err(trc("err.vault_agents")); }
+    // the terminal's claude gets the same fence as the conversation in Relay, and a shared vault only an agent that keeps
+    // to it itself: a terminal's codex asks in the terminal, past Relay's guard (policy::guard)
+    if eb.vault != need_vault(state)? && p.caps().fence != Fence::Own { return Err(trc("err.vault_agents")); }
     if policy::adding() { return Err(trc("err.vault_adding")); }
     fence_in(app, state, &mut eb);
     let sid = session.or_else(|| state.sids.lock().unwrap().get(project).map(|s| s.sid.clone()));
@@ -2703,7 +2702,7 @@ fn conversation_account(state: State<'_, App>, key: String) -> Result<Value, Str
         }
         None => {
             let dir = if account.is_empty() { format!("{}/.claude", home()) } else { account.clone() };
-            json!({"account": account, "email": agent_claude::usage_log::login_email(&home(), &dir)})
+            json!({"account": account, "email": agents::get(agents::FIRST)?.login_email(&home(), &dir)})
         }
     })
 }
@@ -2794,7 +2793,7 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
         let (mut all, mut touches) = (vec![], vec![]);
         let providers: Vec<Value> = bufs.iter().map(|(p, eb)| {
             let mut recs = p.usage(&eb.env(), since);
-            if p.id() == "claude" { recs = with_remote(recs, &remote, since); }
+            if p.caps().remote { recs = with_remote(recs, &remote, since); }
             let mut v = usage::aggregate(&recs, today, week);
             for s in v["sessions"].as_array_mut().into_iter().flatten() {
                 if let Some(k) = s["sid"].as_str().and_then(|sid| keys.get(&(p.id().to_string(), sid.to_string()))) { s["key"] = json!(k); }
@@ -3371,23 +3370,24 @@ async fn note_rail(app: AppHandle, state: State<'_, App>, folder: String, path: 
     let dir = index_dir(&app);
     tauri::async_runtime::spawn_blocking(move || related::rail(&dir, &root, &path)).await.map_err(|e| e.to_string())?
 }
-/// The notes Relay's Claude Code conversations read and wrote in the last `days`, in every workspace:
-/// [{key, root, path, at, kind}]. Only transcripts written in that window are opened.
+/// The notes Relay's conversations read and wrote in the last `days`, in every workspace: [{key, root, path, at, kind}].
+/// Only transcripts written in that window are opened; an agent that keeps no session files is left out.
 #[tauri::command]
 async fn note_touches(app: AppHandle, state: State<'_, App>, days: u32) -> Result<Value, String> {
     let roots = note_roots(&state)?;
+    let main = need_vault(&state)?;
     let since = chrono::Utc::now().timestamp_millis() - days.min(60) as i64 * 86_400_000;
-    let p: &'static dyn AgentProvider = &agent_claude::PROVIDER;
-    let env = env_of(&app, &state, p);
-    let files: Vec<(String, PathBuf)> = state.sids.lock().unwrap().iter().filter(|(_, s)| s.provider == p.id() && agent_core::safe_id(&s.sid))
-        .map(|(k, s)| (k.clone(), PathBuf::from(agent_claude::transcripts_of(&env.env(), &s.sid)).join(format!("{}.jsonl", s.sid)))).collect();
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<App>();
+        let sids: Vec<(String, agents::Sess)> = state.sids.lock().unwrap().iter().map(|(k, s)| (k.clone(), s.clone())).collect();
+        let mut envs: HashMap<&'static str, EnvBuf> = HashMap::new();
         let mut out = vec![];
-        for (key, f) in files {
-            let fresh = fs::metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).is_some_and(|d| d.as_millis() as i64 >= since);
-            if !fresh { continue; }
-            let Ok(text) = fs::read_to_string(&f) else { continue };
-            out.extend(touches::touches(&text, &roots, since).iter().map(|t| touches::touch_json(&key, t)));
+        for (key, s) in sids {
+            let p = agents::get_or_first(Some(&s.provider));
+            let eb = envs.entry(p.id()).or_insert_with(|| env_of(&app, &state, p));
+            eb.vault = if s.vault.is_empty() { main.clone() } else { s.vault };
+            if !written_since(p, &eb.env(), &s.sid, since) { continue; }
+            out.extend(touches::in_roots(p.session_touches(&eb.env(), &s.sid, since), &roots).iter().map(|t| touches::touch_json(&key, t)));
         }
         Value::from(out)
     }).await.map_err(|e| e.to_string())

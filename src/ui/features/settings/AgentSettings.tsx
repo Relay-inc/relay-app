@@ -48,7 +48,7 @@ export function AgentSettings({
   const on = config.on;
   const tabs: AgentTab[] = [
     "general",
-    ...(on && id === "claude" && status.detect.installed ? (["skills"] as const) : []),
+    ...(on && status.caps.skills && status.detect.installed ? (["skills"] as const) : []),
     ...(on && status.caps.plugins && status.detect.installed ? (["plugins"] as const) : []),
   ];
   // a tab this agent does not have (picked on another one) shows General
@@ -89,7 +89,7 @@ export function AgentSettings({
         </nav>
       </header>
       {tab === "skills" ? (
-        <SkillsSection />
+        <SkillsSection agent={id} />
       ) : tab === "plugins" ? (
         <ClaudePluginsSection key={id} provider={id} name={status.name} />
       ) : (

@@ -70,8 +70,8 @@ export const chatsOf = (project: string | null) => rules.chatsOf(cs(), project);
 export const terminalSessions = (hidden = false) =>
   rules.terminalSessions(cs(), useWorkspaceStore.getState().snap.sessions.items, settings().overrides, t, hidden);
 export const terminalOf = (key: string) => terminalSessions().find(session => session.key === key);
-/** Whether the conversation's agent answers side questions (`/btw`): Claude Code's app conversations. */
-export const takesAside = (key: string) => !!cs().chats[key] && chatAgent(key) === "claude";
+/** Whether the conversation's agent answers side questions (`/btw`), in an app conversation. */
+export const takesAside = (key: string) => !!cs().chats[key] && !!chatCaps(key)?.aside;
 /** Whether `/plugin` in an app conversation opens its agent's Plugins page (`caps.plugins`). */
 export const takesPlugins = (key: string) => !!cs().chats[key] && !!agentOf(chatAgent(key))?.caps.plugins;
 /** The slash commands and skills of a conversation's agent, for the composer's completion, and Relay's own for an app

@@ -215,7 +215,7 @@ export default {
   "mig.chatCame": "Verplaatst naar {name}: het gaat daar verder",
   "mig.chatsGo_one": "{n} gesprek gaat mee en loopt daar verder",
   "mig.chatsGo_other": "{n} gesprekken gaan mee en lopen daar verder",
-  "mig.whyProvider": "geen Claude Code: andere agents lopen enkel in je eigen vault",
+  "mig.whyProvider": "geen Claude Code of Codex: andere agents lopen enkel in je eigen vault",
   "mig.whyMail": "het las mail, die blijft buiten een team-workspace",
   "mig.whyElsewhere": "het loopt in een andere workspace",
   "mig.teamChats":
@@ -3587,7 +3587,7 @@ export default {
   "set.autoKeepChangesInfo":
     "Wat de Claude-runs van Relay in de vault schrijven (captures, pagina-acties, briefings) wacht niet meer in Wijzigingen op Houden: het komt binnen als gehouden, onder Bekeken, waar je het nog kan nakijken.",
   "set.timeFromSessionsInfo":
-    "Vanaf 16:00 stelt Today de <b>Productive</b>-tijdsregistraties van de dag voor, op basis van wanneer je in je gesprekken schreef (Claude Code). Niets wordt geboekt zonder jouw akkoord. Uit: Relay leest de transcripten hiervoor niet.",
+    "Vanaf 16:00 stelt Today de <b>Productive</b>-tijdsregistraties van de dag voor, op basis van wanneer je in je gesprekken schreef (Claude Code en Codex). Niets wordt geboekt zonder jouw akkoord. Uit: Relay leest de transcripten hiervoor niet.",
   "set.autoRetryInfo":
     "Wordt een gesprek geweigerd omdat de gebruikslimiet van de provider bereikt is en is er geen ander account om naar over te schakelen, dan stuurt Relay het opnieuw zodra de limiet vrijkomt. Staat <b>De Mac wakker houden</b> aan, dan blijft de Mac tot dan wakker.",
   "set.tab.plugins": "Plug-ins",

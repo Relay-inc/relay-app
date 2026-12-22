@@ -68,10 +68,10 @@ const note = (key: string, text: string) => {
   });
 };
 
-/** Cmd-K › Reload skills and plugins is for a Claude conversation. */
+/** Cmd-K › Reload skills and plugins is for an agent that takes them up while it runs. */
 export const canReloadSkills = () => {
   const key = selected();
-  return !isView(key) && !isTerminal(key) && chatAgent(key) === "claude";
+  return !isView(key) && !isTerminal(key) && !!chatCaps(key)?.reload;
 };
 /** The open conversation picks up skills and plugins changed on disk; the answer (done, or busy) comes as a note and
  *  its new slash commands as an event. One that has no process yet reads them when it starts: only the list is asked again. */
@@ -877,9 +877,9 @@ export const DELETED = "deletedChats";
 /** How long Delete's Undo stays; after it a Claude Code transcript goes to the Trash. */
 const UNDO_MS = 8000;
 /** Delete: conversations leave Relay for good, open or archived, with one Undo. An open one stops first like an
- *  archived one, but leaves nothing for the vault. Once the Undo is gone a Claude Code transcript on this Mac moves to
- *  the Trash (backend `trashConversation`), where Finder can still put it back; other agents', a work machine's and a
- *  terminal session's transcripts stay on disk. Terminal sessions and the coordinators are not deleted here.
+ *  archived one, but leaves nothing for the vault. Once the Undo is gone its agent's session files on this Mac move to
+ *  the Trash (backend `trashConversation`), where Finder can still put them back; a work machine's, a terminal
+ *  session's and those of an agent without such files (`caps.files`) stay on disk. Terminal sessions and the coordinators are not deleted here.
  *  ponytail: quitting within the Undo leaves the transcript on disk; the conversation stays deleted */
 export async function deleteChats(keys: string[]) {
   const list = keys.filter(key => cs().chats[key] && !isTerminal(key) && !isCoordKey(key) && !cs().closing.has(key));
@@ -887,8 +887,7 @@ export async function deleteChats(keys: string[]) {
   const wasSelected = list.includes(selected()) ? selected() : null;
   const wasOpen = list.filter(key => !cs().chats[key].closed);
   const titles = list.map(label);
-  // only Claude Code's transcripts go to the Trash (backend trashConversation)
-  const trashes = list.some(key => chatAgent(key) === "claude");
+  const trashes = list.some(key => chatCaps(key)?.files);
   for (const key of wasOpen) {
     if (cs().retries[key]) backend.retryCancel(key);
     await hide(key, false);

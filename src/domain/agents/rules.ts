@@ -3,14 +3,23 @@ import type { AgentEvent, AgentsStatus, Caps, PickKind, Seen } from "./types";
 /** The last pick per provider; Claude's under the keys from before the providers. */
 export const pickKey = (kind: PickKind, id: string) => (id === "claude" ? kind : `${kind}.${id}`);
 /** What the rules read of a provider before `agents_status` has answered: what each of the built-in ones is known for. */
-const KNOWN: Record<string, { caps: Pick<Caps, "picked" | "remote" | "bridge">; textOnly: string[] }> = {
-  claude: { caps: { picked: true, remote: true, bridge: true }, textOnly: [] },
-  codex: { caps: { picked: false, remote: false, bridge: false }, textOnly: ["compact", "review"] },
-  pi: { caps: { picked: false, remote: false, bridge: false }, textOnly: ["compact"] },
+const KNOWN: Record<
+  string,
+  { caps: Pick<Caps, "picked" | "remote" | "bridge" | "aside" | "reload" | "files">; textOnly: string[] }
+> = {
+  claude: { caps: { picked: true, remote: true, bridge: true, aside: true, reload: true, files: true }, textOnly: [] },
+  codex: {
+    caps: { picked: false, remote: false, bridge: false, aside: false, reload: true, files: true },
+    textOnly: ["compact", "review"],
+  },
+  pi: {
+    caps: { picked: false, remote: false, bridge: false, aside: false, reload: false, files: false },
+    textOnly: ["compact"],
+  },
 };
 export const knownCaps = (id: string) => KNOWN[id]?.caps;
 /** The agents a conversation in another vault than the main one may run on: Claude Code keeps to the fence's rules,
- *  Relay guards Codex (src-tauri `policy::FENCED_AGENTS`). The rest run in the main vault only. */
+ *  Relay guards Codex (`caps.fence`, here before the status is in). The rest run in the main vault only. */
 export const FENCED_AGENTS = ["claude", "codex"];
 /** The agent a conversation runs on: the one it asks for, Claude Code where that one may not run. */
 export const fencedAgent = (id: string, otherVault: boolean) =>

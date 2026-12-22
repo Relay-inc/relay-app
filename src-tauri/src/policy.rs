@@ -3,6 +3,7 @@
 // agents run. lib.rs, session/mod.rs, actions.rs, pty.rs and shared_vaults.rs ask here.
 
 use super::{data_dir, home, need_vault, pty, shared_vaults, trc, trc_v, App, EnvBuf};
+use agent_core::Fence;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -151,12 +152,6 @@ pub fn fence_in(app: &AppHandle, st: &App, eb: &mut EnvBuf) {
     if shared { eb.grants.fenced = true; }
 }
 
-/// The agents a conversation in a workspace or another vault folder may run with: Claude Code applies the fence's
-/// rules itself, Relay guards Codex (`guard`). OpenCode, Pi and Antigravity get no fence, they run in the main vault only.
-pub const FENCED_AGENTS: [&str; 2] = ["claude", "codex"];
-/// The agents whose CLI does not read the fence's rules: Relay checks each permission request they raise.
-const GUARDED: [&str; 1] = ["codex"];
-
 /// Relay's fence for an agent whose CLI does not read the rules: the same rules `fence` makes, and in another vault
 /// than the main one that vault, outside which nothing may be asked for. A guard, not a sandbox: it sees only what the
 /// agent asks permission for, so what its own sandbox lets it do unasked (reading anywhere, writing in the vault) and a
@@ -170,9 +165,9 @@ impl Guard {
     }
 }
 
-/// The guard for a conversation of `p` in `vault`, for an agent in GUARDED.
+/// The guard for a conversation of `p` in `vault`, for an agent whose CLI does not read the fence's rules (`Fence::App`).
 pub fn guard(app: &AppHandle, st: &App, p: &dyn agent_core::AgentProvider, vault: &str) -> Option<Guard> {
-    if !GUARDED.contains(&p.id()) { return None; }
+    if p.caps().fence != Fence::App { return None; }
     let mut eb = super::env_of(app, st, p);
     eb.vault = vault.into();
     let (rules, shared) = rules_for(app, st, &eb);
@@ -540,10 +535,7 @@ mod tests {
     }
     #[test]
     fn workspaces_run_claude_code_and_codex_only() {
-        let ids: Vec<&str> = crate::agents::PROVIDERS.iter().map(|p| p.id()).collect();
-        assert_eq!(ids.iter().filter(|i| FENCED_AGENTS.contains(i)).collect::<Vec<_>>(), [&"claude", &"codex"]);
-        assert!(ids.contains(&"opencode") && ids.contains(&"pi") && ids.contains(&"antigravity"));
-        // every guarded agent answers a deny in its own protocol
-        assert!(GUARDED.iter().all(|id| FENCED_AGENTS.contains(id)));
+        let fences: Vec<_> = crate::agents::PROVIDERS.iter().map(|p| (p.id(), p.caps().fence)).collect();
+        assert_eq!(fences, [("claude", Fence::Own), ("codex", Fence::App), ("opencode", Fence::None), ("pi", Fence::None), ("antigravity", Fence::None)]);
     }
 }

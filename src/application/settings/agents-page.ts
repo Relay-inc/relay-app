@@ -21,11 +21,11 @@ export async function checkAgents(quiet = false) {
     page({ message: { text: String(error), ok: false } });
   }
 }
-/** Claude's skills in this vault (Settings › Agents › Skills); `null` while they are asked, a fresh process reads them from disk. */
-export async function loadSkills() {
+/** An agent's skills in this vault (Settings › Agents › Skills); `null` while they are asked, a fresh process reads them from disk. */
+export async function loadSkills(agent: string) {
   page({ skills: null });
   try {
-    page({ skills: await backend.agentSkills("claude") });
+    page({ skills: await backend.agentSkills(agent) });
   } catch (error) {
     page({ skills: [], message: { text: String(error), ok: false } });
   }

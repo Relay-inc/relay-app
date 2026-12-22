@@ -177,6 +177,13 @@ fn response_item(p: &Value, ev: &mut Vec<Event>, r: &mut Replay) {
     }
 }
 
+/// The text of a line that is the user's own message, as it was sent (Relay's lines in front of it still there).
+pub fn said(e: &Value) -> Option<String> {
+    let p = &e["payload"];
+    if e["type"] != "response_item" || p["type"] != "message" || p["role"] != "user" { return None; }
+    text_of(&p["content"], "input_text").into_iter().find(|t| !agent_core::envelope::strip(t.trim_start()).starts_with('<') && !t.starts_with("# AGENTS.md"))
+}
+
 /// A rollout from byte offset `from`, up to its last whole line, and where to continue.
 pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
     let (text, end) = agent_core::lines_from(path, from);
@@ -377,6 +384,21 @@ mod tests {
         assert_eq!(ev, [Event::Text { text: "Drie dingen.".into(), delta: false }]); // no environment context, reasoning, event_msg copies or other types
         assert_eq!(context.last(), Some(&Event::Context { used: Some(110), window: Some(272000) }));
         assert_eq!(history(&p, next).0.len(), 0);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn the_project_and_the_times_of_a_thread() {
+        let d = tmp("proj");
+        let msg = |s: u8, text: &str| json!({"timestamp": format!("2026-09-30T08:00:0{s}Z"), "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}}).to_string();
+        let first = agent_core::envelope::wrap("Relay", "Personal", "waarom?");
+        let p = d.join("x.jsonl");
+        std::fs::write(&p, [msg(1, "<environment_context>\n<cwd>/v</cwd>"), msg(2, "# AGENTS.md instructions for /v"), msg(3, &first), msg(5, "verder")].join("\n") + "\n").unwrap();
+        assert_eq!(agent_core::envelope::project_of(&p, said).as_deref(), Some("Relay"));
+        let at = agent_core::user_times(&history(&p, 0).0);
+        assert_eq!(at.iter().rev().take(2).collect::<Vec<_>>(), [&parse_ts("2026-09-30T08:00:05Z").unwrap(), &parse_ts("2026-09-30T08:00:03Z").unwrap()]);
+        std::fs::write(&p, msg(1, "zonder project") + "\n" + &msg(2, &first)).unwrap();
+        assert_eq!(agent_core::envelope::project_of(&p, said), None, "only the first message names it");
         std::fs::remove_dir_all(d).ok();
     }
 

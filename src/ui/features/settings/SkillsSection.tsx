@@ -7,20 +7,20 @@ import { Section } from "./Section";
 
 const SOURCES = { user: "ag.skillFrom.user", project: "ag.skillFrom.project", plugin: "ag.skillFrom.plugin" } as const;
 
-/** Claude's skills in this vault: name, what it is for (full text on hover) and where it comes from. */
-export function SkillsSection() {
+/** An agent's skills in this vault: name, what it is for (full text on hover) and where it comes from. */
+export function SkillsSection({ agent }: { agent: string }) {
   const { t } = useT();
   const skills = useSettingsStore(s => s.agentsPage.skills);
   useEffect(() => {
-    void loadSkills();
-  }, []);
+    void loadSkills(agent);
+  }, [agent]);
   const source = (name: string) => (name in SOURCES ? t(SOURCES[name as keyof typeof SOURCES]) : name);
   return (
     <Section
       title={t("ag.skills")}
       desc={t("ag.skillsHelp")}
       action={
-        <button className={buttonClass()} disabled={!skills} onClick={() => void loadSkills()}>
+        <button className={buttonClass()} disabled={!skills} onClick={() => void loadSkills(agent)}>
           {t("ag.skillsReload")}
         </button>
       }

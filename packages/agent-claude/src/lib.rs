@@ -4,7 +4,7 @@
 //! and token usage are read from ~/.claude/projects/<vault-slug>/, and from the same folder in every other
 //! account's config folder (CLAUDE_CONFIG_DIR).
 
-use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, Parser, Terminal, Turn};
+use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -132,20 +132,6 @@ fn session_dir(env: &Env, sid: &str) -> String {
         .max().map(|(_, d)| d).unwrap_or_else(|| config_dir(env.home, account(env)))
 }
 pub fn transcripts_of(env: &Env, sid: &str) -> String { transcripts_in(&session_dir(env, sid), env.vault) }
-/// The project the session's first user message names (the line [`agent_core::envelope::wrap`] put in front of it).
-pub fn first_project(env: &Env, sid: &str) -> Option<String> {
-    use std::io::BufRead;
-    let file = std::fs::File::open(format!("{}/{sid}.jsonl", transcripts_of(env, sid))).ok()?;
-    // shortcut: only the first 200 lines are looked at, the project line is in the first user message; upgrade if one moves later
-    for line in std::io::BufReader::new(file).lines().take(200).map_while(Result::ok) {
-        let Ok(e) = serde_json::from_str::<Value>(&line) else { continue };
-        if e["type"] != "user" { continue; }
-        let c = &e["message"]["content"];
-        let text = c.as_str().or_else(|| c.as_array()?.iter().find_map(|b| b["text"].as_str()))?;
-        return agent_core::envelope::project(text).map(String::from);
-    }
-    None
-}
 /// A session continued on another account: its latest transcript goes along (over an older copy from an earlier
 /// move), so `--resume` finds it there. The copy in the old account stays as it was. Accounts that share one
 /// transcript folder (a symlinked `projects`) have nothing to carry: copying a file onto itself would empty it.
@@ -229,7 +215,8 @@ impl AgentProvider for Claude {
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true,
-            live_model: true, control: true, picked: true, remote: true, mcp: true, bridge: true, plugins: true }
+            live_model: true, control: true, picked: true, remote: true, mcp: true, bridge: true, plugins: true,
+            skills: true, reload: true, aside: true, jobs: true, files: true, fence: Fence::Own }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@anthropic-ai/claude-code") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -418,6 +405,35 @@ impl AgentProvider for Claude {
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
         if !agent_core::safe_id(sid) { return (vec![], 0); }
         stream::history(&PathBuf::from(format!("{}/{sid}.jsonl", transcripts_of(env, sid))), from)
+    }
+    /// The transcript and the session's folder (subagents, tool results).
+    fn session_files(&self, env: &Env, sid: &str) -> Vec<PathBuf> {
+        if !agent_core::safe_id(sid) { return vec![]; }
+        let dir = PathBuf::from(transcripts_of(env, sid));
+        [dir.join(format!("{sid}.jsonl")), dir.join(sid)].into_iter().filter(|f| f.exists()).collect()
+    }
+    /// `--resume` finds a session by its vault's folder: it moves to the new vault's, in the same account.
+    fn move_session(&self, env: &Env, sid: &str, to: &str) -> Option<Vec<(PathBuf, PathBuf)>> {
+        let dir = PathBuf::from(transcripts_of(env, sid)).with_file_name(slug(to));
+        Some(self.session_files(env, sid).into_iter().map(|f| { let to = dir.join(f.file_name().unwrap_or_default()); (f, to) }).collect())
+    }
+    fn session_project(&self, env: &Env, sid: &str) -> Option<String> {
+        agent_core::envelope::project_of(self.session_files(env, sid).first()?, |e| {
+            if e["type"] != "user" { return None; }
+            let c = &e["message"]["content"];
+            c.as_str().or_else(|| c.as_array()?.iter().find_map(|b| b["text"].as_str())).map(String::from)
+        })
+    }
+    /// Read past the lines without a tool call: these transcripts get large.
+    fn session_touches(&self, env: &Env, sid: &str, since: i64) -> Vec<usage::Touch> {
+        let text = self.session_files(env, sid).first().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        usage_log::parse_touches(&text, since, &mut Default::default())
+    }
+    fn login_email(&self, home: &str, account: &str) -> Option<String> { usage_log::login_email(home, &config_dir(home, account)) }
+    /// On Sonnet: Haiku searched the web too rarely, the same input gave a site one run and nothing the next.
+    fn job(&self, env: &Env, job: &Job) -> Result<Command, String> {
+        let tools = match job.tools { JobTools::Web => "WebSearch", JobTools::Read => "Read,Glob,Grep", JobTools::Write => "Read,Glob,Grep,Edit,Write" };
+        Ok(oneshot(env, OneShot { cwd: job.dir, model: Some("sonnet"), tools: &[tools], allowed: &[tools], own_settings: job.dir.is_some(), fork_of: job.copy_of, ..Default::default() }))
     }
     /// Sessions Claude Code knows about, including the ones in the terminal and in the background.
     fn sessions(&self, env: &Env) -> Vec<Value> {
