@@ -1,5 +1,6 @@
 import { clockTime } from "../../shared/format";
 import type { PhoneMeeting } from "../../domain/mobile/today";
+import { slide } from "../../application/motion";
 import { setTab } from "../../application/mobile/phone";
 import { startRecording } from "../../application/mobile/record";
 import {
@@ -135,7 +136,7 @@ function MeetingCard({ m, next, online }: { m: PhoneMeeting; next: boolean; onli
     return m.wrap ? (
       <button
         className="flex flex-col gap-1 rounded-2xl border border-separator p-3.5 text-left opacity-70 active:bg-fill"
-        onClick={() => openWrap(m.id)}
+        onClick={() => slide("in", () => openWrap(m.id))}
       >
         {head}
         {sub}

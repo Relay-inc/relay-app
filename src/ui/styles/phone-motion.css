@@ -1,0 +1,61 @@
+/* The phone's screens and sheets (DESIGN.md › Motion). Off under Reduce motion: slide() then changes the screen
+   at once, and base.css stops the rest. */
+
+/* a screen slides over the one it came from, and back off it (application/motion.ts sets data-slide) */
+:root[data-slide]::view-transition {
+  pointer-events: none;
+}
+:root[data-slide]::view-transition-old(root),
+:root[data-slide]::view-transition-new(root) {
+  mix-blend-mode: normal;
+  /* written out: the build turns an `animation` without a name into none */
+  animation-duration: 260ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
+}
+:root[data-slide="in"]::view-transition-old(root) {
+  animation-name: phone-under;
+}
+:root[data-slide="in"]::view-transition-new(root) {
+  animation-name: phone-over;
+}
+:root[data-slide="back"]::view-transition-old(root) {
+  z-index: 1;
+  animation-name: phone-over;
+  animation-direction: reverse;
+  animation-timing-function: ease-in;
+}
+:root[data-slide="back"]::view-transition-new(root) {
+  animation-name: phone-under;
+  animation-direction: reverse;
+  animation-timing-function: ease-in;
+}
+@keyframes phone-over {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes phone-under {
+  to {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+
+/* a sheet rises over the screen, which darkens (it goes down in ui/mobile/motion.ts) */
+.phone-dim {
+  animation: phone-dim 220ms ease-out;
+}
+@keyframes phone-dim {
+  from {
+    background-color: transparent;
+  }
+}
+.phone-sheet {
+  animation: phone-sheet 260ms ease-out;
+}
+@keyframes phone-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}

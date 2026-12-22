@@ -24,7 +24,9 @@ import {
   widgetMeetingSet,
   widgetSet,
 } from "../../infrastructure/mobile";
-import { sendMsg, setTyped } from "../conversations/actions";
+import { answer, sendMsg, setTyped } from "../conversations/actions";
+import type { CardChoice, Pending } from "../../domain/conversations/types";
+import { buzz, slide } from "../motion";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
@@ -153,6 +155,13 @@ export const keepAnswer = (id: string, answer: CardDraft | null) =>
     else delete draft.answers[id];
   });
 
+/** A card's answer, felt when it went through. */
+export async function answerCard(card: Pending, choice: CardChoice) {
+  const answered = await answer(card, choice);
+  if (answered) buzz();
+  return answered;
+}
+
 // what lies over the screen now (a sheet, a menu), the last opened last: back closes that one first
 const layers: (() => void)[] = [];
 /** Back closes this layer while it is open. Returns what takes it off again. */
@@ -172,10 +181,10 @@ function back() {
   if (scanning) cancelScan().catch(() => {});
   else if (useNavigationStore.getState().zoom) zoom("");
   else if (layers.length) layers[layers.length - 1]();
-  else if (useWorkStore.getState().review) closeReview();
-  else if (useTodayStore.getState().wrap) closeWrap();
-  else if (useNavigationStore.getState().agentPage) showAgent("");
-  else if (useNavigationStore.getState().selected) closeConversation();
+  else if (useWorkStore.getState().review) slide("back", closeReview);
+  else if (useTodayStore.getState().wrap) slide("back", closeWrap);
+  else if (useNavigationStore.getState().agentPage) slide("back", () => showAgent(""));
+  else if (useNavigationStore.getState().selected) slide("back", closeConversation);
 }
 function backIsOurs(ours: boolean) {
   if (ours && !giveBack) giveBack = takeBack(back).catch(() => async () => {});

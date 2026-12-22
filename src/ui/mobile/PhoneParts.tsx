@@ -1,5 +1,5 @@
 import { useVoiceModeStore } from "../../application/mobile/voice-mode";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
@@ -10,6 +10,7 @@ import { useDerived } from "../hooks/useDerived";
 import { useDismiss } from "../hooks/useDismiss";
 import { useT } from "../hooks/useT";
 import { Icon } from "../components/Icon";
+import { dragDown, sink } from "./motion";
 
 export const glyphOf = (provider: string | undefined) => agent(provider || "claude")?.glyph ?? "";
 export const firstLine = (text: string) => text.split("\n")[0];
@@ -109,13 +110,23 @@ function useBackCloses(open: boolean, onClose: () => void) {
   useEffect(() => (open ? backCloses(() => close()) : undefined), [open]);
 }
 
-/** A bottom sheet over the screen: a grabber, then what the sheet shows. */
+/** A bottom sheet over the screen: a grabber, then what the sheet shows. A drag down closes it. */
 export function Sheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   useBackCloses(true, onClose);
+  const dim = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const close = useEffectEvent(onClose);
+  useEffect(() => dragDown(sheet.current!, () => close()), []);
+  // a layout effect: its end runs while the sheet is still on the page
+  useLayoutEffect(() => {
+    const el = dim.current!;
+    return () => sink(el);
+  }, []);
   return (
-    <div className="fixed inset-0 z-10 flex flex-col justify-end bg-black/40" onClick={onClose}>
+    <div ref={dim} className="phone-dim fixed inset-0 z-10 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div
-        className="flex max-h-full flex-col gap-4 overflow-y-auto rounded-t-3xl *:shrink-0 bg-bg px-5 pt-2 pb-[max(env(safe-area-inset-bottom),2rem)]"
+        ref={sheet}
+        className="phone-sheet flex max-h-full overscroll-contain flex-col gap-4 overflow-y-auto rounded-t-3xl *:shrink-0 bg-bg px-5 pt-2 pb-[max(env(safe-area-inset-bottom),2rem)]"
         onClick={e => e.stopPropagation()}
       >
         <span className="h-1.25 w-9 flex-none self-center rounded-full bg-separator-strong" />

@@ -7,6 +7,7 @@ import {
   type WorkNeed,
   type WorkProject,
 } from "../../domain/mobile/work";
+import { slide } from "../../application/motion";
 import {
   answerTicket,
   ignoreTicket,
@@ -83,7 +84,7 @@ export function WorkBody() {
             <button
               key={pr.id}
               className="flex min-h-14 items-center gap-3 rounded-2xl border border-separator-strong px-3.5 py-2.5 text-left active:bg-fill"
-              onClick={() => openReview(pr.id)}
+              onClick={() => slide("in", () => openReview(pr.id))}
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-base font-semibold">{pr.title}</span>

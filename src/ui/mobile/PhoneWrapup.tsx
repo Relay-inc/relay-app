@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { StepRoute } from "../../domain/mobile/today";
+import { slide } from "../../application/motion";
 import {
   closeWrap,
   command,
@@ -74,7 +75,7 @@ export function Wrapup() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
-        <RoundButton label={t("phone.back")} className="text-accent-text" onClick={closeWrap}>
+        <RoundButton label={t("phone.back")} className="text-accent-text" onClick={() => slide("back", closeWrap)}>
           <Icon name="left" className="glyph size-5.5 stroke-2" />
         </RoundButton>
         <div className="flex min-w-0 flex-1 flex-col items-center">

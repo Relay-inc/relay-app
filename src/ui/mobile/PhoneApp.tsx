@@ -47,7 +47,7 @@ export function PhoneApp() {
     return () => clearInterval(timer);
   }, []);
   return (
-    <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
+    <div data-phone className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
       {paired === null ? (
         <Starting />
       ) : !paired ? (

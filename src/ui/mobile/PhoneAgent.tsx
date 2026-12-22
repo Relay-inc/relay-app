@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Sub } from "../../domain/conversations/types";
 import { subOfTask } from "../../domain/conversations/tasks";
 import { useConversationsStore } from "../../application/conversations/store";
+import { slide } from "../../application/motion";
 import { showAgent } from "../../application/navigation/navigation";
 import { useNavigationStore } from "../../application/navigation/store";
 import { stopPhoneTask, usePhoneStore } from "../../application/mobile/phone";
@@ -33,7 +34,11 @@ export function PhoneAgent({ id }: { id: string }) {
   return (
     <div className="absolute inset-0 z-10 flex flex-col bg-bg">
       <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
-        <RoundButton label={t("phone.back")} className="text-accent-text" onClick={() => showAgent("")}>
+        <RoundButton
+          label={t("phone.back")}
+          className="text-accent-text"
+          onClick={() => slide("back", () => showAgent(""))}
+        >
           <Icon name="left" className="glyph size-5.5 stroke-2" />
         </RoundButton>
         <h1

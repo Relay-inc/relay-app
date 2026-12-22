@@ -3,8 +3,8 @@ import type { Pending } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { swipeChoice, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
-import { answer } from "../../application/conversations/actions";
-import { closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { buzz, slide } from "../../application/motion";
+import { answerCard, closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { openReview, useWorkStore } from "../../application/mobile/work";
 import { canMerge, shortPr } from "../../domain/mobile/work";
 import { describe } from "../components/PermissionCard";
@@ -12,10 +12,12 @@ import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
+import { leave } from "./motion";
 import { firstLine, glyphOf, Label, useAgo } from "./PhoneParts";
 import { RecordCard } from "./PhoneRecord";
 
 const NO_PRS: never[] = [];
+const open = (key: string) => slide("in", () => void openConversation(key, true));
 
 /** Now: what needs you, longest waiting first (a permission answered right there, a question by its options, a plan to
  *  read), then what runs. `quiet`: no conversation at all, the list says so itself. */
@@ -63,7 +65,7 @@ export function NowBody({
             <button
               key={pr.id}
               className="flex w-full items-center gap-3 rounded-2xl border-2 border-accent p-3.5 text-left"
-              onClick={() => openReview(pr.id)}
+              onClick={() => slide("in", () => openReview(pr.id))}
             >
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="truncate text-base font-semibold">{pr.title}</span>
@@ -104,30 +106,37 @@ function Wants({ card }: { card: Pending }) {
 
 // a swipe this far (px) counts, any less snaps back
 const SWIPE = 96;
-type Side = { label: string; className: string; run: () => void };
+// leaves: what is swiped goes with it, `run` once it is gone from view
+type Side = { label: string; className: string; run: () => void; leaves?: boolean };
 /** What a swipe sideways does something to: a permission card, a conversation. What it will do shows behind it, faded
- *  until the swipe is far enough. Always a shortcut, never the only way. `className` is the outer box. */
+ *  until the swipe is far enough. Always a shortcut, never the only way. `className` is the outer box, `row` names it (the list finds it by that). */
 function Swipeable({
   left,
   right,
   off = false,
+  row,
   className = "",
   children,
 }: {
   left: Side;
   right: Side;
   off?: boolean;
+  row?: string;
   className?: string;
   children: React.ReactNode;
 }) {
   const [dx, setDx] = useState(0);
   const from = useRef<number | null>(null);
   const moved = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
   const end = (release: boolean) => {
     const side = release ? swipeChoice(dx, SWIPE) : null;
     from.current = null;
+    if (!side) return setDx(0);
+    const { run, leaves } = side === "right" ? right : left;
+    if (leaves) return void leave(box.current, side).then(run);
     setDx(0);
-    if (side) (side === "right" ? right : left).run();
+    run();
   };
   const bind = {
     onPointerDown: (e: React.PointerEvent) => {
@@ -141,7 +150,9 @@ function Swipeable({
       if (!moved.current && Math.abs(d) < 8) return;
       if (!moved.current) e.currentTarget.setPointerCapture(e.pointerId);
       moved.current = true;
-      setDx(Math.max(-160, Math.min(160, d)));
+      const next = Math.max(-160, Math.min(160, d));
+      if (swipeChoice(next, SWIPE) && !swipeChoice(dx, SWIPE)) buzz();
+      setDx(next);
     },
     onPointerUp: () => end(true),
     onPointerCancel: () => end(false),
@@ -155,7 +166,7 @@ function Swipeable({
   };
   const side = dx > 0 ? right : left;
   return (
-    <div className={`relative overflow-hidden ${className}`}>
+    <div ref={box} data-row={row} className={`relative overflow-hidden ${className}`}>
       {dx ? (
         <div
           aria-hidden
@@ -193,12 +204,12 @@ function NeedsCard({ card }: { card: Pending }) {
     const chips = card.input.questions?.length === 1 && !first?.multiSelect ? (first?.options ?? []) : [];
     const choose = async (label: string) => {
       setBusy(true);
-      await answer(card, { picked: [[label]], other: [""], notes: [""] }).catch(() => false);
+      await answerCard(card, { picked: [[label]], other: [""], notes: [""] }).catch(() => false);
       setBusy(false);
     };
     return (
       <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-accent p-3.5">
-        <button className="flex flex-col gap-1 text-left" onClick={() => openConversation(card.project, true)}>
+        <button className="flex flex-col gap-1 text-left" onClick={() => open(card.project)}>
           {head}
           <span className="line-clamp-2 text-sm text-label">
             {t("phone.asks", { question: String(first?.question ?? "") })}
@@ -217,7 +228,7 @@ function NeedsCard({ card }: { card: Pending }) {
           ))}
           <button
             className="min-h-11 rounded-full border border-separator-strong px-4 text-sm font-semibold"
-            onClick={() => openConversation(card.project, true)}
+            onClick={() => open(card.project)}
           >
             {t("phone.answerOpen")}
           </button>
@@ -230,7 +241,7 @@ function NeedsCard({ card }: { card: Pending }) {
     return (
       <button
         className="flex w-full items-center gap-3 rounded-2xl border-2 border-accent p-3.5 text-left"
-        onClick={() => openConversation(card.project, true)}
+        onClick={() => open(card.project)}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {head}
@@ -248,7 +259,7 @@ function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode })
   const [busy, setBusy] = useState(false);
   const pick = async (choice: "allow" | "deny") => {
     setBusy(true);
-    await answer(card, choice).catch(() => false);
+    await answerCard(card, choice).catch(() => false);
     setBusy(false);
   };
   return (
@@ -259,7 +270,7 @@ function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode })
       left={{ label: t("phone.deny"), className: "bg-late text-on-accent", run: () => pick("deny") }}
     >
       <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-accent bg-bg p-3.5">
-        <button className="flex flex-col gap-2.5 text-left" onClick={() => openConversation(card.project, true)}>
+        <button className="flex flex-col gap-2.5 text-left" onClick={() => open(card.project)}>
           {head}
           <Wants card={card} />
         </button>
@@ -315,10 +326,16 @@ export function ConversationRow({ row, onHold }: { row: Row; onHold: () => void 
   const archive = {
     label: t("ctx.archiveChat"),
     className: "bg-accent text-on-accent",
+    leaves: !row.busy,
     run: () => (row.busy ? onHold() : closeFromList(row.key)),
   };
   return (
-    <Swipeable left={archive} right={archive} className={row.busy ? "" : "border-b border-separator last:border-b-0"}>
+    <Swipeable
+      row={row.key}
+      left={archive}
+      right={archive}
+      className={row.busy ? "" : "border-b border-separator last:border-b-0"}
+    >
       {/* solid under the pressed row's tint, which would let the swipe's colour through */}
       <div className="bg-bg">
         <button
@@ -336,7 +353,7 @@ export function ConversationRow({ row, onHold }: { row: Row; onHold: () => void 
             if (!held.current) hold();
           }}
           onClick={() => {
-            if (!held.current) openConversation(row.key, true);
+            if (!held.current) open(row.key);
           }}
         >
           <span
