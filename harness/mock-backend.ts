@@ -298,7 +298,10 @@ let pins: Record<string, { account?: string; auto?: boolean }> = {};
 let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
-const mcpOf: Record<string, ReturnType<typeof integ.mcpServers>> = { claude: integ.mcpServers(), codex: integ.codexMcpServers() };
+const mcpOf: Record<string, ReturnType<typeof integ.mcpServers>> = {
+  claude: integ.mcpServers(),
+  codex: integ.codexMcpServers(),
+};
 const agentPluginLists: Record<string, any> = { claude: integ.claudePlugins(), codex: integ.codexPlugins() };
 // the vault's git backup, with a round three minutes ago
 let vaultSync = {
@@ -702,9 +705,13 @@ function handle(cmd: string, a: Args): unknown {
     case "webview_theme":
     case "plugin:window|set_title":
     case "plugin:opener|open_url":
-    // Android's back button (onBackButtonPress, the phone): a browser has none to press
+      return null;
+    // Android's back button (onBackButtonPress, the phone): __harness.pressBack() presses it
     case "plugin:app|register_listener":
+      backButton = a.handler as typeof backButton;
+      return null;
     case "plugin:app|remove_listener":
+      backButton = null;
       return null;
     // the deep-link plugin: the link the app was started with (later ones come as the deep-link://new-url event)
     case "plugin:deep-link|get_current":
@@ -1638,7 +1645,8 @@ function handle(cmd: string, a: Args): unknown {
     case "agent_mcp": {
       // a sign-in or a new try connects, a switch flips; a server still starting is up the next time (per agent)
       let mcp = mcpOf[a.provider] ?? [];
-      if (a.op.op !== "status") mcp = mcpOf[a.provider] = mcp.map(m => (m.status === "pending" ? { ...m, status: "connected" } : m));
+      if (a.op.op !== "status")
+        mcp = mcpOf[a.provider] = mcp.map(m => (m.status === "pending" ? { ...m, status: "connected" } : m));
       const row = mcp.find(m => m.name === a.op.server);
       if (row && a.op.op === "toggle") row.status = a.op.on ? "connected" : "disabled";
       else if (row && a.op.op !== "status" && !row.connector) Object.assign(row, { status: "connected", error: null });
@@ -3358,6 +3366,7 @@ const eventNotes = new Map<string, string>(); // a calendar event's id -> the no
 let writes = 0;
 let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
+let backButton: { onmessage: (payload: unknown) => void } | null = null; // who has Android's back button, null the system
 let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
@@ -3487,6 +3496,11 @@ const harness = {
   /** how a meeting's wrap-up draft goes: written, never finishing (the skeleton), or failing */
   wrapupMode: (mode: "ok" | "slow" | "fail") => void (wrapupMode = mode),
   fileFetch: (why: string) => void (fileFetchFails = why),
+  /** Android's back button; false when the app does not have it, so the system would close the app */
+  pressBack: () => {
+    backButton?.onmessage({ canGoBack: false });
+    return !!backButton;
+  },
   phoneOpen: (mode: string) => void (phoneOpenMode = mode),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
   /** a capture run finished (what capture_vault does): two notes edited, one entry in the Changes feed */

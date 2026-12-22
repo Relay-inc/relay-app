@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - **Pictures behind a question on the phone**: a question or a plan from Claude could cover almost the whole conversation, so a picture it asked about could not be seen. Tapping the card's title ("Claude asks") now folds it to a small bar and back, with what you picked kept, and a tap on a picture in a message or a step shows it large, which did nothing on the phone before (#845).
+- **The phone keeps what you were doing**: Android's back button closes a large picture, a sheet or a menu first instead of leaving the conversation or closing Relay. A question you answered halfway still has your picks and typed answer after you leave the conversation and come back. A tap beside the Capture sheet, or back, keeps your words and photos for the next time you open it; Cancel drops them (#846).
 
 ## [0.0.103] - 2026-12-22
 

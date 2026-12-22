@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   addPhotos,
   closeCapture,
+  hideCapture,
   removePhoto,
   sendCapture,
   setTarget,
@@ -47,7 +48,7 @@ export function CaptureSheet() {
     e.target.value = "";
   };
   return (
-    <Sheet onClose={closeCapture}>
+    <Sheet onClose={hideCapture}>
       <div className="flex items-center justify-between">
         <button className="flex h-11 min-w-16 items-center text-base text-accent-text" onClick={closeCapture}>
           {t("phone.cancel")}
@@ -130,7 +131,7 @@ export function CaptureSheet() {
         className="h-11 rounded-xl text-sm font-semibold text-accent-text"
         disabled={busy}
         onClick={() => {
-          closeCapture();
+          hideCapture();
           void startRecording();
         }}
       >

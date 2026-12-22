@@ -1,9 +1,9 @@
 import { useVoiceModeStore } from "../../application/mobile/voice-mode";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
-import { pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
+import { backCloses, pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
 import { useVoiceStore } from "../../application/mobile/voice";
 import { agent } from "../../shared/plugins";
 import { useDerived } from "../hooks/useDerived";
@@ -54,6 +54,7 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
+  useBackCloses(open, () => setOpen(false));
   const view = useDerived(() => ({
     ...picks(kind, chat),
     seen: inherited(kind, chat) ?? "",
@@ -102,8 +103,15 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
   );
 }
 
+// Android's back button closes what is open over the screen, before it leaves the screen
+function useBackCloses(open: boolean, onClose: () => void) {
+  const close = useEffectEvent(onClose);
+  useEffect(() => (open ? backCloses(() => close()) : undefined), [open]);
+}
+
 /** A bottom sheet over the screen: a grabber, then what the sheet shows. */
 export function Sheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  useBackCloses(true, onClose);
   return (
     <div className="fixed inset-0 z-10 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div

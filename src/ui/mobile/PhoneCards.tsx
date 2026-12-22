@@ -3,6 +3,7 @@ import type { Pending, Question } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { planSteps } from "../../domain/mobile/rules";
 import { answer } from "../../application/conversations/actions";
+import { type CardDraft, keepAnswer, usePhoneStore } from "../../application/mobile/phone";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
@@ -139,6 +140,7 @@ function PermissionCard({ request }: { request: Pending }) {
 }
 
 const OTHER = "\u0000other";
+const UNANSWERED: CardDraft = { at: 0, picked: {}, other: {} };
 
 /** AskUserQuestion on a phone: one question at a time, its options as 56px rows with a radio (a check when several
  *  may be picked), "Other…" to type an answer, Next until the last question, then Submit. Its title folds the card to a
@@ -146,9 +148,10 @@ const OTHER = "\u0000other";
 function QuestionCard({ request }: { request: Pending }) {
   const { t } = useT();
   const questions: Question[] = request.input.questions ?? [];
-  const [at, setAt] = useState(0);
-  const [picked, setPicked] = useState<Record<number, string[]>>({});
-  const [other, setOther] = useState<Record<number, string>>({});
+  // in the store: leaving the conversation to look something up keeps the answer so far
+  const draft = usePhoneStore(s => s.answers[request.id] ?? UNANSWERED);
+  const { at, picked, other } = draft;
+  const keep = (next: Partial<CardDraft>) => keepAnswer(request.id, { ...draft, ...next });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [folded, setFolded] = useState(false);
@@ -164,7 +167,7 @@ function QuestionCard({ request }: { request: Pending }) {
         ? chosen.filter(c => c !== option)
         : [...chosen, option]
       : [option];
-    setPicked({ ...picked, [at]: next });
+    keep({ picked: { ...picked, [at]: next } });
   };
   const decide = async (choice: "deny" | "submit") => {
     setBusy(true);
@@ -179,6 +182,7 @@ function QuestionCard({ request }: { request: Pending }) {
           };
     try {
       await answer(request, reply);
+      keepAnswer(request.id, null);
       setErr("");
     } catch (e) {
       setErr(String(e));
@@ -249,7 +253,7 @@ function QuestionCard({ request }: { request: Pending }) {
                 className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-tertiary"
                 placeholder={t("card.other")}
                 value={other[at] ?? ""}
-                onChange={e => setOther({ ...other, [at]: e.target.value })}
+                onChange={e => keep({ other: { ...other, [at]: e.target.value } })}
               />
             ) : (
               <span className="text-base font-medium">{t("card.other")}</span>
@@ -260,7 +264,7 @@ function QuestionCard({ request }: { request: Pending }) {
       <button
         className={`${folded ? "hidden" : ""} h-12 flex-none rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40`}
         disabled={busy || !ready}
-        onClick={() => (last ? decide("submit") : setAt(at + 1))}
+        onClick={() => (last ? decide("submit") : keep({ at: at + 1 }))}
       >
         {t(last ? "phone.submit" : "phone.next")}
       </button>

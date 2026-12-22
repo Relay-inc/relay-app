@@ -35,6 +35,9 @@ jobs:
       - run: pnpm check:compiler
       - run: pnpm format:check
       - run: pnpm exec vite build
+      # the phone app tapped through in the runner's Chrome; harness/lib.mjs knows where it is on a Mac only
+      - run: node harness/phone-flows.mjs
+        if: runner.os == 'macOS'
   rust:
     strategy:
       fail-fast: false
