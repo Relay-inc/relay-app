@@ -2194,8 +2194,8 @@ function handle(cmd: string, a: Args): unknown {
         return Promise.reject(`${a.vault} is not one of the vaults here`);
       phoneFollowed.add(a.project); // the phone follows what it writes to
       lastSend = { project: a.project, text: a.text, model: a.model ?? "" };
-      // Claude Code echoes a message when it takes it up (--replay-user-messages); `echo: false` keeps it unread
-      if (harness.echo && (a.provider ?? "claude") === "claude")
+      // Claude Code and Codex say when they take a message up (caps.picked); `echo: false` keeps it unread
+      if (harness.echo && ["claude", "codex"].includes(a.provider ?? "claude"))
         setTimeout(() => emitAgent(a.project, { type: "picked", text: a.text }), 0);
       if (harness.autoReply)
         setTimeout(() => harness.stream({ key: a.project, deltas: 40, tokensPerDelta: 3, ratePerSecond: 60 }), 30);

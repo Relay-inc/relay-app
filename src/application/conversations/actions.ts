@@ -242,7 +242,7 @@ function generateTitle(key: string, typedTitle: string, text: string) {
     })
     .catch(() => {});
 }
-// the message shows up and the conversation is busy until its turn ends. Claude Code says when it takes a message
+// the message shows up and the conversation is busy until its turn ends. Claude Code and Codex say when they take a message
 // up (a message sent during a turn often joins it): until then the message waits below the conversation
 function queueMessage(key: string, text: string, images: Img[], files: string[]) {
   flush();

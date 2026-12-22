@@ -261,8 +261,8 @@ pub enum Event {
     Session { id: String },
     /// A user message (history only). An image that is not inline is None, shown as a placeholder.
     User { text: String, images: Vec<Option<Image>> },
-    /// Live: the agent took up a user message sent to it, at this point of its work (Claude Code only, the echo of
-    /// `--replay-user-messages`). A message sent while a turn runs can join that turn instead of starting its own.
+    /// Live: the agent took up a user message sent to it, at this point of its work (`caps.picked`: Claude Code's
+    /// echo of `--replay-user-messages`, Codex's `userMessage` item). A message sent while a turn runs can join that turn instead of starting its own.
     Picked { text: String },
     /// A message another agent sent this conversation (Claude Code's `<agent-message from>`: a subagent's report, a
     /// teammate's or another session's message), shown folded instead of as the user's words.
