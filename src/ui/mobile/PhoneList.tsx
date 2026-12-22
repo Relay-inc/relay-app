@@ -10,6 +10,7 @@ import { useT } from "../hooks/useT";
 import { NewSheet, SettingsSheet } from "./PhoneSheets";
 import { NextMeetingCard } from "./PhoneToday";
 import { ConversationRow, NowBody } from "./PhoneNow";
+import { PullToRefresh } from "./PhonePull";
 import { WorkBody } from "./PhoneWork";
 import { enter, leave } from "./motion";
 import { glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
@@ -106,7 +107,7 @@ export function List() {
           </label>
         ) : null}
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-4 pt-1 pb-32">
+      <PullToRefresh>
         {error ? <p className="phone-error">{error}</p> : null}
         {unreachable ? (
           <section className="flex flex-col gap-3 rounded-2xl bg-soon/10 p-3.5">
@@ -162,7 +163,7 @@ export function List() {
         {tab === "chats" && none && !nothing && query ? (
           <p className="px-1 py-4 text-secondary">{t("phone.noMatch", { query })}</p>
         ) : null}
-      </div>
+      </PullToRefresh>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-linear-to-b from-transparent to-bg to-55%" />
       {undo ? (
         <div

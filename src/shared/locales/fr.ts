@@ -3102,6 +3102,7 @@ export default {
   "phone.problem.other": "Cette conversation ne s'est pas ouverte",
   "phone.problem.otherHelp": "Réessayez. Si l'échec persiste, la ligne ci-dessous indique ce qui n'a pas marché.",
   "phone.retry": "Réessayer",
+  "phone.refreshing": "Actualisation…",
   "phone.offline": "Hors ligne. Dernier état connu du téléphone.",
   "phone.onMac": "Sur votre Mac",
   "phone.macOffline":

@@ -17,6 +17,7 @@ import {
 import { Icon } from "../components/Icon";
 import { useT } from "../hooks/useT";
 import { Label } from "./PhoneParts";
+import { PullToRefresh } from "./PhonePull";
 
 /** Today (design: Today): the Mac's day, as it last published it: the day strip, the meetings (an ended one with its
  *  note, the next one with its briefing), the reminders due, and the day's time. Everything it does runs on the Mac, so
@@ -60,7 +61,7 @@ export function Today() {
           </nav>
         ) : null}
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-4 pt-1 pb-32">
+      <PullToRefresh>
         {!snap ? (
           <p className="rounded-2xl bg-well p-4 text-sm leading-snug text-secondary">{t("phone.today.waitMac")}</p>
         ) : (
@@ -77,7 +78,7 @@ export function Today() {
             <Time online={online} />
           </>
         )}
-      </div>
+      </PullToRefresh>
     </div>
   );
 }

@@ -583,6 +583,17 @@ const VIEWS = {
     await open(page, server.url, { path: "/mobile.html" });
     await waitText("Needs you"); // the card on top, with the first pending poll
   },
+  // a list pulled down by a finger, far enough to refresh when let go
+  "phone-pull": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await waitText("Needs you");
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [{ x: 195, y }] });
+    await touch("touchStart", 300);
+    for (const y of [330, 360, 420]) await touch("touchMove", y);
+  },
   // the machine sheet from the gear: two addresses (the Tailscale one in use), Pair again, Notifications
   "phone-machine": async () => {
     await page.emulateMedia({ colorScheme: "light" });
