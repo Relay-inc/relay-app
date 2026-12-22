@@ -40,15 +40,24 @@ const field: Sink = {
   alive: () => get().open,
 };
 
-/** Open the sheet, empty, and start listening at once. */
+/** Open the sheet, with what `hideCapture` kept, and start listening at once. */
 export function openCapture() {
   set(draft => {
-    Object.assign(draft, { ...fresh(), open: true });
+    draft.open = true;
   });
   void startVoice(field);
 }
 
-/** Close it: the mic stops, the photos' urls are freed, what was typed goes. */
+/** Put it away without losing anything (a tap beside the sheet, back): the mic stops, the words and photos are there
+ *  the next time it opens. */
+export function hideCapture() {
+  void cancelVoice();
+  set(draft => {
+    draft.open = false;
+  });
+}
+
+/** Cancel, or sent: the mic stops, the photos' urls are freed, what was typed goes. */
 export function closeCapture() {
   void cancelVoice();
   releaseImages(get().photos);

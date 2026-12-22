@@ -28,7 +28,7 @@ import { sendMsg, setTyped } from "../conversations/actions";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
 import { pollPending } from "../conversations/polls";
-import { show, showAgent } from "../navigation/navigation";
+import { show, showAgent, zoom } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { ageNow, closeWrap, meetingOf, refreshToday, useTodayStore } from "./today";
@@ -69,6 +69,7 @@ const text = (error: unknown) =>
 // left: per conversation where the user left it, for the catch-up card when it is opened again (the newest 50, kept
 // in the webview's localStorage: the phone has no ui-state file, and a killed app still shows the card)
 // undo: the one just closed, while its undo bar shows; it closes for real when the bar goes
+// answers: per question card (its id) what is picked and typed so far, until it is answered or the app closes
 type PhoneState = {
   paired: boolean | null;
   server: PhoneServer | null;
@@ -86,8 +87,11 @@ type PhoneState = {
   tab: "now" | "chats" | "today" | "work";
   left: Record<string, Left>;
   undo: { key: string; title: string } | null;
+  answers: Record<string, CardDraft>;
   busy: boolean;
 };
+/** A question card half answered: the question it is at, and per question the options picked and the text of Other. */
+export type CardDraft = { at: number; picked: Record<number, string[]>; other: Record<number, string> };
 const LEFT_KEY = "phone-left";
 function savedLeft(): Record<string, Left> {
   try {
@@ -113,15 +117,37 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   tab: "now",
   left: savedLeft(),
   undo: null,
+  answers: {},
   busy: false,
 }));
 const set = usePhoneStore.setState;
 
-// Android's back button: it cancels a scan and leaves a PR review, a subagent's page or a conversation; on the list it is the system's (closes the app)
+/** Keep a question card's answer so far; null once it is answered. */
+export const keepAnswer = (id: string, answer: CardDraft | null) =>
+  set(draft => {
+    if (answer) draft.answers[id] = answer;
+    else delete draft.answers[id];
+  });
+
+// what lies over the screen now (a sheet, a menu), the last opened last: back closes that one first
+const layers: (() => void)[] = [];
+/** Back closes this layer while it is open. Returns what takes it off again. */
+export function backCloses(close: () => void) {
+  layers.push(close);
+  backFollows();
+  return () => {
+    layers.splice(layers.indexOf(close), 1);
+    backFollows();
+  };
+}
+
+// Android's back button: it cancels a scan, closes a large picture, a sheet or a menu, and leaves a PR review, a subagent's page or a conversation; on the list it is the system's (closes the app)
 let scanning = false;
 let giveBack: Promise<() => Promise<void>> | null = null;
 function back() {
   if (scanning) cancelScan().catch(() => {});
+  else if (useNavigationStore.getState().zoom) zoom("");
+  else if (layers.length) layers[layers.length - 1]();
   else if (useWorkStore.getState().review) closeReview();
   else if (useTodayStore.getState().wrap) closeWrap();
   else if (useNavigationStore.getState().agentPage) showAgent("");
@@ -137,6 +163,8 @@ function backIsOurs(ours: boolean) {
 const backFollows = () =>
   backIsOurs(
     scanning ||
+      !!layers.length ||
+      !!useNavigationStore.getState().zoom ||
       !!useNavigationStore.getState().selected ||
       !!useWorkStore.getState().review ||
       !!useTodayStore.getState().wrap,
