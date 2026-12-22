@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { arg, launch, newPage, open, startServer } from "./lib.mjs";
 
 const only = arg("only", "")?.split(",").filter(Boolean);
-const server = await startServer();
+// a build, not the dev server: that one bundles its dependencies during the first page on a machine without its cache
+const server = await startServer({ prod: true });
 const browser = await launch();
 const page = await newPage(browser);
 await page.setViewportSize({ width: 390, height: 844 });
-page.setDefaultTimeout(4000);
+page.setDefaultTimeout(10_000);
+// with --url a dev server that compiles the app on the first load
+page.setDefaultNavigationTimeout(60_000);
 
 const button = name => page.getByRole("button", { name, exact: true }).first();
 const start = () => open(page, server.url, { path: "/mobile.html" });
