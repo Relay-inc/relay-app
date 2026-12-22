@@ -3703,27 +3703,28 @@ async fn machine_status(state: State<'_, App>, id: String) -> Result<Value, Stri
     let r = tauri::async_runtime::spawn_blocking(move || c.info_any()).await.map_err(|e| e.to_string())?;
     let proto = relay_remote::proto::PROTO;
     Ok(match r {
-        Ok(i) if i.proto == proto => json!({"ok": true, "host": i.host, "via": machines::via(&m), "version": i.version, "os": i.os, "update": i.update, "repos": !i.repos.is_empty(), "claude": i.claude_version}),
+        Ok(i) if i.proto == proto => json!({"ok": true, "host": i.host, "via": machines::via(&m), "version": i.version, "os": i.os, "update": i.update, "appUpdate": i.app_update, "repos": !i.repos.is_empty(), "claude": i.claude_version}),
         // it answers but speaks another protocol: the page says which side to update, with the commands
-        Ok(i) => json!({"ok": false, "outdated": if i.proto < proto { "server" } else { "app" }, "version": i.version, "update": i.update,
+        Ok(i) => json!({"ok": false, "outdated": if i.proto < proto { "server" } else { "app" }, "version": i.version, "os": i.os, "update": i.update, "appUpdate": i.app_update,
             "error": format!("relay-server {} speaks protocol {}, this Relay {proto}", i.version, i.proto)}),
         Err(e) => json!({"ok": false, "error": e}),
     })
 }
 /// Update a machine's relay-server to this Relay's version from here: the server fetches this version's official
-/// release itself and goes on in it; this waits until it answers with the new version.
+/// release itself and goes on in it; this waits until it answers with the new version ({version}). Relay on a Mac
+/// updates to the newest release, and only with `force` while conversations work there ({busy}, how many).
 #[tauri::command]
-async fn machine_update(state: State<'_, App>, id: String) -> Result<Value, String> {
+async fn machine_update(state: State<'_, App>, id: String, force: bool) -> Result<Value, String> {
     let m = machines::Machines::find(&state.settings.lock().unwrap(), &id).ok_or_else(|| trc("err.no_machine"))?;
     let c = state.machines.client(&m);
-    update_server(c).await
+    update_server(c, force).await
 }
 /// An organisation's server (team server `fp`) brought to this Relay's version, as `machine_update` does a machine:
 /// the server takes it from an organisation admin only, an official signed release only.
 #[tauri::command]
 async fn team_server_update(state: State<'_, App>, fp: String) -> Result<Value, String> {
     let c = team::client_for(&state, &fp)?;
-    update_server(c).await
+    update_server(c, false).await
 }
 /// What an organisation admin's Relay knows of the organisation's server (team server `fp`): its relay-server version
 /// and whether it takes an update from here. A member gets the server's refusal.
@@ -3763,27 +3764,23 @@ async fn team_server_claude_update(state: State<'_, App>, fp: String) -> Result<
     tauri::async_runtime::spawn_blocking(move || c.claude_update()).await.map_err(|e| e.to_string())?
 }
 /// A relay-server (a machine, an organisation's server) updated to this Relay's version over `c`.
-async fn update_server(c: relay_remote::client::Client) -> Result<Value, String> {
+async fn update_server(c: relay_remote::client::Client, force: bool) -> Result<Value, String> {
+    use relay_remote::client::Updating;
     if cfg!(debug_assertions) { return Err(trc("err.update_dev")); }
     let version = env!("CARGO_PKG_VERSION");
     tauri::async_runtime::spawn_blocking(move || {
         let info = c.info_any()?;
-        if !info.update || info.os != "linux" { return Err(trc("err.update_old")); }
+        if !info.app_update && (!info.update || info.os != "linux") { return Err(trc("err.update_old")); }
         // the server fetches the official release itself (relay-server upgrade.rs install_release), as for the phone;
         // one from before 0.0.95 doesn't know the request (a 0.0.94 one refuses it to a vaults-only device): by hand once
-        match c.update_release(version) {
+        match c.update_release(version, force) {
             Err(e) if e.contains("unknown request") || e.contains("only shares vaults") => Err(trc("err.update_old")),
-            done => { done?; server_back(&c, version) }
+            Err(e) => Err(e),
+            Ok(Updating::Busy(n)) => Ok(json!({"busy": n})),
+            // it restarts after the update
+            Ok(Updating::To(v)) => if c.back_with(&v) { Ok(json!({"version": v})) } else { Err(trc("err.update_back")) },
         }
     }).await.map_err(|e| e.to_string())?
-}
-/// Once an updated server answers with `version`: {version}; it restarts after the update, a few seconds.
-fn server_back(c: &relay_remote::client::Client, version: &str) -> Result<Value, String> {
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        if c.info_any().is_ok_and(|i| i.version == version) { return Ok(json!({"version": version})); }
-    }
-    Err(trc("err.update_back"))
 }
 /// For setting up a machine: this Relay's version, the relay-server image of the same version speaks its protocol.
 #[tauri::command]

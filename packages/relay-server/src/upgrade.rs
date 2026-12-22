@@ -1,7 +1,8 @@
 //! Remote updates: Relay sends the relay-server binary of its own version (`update`), the server checks it, keeps it as
 //! `<data>/bin/relay-server` and goes on in it. Every later start prefers that binary while it is newer than the one
 //! that started, so a container that is recreated from the same image keeps the update, and a newer image wins again.
-//! Not where the server is the Relay app itself (a Mac, or a Windows PC as a work machine): it updates with Relay.
+//! Not where the server is the Relay app itself (a Mac, or a Windows PC as a work machine): it updates with Relay. On a
+//! Mac the server asks the app to do that (`update_app`), so another device can start it.
 //!
 //! On Linux the server re-executes itself, which keeps the process (PID 1 in Docker), the brokers and the RAM working
 //! copy. Windows has no exec: the server starts the new binary and exits, and the new one waits for the old one's lock
@@ -11,6 +12,7 @@
 use base64::Engine;
 use relay_remote::sync;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Mutex};
@@ -25,6 +27,40 @@ pub fn is_server(exe: &Path) -> bool { exe.file_stem().is_some_and(|n| n == "rel
 /// Whether this server can take an update from Relay: not on a Mac, and on Windows only as relay-server.exe.
 pub fn can() -> bool {
     !cfg!(target_os = "macos") && (!cfg!(windows) || std::env::current_exe().is_ok_and(|e| is_server(&e)))
+}
+
+/// The Relay app this server runs from: `/Applications/Relay.app` for `…/Relay.app/Contents/MacOS/relay`.
+fn bundle(exe: &Path) -> Option<&Path> { exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|e| e == "app")) }
+/// Whether this server is Relay on a Mac, which updates itself when a device asks (`update_app`).
+pub fn app_can() -> bool { cfg!(target_os = "macos") && std::env::current_exe().is_ok_and(|e| bundle(&e).is_some()) }
+/// Relay on this Mac updated by the app itself, as from its Settings › Updates: the version it goes to. The app has
+/// installed it when this returns and restarts, then restarts this server on its new binary (src-tauri host.rs `refresh`).
+pub fn update_app() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app = bundle(&exe).ok_or_else(not_here)?;
+    // the app's own folder (src-tauri actions.rs `sock`), not RELAY_AGENTS_DIR: this server has set that to its own
+    ask_app(&std::env::temp_dir().join("relay-agents").join("relay.sock"), || { Command::new("/usr/bin/open").arg("-g").arg(app).stdin(Stdio::null()).status().ok(); })
+}
+/// How long the app may take to start, and then to download and install.
+const APP_START: Duration = Duration::from_secs(30);
+const APP_UPDATE: Duration = Duration::from_secs(270);
+fn ask_app(sock: &Path, open: impl FnOnce()) -> Result<String, String> {
+    use relay_remote::sock::UnixStream;
+    let mut c = UnixStream::connect(sock).or_else(|_| {
+        open();
+        let until = Instant::now() + APP_START;
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            match UnixStream::connect(sock) { Err(_) if Instant::now() < until => {} r => return r }
+        }
+    }).map_err(|_| "Relay did not open on that Mac: is someone logged in there?".to_string())?;
+    c.set_read_timeout(Some(APP_UPDATE)).map_err(|e| e.to_string())?;
+    c.write_all(b"{\"cmd\":\"update\"}\n").map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(&c).read_line(&mut line).map_err(|_| "Relay on that Mac did not finish the update: it may be waiting for a password there".to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&line).map_err(|_| "no answer from Relay on that Mac".to_string())?;
+    if v["ok"] != true { return Err(v["error"].as_str().unwrap_or("the update failed").to_string()); }
+    v["result"]["version"].as_str().map(String::from).ok_or_else(|| "no answer from Relay on that Mac".into())
 }
 
 /// Where the binary from the last update is kept.
@@ -267,6 +303,12 @@ mod tests {
         assert!(!is_server(Path::new("/Applications/Relay.app/Contents/MacOS/relay")));
         assert!(path(Path::new("d")).ends_with(format!("relay-server{}", std::env::consts::EXE_SUFFIX)));
         assert_eq!(old(&path(Path::new("d"))).file_name().unwrap().to_string_lossy(), format!("relay-server.old{}", std::env::consts::EXE_SUFFIX));
+    }
+    #[test]
+    fn the_app_a_server_runs_from() {
+        assert_eq!(bundle(Path::new("/Applications/Relay.app/Contents/MacOS/relay")), Some(Path::new("/Applications/Relay.app")));
+        assert_eq!(bundle(Path::new("/usr/local/bin/relay-server")), None);
+        assert_eq!(bundle(Path::new("/x/target/debug/relay")), None);
     }
     // the lock a Windows update hands over: a second server stops at once, the one taking over waits for the first
     #[test]

@@ -4,6 +4,7 @@ import { addressKind, machineHosts, newerVersion, setupCommands } from "../../..
 import { useSettingsStore } from "../../../application/settings/store";
 import {
   forgetMachine,
+  keepMachine,
   pairPhone,
   updateMachine,
   updateMachineClaude,
@@ -124,20 +125,23 @@ export function MachineUses({ machine }: { machine: Machine }) {
 /** Keep it up to date: the version it runs, Update when this Relay is newer (a signed release), or the commands for
  *  a relay-server from before remote updates. */
 export function MachineUpdate({ machine }: { machine: Machine }) {
-  const { t } = useT();
+  const { t, tn } = useT();
   const status = useStatus(machine);
   const message = useSettingsStore(s => s.machinesPage.messages[machine.id]);
   const setup = useSettingsStore(s => s.machinesPage.setup);
   const setupFolder = useSettingsStore(s => s.machinesPage.setupFolder);
   const setupPlatform = useSettingsStore(s => s.machinesPage.setupPlatform);
   const updating = useSettingsStore(s => s.machinesPage.updating === machine.id);
+  const busyThere = useSettingsStore(s => s.machinesPage.updateBusy[machine.id]);
   const updatingClaude = useSettingsStore(s => s.machinesPage.updatingClaude === machine.id);
   // a release of Relay brings a machine to its own version, never back to an older one
   const behind = !!status && !!setup && !setup.dev && !!status.version && newerVersion(setup.version, status.version);
-  const canUpdate = behind && !!status?.update;
+  const canUpdate = behind && (!!status?.update || !!status?.appUpdate);
   // Claude Code there updates with its own `claude update`, where the server takes updates from Relay
   const canUpdateClaude = !!status?.ok && !!status.update && !!status.claude;
-  const commands = !!status && (status.outdated === "server" || (behind && !status.update)) && !!setup;
+  const byHand = !!status && (status.outdated === "server" || (behind && !canUpdate));
+  // the Relay app as the machine has no container the commands could update
+  const isApp = !!status?.os && status.os !== "linux";
   return (
     <Section title={t("srv.machineUpdate")} rows>
       <div className="grid gap-2.5">
@@ -150,15 +154,32 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
                   ? t("srv.machineVersionNewer", { version: status.version })
                   : t("srv.machineVersionUpToDate", { version: status.version })}
             </span>
-            <span className={SUB}>{canUpdate || updating ? t("srv.machineUpdateHelp") : (status?.os ?? "")}</span>
+            <span className={SUB}>
+              {canUpdate || updating
+                ? t(status?.appUpdate ? "mc.updateMacHelp" : "srv.machineUpdateHelp")
+                : byHand && isApp
+                  ? t("mc.updateThere")
+                  : (status?.os ?? "")}
+            </span>
           </span>
-          {canUpdate || updating ? (
+          {(canUpdate || updating) && !busyThere ? (
             <button className={buttonClass("primary")} disabled={updating} onClick={() => updateMachine(machine.id)}>
               {updating ? t("mc.updating") : t("mc.update", { version: setup!.version })}
             </button>
           ) : null}
         </div>
-        {commands && setup ? (
+        {busyThere ? (
+          <div className="flex flex-wrap items-center gap-2" role="alert">
+            <span className="min-w-0 flex-1 text-xs text-s-fg">{tn("mc.updateBusy", busyThere)}</span>
+            <button className={buttonClass()} onClick={() => keepMachine(machine.id)}>
+              {t("move.tasksWait")}
+            </button>
+            <button className={buttonClass("danger")} onClick={() => updateMachine(machine.id, true)}>
+              {t("mc.updateAnyway")}
+            </button>
+          </div>
+        ) : null}
+        {byHand && !isApp && setup ? (
           <CommandBlock
             hint={t("mc.updateHelp")}
             command={setupCommands(setup.image, setup.version, setupFolder, setupPlatform).update}

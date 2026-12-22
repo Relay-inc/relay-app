@@ -625,9 +625,10 @@ function syncTargets() {
 
 /** The machine's relay-server version against the phone's: `update` when it takes the phone's version from here. */
 export const serverVersion = () => phoneServerVersion();
-/** The machine updated to the phone's version (it fetches the official release itself), then everything asked again. */
-export async function updateServer() {
-  const version = await phoneServerUpdate();
-  void refresh();
-  return version;
+/** The machine updated to the phone's version (it fetches the official release itself), then everything asked again;
+ *  or `busy`, the conversations it would stop there without `force`. */
+export async function updateServer(force = false) {
+  const done = await phoneServerUpdate(force);
+  if ("version" in done) void refresh();
+  return done;
 }

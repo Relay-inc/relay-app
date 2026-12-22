@@ -14,6 +14,14 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- Update a Mac that runs as a machine from your phone or another Mac, as you can a Linux server: Relay there installs the newest version and restarts. When conversations are working on that Mac it says how many would stop and asks first. That Mac needs this version once, updated at the Mac itself (#858).
+
+### Fixed
+
+- The page of a Mac that runs as a machine no longer shows Docker commands to update it, but where to do it on that Mac (#858).
+
 ## [0.0.104] - 2026-12-22
 
 ### Added

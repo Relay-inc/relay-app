@@ -217,6 +217,12 @@ Keep the server at the version of the Relay apps that use it, they speak one pro
 
 Make a backup before either.
 
+**Relay on a Mac as the machine** updates from another Mac or a phone in the same place. Its server asks the Relay app
+on that Mac, which it opens when it is closed, to install the newest release as Settings › Updates there does; Relay
+then restarts, and the server with it. That stops the conversations it runs for other devices, so while any of them
+works the update asks first (Update anyway). It needs someone logged in on that Mac, and does not go while a meeting is
+being recorded there. A Mac on 0.0.104 or older is updated once at the Mac itself.
+
 **Claude Code** is installed once, at the first start, into `~/.local` (a volume), and a new image does not update
 it. The machine's page and an organisation's Server tab show its version and **Update Claude Code**, which runs
 `claude update` on the server (for its owner, a workspace admin or an organisation admin) and says which version it

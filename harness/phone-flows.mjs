@@ -130,6 +130,20 @@ const flows = {
     await button("Done").waitFor({ state: "detached" });
     assert.equal(await back(), false);
   },
+  "updating a Mac asks before it stops what works there": async () => {
+    await open(page, server.url, { path: "/mobile.html", phone: "mac" });
+    await button("Machine and settings").click();
+    await button("Update to 0.0.16").click();
+    await page.getByText("2 conversations are working on that Mac").waitFor();
+    await button("Wait").click();
+    await button("Update to 0.0.16").click();
+    await button("Update anyway").click();
+    await page.getByText("Updated to 0.0.16").waitFor();
+    const forced = await page.evaluate(() =>
+      window.__harness.calls.filter(c => c.cmd === "server_update").map(c => c.args.force),
+    );
+    assert.deepEqual(forced, [false, false, true]);
+  },
   "a half answered question is still there after leaving the conversation": async () => {
     await start();
     await ask();

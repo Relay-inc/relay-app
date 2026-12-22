@@ -98,15 +98,32 @@ pub async fn updates_check(app: AppHandle) -> Value { check(&app).await }
 pub async fn updates_install(app: AppHandle) -> Result<(), String> {
     if cfg!(debug_assertions) { return Err(crate::trc("upd.dev")); }
     let update = PENDING.lock().unwrap().clone().ok_or_else(|| crate::trc("upd.nothing"))?;
+    install(&app, &update).await?;
+    app.request_restart(); // through RunEvent::Exit, so quit() runs as on Cmd-Q
+    Ok(())
+}
+/// The newest release installed because another device asked this Mac for it (actions.rs `serve`): its version. The
+/// caller restarts the app. Not while a meeting is recorded here: the restart would cut it off.
+pub async fn install_newest(app: &AppHandle) -> Result<String, String> {
+    if cfg!(debug_assertions) { return Err("Relay there is a development build: it has no release to update to".into()); }
+    if crate::meeting::recording(app) { return Err("Relay there is recording a meeting: try again when it is done".into()); }
+    let s = check(app).await;
+    if let Some(e) = s["error"].as_str() { return Err(e.into()); }
+    let update = PENDING.lock().unwrap().clone().ok_or_else(|| format!("Relay there is at {} already, the newest release", current(app)))?;
+    install(app, &update).await?;
+    Ok(update.version)
+}
+/// Held while an update installs: the page and another device may ask at once, and both would swap the app.
+static INSTALLING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+async fn install(app: &AppHandle, update: &tauri_plugin_updater::Update) -> Result<(), String> {
+    let _one = INSTALLING.try_lock().map_err(|_| "Relay is installing an update already".to_string())?;
     let (mut done, mut shown) = (0u64, 0u64);
     update.download_and_install(|chunk, total| {
         done += chunk as u64;
         // about every 1% (or 256 KB without a total), not every chunk
         let step = total.map_or(256 * 1024, |t| (t / 100).max(1));
         if done - shown >= step || total == Some(done) { shown = done; app.emit("update-progress", json!({"done": done, "total": total})).ok(); }
-    }, || {}).await.map_err(|e| e.to_string())?;
-    app.request_restart(); // through RunEvent::Exit, so quit() runs as on Cmd-Q
-    Ok(())
+    }, || {}).await.map_err(|e| e.to_string())
 }
 
 // ---------- the agent CLIs

@@ -287,7 +287,7 @@ pub fn info(data: &Path, path: &str) -> Info {
     });
     Info { host: hostname(), os: std::env::consts::OS.into(), version: env!("CARGO_PKG_VERSION").into(), proto: PROTO, home, path: path.into(), claude,
         pending: data.join("pending").to_string_lossy().into(),
-        arch: std::env::consts::ARCH.into(), update: upgrade::can(), repos: github::repos_dir().to_string_lossy().into(), account_switch: true, ..Default::default() }
+        arch: std::env::consts::ARCH.into(), update: upgrade::can(), app_update: upgrade::app_can(), repos: github::repos_dir().to_string_lossy().into(), account_switch: true, ..Default::default() }
 }
 
 // ---------- serving
@@ -483,6 +483,12 @@ impl Server {
                 if ok { let data = self.data.clone(); thread::spawn(move || { thread::sleep(Duration::from_millis(300)); upgrade::restart(&data) }); }
                 Ok(())
             }
+            // Relay on a Mac: the app updates itself. Its restart stops this server and the RAM disk the conversations
+            // work on, so not while one of any device works, unless the user said so (`force`)
+            "update_release" if upgrade::app_can() => match self.working() {
+                n if n > 0 && req["force"] != true => reply(&mut w, Ok(json!({"busy": n}))),
+                _ => reply(&mut w, upgrade::update_app().map(|v| json!({"version": v}))),
+            },
             // a phone: the server fetches the official release itself (upgrade.rs install_release), then as `update`
             "update_release" => {
                 let done = upgrade::install_release(&self.data, req["version"].as_str().unwrap_or(""));
@@ -1212,6 +1218,12 @@ impl Server {
     fn busy_keys(&self, ns: &str) -> Vec<String> {
         let pre = format!("{ns}:");
         self.busy.lock().unwrap().iter().filter_map(|k| k.strip_prefix(&pre).map(String::from)).collect()
+    }
+    /// How many conversations work now, of every device: a turn runs, or a background task goes on after it.
+    fn working(&self) -> usize {
+        let mut keys = self.busy.lock().unwrap().clone();
+        keys.extend(self.tasks.lock().unwrap().keys().cloned());
+        keys.len()
     }
     /// The background tasks of one device's conversations, as Claude last listed them, by the app's names.
     fn running_tasks(&self, ns: &str) -> serde_json::Map<String, Value> {

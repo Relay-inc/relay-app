@@ -71,6 +71,8 @@ struct Session {
 
 #[derive(Default)]
 pub struct MeetingRec { session: Mutex<Option<Session>> }
+/// Whether a meeting is being recorded now.
+pub fn recording(app: &AppHandle) -> bool { app.state::<MeetingRec>().session.lock().unwrap().is_some() }
 
 /// Records `device` into a mono float WAV at its own rate, on a thread that owns the stream (it may not move threads).
 /// The callback only hands the samples over, the thread writes them and keeps the loudest one for the meter. An output

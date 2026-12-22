@@ -179,25 +179,27 @@ fn info(app: AppHandle) -> Result<Value, String> {
 }
 
 /// The server's relay-server version, also when it speaks another protocol, and whether it takes this phone's version
-/// (`target`) as an update: a Linux server that is older (relay-server upgrade.rs install_release).
+/// (`target`) as an update: one that is older, on Linux (relay-server upgrade.rs install_release) or Relay on a Mac
+/// (`update_app`).
 #[tauri::command(async)]
 fn server_version(app: AppHandle) -> Result<Value, String> {
     let i = server(&app)?.info_any()?;
     let target = app.package_info().version.to_string();
-    Ok(json!({"version": i.version, "target": target, "update": i.update && i.os == "linux" && newer(&target, &i.version)}))
+    Ok(json!({"version": i.version, "target": target, "update": (i.app_update || i.update && i.os == "linux") && newer(&target, &i.version)}))
 }
 /// The server updated to this phone's version: it downloads the official release itself and restarts. Resolves with
-/// the version once the server answers with it.
+/// {version} once the server answers with it. Relay on a Mac goes to the newest release, and answers {busy}, how many
+/// conversations work there, instead of stopping them without `force`.
 #[tauri::command(async)]
-fn server_update(app: AppHandle) -> Result<String, String> {
+fn server_update(app: AppHandle, force: bool) -> Result<Value, String> {
+    use relay_remote::client::Updating;
     let c = server(&app)?;
     let target = app.package_info().version.to_string();
-    c.update_release(&target)?;
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        if c.info_any().is_ok_and(|i| i.version == target) { return Ok(target); }
+    match c.update_release(&target, force)? {
+        Updating::Busy(n) => Ok(json!({"busy": n})),
+        Updating::To(v) if c.back_with(&v) => Ok(json!({"version": v})),
+        Updating::To(v) => Err(format!("the server took {v} but did not come back with it")),
     }
-    Err(format!("the server took {target} but did not come back with it"))
 }
 /// `a` is a later version than `b` ("0.0.10" after "0.0.9"), as relay-server's upgrade.rs compares them.
 fn newer(a: &str, b: &str) -> bool {

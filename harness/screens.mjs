@@ -624,6 +624,15 @@ const VIEWS = {
     await page.locator('button[aria-label="Machine and settings"]').click();
     await waitText("Turn on notifications");
   },
+  // Update pressed in the machine sheet while two conversations work on the Mac
+  "phone-machine-mac-busy": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html", phone: "mac" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await page.getByRole("button", { name: "Update to 0.0.16" }).click();
+    await waitText("Update anyway");
+  },
   // the phone's usage section in the machine sheet: the tightest limit over the server's three Claude logins, one fine,
   // one near its limits, one not signed in
   "phone-usage": async () => {
@@ -883,6 +892,17 @@ const VIEWS = {
     await machinePage("every");
     await waitText("How often it syncs");
     await waitText("up to 15 minutes later");
+  },
+  // a machine's page, Relay on a Mac a release behind: Update pressed while two conversations work there
+  "settings-machines-mac-busy": async () => {
+    await machinePage("macmachine");
+    await page.getByRole("button", { name: "Update to 0.0.4" }).click();
+    await waitText("Update anyway");
+  },
+  // the same Mac from before it could be updated from here: where to do it, no Docker commands
+  "settings-machines-mac-old": async () => {
+    await machinePage("macmachine-old");
+    await waitText("This one updates on the computer itself");
   },
   // a machine's page, online, with two addresses (LAN, Tailscale): each labelled, the LAN one in use, "via LAN" in the status
   "settings-machines-addresses": async () => {

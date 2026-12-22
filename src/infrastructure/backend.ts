@@ -584,7 +584,9 @@ export const hostSet = (on: boolean) => invoke<HostStatus>("host_set", { on });
 /** A one-time pairing line for another Mac, valid 10 minutes. */
 export const hostPair = () => invoke<string>("host_pair");
 export const machineForget = (id: string) => invoke("machine_forget", { id });
-export const machineUpdate = (id: string) => invoke<{ version: string }>("machine_update", { id });
+/** Resolves with the version it went to, or how many conversations work on that Mac: it then waits for `force`. */
+export const machineUpdate = (id: string, force: boolean) =>
+  invoke<{ version: string } | { busy: number }>("machine_update", { id, force });
 /** An organisation's server (team server `fp`): its version for an organisation admin, and updated to this Relay's. */
 export const teamServerInfo = (fp: string) => invoke<TeamServerInfo>("team_server_info", { fp });
 export const teamServerUpdate = (fp: string) => invoke<{ version: string }>("team_server_update", { fp });
