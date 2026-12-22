@@ -68,8 +68,11 @@ if (isSettingsWindow && new URLSearchParams(location.search).get("tab"))
 // (localStorage is the app's own store; it is reset on every load so each run starts the same)
 function seedStorage() {
   const prefsTab = localStorage.getItem("prefsTab");
+  // &keep=1 on the phone: a second start, with the list the first one kept
+  const phoneList = query.get("keep") === "1" ? localStorage.getItem("phone-list") : null;
   localStorage.clear();
   if (isSettingsWindow && prefsTab) localStorage.setItem("prefsTab", prefsTab);
+  if (phoneList) localStorage.setItem("phone-list", phoneList);
   if (onboarding) return;
   const chats: Record<string, object> = Object.fromEntries(conv.conversations.map(c => [c.key, { ...c }]));
   // pipeline-orch: the pipeline's conversation, and its workers' conversations as a run of the app made them (the
@@ -326,7 +329,7 @@ let phoneListed = false;
 // ?phone=empty: the machine has no conversations; ?phone=asleep: opening the one shared from the Mac says the Mac does
 // not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
 const phoneState = query.get("phone") || "";
-let phoneOffline = false;
+let phoneOffline = phoneState === "offline";
 let phoneHosts = ["192.168.1.20", "100.84.12.7"];
 let phonePushEndpoint: string | null = null; // the UnifiedPush endpoint ntfy gave, once registered
 // what another app shared to the phone (Android's share sheet), until share_pending hands it over:
@@ -1725,6 +1728,7 @@ function handle(cmd: string, a: Args): unknown {
       return { text: "Done." };
     // the phone (mobile.html): the paired machine, the laptop's conversations there, following one
     case "info":
+      if (phoneState === "slow") return new Promise(() => {}); // the machine has not answered yet
       if (phoneOffline) return phoneNoAnswer();
       return { host: "server", version: "0.0.15", mirror_open: true };
     // the phone's server logins with their limits: one fine, one near its limit, one not signed in

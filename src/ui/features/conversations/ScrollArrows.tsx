@@ -7,7 +7,7 @@ import { chatWidth } from "./layout";
 // The arrows over a conversation's log: back to its start, and down to the latest with a dot when output came in while
 // you read back. Components of their own, so a streamed delta re-renders them and not the whole column.
 
-const ARROW = "btn-icon relative size-8! rounded-full! bg-raised shadow-md ring-[0.5px] ring-separator-strong";
+const ARROW = "btn-icon relative rounded-full! bg-raised shadow-md ring-[0.5px] ring-separator-strong";
 
 /** At the end: within the 80 px the log sticks at (ConversationsView). */
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -44,7 +44,12 @@ export function ToStart({ log, selected, go }: Props) {
   if (!away) return null;
   return (
     <div className={`sticky top-2 z-10 h-0 mx-auto w-full ${chatWidth} flex justify-end`}>
-      <button className={`${ARROW} translate-x-1`} title={t("chat.toTop")} aria-label={t("chat.toTop")} onClick={go}>
+      <button
+        className={`${ARROW} size-8! translate-x-1`}
+        title={t("chat.toTop")}
+        aria-label={t("chat.toTop")}
+        onClick={go}
+      >
         <Icon name="top" className="glyph size-4" />
       </button>
     </div>
@@ -52,8 +57,8 @@ export function ToStart({ log, selected, go }: Props) {
 }
 
 /** Down to the latest, once the log left its end: zero height and sticky at the bottom, centred over the messages.
- * `go` sticks the log again, so the stream is followed from there. */
-export function ToLatest({ log, selected, go, following }: Props) {
+ * `go` sticks the log again, so the stream is followed from there. `phone`: 44px. */
+export function ToLatest({ log, selected, go, following, phone = false }: Props & { phone?: boolean }) {
   const { t } = useT();
   const { end } = useLogPlace(log, selected);
   // output while the log does not follow: the store's items for this conversation change, a delta included
@@ -80,8 +85,13 @@ export function ToLatest({ log, selected, go, following }: Props) {
   const label = t(fresh ? "chat.toEndNew" : "chat.toEnd");
   return (
     <div className="sticky bottom-3 z-10 h-0 flex justify-center">
-      <button className={`${ARROW} -translate-y-full`} title={label} aria-label={label} onClick={go}>
-        <Icon name="bottom" className="glyph size-4" />
+      <button
+        className={`${ARROW} ${phone ? "size-11!" : "size-8!"} -translate-y-full`}
+        title={label}
+        aria-label={label}
+        onClick={go}
+      >
+        <Icon name="bottom" className={`glyph ${phone ? "size-5" : "size-4"}`} />
         {fresh ? <span className="absolute top-0 right-0 size-2 rounded-full bg-accent ring-2 ring-raised" /> : null}
       </button>
     </div>

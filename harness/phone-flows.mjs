@@ -139,6 +139,33 @@ const flows = {
     await button("Cancel").click();
     await page.getByText("Billing sync double balances").first().waitFor();
   },
+  "a second start shows the list before the machine answers": async () => {
+    const restart = async state => {
+      await page.goto(`${server.url}/mobile.html?keep=1&phone=${state}`);
+      await button("Chats").click();
+      await page.getByText("Pipeline chart").first().waitFor();
+    };
+    await start();
+    await restart("slow");
+    assert.equal(await page.getByText("Working").count(), 0, "what worked then is not said to work now");
+    assert.equal(await page.getByText("vault open").count(), 0, "nor that the machine is there");
+    await restart("offline");
+    await page.getByText("Can't reach your machine").first().waitFor();
+  },
+  "scrolled up in a long conversation, one tap goes to the latest": async () => {
+    await start();
+    await button("Chats").click();
+    await page.getByText("Billing sync double balances").first().click();
+    await inConversation();
+    const latest = page.getByRole("button", { name: /^Jump to the latest/ });
+    await page.waitForTimeout(500);
+    assert.equal(await latest.count(), 0, "at the end there is nothing to jump to");
+    const log = page.locator("div.overflow-y-auto", { has: page.locator(".md-note, p") }).first();
+    await log.evaluate(el => (el.scrollTop = 0));
+    await latest.click();
+    await latest.waitFor({ state: "detached" });
+    assert.ok(await log.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 80));
+  },
 };
 
 let failed = 0;
