@@ -20,7 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- **Pictures behind a question on the phone**: a question or a plan from Claude could cover almost the whole conversation, so a picture it asked about could not be seen. Tapping the card's title ("Claude asks") now folds it to a small bar and back, with what you picked kept, and a tap on a picture in a message or a step shows it large, which did nothing on the phone before.
+- **Pictures behind a question on the phone**: a question or a plan from Claude could cover almost the whole conversation, so a picture it asked about could not be seen. Tapping the card's title ("Claude asks") now folds it to a small bar and back, with what you picked kept, and a tap on a picture in a message or a step shows it large, which did nothing on the phone before (#845).
 
 ## [0.0.103] - 2026-12-22
 
