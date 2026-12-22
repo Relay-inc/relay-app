@@ -25,6 +25,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A question on the phone about a picture has the picture on its card: what Claude sent since your last message, or else its latest screenshots. A tap shows it large (#852).
 - Pull a list on the phone down from its top to refresh it: Now, Work, Chats and Today ask the machine again at once (#853).
 - Android: swiping back on a list shows the home screen under your finger before you let go, as other apps do. With a conversation, a sheet or a picture open, back still closes that first (#854).
+- Android: Relay's icon takes the colours of your wallpaper when themed icons are on (#855).
 
 ### Fixed
 
