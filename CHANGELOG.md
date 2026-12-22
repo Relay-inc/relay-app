@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - The phone opens on your conversations at once, as they were last time, instead of a spinner until your machine answers. When it does not answer you still see them, with since when (#848).
 - Scrolled up in a conversation on the phone, a button takes you back to the latest, with a dot when something new came in, as on the Mac (#848).
 - The phone app moves: a conversation slides in and back out, sheets rise and can be dragged down to close, an archived conversation slides off and the list closes over it, and a question or plan card folds smoothly. A turn that finishes while you watch gets a small check, and on Android you feel a tick when a swipe is far enough and when an answer went through. Reduce motion turns the movement off (#850).
+- **See what Claude does without opening Relay** (Android): leave the app while a turn runs and a notification shows the conversation, what it is doing now and for how long, with Stop. It goes when you come back or the turn ends. A card or a finished turn now also notifies you when the phone was still connected in the background, which the server's push left out (#851).
 
 ### Fixed
 

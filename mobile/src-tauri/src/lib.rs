@@ -23,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 // only Android calls it (through JNI); its tests run everywhere
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod headless;
+mod progress;
 mod push;
 mod record;
 mod share;
@@ -210,6 +211,7 @@ fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
     let c = server(&app)?;
     let (metas, sids, titles, shared) = c.listing()?;
     *state.shared.lock().unwrap() = shared.iter().cloned().collect();
+    progress::titles(&app, titles.clone());
     // a server that does not track them yet (older) answers without: the list still shows
     if let Ok((cards, busy)) = c.pending_state() {
         *state.remote.lock().unwrap() = (cards.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(), busy.into_iter().collect());
@@ -233,6 +235,7 @@ fn running(app: AppHandle, state: State<App>) -> Result<HashMap<String, u32>, St
 #[tauri::command(async)]
 fn send(app: AppHandle, state: State<App>, project: String, text: String, images: Option<Vec<Value>>, model: Option<String>, effort: Option<String>) -> Result<(), String> {
     follow(&app, &state, &project, model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""), false)?;
+    progress::title_if_new(&app, &project, &text);
     let images: Vec<Image> = images.unwrap_or_default().into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect();
     let line = PROVIDER.input(&Turn { text, images, human: true }).ok_or("no input")?;
     if let Some(link) = state.link(&project) {
@@ -564,6 +567,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     if let Some((cards, b)) = now { *st.remote.lock().unwrap() = (cards.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(), b.into_iter().collect()); }
     if busy == Some(false) { st.turns.lock().unwrap().remove(key); }
     let resync = json!({"type": "resync", "busy": busy});
+    if let Some(b) = busy { progress::state(app, key, b); }
     // followed again: lines on their way to the connection that went are in no backlog, only in the transcript
     if again && synced { emit(resync.clone()); }
     for (n, l) in frames.lines().map_while(Result::ok).enumerate() {
@@ -577,6 +581,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             let mut cards = st.cards.lock().unwrap();
             if !cards.iter().any(|c| c.id == r.id) { cards.push(r.clone()); }
             drop(cards);
+            if !replay { progress::card(app, key, &r); }
             emit(json!({"type": "permission", "request": r}));
             continue;
         }
@@ -593,6 +598,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
                 Event::TurnEnd { .. } => { if let Some(n) = st.turns.lock().unwrap().get_mut(key) { *n = n.saturating_sub(1); } }
                 _ => {}
             }
+            if !replay { progress::event(app, key, &ev); }
             if !replay || matches!(ev, Event::TurnEnd { .. }) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
         }
     }
@@ -608,6 +614,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         st.turns.lock().unwrap().remove(key);
         st.cards.lock().unwrap().retain(|r| r.project != key);
         st.remote.lock().unwrap().0.retain(|r| r.project != key);
+        progress::gone(app, key);
         emit(json!({"type": "exit"}));
     }
 }
@@ -618,26 +625,31 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
     let st = app.state::<App>();
     let mut parse = PROVIDER.parser();
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
-    let cards = |state: &Value| {
+    // `live`: raised now, not one that waited already when this phone came (back) to the conversation
+    let cards = |state: &Value, live: bool| {
         let new = host_cards(&mut st.cards.lock().unwrap(), key, PROVIDER.id(), state);
-        for r in new { emit(json!({"type": "permission", "request": r})); }
+        for r in new {
+            if live { progress::card(app, key, &r); }
+            emit(json!({"type": "permission", "request": r}));
+        }
     };
     let mut exited = false;
     'conn: for l in first.into_iter().chain(r.lines().map_while(Result::ok)) {
         let Some(update) = link.receive(&mut w, &l) else { break 'conn };
         match update {
             Some(rp::Update::State(s)) => {
-                cards(&s);
+                cards(&s, false);
                 let busy = s["turn"] == "running";
                 if !busy { st.turns.lock().unwrap().remove(key); }
                 // Claude lists its background tasks only when the set changes: the state has the ones from before
                 if s["tasks"].is_array() {
                     for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": s["tasks"]}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
                 }
+                progress::state(app, key, busy);
                 emit(json!({"type": "resync", "busy": busy}));
             }
             Some(rp::Update::Event(_, e)) => {
-                if e["state"].is_object() { cards(&e["state"]); }
+                if e["state"].is_object() { cards(&e["state"], true); }
                 if let Some(line) = e["out"].as_str() {
                     // the line that opens a card is not read: the state announces it
                     if serde_json::from_str::<Value>(line).ok().is_some_and(|v| agent_claude::permission::card(key, &v).is_some()) { continue; }
@@ -647,6 +659,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
                             Event::TurnEnd { .. } => { if let Some(n) = st.turns.lock().unwrap().get_mut(key) { *n = n.saturating_sub(1); } }
                             _ => {}
                         }
+                        progress::event(app, key, &ev);
                         emit(serde_json::to_value(&ev).unwrap_or_default());
                     }
                 }
@@ -668,6 +681,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
     st.cards.lock().unwrap().retain(|r| r.project != key);
     st.remote.lock().unwrap().0.retain(|r| r.project != key);
     held(&st.links).remove(key);
+    progress::gone(app, key);
     if exited { emit(json!({"type": "exit"})); }
 }
 
@@ -675,8 +689,10 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
 pub fn run() {
     tauri::Builder::default()
         .manage(App::default())
+        .manage(Mutex::new(progress::Turns::default()))
         .plugin(sealed::init())
         .plugin(push::init())
+        .plugin(progress::init())
         .plugin(speech::init())
         .plugin(record::init())
         .plugin(share::init())

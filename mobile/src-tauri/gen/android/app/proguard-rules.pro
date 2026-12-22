@@ -22,6 +22,8 @@
 # The sealed-secrets plugin (SealedPlugin.kt): found by name from Rust, its arguments filled by reflection
 -keep class be.laurentmeersman.relay.mobile.SealedPlugin { *; }
 -keep class be.laurentmeersman.relay.mobile.SealArgs { *; }
+-keep class be.laurentmeersman.relay.mobile.ProgressPlugin { *; }
+-keep class be.laurentmeersman.relay.mobile.ProgressArgs { *; }
 -keep class be.laurentmeersman.relay.mobile.WidgetPlugin { *; }
 -keep class be.laurentmeersman.relay.mobile.WidgetArgs { *; }
 # ML Kit (the barcode scanner) finds its component registrars by name and makes them with their no-argument

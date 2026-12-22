@@ -26,6 +26,7 @@ pub mod envelope;
 pub mod files;
 #[cfg(windows)]
 pub mod job;
+pub mod notice;
 pub mod peer;
 pub mod pending;
 pub mod prompt;

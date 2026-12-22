@@ -130,6 +130,21 @@ class PushServiceImpl : PushService() {
             else -> emptyList()
         }
 
+        /** The notification a push's body describes (agent_core::notice); one without a text or a conversation is none. */
+        fun tell(context: Context, json: JSONObject) {
+            val text = json.optString("text")
+            val key = json.optString("key")
+            if (text.isEmpty() || key.isEmpty()) return
+            val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+            // a sealed push also says what was asked or answered; a plain one (a server without this phone's keys) does not
+            val said = json.optString("question").ifEmpty { json.optString("said") }
+            val (kind, card) = json.optString("kind") to json.optString("card")
+            post(context, key, text, actions = actions(context, key, kind, card, options), title = json.optString("title"), said = said,
+                chat = true, invisible = carActions(context, key, kind, card, options))
+            // a card raised or a turn ended: the widgets count again
+            Widgets.refresh(context)
+        }
+
         private fun store(context: Context, url: String?, p256dh: String? = null, auth: String? = null) =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("endpoint", url).putString("p256dh", p256dh).putString("auth", auth).apply()
@@ -144,17 +159,6 @@ class PushServiceImpl : PushService() {
     override fun onRegistrationFailed(reason: FailedReason, instance: String) = store(this, null)
 
     override fun onMessage(message: PushMessage, instance: String) {
-        val json = try { JSONObject(String(message.content)) } catch (e: Exception) { return }
-        val text = json.optString("text")
-        val key = json.optString("key")
-        if (text.isEmpty() || key.isEmpty()) return
-        val options = json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-        // a sealed push also says what was asked or answered; a plain one (a server without this phone's keys) does not
-        val said = json.optString("question").ifEmpty { json.optString("said") }
-        val (kind, card) = json.optString("kind") to json.optString("card")
-        post(this, key, text, actions = actions(this, key, kind, card, options), title = json.optString("title"), said = said,
-            chat = true, invisible = carActions(this, key, kind, card, options))
-        // a card raised or a turn ended: the widgets count again
-        Widgets.refresh(this)
+        tell(this, try { JSONObject(String(message.content)) } catch (e: Exception) { return })
     }
 }

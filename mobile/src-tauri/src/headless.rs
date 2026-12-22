@@ -61,8 +61,15 @@ pub fn message(server: &Value, secrets: crate::sealed::Secrets, key: &str, text:
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
 }
 
+/// Stop conversation `key`'s agent, as the app's Stop does; its session stays. `Gone` when it does not run.
+pub fn stop(server: &Value, secrets: crate::sealed::Secrets, key: &str) -> Result<(), Failed> {
+    let c = crate::client_of(server, secrets);
+    let pid = c.list().map_err(Failed::Other)?.into_iter().find(|m| m.key == key).map(|m| m.pid).ok_or(Failed::Gone)?;
+    c.kill(key, pid).map_err(Failed::Other)
+}
+
 /// The JNI side: `Answer.run(dataDir, secrets, key, card, action, text)` in Kotlin, "ok", "gone" or "error: why".
-/// `action` "message" (no card) sends `text` as a new message instead of answering a card.
+/// `action` "message" (no card) sends `text` as a new message instead of answering a card, "stop" stops the conversation.
 #[cfg(target_os = "android")]
 mod jni_entry {
     use super::*;
@@ -76,6 +83,7 @@ mod jni_entry {
         let (dir, secrets, key, card, action, text) = (next()?, next()?, next()?, next()?, next()?, next()?);
         let server = std::fs::read_to_string(std::path::Path::new(&dir).join("server.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| Failed::Other("not paired".into()))?;
         let secrets = crate::sealed::parse(secrets.as_bytes()).map_err(Failed::Other)?;
+        if action == "stop" { return stop(&server, secrets, &key); }
         if action == "message" { return message(&server, secrets, &key, &text); }
         answer(&server, secrets, &key, &card, &action, &text)
     }

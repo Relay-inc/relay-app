@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- the tick of a swipe that is far enough and of an answered card (src/application/motion.ts) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- what runs while Relay is not on the screen: a foreground service (ProgressPlugin.kt), a live update on Android 16 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Android 11+: the speech service has to be visible to the app for SpeechRecognizer to find it, and the
          text-to-speech engine for voice mode's answers read out loud -->
     <queries>
@@ -98,6 +101,13 @@
             android:name=".RecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- what runs while Relay is not on the screen; swiping Relay away ends it, as it ends the connection -->
+        <service
+            android:name=".ProgressService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
 
         <!-- the buttons of those notifications (Deny, Allow, a reply) answer the card from here -->
         <receiver android:name=".AnswerReceiver" android:exported="false" />
