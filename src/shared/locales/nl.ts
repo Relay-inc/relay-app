@@ -3002,7 +3002,6 @@ export default {
   "phone.empty": "Er lopen geen gesprekken op de machine.",
   "phone.new": "Nieuw gesprek",
   "phone.cancel": "Annuleren",
-  "phone.close": "Gesprek sluiten",
   "phone.closeHelp": "Het stopt en verdwijnt uit deze lijst; de sessie blijft, en Relay op de laptop heeft het nog.",
   "phone.closeHelpMac": "Het sluit ook op je Mac: het stopt en wordt niet meer gedeeld; de sessie blijft.",
   "phone.start": "Starten",

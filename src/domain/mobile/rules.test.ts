@@ -179,7 +179,7 @@ test("the share sheet offers the listed conversations left most recently", () =>
 
 test("a swipe decides from the threshold on", () => {
   assert.equal(swipeChoice(95, 96), null);
-  assert.equal(swipeChoice(96, 96), "allow");
-  assert.equal(swipeChoice(-96, 96), "deny");
+  assert.equal(swipeChoice(96, 96), "right");
+  assert.equal(swipeChoice(-96, 96), "left");
   assert.equal(swipeChoice(-10, 96), null);
 });

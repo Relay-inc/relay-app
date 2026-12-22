@@ -125,6 +125,6 @@ export const recentKeys = (list: { key: string }[], left: Record<string, Left>, 
     .slice(0, n)
     .map(c => c.key);
 
-/** A swipe on a permission card: right allows, left denies, but only from `threshold` px on. */
+/** The side a swipe went to, but only from `threshold` px on. */
 export const swipeChoice = (dx: number, threshold: number) =>
-  dx >= threshold ? "allow" : dx <= -threshold ? "deny" : null;
+  dx >= threshold ? "right" : dx <= -threshold ? "left" : null;

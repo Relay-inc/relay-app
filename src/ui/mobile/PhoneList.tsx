@@ -14,7 +14,7 @@ import { WorkBody } from "./PhoneWork";
 import { glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
 
 /** The phone's two screens on the machine, the bottom bar picks: Now (what needs you, what runs) and Chats (every
- *  conversation, a search by title). New at the bottom. A long press on a conversation offers to close it. */
+ *  conversation, a search by title). New at the bottom. A swipe on a conversation archives it, a long press offers it. */
 export function List() {
   const { t } = useT();
   const server = usePhoneStore(s => s.server);
@@ -212,7 +212,7 @@ function CloseSheet({ row, onClose }: { row: Row; onClose: () => void }) {
             closeFromList(row.key);
           }}
         >
-          {t("phone.close")}
+          {t("ctx.archiveChat")}
         </button>
         <button className="h-12 rounded-xl bg-well font-semibold" onClick={onClose}>
           {t("phone.cancel")}
