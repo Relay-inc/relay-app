@@ -14,7 +14,26 @@ page.setDefaultTimeout(10_000);
 page.setDefaultNavigationTimeout(60_000);
 
 const button = name => page.getByRole("button", { name, exact: true }).first();
-const start = () => open(page, server.url, { path: "/mobile.html" });
+const start = (lock = "") => open(page, server.url, { path: "/mobile.html", lock });
+// the phone's prompt for a fingerprint, answered: right, or with the code it fails with
+const finger = async code => {
+  await page.waitForFunction(c => window.__harness.finger(c), code);
+};
+const asked = () =>
+  page.evaluate(() => window.__harness.calls.filter(c => c.cmd.startsWith("plugin:biometric")).length);
+// the app in the background for so long, and back
+const away = ms =>
+  page.evaluate(async gone => {
+    const show = state => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    show("hidden");
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + gone;
+    await new Promise(done => setTimeout(done, 50));
+    show("visible");
+  }, ms);
 const back = () => page.evaluate(() => window.__harness.pressBack());
 const openChart = async () => {
   await button("Chats").click();
@@ -124,6 +143,63 @@ const flows = {
     assert.equal(await field.inputValue(), "Bigger labels");
     await button("Submit").click();
     await field.waitFor({ state: "detached" });
+  },
+  "a locked app shows nothing until the fingerprint, and again after a minute away": async () => {
+    await start("app");
+    const unlock = button("Unlock Relay");
+    await finger("systemCancel"); // the phone took the prompt away: it comes again by itself
+    await finger("userCancel");
+    await unlock.waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Now" }).count(), 0, "covered, for a screen reader too");
+    assert.equal(await back(), false, "back leaves the app");
+    await away(5_000);
+    await finger(); // back in the app it asks again, no button needed
+    await button("Chats").waitFor();
+    await away(61_000);
+    await finger("userCancel");
+    await unlock.click();
+    await finger();
+    await openChart();
+    const field = page.getByPlaceholder(/^Message /);
+    await field.fill("Half a thought");
+    await away(20_000);
+    await field.waitFor();
+    const before = await asked();
+    await away(61_000);
+    await field.waitFor({ state: "hidden" });
+    await finger();
+    await field.waitFor();
+    assert.equal(await asked(), before + 1);
+    assert.equal(await field.inputValue(), "Half a thought");
+  },
+  "with the lock on approving, Allow asks and the card stays when it fails": async () => {
+    await start("approve");
+    const allow = button("Allow");
+    await allow.click();
+    await finger("userCancel");
+    await page.waitForFunction(() => !document.querySelector("button[disabled]"));
+    await allow.waitFor();
+    assert.equal(await page.evaluate(() => window.__harness.calls.some(c => c.cmd === "answer")), false);
+    await allow.click();
+    await finger();
+    await page.waitForFunction(() => window.__harness.calls.some(c => c.cmd === "answer"));
+    assert.equal(await asked(), 2);
+  },
+  "the lock changes only after the fingerprint": async () => {
+    await start("approve");
+    await button("Machine and settings").click();
+    const mode = name => page.getByRole("radio", { name });
+    await mode("Off").click();
+    await finger("userCancel");
+    await page.waitForTimeout(100);
+    assert.equal(await mode("Approvals").getAttribute("aria-checked"), "true");
+    await mode("Whole app").click();
+    await finger("passcodeNotSet");
+    await page.getByText("This phone has no screen lock.").waitFor();
+    await mode("Whole app").click();
+    await finger();
+    await page.getByText("Relay asks for your fingerprint").waitFor();
+    assert.equal(await mode("Whole app").getAttribute("aria-checked"), "true");
   },
   "a list pulled down asks the machine again, a short pull or a held row does not": async () => {
     await start();

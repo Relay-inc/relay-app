@@ -3103,6 +3103,19 @@ export default {
   "phone.problem.otherHelp": "Réessayez. Si l'échec persiste, la ligne ci-dessous indique ce qui n'a pas marché.",
   "phone.retry": "Réessayer",
   "phone.refreshing": "Actualisation…",
+  "phone.lock.title": "Verrouillage",
+  "phone.lock.off": "Désactivé",
+  "phone.lock.approve": "Approbations",
+  "phone.lock.app": "Toute l'app",
+  "phone.lock.offHelp": "Quiconque tient ce téléphone déverrouillé peut utiliser Relay.",
+  "phone.lock.approveHelp":
+    "Autoriser une action, approuver un plan et fusionner demandent votre empreinte, votre visage ou le verrouillage de l'écran, au plus une fois par minute. Une notification n'a alors plus de bouton Autoriser.",
+  "phone.lock.appHelp":
+    "Relay demande votre empreinte, votre visage ou le verrouillage de l'écran à l'ouverture et après une minute d'absence, et le sélecteur d'apps ne montre pas son contenu. Une notification affiche toujours son texte, sans bouton Autoriser.",
+  "phone.lock.open": "Déverrouiller Relay",
+  "phone.lock.approving": "Confirmez que vous approuvez",
+  "phone.lock.change": "Modifier le verrouillage de Relay",
+  "phone.lock.none": "Ce téléphone n'a pas de verrouillage d'écran. Définissez-en un d'abord dans ses réglages.",
   "phone.offline": "Hors ligne. Dernier état connu du téléphone.",
   "phone.onMac": "Sur votre Mac",
   "phone.macOffline":

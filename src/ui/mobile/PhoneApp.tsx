@@ -13,6 +13,8 @@ import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
 import { ImageZoom } from "../components/ImageZoom";
+import { LockScreen } from "./PhoneLock";
+import { useLockStore } from "../../application/mobile/lock";
 import { Share } from "./PhoneShare";
 import { Review } from "./PhoneReview";
 import { Today } from "./PhoneToday";
@@ -36,6 +38,7 @@ export function PhoneApp() {
   const recording = useRecordStore(s => s.phase !== "idle");
   const wrapping = useTodayStore(s => !!s.wrap);
   const tab = usePhoneStore(s => s.tab);
+  const covered = useLockStore(s => s.locked || (s.mode === "app" && s.away));
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
     return () => document.removeEventListener("click", onPhoneLink);
@@ -47,37 +50,45 @@ export function PhoneApp() {
     return () => clearInterval(timer);
   }, []);
   return (
-    <div data-phone className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label">
-      {paired === null ? (
-        <Starting />
-      ) : !paired ? (
-        <Pairing />
-      ) : recording ? (
-        <RecordScreen />
-      ) : sharing ? (
-        <Share />
-      ) : reviewing ? (
-        <Review key={reviewing} id={reviewing} />
-      ) : selected ? (
-        // a subagent's page lies over its conversation, which stays as it was: its scroll, the mic, what is typed
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="contents" inert={!!agentPage}>
-            <Conversation key={selected} id={selected} />
+    <>
+      {covered ? <LockScreen /> : null}
+      {/* covered, not closed: what was open and half typed is there again after the unlock */}
+      <div
+        data-phone
+        inert={covered}
+        className={`flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] text-base text-label ${covered ? "invisible" : ""}`}
+      >
+        {paired === null ? (
+          <Starting />
+        ) : !paired ? (
+          <Pairing />
+        ) : recording ? (
+          <RecordScreen />
+        ) : sharing ? (
+          <Share />
+        ) : reviewing ? (
+          <Review key={reviewing} id={reviewing} />
+        ) : selected ? (
+          // a subagent's page lies over its conversation, which stays as it was: its scroll, the mic, what is typed
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="contents" inert={!!agentPage}>
+              <Conversation key={selected} id={selected} />
+            </div>
+            {agentPage ? <PhoneAgent key={agentPage} id={agentPage} /> : null}
           </div>
-          {agentPage ? <PhoneAgent key={agentPage} id={agentPage} /> : null}
-        </div>
-      ) : wrapping ? (
-        <Wrapup />
-      ) : (
-        // the screens on the bottom bar; a later one (Today, …) is one more branch here
-        <>
-          {tab === "today" ? <Today /> : <List />}
-          <TabBar />
-          {capturing ? <CaptureSheet /> : null}
-        </>
-      )}
-      <ImageZoom />
-    </div>
+        ) : wrapping ? (
+          <Wrapup />
+        ) : (
+          // the screens on the bottom bar; a later one (Today, …) is one more branch here
+          <>
+            {tab === "today" ? <Today /> : <List />}
+            <TabBar />
+            {capturing ? <CaptureSheet /> : null}
+          </>
+        )}
+        <ImageZoom />
+      </div>
+    </>
   );
 }
 

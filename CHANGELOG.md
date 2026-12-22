@@ -26,6 +26,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Pull a list on the phone down from its top to refresh it: Now, Work, Chats and Today ask the machine again at once (#853).
 - Android: swiping back on a list shows the home screen under your finger before you let go, as other apps do. With a conversation, a sheet or a picture open, back still closes that first (#854).
 - Android: Relay's icon takes the colours of your wallpaper when themed icons are on (#855).
+- **A lock for the phone**, off until you turn it on under Machine and settings: Relay asks for your fingerprint, face or screen lock before you approve something (a permission, a plan, a merge), or to open the app at all, after a minute away again. The prompt comes by itself, there is no button to tap first. With the whole app locked the app switcher does not show what is in it, and with either a notification has no Allow button (#856).
 
 ### Fixed
 

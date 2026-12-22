@@ -594,6 +594,21 @@ const VIEWS = {
     await touch("touchStart", 300);
     for (const y of [330, 360, 420]) await touch("touchMove", y);
   },
+  // the lock: its setting in the machine sheet, and the locked app after a prompt that was cancelled
+  "phone-lock-setting": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html", lock: "approve" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await page.getByRole("radiogroup", { name: "Lock" }).scrollIntoViewIfNeeded();
+  },
+  "phone-locked": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html", lock: "app" });
+    await page.waitForFunction(() => window.__harness.finger("userCancel"));
+    await waitText("Unlock Relay");
+  },
   // the machine sheet from the gear: two addresses (the Tailscale one in use), Pair again, Notifications
   "phone-machine": async () => {
     await page.emulateMedia({ colorScheme: "light" });

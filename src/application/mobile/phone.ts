@@ -1,4 +1,6 @@
 import { lastVoiceConversation, startVoiceMode, useVoiceModeStore } from "./voice-mode";
+import type { CardChoice, Pending } from "../../domain/conversations/types";
+import { bootLock, mayApprove, useLockStore, whenOpen } from "./lock";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../../domain/mobile/types";
 import { isLang, setLanguage } from "../../shared/i18n";
 import { urlOk } from "../../shared/markdown";
@@ -25,7 +27,6 @@ import {
   widgetSet,
 } from "../../infrastructure/mobile";
 import { answer, sendMsg, setTyped } from "../conversations/actions";
-import type { CardChoice, Pending } from "../../domain/conversations/types";
 import { buzz, slide } from "../motion";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
@@ -155,8 +156,10 @@ export const keepAnswer = (id: string, answer: CardDraft | null) =>
     else delete draft.answers[id];
   });
 
-/** A card's answer, felt when it went through. */
+/** A card's answer, felt when it went through. Allowing something may ask for the user first (the lock); cancelled, the
+ *  card stays. */
 export async function answerCard(card: Pending, choice: CardChoice) {
+  if ((choice === "allow" || choice === "always") && !(await mayApprove())) return false;
   const answered = await answer(card, choice);
   if (answered) buzz();
   return answered;
@@ -195,18 +198,20 @@ function backIsOurs(ours: boolean) {
 }
 const backFollows = () =>
   backIsOurs(
-    scanning ||
-      !!layers.length ||
-      !!useNavigationStore.getState().zoom ||
-      !!useNavigationStore.getState().selected ||
-      !!useWorkStore.getState().review ||
-      !!useTodayStore.getState().wrap,
+    !useLockStore.getState().locked &&
+      (scanning ||
+        !!layers.length ||
+        !!useNavigationStore.getState().zoom ||
+        !!useNavigationStore.getState().selected ||
+        !!useWorkStore.getState().review ||
+        !!useTodayStore.getState().wrap),
   );
 
 /** Start: the language of the phone, the conversations' events, the cards, and what the machine has. */
 export async function bootPhone() {
   const [lang] = navigator.language.split("-");
   setLanguage(isLang(lang) ? lang : "en", navigator.language);
+  bootLock();
   // the list first: the selection the desktop keeps (its start view) means nothing here
   show("");
   backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
@@ -217,12 +222,14 @@ export async function bootPhone() {
     if (document.visibilityState === "visible" && key) ensureHistory(key, true).catch(() => {});
   });
   useWorkStore.subscribe(backFollows);
+  useLockStore.subscribe(backFollows);
   useTodayStore.subscribe(backFollows);
   // the machine first: a link that arrives with the start (a widget, a notification) needs to know whether it is paired
   const booted = refresh();
   // a relay:// link: a notification or the widget's count (a conversation), the widgets' Now and Capture
-  onLinks(url => {
+  onLinks(async url => {
     const link = linkOf(url);
+    await whenOpen();
     if (link?.to === "conversation") openConversation(link.key, true);
     else if (link)
       void booted.then(async () => {

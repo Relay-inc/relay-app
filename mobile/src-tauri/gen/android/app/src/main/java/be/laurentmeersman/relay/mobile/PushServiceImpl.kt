@@ -121,9 +121,10 @@ class PushServiceImpl : PushService() {
          *  A finished turn (no card) has a Reply that sends a new message: in the car, the spoken answer. */
         fun actions(context: Context, key: String, kind: String, card: String, options: List<String>): List<NotificationCompat.Action> = when {
             card.isEmpty() -> listOf(button(context, key, "", "Reply", "message", reply = true))
-            kind == "tool" -> listOf(
+            // with Relay's lock on, only the app allows (LockPlugin.kt)
+            kind == "tool" -> listOfNotNull(
                 button(context, key, card, "Deny", "deny"),
-                button(context, key, card, "Allow", "allow", unlock = true),
+                button(context, key, card, "Allow", "allow", unlock = true).takeUnless { Lock.on(context) },
             )
             kind == "question" && options.size in 2..3 -> options.map { button(context, key, card, it, "reply", text = it) }
             kind == "question" -> listOf(button(context, key, card, "Reply", "reply", reply = true))

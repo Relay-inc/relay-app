@@ -3071,6 +3071,20 @@ export default {
   "phone.problem.otherHelp": "Probeer het opnieuw. Blijft het mislukken, dan zegt de regel hieronder wat er misging.",
   "phone.retry": "Opnieuw proberen",
   "phone.refreshing": "Vernieuwen…",
+  "phone.lock.title": "Vergrendeling",
+  "phone.lock.off": "Uit",
+  "phone.lock.approve": "Goedkeuren",
+  "phone.lock.app": "Hele app",
+  "phone.lock.offHelp": "Wie deze telefoon ontgrendeld vastheeft, kan Relay gebruiken.",
+  "phone.lock.approveHelp":
+    "Iets toestaan, een plan goedkeuren en mergen vragen je vingerafdruk, gezicht of schermvergrendeling, hoogstens één keer per minuut. Een melding heeft dan geen knop Toestaan.",
+  "phone.lock.appHelp":
+    "Relay vraagt je vingerafdruk, gezicht of schermvergrendeling bij het openen en na een minuut weg, en het app-overzicht toont niet wat erin staat. Een melding toont nog wel haar tekst, zonder knop Toestaan.",
+  "phone.lock.open": "Relay ontgrendelen",
+  "phone.lock.approving": "Bevestig dat je dit goedkeurt",
+  "phone.lock.change": "De vergrendeling van Relay wijzigen",
+  "phone.lock.none":
+    "Deze telefoon heeft geen schermvergrendeling. Stel er eerst een in bij de instellingen van de telefoon.",
   "phone.offline": "Offline. Je ziet wat de telefoon het laatst zag.",
   "phone.onMac": "Op je Mac",
   "phone.macOffline": "Je Mac is offline. Je kunt meelezen; antwoorden kan weer zodra Relay open staat op de Mac.",

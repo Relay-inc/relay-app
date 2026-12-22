@@ -3099,6 +3099,19 @@ export default {
   "phone.problem.otherHelp": "Versuch es erneut. Klappt es weiter nicht, sagt die Zeile darunter, was schiefging.",
   "phone.retry": "Erneut versuchen",
   "phone.refreshing": "Wird aktualisiert…",
+  "phone.lock.title": "Sperre",
+  "phone.lock.off": "Aus",
+  "phone.lock.approve": "Freigaben",
+  "phone.lock.app": "Ganze App",
+  "phone.lock.offHelp": "Wer dieses Telefon entsperrt in der Hand hat, kann Relay benutzen.",
+  "phone.lock.approveHelp":
+    "Etwas erlauben, einen Plan freigeben und mergen verlangen Fingerabdruck, Gesicht oder Displaysperre, höchstens einmal pro Minute. Eine Benachrichtigung hat dann keine Erlauben-Taste.",
+  "phone.lock.appHelp":
+    "Relay verlangt Fingerabdruck, Gesicht oder Displaysperre beim Öffnen und nach einer Minute Abwesenheit, und die App-Übersicht zeigt keinen Inhalt. Eine Benachrichtigung zeigt weiter ihren Text, ohne Erlauben-Taste.",
+  "phone.lock.open": "Relay entsperren",
+  "phone.lock.approving": "Bestätige, dass du das freigibst",
+  "phone.lock.change": "Die Sperre von Relay ändern",
+  "phone.lock.none": "Dieses Telefon hat keine Displaysperre. Richte zuerst eine in den Telefoneinstellungen ein.",
   "phone.offline": "Offline. Zuletzt gesehener Stand des Telefons.",
   "phone.onMac": "Auf deinem Mac",
   "phone.macOffline":

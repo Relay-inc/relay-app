@@ -1851,6 +1851,14 @@ function handle(cmd: string, a: Args): unknown {
     case "back_ours":
       backOurs = a.ours as boolean;
       return null;
+    case "lock_mode":
+      return phoneLock;
+    case "lock_set":
+      phoneLock = a.mode as string;
+      return null;
+    // the phone's prompt for the user: answered by __harness.finger (a code: it failed), else at once
+    case "plugin:biometric|authenticate":
+      return new Promise((done, fail) => (fingers ? fingers.push({ done: () => done(null), fail }) : done(null)));
     case "today": {
       return {
         snapshot: phoneToday(),
@@ -3375,6 +3383,11 @@ let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
 let backButton: { onmessage: (payload: unknown) => void } | null = null; // who has Android's back button, null the system
 let backOurs = false; // whether Android hands the back gesture to the app (back_ours)
+let phoneLock = query.get("lock") ?? "off"; // ?lock=app or approve: the phone starts with its lock on
+// the prompts for a fingerprint that wait, answered by __harness.finger; null (no ?lock): each is right at once
+const fingers: { done: () => void; fail: (why: { code: string; message: string }) => void }[] | null = query.has("lock")
+  ? []
+  : null;
 let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
@@ -3504,6 +3517,13 @@ const harness = {
   /** how a meeting's wrap-up draft goes: written, never finishing (the skeleton), or failing */
   wrapupMode: (mode: "ok" | "slow" | "fail") => void (wrapupMode = mode),
   fileFetch: (why: string) => void (fileFetchFails = why),
+  /** answers the phone's prompt for the user: "" is right, a code ("userCancel") is not. False when none waits */
+  finger: (code = "") => {
+    const prompt = fingers?.shift();
+    if (code) prompt?.fail({ code, message: code });
+    else prompt?.done();
+    return !!prompt;
+  },
   /** Android's back button; false when the app does not have it, so the system would close the app */
   pressBack: () => {
     if (backOurs) backButton?.onmessage({ canGoBack: false });

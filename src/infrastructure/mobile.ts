@@ -5,6 +5,8 @@ import { cancel, checkPermissions, Format, requestPermissions, scan } from "@tau
 import type { Work } from "../domain/mobile/work";
 import type { PhoneConversation, PhoneMachine, PhonePush, PhoneServer } from "../domain/mobile/types";
 import type { ServerLogin } from "../domain/mobile/usage";
+import { authenticate as askUser } from "@tauri-apps/plugin-biometric";
+import type { LockMode } from "../domain/mobile/lock";
 import type { WidgetMeeting } from "../domain/mobile/widget";
 import type { PhoneToday, TodayCommand, TodayResult } from "../domain/mobile/today";
 
@@ -37,6 +39,12 @@ export async function scanCode() {
   if ((await checkPermissions()) !== "granted" && (await requestPermissions()) !== "granted") throw new Error("camera");
   return (await scan({ formats: [Format.QRCode], windowed: false })).content;
 }
+/** The phone's own prompt for a fingerprint, face or its screen lock; rejects with its `code` ("passcodeNotSet": the phone
+ *  has no screen lock). `confirm`: a face that was recognised still takes a tap. */
+export const authenticate = (reason: string, confirm: boolean) =>
+  askUser(reason, { title: "Relay", allowDeviceCredential: true, confirmationRequired: confirm });
+export const lockMode = () => invoke<LockMode>("lock_mode");
+export const lockSet = (mode: LockMode) => invoke("lock_set", { mode });
 /** The relay:// links that open the app: the one it started with, then each one while it runs. */
 export async function onLinks(handler: (url: string) => void) {
   (await getCurrent())?.forEach(handler);
