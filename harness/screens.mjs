@@ -753,6 +753,36 @@ const VIEWS = {
   "phone-question-long-dark": async () => {
     await phoneQuestionLong("dark");
   },
+  // the same question with its card open: the picture is on the card too
+  "phone-question-pictures": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() =>
+      window.__harness.addPending({
+        id: "ask-picture",
+        project: window.__harness.keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: {
+          questions: [
+            {
+              question: "Is the chart clear enough to send to the client like this?",
+              options: [{ label: "Send it" }, { label: "Bigger labels first" }],
+            },
+          ],
+        },
+      }),
+    );
+    await page.getByText("Pipeline chart").first().click();
+    await page
+      .getByRole("button", { name: /^Show larger/ })
+      .first()
+      .waitFor();
+    await settle(page);
+  },
   // a question about a picture Claude sent, its card folded (a tap on "Claude asks"): the picture shows above it
   "phone-question-folded": async () => {
     await page.emulateMedia({ colorScheme: "light" });

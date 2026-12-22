@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachedIn, fileName, filesOf, readsAttached, splitFiles, withFiles } from "./files.ts";
-import type { Pending } from "./types";
+import { attachedIn, fileName, filesOf, picturesAsked, readsAttached, splitFiles, withFiles } from "./files.ts";
+import type { Item, Pending } from "./types";
 
 test("attached paths go after the text and come back out of it", () => {
   const sent = withFiles("look at this", ["/Users/l/Downloads/a b.pdf", "/Users/l/notes"]);
@@ -56,4 +56,24 @@ test("a conversation's files come grouped, newest first, once per path", () => {
   );
   assert.equal(files.count, 4);
   assert.equal(filesOf(undefined).count, 0);
+});
+
+test("a question's pictures: what Claude sent since the last message, else what its tools gave back", () => {
+  const shot = (url: string): Item => ({ kind: "tool", text: "", imgs: [url] });
+  const sent = (...files: string[]): Item => ({ kind: "tool", text: "", sent: { files } });
+  const me: Item = { kind: "me", text: "make a chart", imgs: ["blob:mine"] };
+  assert.deepEqual(picturesAsked(undefined), { paths: [], urls: [] });
+  assert.deepEqual(
+    picturesAsked([sent("/old.png"), me]),
+    { paths: [], urls: [] },
+    "an earlier answer's are not asked about",
+  );
+  assert.deepEqual(picturesAsked([me, shot("blob:a"), sent("/a.png", "/a.xlsx"), sent("/b.JPG", "/a.png")]), {
+    paths: ["/a.png", "/b.JPG"],
+    urls: [],
+  });
+  assert.deepEqual(picturesAsked([shot("blob:old"), me, shot("blob:a"), shot(""), shot("blob:b"), shot("blob:c")], 2), {
+    paths: [],
+    urls: ["blob:b", "blob:c"],
+  });
 });
