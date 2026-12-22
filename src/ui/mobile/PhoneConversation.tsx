@@ -9,12 +9,14 @@ import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
 import { showAgent } from "../../application/navigation/navigation";
+import { request } from "../../application/navigation/requests";
 import { loadServerUsage, useServerUsageStore } from "../../application/mobile/usage";
 import { loginLabel } from "../../domain/mobile/usage";
 import { closeConversation, retryOpen, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { ConversationView } from "../features/conversations/ConversationView";
+import { ToLatest } from "../features/conversations/ScrollArrows";
 import { QueueStack, WorkingRow } from "../features/conversations/WorkQueue";
 import { ImageThumbs } from "../components/ImageThumbs";
 import { Icon } from "../components/Icon";
@@ -231,7 +233,7 @@ export function Conversation({ id }: { id: string }) {
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const photos = useRef<HTMLInputElement>(null);
-  const { onScroll } = useStickToBottom(scroller, content);
+  const { stickRef, onScroll } = useStickToBottom(scroller, content);
   const name = agent(entry?.provider || "claude")?.name ?? "";
   const macAsleep = !!failure?.mac;
   const changes = changeSummary(editsOf(items));
@@ -333,6 +335,13 @@ export function Conversation({ id }: { id: string }) {
             </div>
           ) : null}
         </div>
+        <ToLatest
+          phone
+          log={scroller}
+          selected={id}
+          following={() => stickRef.current}
+          go={() => request("scroll-bottom")}
+        />
       </div>
       {failure && !macAsleep ? (
         failure.running !== undefined ? (

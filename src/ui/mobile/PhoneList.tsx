@@ -113,7 +113,9 @@ export function List() {
                 <span className="font-semibold">{t("phone.unreachable")}</span>
                 <span className="text-sm leading-snug">
                   {t("phone.unreachableHelp")}
-                  {view.total && seen ? ` ${t("phone.shownFrom", { when: ago(seen) })}` : ""}
+                  {view.total && seen && ago(seen) !== t("phone.agoNow")
+                    ? ` ${t("phone.shownFrom", { when: ago(seen) })}`
+                    : ""}
                 </span>
                 <span className="text-xs break-words text-secondary">{unreachable}</span>
               </div>
