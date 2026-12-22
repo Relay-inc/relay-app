@@ -111,7 +111,7 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
 /// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
 /// (`update_release`), which the phone of the server's owner may ask.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "session", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "session", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release", "claude_accounts"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",

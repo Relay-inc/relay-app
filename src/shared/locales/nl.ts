@@ -3014,6 +3014,9 @@ export default {
   "phone.voice": "Dicteren",
   "phone.voiceStop": "Stop met dicteren",
   "phone.labs": "Labs",
+  "phone.usage": "Claude-gebruik",
+  "phone.usageRefresh": "Vernieuwen",
+  "phone.usageOwn": "De eigen login van de server",
   "phone.voiceMode.title": "Spraakmodus",
   "phone.voiceMode.labsHelp":
     "Praat handenvrij met een gesprek: Relay stuurt wat je zegt zodra je stopt met praten en leest het antwoord voor. Start met de koptelefoonknop in een gesprek.",

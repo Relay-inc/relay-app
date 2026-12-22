@@ -598,6 +598,31 @@ const VIEWS = {
     await page.locator('button[aria-label="Machine and settings"]').click();
     await waitText("Turn on notifications");
   },
+  // the phone's usage section in the machine sheet: the tightest limit over the server's three Claude logins, one fine,
+  // one near its limits, one not signed in
+  "phone-usage": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await waitText("spare@example.com");
+  },
+  "phone-usage-dark": async () => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.locator('button[aria-label="Machine and settings"]').click();
+    await waitText("spare@example.com");
+  },
+  // a conversation on the server's second login: the header names it (PR 843)
+  "phone-usage-login": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await click("Billing sync double balances");
+    await page.getByText("spare@example.com").first().waitFor({ timeout: 8000 });
+  },
   // the same sheet after Turn on notifications: UnifiedPush registered, the state says On
   "phone-machine-on": async () => {
     await page.emulateMedia({ colorScheme: "light" });

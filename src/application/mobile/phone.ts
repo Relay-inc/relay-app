@@ -198,7 +198,7 @@ export async function bootPhone() {
       refresh();
       void refreshWork();
       void refreshToday();
-    }
+    } else if (usePhoneStore.getState().paired) void refreshList();
   }, 5000);
   await booted;
   void refreshWork();
@@ -269,6 +269,18 @@ export async function refresh() {
     set(draft => {
       draft.busy = false;
     });
+  }
+}
+
+/** Only the conversations, again: a conversation moved to another login at its limit shows that while it is open. */
+export async function refreshList() {
+  try {
+    const list = (await phoneConversations()).filter(c => !c.key.startsWith(DESK_PREFIX));
+    set(draft => {
+      draft.list = list;
+    });
+  } catch {
+    // the next one tries again
   }
 }
 

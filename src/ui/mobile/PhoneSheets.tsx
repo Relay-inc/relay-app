@@ -18,6 +18,7 @@ import { setVoiceModeBeta, useVoiceModeStore } from "../../application/mobile/vo
 import { FilesCount, FilesList } from "../features/conversations/FilesList";
 import { useT } from "../hooks/useT";
 import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
+import { ServerUsage } from "./PhoneUsage";
 
 /** Start a conversation: where it runs (the server; the Mac is for later), what to do, its model and effort. */
 export function NewSheet({ onClose }: { onClose: () => void }) {
@@ -152,6 +153,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           {row(t("phone.vault"), t(server.mirror_open ? "phone.vaultStateOpen" : "phone.vaultStateLocked"))}
         </div>
       ) : null}
+      <ServerUsage />
       {update?.state === "done" ? (
         <p className="text-sm text-ok">{t("mc.updated", { version: update.target })}</p>
       ) : update ? (
