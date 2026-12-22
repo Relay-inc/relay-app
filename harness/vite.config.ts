@@ -22,6 +22,8 @@ export default defineConfig((env: ConfigEnv) =>
         },
       },
     ],
+    // the phone too (the app builds it from mobile/), for phone-flows.mjs
+    build: { rollupOptions: { input: { mobile: "mobile.html" } } },
     server: { port: 1430, strictPort: true, host: "127.0.0.1", hmr: false },
   } satisfies UserConfig),
 );
