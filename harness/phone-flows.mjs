@@ -33,6 +33,17 @@ const ask = () =>
       input: { questions: [{ question: "Is the chart clear?", options: [{ label: "Yes" }, { label: "No" }] }] },
     }),
   );
+// a finger dragged sideways over a conversation in the list, `dx` px, over `ms`
+const swipe = async (title, dx, ms = 0) => {
+  const box = await page.getByText(title).first().boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(180, y);
+  await page.mouse.down();
+  await page.mouse.move(180 + dx / 2, y, { steps: 4 });
+  await page.mouse.move(180 + dx, y, { steps: 4 });
+  if (ms) await page.waitForTimeout(ms);
+  await page.mouse.up();
+};
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -104,6 +115,59 @@ const flows = {
     await words.waitFor({ state: "detached" });
     await button("Capture").click();
     assert.doesNotMatch(await words.inputValue(), /printer/);
+  },
+  "a swipe archives a conversation, undo brings it back": async () => {
+    await start();
+    await button("Chats").click();
+    const row = page.getByRole("button", { name: /^Pipeline chart/ });
+    await swipe("Pipeline chart", -60);
+    assert.equal(await row.count(), 1, "a short swipe does nothing");
+    // held out longer than a long press: still a swipe, its menu stays away
+    await swipe("Pipeline chart", -130, 700);
+    await row.waitFor({ state: "detached" });
+    assert.equal(await button("Cancel").count(), 0);
+    await button("Undo").click();
+    await row.waitFor();
+    await swipe("Pipeline chart", 130);
+    await row.waitFor({ state: "detached" });
+    await button("Undo").click();
+    await row.click();
+    await inConversation();
+  },
+  "a swipe on a working conversation asks first": async () => {
+    await start();
+    await button("Chats").click();
+    await swipe("Billing sync double balances", -130);
+    await button("Archive").waitFor();
+    await button("Cancel").click();
+    await page.getByText("Billing sync double balances").first().waitFor();
+  },
+  "a second start shows the list before the machine answers": async () => {
+    const restart = async state => {
+      await page.goto(`${server.url}/mobile.html?keep=1&phone=${state}`);
+      await button("Chats").click();
+      await page.getByText("Pipeline chart").first().waitFor();
+    };
+    await start();
+    await restart("slow");
+    assert.equal(await page.getByText("Working").count(), 0, "what worked then is not said to work now");
+    assert.equal(await page.getByText("vault open").count(), 0, "nor that the machine is there");
+    await restart("offline");
+    await page.getByText("Can't reach your machine").first().waitFor();
+  },
+  "scrolled up in a long conversation, one tap goes to the latest": async () => {
+    await start();
+    await button("Chats").click();
+    await page.getByText("Billing sync double balances").first().click();
+    await inConversation();
+    const latest = page.getByRole("button", { name: /^Jump to the latest/ });
+    await page.waitForTimeout(500);
+    assert.equal(await latest.count(), 0, "at the end there is nothing to jump to");
+    const log = page.locator("div.overflow-y-auto", { has: page.locator(".md-note, p") }).first();
+    await log.evaluate(el => (el.scrollTop = 0));
+    await latest.click();
+    await latest.waitFor({ state: "detached" });
+    assert.ok(await log.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 80));
   },
 };
 

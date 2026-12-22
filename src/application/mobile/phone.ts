@@ -100,6 +100,29 @@ function savedLeft(): Record<string, Left> {
     return {};
   }
 }
+// what the machine last answered, kept like `left`: the app opens on it at once and the first refresh replaces it.
+// Only the list: whether the machine is there and its vault open is not known before it answers
+const LIST_KEY = "phone-list";
+type Kept = Pick<PhoneState, "list" | "seen">;
+function savedList(): (Kept & { paired: true }) | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LIST_KEY) ?? "null") as Kept | null;
+    // which ones worked then says nothing about now
+    return kept?.list.length
+      ? { paired: true, seen: kept.seen, list: kept.list.map(c => ({ ...c, busy: false })) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+function keepList(kept: Kept | null) {
+  try {
+    if (kept) localStorage.setItem(LIST_KEY, JSON.stringify(kept));
+    else localStorage.removeItem(LIST_KEY);
+  } catch {
+    /* no localStorage: the next start waits for the machine */
+  }
+}
 export const usePhoneStore = makeStore<PhoneState>(() => ({
   paired: null,
   server: null,
@@ -119,6 +142,7 @@ export const usePhoneStore = makeStore<PhoneState>(() => ({
   undo: null,
   answers: {},
   busy: false,
+  ...savedList(),
 }));
 const set = usePhoneStore.setState;
 
@@ -285,10 +309,12 @@ export async function refresh() {
       // a closed one the machine no longer lists is done; the Mac stops offering one a moment after it closed it
       draft.closed = draft.closed.filter(key => key === draft.undo?.key || list.some(c => c.key === key));
     });
+    keepList({ list, seen: usePhoneStore.getState().seen });
     syncPush().catch(() => {});
     syncTargets();
   } catch (error) {
     const why = text(error);
+    if (notPaired(why)) keepList(null);
     set(draft => {
       if (notPaired(why)) Object.assign(draft, { paired: false, error: "", unreachable: "" });
       else draft.unreachable = why;

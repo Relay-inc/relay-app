@@ -2,7 +2,7 @@
 // [--only view,view]. PNGs go to harness/screens/<label>/<view>.png. Navigation only uses what a user sees (text, roles,
 // keys) and the backend's own levers (the `sel` the window opens on, the backend's menu event).
 import { mkdirSync } from "node:fs";
-import { HERE, arg, startServer, launch, newPage, open, settle, byText, PAGE_HELPERS } from "./lib.mjs";
+import { FIXED_NOW, HERE, arg, startServer, launch, newPage, open, settle, byText, PAGE_HELPERS } from "./lib.mjs";
 
 const label = arg("label", "current");
 const browserName = arg("browser", "chromium");
@@ -678,6 +678,52 @@ const VIEWS = {
     await open(page, server.url, { path: "/mobile.html" });
     await button("New").click();
     await page.locator("textarea").fill("Check why the export skips archived orders");
+  },
+  // a conversation in the phone's list halfway a swipe: what it will do shows behind it
+  "phone-swipe-archive": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    const box = await page.getByText("Pipeline chart").first().boundingBox();
+    await page.mouse.move(250, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(120, box.y + 5, { steps: 5 });
+    await settle(page);
+  },
+  // and after it: archived, with undo
+  "phone-swipe-archived": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    const box = await page.getByText("Pipeline chart").first().boundingBox();
+    await page.mouse.move(250, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(120, box.y + 5, { steps: 5 });
+    await page.mouse.up();
+    await waitText("Undo");
+    await settle(page);
+  },
+  // the phone started again while its machine does not answer: the list it had, with since when
+  "phone-start-offline": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.clock.setFixedTime(FIXED_NOW + 12 * 60000);
+    await page.goto(`${server.url}/mobile.html?keep=1&phone=offline`);
+    await phoneChats();
+    await waitText("Can't reach your machine");
+    await settle(page);
+  },
+  // scrolled up in a long conversation on the phone: the button to the latest
+  "phone-latest": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    await page.getByText("Billing sync double balances").first().click();
+    await settle(page, 600);
+    await page.mouse.move(195, 400);
+    await page.mouse.wheel(0, -3000);
+    await page.getByRole("button", { name: /^Jump to the latest/ }).waitFor();
+    await settle(page);
   },
   "phone-list-dark": async () => {
     await page.setViewportSize({ width: 390, height: 844 });
