@@ -187,11 +187,14 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let c = if hosted_here(p) { host::dial_local(state, project, Some((&meta, &cmd))).and_then(|c| c.ok_or_else(|| "no broker".to_string())) } else { broker::launch(&meta, &cmd).map(Into::into) };
         (c.map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
     };
-    let host::Remote { agent, mut stdin, frames, backlog, host } = c;
+    let host::Remote { mut agent, mut stdin, frames, backlog, host } = c;
     // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
     if caps.control {
         let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
-        if let Some(line) = p.control_init(&servers) { writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| format!("{} start: {e}", p.id()))?; }
+        if let Some(line) = p.control_init(&servers) {
+            // an agent that did not take it is nobody's: stopped, not left running
+            writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| { agent.kill().ok(); format!("{} start: {e}", p.id()) })?;
+        }
     }
     // a resumed or forked session may keep its own model: only a fresh one shows the CLI's defaults
     let fresh = resume.is_none() && fork.is_none();
