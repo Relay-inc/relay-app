@@ -68,6 +68,9 @@ importers:
       '@tauri-apps/plugin-barcode-scanner':
         specifier: ^2.5.1
         version: 2.5.1
+      '@tauri-apps/plugin-biometric':
+        specifier: ^2.5.0
+        version: 2.5.0
       '@tauri-apps/plugin-deep-link':
         specifier: ^2.6.1
         version: 2.6.1
@@ -813,6 +816,9 @@ packages:
 
   '@tauri-apps/plugin-barcode-scanner@2.5.1':
     resolution: {integrity: sha512-VepKHdSGAKqFcPIXS3Nd0GA5uqQ840cJnHKY1B1Tf1Am9y2RSCyTht4FQd/tMpbu7g9vAmk3HI+qvN71jiQIyA==}
+
+  '@tauri-apps/plugin-biometric@2.5.0':
+    resolution: {integrity: sha512-7QbLoU/0osFAOVI1pcwg8SqJH9mnrAN0zZ3x8T9yGC/r3FU5S6OxZDveVN6+vFfirbx43AUxJMTX6XrEUwerQw==}
 
   '@tauri-apps/plugin-deep-link@2.6.1':
     resolution: {integrity: sha512-yomIOIoiiDwXW3Bgy/V5c4frWo9sfWM9WZQew2s7vr7hXtDdbLDCLzvytIMCjMxbnln9O0oJsTI3XdDd2T9XlA==}
@@ -2256,6 +2262,10 @@ snapshots:
       '@tauri-apps/cli-win32-x64-msvc': 2.12.0
 
   '@tauri-apps/plugin-barcode-scanner@2.5.1':
+    dependencies:
+      '@tauri-apps/api': 2.12.0
+
+  '@tauri-apps/plugin-biometric@2.5.0':
     dependencies:
       '@tauri-apps/api': 2.12.0
 

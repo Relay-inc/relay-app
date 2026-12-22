@@ -26,6 +26,8 @@
 -keep class be.laurentmeersman.relay.mobile.ProgressArgs { *; }
 -keep class be.laurentmeersman.relay.mobile.BackPlugin { *; }
 -keep class be.laurentmeersman.relay.mobile.BackArgs { *; }
+-keep class be.laurentmeersman.relay.mobile.LockPlugin { *; }
+-keep class be.laurentmeersman.relay.mobile.HideArgs { *; }
 -keep class be.laurentmeersman.relay.mobile.WidgetPlugin { *; }
 -keep class be.laurentmeersman.relay.mobile.WidgetArgs { *; }
 # ML Kit (the barcode scanner) finds its component registrars by name and makes them with their no-argument

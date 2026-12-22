@@ -45,6 +45,8 @@ class AnswerReceiver : BroadcastReceiver() {
         val action = intent.getStringExtra("action") ?: return
         // Mark as read (the car, or a wearable): the conversation's notification goes, nothing is answered
         if (action == "read") { NotificationManagerCompat.from(context).cancel(key, 0); return }
+        // a notification from before the lock was turned on still has its Allow
+        if (action == "allow" && Lock.on(context)) { PushServiceImpl.post(context, key, "Open Relay to allow this"); return }
         // a typed reply, else the label of the option that was tapped
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString() ?: intent.getStringExtra("text") ?: ""
         val pending = goAsync()

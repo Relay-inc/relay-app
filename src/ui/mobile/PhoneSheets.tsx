@@ -19,6 +19,7 @@ import { FilesCount, FilesList } from "../features/conversations/FilesList";
 import { useT } from "../hooks/useT";
 import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
 import { ServerUsage } from "./PhoneUsage";
+import { LockSetting } from "./PhoneLock";
 
 /** Start a conversation: where it runs (the server; the Mac is for later), what to do, its model and effort. */
 export function NewSheet({ onClose }: { onClose: () => void }) {
@@ -245,6 +246,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
       </div>
+      <LockSetting />
       <div className="flex flex-col gap-2">
         <Label>{t("phone.labs")}</Label>
         <label htmlFor="voicemode" className="flex min-h-11 items-center gap-3">

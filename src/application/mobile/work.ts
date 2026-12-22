@@ -1,6 +1,7 @@
 import type { Work, WorkPr } from "../../domain/mobile/work";
 import * as backend from "../../infrastructure/backend";
 import { phoneWorkCmd, phoneWorkGet } from "../../infrastructure/mobile";
+import { mayApprove } from "./lock";
 import { makeStore } from "../make-store";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore, type Sink } from "./voice";
 
@@ -117,12 +118,15 @@ export const ignoreTicket = (project: string, ticket: string) =>
 export const unignoreTicket = (project: string, id: string) =>
   command({ op: "unignore", project, ticket: id }, `ignored:${project}:${id}`);
 /** Answer a ticket that needs a person: the words (an option or typed), approve a plan, or try a failed run again. */
-export const answerTicket = (
+export const answerTicket = async (
   project: string,
   ticket: string,
   kind: "answer" | "approve" | "changes" | "retry",
   words: string,
-) => command({ op: "answer", project, ticket, kind, text: words }, `need:${project}:${ticket}`);
+) =>
+  kind !== "approve" || (await mayApprove())
+    ? command({ op: "answer", project, ticket, kind, text: words }, `need:${project}:${ticket}`)
+    : false;
 
 /** "Ask for a change": the dictated or typed words go to the pipeline as review feedback on the PR. */
 export async function askChange(pr: WorkPr) {
@@ -144,6 +148,7 @@ export async function askChange(pr: WorkPr) {
 /** "Approve and merge", after the confirm sheet: the Mac merges with gh and the repo's merge method, once it has checked
  *  the PR is the pipeline's and green. */
 export async function mergePr(pr: WorkPr) {
+  if (!(await mayApprove())) return false;
   if (!(await command({ op: "merge", project: pr.project, repo: pr.repo, number: pr.number }, `merge:${pr.id}`)))
     return false;
   closeReview();

@@ -14,6 +14,7 @@
     "barcode-scanner:allow-cancel",
     "barcode-scanner:allow-check-permissions",
     "barcode-scanner:allow-request-permissions",
+    "biometric:allow-authenticate",
     {"identifier": "opener:allow-open-url", "allow": [{"url": "ntfy://*"}, {"url": "https://*"}, {"url": "http://*"}, {"url": "mailto:*"}]}
   ]
 }
