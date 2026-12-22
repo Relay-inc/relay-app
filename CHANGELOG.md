@@ -18,6 +18,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - The phone shows the usage limits of the Claude logins on its server, under Machine and settings: the tightest limit first, then each login's meters and when they reset, as the desktop shows them. A conversation on a server with several logins names the one it runs on now in its header, and follows it when the server moves it at a limit (#843).
 
+### Fixed
+
+- **Pictures behind a question on the phone**: a question or a plan from Claude could cover almost the whole conversation, so a picture it asked about could not be seen. Tapping the card's title ("Claude asks") now folds it to a small bar and back, with what you picked kept, and a tap on a picture in a message or a step shows it large, which did nothing on the phone before.
+
 ## [0.0.103] - 2026-12-22
 
 ### Fixed

@@ -707,6 +707,34 @@ const VIEWS = {
   "phone-question-long-dark": async () => {
     await phoneQuestionLong("dark");
   },
+  // a question about a picture Claude sent, its card folded (a tap on "Claude asks"): the picture shows above it
+  "phone-question-folded": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() =>
+      window.__harness.addPending({
+        id: "ask-picture",
+        project: window.__harness.keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: {
+          questions: [
+            {
+              question: "Is the chart clear enough to send to the client like this?",
+              options: [{ label: "Send it" }, { label: "Bigger labels first" }],
+            },
+          ],
+        },
+      }),
+    );
+    await page.getByText("Pipeline chart").first().click();
+    await page.getByLabel("Bigger labels first").click();
+    await button("Claude asks").click();
+    await settle(page);
+  },
   // Settings › Updates, Install and restart pressed: the download's progress
   "settings-updates-install": async () => {
     await settingsPage("Updates");
