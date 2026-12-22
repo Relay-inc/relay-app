@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Swipe a conversation in the phone's list to either side to archive it, as in a mail app, with Undo for a few seconds. One that is still working would stop, so there the swipe asks first. The long press menu now says Archive too, the same word as on the Mac (#847).
 - The phone opens on your conversations at once, as they were last time, instead of a spinner until your machine answers. When it does not answer you still see them, with since when (#848).
 - Scrolled up in a conversation on the phone, a button takes you back to the latest, with a dot when something new came in, as on the Mac (#848).
+- The phone app moves: a conversation slides in and back out, sheets rise and can be dragged down to close, an archived conversation slides off and the list closes over it, and a question or plan card folds smoothly. A turn that finishes while you watch gets a small check, and on Android you feel a tick when a swipe is far enough and when an answer went through. Reduce motion turns the movement off (#850).
 
 ### Fixed
 

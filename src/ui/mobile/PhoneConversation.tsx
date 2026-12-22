@@ -8,6 +8,7 @@ import { agent } from "../../shared/plugins";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
+import { slide } from "../../application/motion";
 import { showAgent } from "../../application/navigation/navigation";
 import { request } from "../../application/navigation/requests";
 import { loadServerUsage, useServerUsageStore } from "../../application/mobile/usage";
@@ -117,7 +118,7 @@ function PhoneTasks({ id }: { id: string }) {
 function TaskRow({ id, agent, children }: { id: string; agent: boolean; children: ReactNode }) {
   const row = "flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm";
   return agent ? (
-    <button className={row} data-task={id} onClick={() => showAgent(id)}>
+    <button className={row} data-task={id} onClick={() => slide("in", () => showAgent(id))}>
       {children}
     </button>
   ) : (
@@ -264,7 +265,11 @@ export function Conversation({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
-        <RoundButton label={t("phone.back")} className="text-accent-text" onClick={closeConversation}>
+        <RoundButton
+          label={t("phone.back")}
+          className="text-accent-text"
+          onClick={() => slide("back", closeConversation)}
+        >
           <Icon name="left" className="glyph size-5.5 stroke-2" />
         </RoundButton>
         <div className="flex min-w-0 flex-1 flex-col items-center gap-0.5">

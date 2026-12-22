@@ -11,7 +11,10 @@ import { NewSheet, SettingsSheet } from "./PhoneSheets";
 import { NextMeetingCard } from "./PhoneToday";
 import { ConversationRow, NowBody } from "./PhoneNow";
 import { WorkBody } from "./PhoneWork";
+import { enter, leave } from "./motion";
 import { glyphOf, Label, RoundButton, Sheet, useAgo } from "./PhoneParts";
+
+const rowOf = (key: string) => document.querySelector(`[data-row="${CSS.escape(key)}"]`);
 
 /** The phone's two screens on the machine, the bottom bar picks: Now (what needs you, what runs) and Chats (every
  *  conversation, a search by title). New at the bottom. A swipe on a conversation archives it, a long press offers it. */
@@ -164,10 +167,17 @@ export function List() {
       {undo ? (
         <div
           role="status"
-          className="absolute inset-x-4 bottom-[max(env(safe-area-inset-bottom),1.5rem)] flex min-h-13 items-center gap-3 rounded-2xl bg-label py-1 pr-1 pl-4 text-bg shadow-lg"
+          className="dl-rise absolute inset-x-4 bottom-[max(env(safe-area-inset-bottom),1.5rem)] flex min-h-13 items-center gap-3 rounded-2xl bg-label py-1 pr-1 pl-4 text-bg shadow-lg"
         >
           <span className="min-w-0 flex-1 truncate">{t("toast.archived", { title: undo.title })}</span>
-          <button className="h-11 rounded-xl px-4 font-semibold" onClick={undoClose}>
+          <button
+            className="h-11 rounded-xl px-4 font-semibold"
+            onClick={() => {
+              undoClose();
+              // drawn again before the next frame
+              requestAnimationFrame(() => enter(rowOf(undo.key)));
+            }}
+          >
             {t("toast.undo")}
           </button>
         </div>
@@ -211,7 +221,7 @@ function CloseSheet({ row, onClose }: { row: Row; onClose: () => void }) {
           className="h-12 rounded-xl bg-bad/10 font-semibold text-bad"
           onClick={() => {
             onClose();
-            closeFromList(row.key);
+            void leave(rowOf(row.key), "left").then(() => closeFromList(row.key));
           }}
         >
           {t("ctx.archiveChat")}

@@ -12,6 +12,7 @@ import { Html } from "../../components/Html";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { ReminderForm } from "./ReminderForm";
+import { still } from "../../../application/motion";
 import { ReminderRow } from "./ReminderRow";
 
 const GROUPS: [Key, (days: number) => boolean, string][] = [
@@ -21,9 +22,6 @@ const GROUPS: [Key, (days: number) => boolean, string][] = [
   ["rem.week", days => days >= 2 && days <= 7, "text-tertiary"],
   ["rem.later", days => days > 7, "text-tertiary"],
 ];
-
-const still = () =>
-  document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The reminders view: the new-reminder form, then the reminders grouped by when they are due. */
 export function RemindersView() {

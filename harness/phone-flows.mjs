@@ -44,6 +44,26 @@ const swipe = async (title, dx, ms = 0) => {
   if (ms) await page.waitForTimeout(ms);
   await page.mouse.up();
 };
+const moving = () => page.emulateMedia({ reducedMotion: "no-preference" });
+// every movement that ends is over (a spinner goes on)
+const settled = () =>
+  page.waitForFunction(() =>
+    document.getAnimations().every(a => a.playState !== "running" || a.effect.getTiming().iterations === Infinity),
+  );
+// a finger dragged down from the top of `box`, `dy` px in `ms`: real touches, what the web view turns into a scroll
+const drag = async (box, dy, ms = 80) => {
+  const cdp = await page.context().newCDPSession(page);
+  const [x, y] = [box.x + box.width / 2, box.y + 12];
+  const touch = (type, at) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at === null ? [] : [{ x, y: at }] });
+  await touch("touchStart", y);
+  for (let i = 1; i <= 8; i++) {
+    await touch("touchMove", y + (dy * i) / 8);
+    await page.waitForTimeout(ms / 8);
+  }
+  await touch("touchEnd", null);
+  await cdp.detach();
+};
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -168,6 +188,99 @@ const flows = {
     await latest.click();
     await latest.waitFor({ state: "detached" });
     assert.ok(await log.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 80));
+  },
+  // the flows above run with Reduce motion on: from here everything moves
+  "moving: a conversation slides in and back out": async () => {
+    await moving();
+    await start();
+    const slid = () =>
+      page.evaluate(() => {
+        window.__slides = [];
+        const start = document.startViewTransition.bind(document);
+        document.startViewTransition = change => {
+          const { slide } = document.documentElement.dataset;
+          const transition = start(change);
+          // what plays, not only what was asked for: the build once dropped the movement
+          void transition.ready.then(() =>
+            requestAnimationFrame(() => {
+              const names = document.getAnimations().map(a => a.animationName);
+              window.__slides.push(`${slide} ${names.includes("phone-over") && names.includes("phone-under")}`);
+            }),
+          );
+          return transition;
+        };
+      });
+    await slid();
+    const still = () => page.waitForFunction(() => !document.documentElement.dataset.slide);
+    await openChart();
+    await inConversation();
+    await still();
+    await button("Back").click();
+    await button("Chats").waitFor();
+    await still();
+    await openChart();
+    await inConversation();
+    await still();
+    assert.equal(await back(), true);
+    await button("Chats").waitFor();
+    await still();
+    assert.deepEqual(await page.evaluate(() => window.__slides), ["in true", "back true", "in true", "back true"]);
+  },
+  "moving: a sheet dragged down closes, a small drag and a scroll do not": async () => {
+    await moving();
+    await start();
+    await button("Machine and settings").click();
+    await button("Done").waitFor();
+    const sheet = page.locator(".phone-sheet:not([inert] *)");
+    await settled();
+    await drag(await sheet.boundingBox(), 40, 400);
+    await settled();
+    assert.equal(await sheet.count(), 1, "a small slow drag springs back");
+    assert.equal(await sheet.evaluate(el => el.style.transform), "");
+    await sheet.evaluate(el => (el.scrollTop = 200));
+    if (await sheet.evaluate(el => el.scrollTop)) {
+      await drag(await sheet.boundingBox(), 200);
+      assert.equal(await sheet.count(), 1, "a drag in what is scrolled scrolls");
+      await sheet.evaluate(el => (el.scrollTop = 0));
+      await settled();
+    }
+    await drag(await sheet.boundingBox(), 200);
+    await sheet.waitFor({ state: "detached" });
+    await settled();
+    assert.equal(await page.locator(".phone-dim").count(), 0, "nothing of it stays behind");
+  },
+  "moving: an archived row leaves, undo and the hold menu too": async () => {
+    await moving();
+    await start();
+    await button("Chats").click();
+    const row = page.getByRole("button", { name: /^Pipeline chart/ });
+    await swipe("Pipeline chart", -130);
+    await row.waitFor({ state: "detached" });
+    await button("Undo").click();
+    await row.waitFor();
+    await settled();
+    assert.ok((await row.boundingBox()).height > 40, "back at its full height");
+    await row.click({ button: "right" });
+    await button("Archive").click();
+    await row.waitFor({ state: "detached" });
+    await button("Undo").waitFor();
+  },
+  "moving: a question card folds and unfolds": async () => {
+    await moving();
+    await start();
+    await ask();
+    await openChart();
+    const card = page.locator("[data-card]");
+    await card.waitFor();
+    await settled();
+    const height = async () => (await card.boundingBox()).height;
+    const open = await height();
+    await page.getByRole("button", { name: /^Claude asks/ }).click();
+    await settled();
+    assert.ok((await height()) < open / 2);
+    await page.getByRole("button", { name: /^Claude asks/ }).click();
+    await settled();
+    assert.equal(await height(), open);
   },
 };
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Ci } from "../../domain/pipeline/strip";
 import { parsePatch } from "../../domain/pull-requests/diff";
 import { canMerge, shortPr, type WorkPr } from "../../domain/mobile/work";
+import { slide } from "../../application/motion";
 import {
   askChange,
   closeReview,
@@ -135,7 +136,7 @@ function Header({ title }: { title: string }) {
   const { t } = useT();
   return (
     <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
-      <RoundButton label={t("phone.back")} className="text-accent-text" onClick={closeReview}>
+      <RoundButton label={t("phone.back")} className="text-accent-text" onClick={() => slide("back", closeReview)}>
         <Icon name="left" className="glyph size-5.5 stroke-2" />
       </RoundButton>
       <span className="min-w-0 flex-1 truncate text-center text-base font-semibold">{title}</span>

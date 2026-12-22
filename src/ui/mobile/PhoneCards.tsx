@@ -2,12 +2,12 @@ import { useState } from "react";
 import type { Pending, Question } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { planSteps } from "../../domain/mobile/rules";
-import { answer } from "../../application/conversations/actions";
-import { type CardDraft, keepAnswer, usePhoneStore } from "../../application/mobile/phone";
+import { answerCard, type CardDraft, keepAnswer, usePhoneStore } from "../../application/mobile/phone";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
 import { useT } from "../hooks/useT";
+import { resize } from "./motion";
 
 const dock = "mx-3 mb-3 flex flex-none flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
 
@@ -30,11 +30,11 @@ function FoldTitle(props: { title: string; line?: string; folded: boolean; onFol
     <button
       className="-my-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
       aria-expanded={!folded}
-      onClick={() => onFold(!folded)}
+      onClick={e => resize(e.currentTarget.closest<HTMLElement>("[data-card]"), () => onFold(!folded))}
     >
       <Icon
         name="chevron"
-        className={`glyph size-4 flex-none stroke-2 text-accent-text ${folded ? "rotate-180" : ""}`}
+        className={`glyph size-4 flex-none stroke-2 text-accent-text transition-transform ${folded ? "rotate-180" : ""}`}
       />
       <span className="flex min-w-0 flex-col">
         <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">{title}</span>
@@ -53,11 +53,11 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   const steps = planSteps(plan);
   const pick = async (choice: "allow" | "deny") => {
     setBusy(true);
-    await answer(request, choice).catch(() => false);
+    await answerCard(request, choice).catch(() => false);
     setBusy(false);
   };
   return (
-    <div className={`${dock} max-h-3/4 p-3.5`}>
+    <div data-card className={`${dock} max-h-3/4 p-3.5`}>
       <div className="flex flex-none">
         <FoldTitle title={t("phone.planTitle")} folded={folded} onFold={setFolded} />
       </div>
@@ -102,7 +102,7 @@ function PermissionCard({ request }: { request: Pending }) {
   const [busy, setBusy] = useState(false);
   const pick = async (choice: "allow" | "always" | "deny") => {
     setBusy(true);
-    await answer(request, choice).catch(() => false);
+    await answerCard(request, choice).catch(() => false);
     setBusy(false);
   };
   const bash = request.tool_name === "Bash";
@@ -181,7 +181,7 @@ function QuestionCard({ request }: { request: Pending }) {
             notes: questions.map(() => ""),
           };
     try {
-      await answer(request, reply);
+      await answerCard(request, reply);
       keepAnswer(request.id, null);
       setErr("");
     } catch (e) {
@@ -193,7 +193,7 @@ function QuestionCard({ request }: { request: Pending }) {
     `flex min-h-14 flex-none items-center gap-3 rounded-2xl px-3.5 py-2 ${selected ? "border-2 border-accent bg-accent-soft" : "border border-separator-strong"}`;
   const kind = question.multiSelect ? "checkbox" : "radio";
   return (
-    <div className={`${dock} max-h-3/4 p-4`}>
+    <div data-card className={`${dock} max-h-3/4 p-4`}>
       <div className="flex items-center justify-between gap-2">
         <FoldTitle
           title={

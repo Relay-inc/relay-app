@@ -90,13 +90,19 @@ function AnsweredLine({ item }: { item: Item }) {
 }
 
 /** The end of a turn: a centred label between two lines under the answer, so it is clear the agent stopped. A turn
- *  that just ended lets it rise in. */
+ *  that just ended lets it rise in, on the phone with a check that draws in. */
 function DoneLine({ item }: { item: Item }) {
   const { tn, locale } = useT();
   const fresh = useFresh(item.at);
   return (
     <div className={`flex items-center gap-2.5 text-tertiary text-xs ${fresh ? "dl-rise" : ""}`}>
       <span className="flex-1 h-px bg-separator"></span>
+      {fresh ? (
+        <Icon
+          name="check"
+          className="dl-wipe glyph -mr-1.5 hidden size-3.5 flex-none stroke-2 text-ok in-data-phone:block"
+        />
+      ) : null}
       {[
         item.text,
         item.at ? sentAt(item.at, locale) : "",

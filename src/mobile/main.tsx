@@ -4,6 +4,8 @@ import "../ui/styles/tailwind.css";
 import "../ui/styles/base.css";
 import "../ui/styles/md-defaults.css";
 import "../ui/styles/app.css";
+import "../ui/styles/delight.css";
+import "../ui/styles/phone-motion.css";
 import { createRoot } from "react-dom/client";
 import { PhoneApp } from "../ui/mobile/PhoneApp";
 import { bootPhone } from "../application/mobile/phone";
