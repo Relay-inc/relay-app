@@ -5,7 +5,9 @@
 //
 // Socket, one JSON line each way: `{conversation, cmd: "list"}` or `{conversation, cmd: "call", action, args}`, then
 // `{ok: true, result}` or `{ok: false, error}`. The conversation is the agent's RELAY_CONVERSATION; a call from
-// anything that is not a running conversation of the app is refused.
+// anything that is not a running conversation of the app is refused. Besides, `{cmd: "update"}` from this Mac's
+// relay-server, when another device updates it (relay-server upgrade.rs `update_app`): the app installs its newest
+// release, answers `{version}` and restarts. Not for an agent.
 //
 // Each extension has agent access on or off (`{"trello": {"access": false}}`: not listed, every call refused), and
 // each action a policy: auto (runs), ask (a card in the conversation, like a permission) or deny. The user sets them
@@ -239,14 +241,19 @@ fn serve(app: &AppHandle, c: UnixStream) {
     // the conversation is the one the caller runs under, not the one it names: RELAY_CONVERSATION is readable and
     // settable by any process of the user (`ps -E`), so an agent could name a main-vault conversation from a shared one
     let from = caller(app, &c);
+    let update = req["cmd"] == "update";
     let res = match (&from, req["cmd"].as_str()) {
+        (Some(_), Some("update")) => Err("an agent does not update Relay".into()),
+        (None, Some("update")) => tauri::async_runtime::block_on(crate::updater::install_newest(app)).map(|v| json!({ "version": v })),
         (Some(k), _) if !named.is_empty() && named != k => Err("relay answers for the conversation it runs in".into()),
         (_, Some("list")) => list(app, from.as_deref().unwrap_or(named)),
         (_, Some("call")) => call(app, &c, from.as_deref().unwrap_or(named), from.is_some(), req["action"].as_str().unwrap_or(""), &req["args"]),
         _ => Err("unknown command".into()),
     };
+    let restart = update && res.is_ok();
     let out = match res { Ok(v) => json!({ "ok": true, "result": v }), Err(e) => json!({ "ok": false, "error": e }) };
     (&c).write_all(format!("{out}\n").as_bytes()).ok();
+    if restart { app.request_restart(); }
 }
 
 /// Whether tracing proves which conversation calls. Not on Windows: any process of the user may start a child with

@@ -28,12 +28,13 @@ fn start(tag: &str) -> Server { start_on(tag, 0) }
 /// On `port`: 0 is any free one, a restart of the process then takes another.
 fn start_on(tag: &str, port: u16) -> Server { start_env(tag, port, vec![]) }
 /// With `env` on the server's process, kept for a restart.
-fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
+fn start_env(tag: &str, port: u16, env: Vec<(String, String)>) -> Server { start_bin(bin(), tag, port, env) }
+/// The server as `cmd`: one that runs from another place than the build's.
+fn start_bin(mut cmd: Command, tag: &str, port: u16, env: Vec<(String, String)>) -> Server {
     let data = std::env::temp_dir().join(format!("relay-e2e-{tag}-{}", std::process::id()));
     // short: a socket path has a 104-byte limit on macOS
     let agents = PathBuf::from(format!("/tmp/rse-{tag}-{}", std::process::id()));
     std::fs::remove_dir_all(&data).ok();
-    let mut cmd = bin();
     // the mirror links transcripts into Claude Code's projects folder: a folder of the test's own, except for the real
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
@@ -199,6 +200,46 @@ fn update_goes_on_in_the_binary_sent() {
     let t = Instant::now();
     while c.info().is_err() { assert!(t.elapsed() < Duration::from_secs(10), "not back after the update"); std::thread::sleep(Duration::from_millis(100)); }
     assert!(c.info().unwrap().update);
+}
+
+// Relay on a Mac as the machine: the server runs from Relay.app, and a phone's update goes to the app, which a socket
+// stands in for here
+#[cfg(target_os = "macos")]
+#[test]
+fn relay_on_a_mac_updates_through_its_app_and_not_while_a_conversation_works() {
+    use relay_remote::client::Updating;
+    let tmp = PathBuf::from(format!("/tmp/rse-app-{}", std::process::id()));
+    let (exe, socks) = (tmp.join("Relay.app/Contents/MacOS/relay"), tmp.join("relay-agents"));
+    for d in [exe.parent().unwrap(), &socks] { std::fs::create_dir_all(d).unwrap(); }
+    std::fs::copy(env!("CARGO_BIN_EXE_relay-server"), &exe).unwrap();
+    let app = std::os::unix::net::UnixListener::bind(socks.join("relay.sock")).unwrap();
+    let mut cmd = Command::new(&exe);
+    cmd.stdin(Stdio::null());
+    let s = start_bin(cmd, "macapp", 0, vec![("TMPDIR".into(), tmp.to_string_lossy().into_owned())]);
+    let laptop = paired(&s, "laptop");
+    let info = laptop.info().unwrap();
+    assert_eq!((info.app_update, info.update), (true, false));
+    // each call the app gets, answered with the next of these
+    let calls = std::thread::spawn(move || [r#"{"ok":true,"result":{"version":"9.9.9"}}"#, r#"{"ok":false,"error":"Relay there is recording a meeting"}"#].map(|answer| {
+        let (mut c, _) = app.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&c).read_line(&mut line).unwrap();
+        writeln!(c, "{answer}").unwrap();
+        line.trim().to_string()
+    }));
+    let work = Spec { program: "/bin/sh".into(), args: vec!["-c".into(), "read l; echo '{\"type\":\"assistant\"}'; read l".into()], env: vec![], cwd: Some("/tmp".into()) };
+    let mut c = laptop.launch(&meta("c:1"), &work).unwrap();
+    writeln!(c.stdin, "go").unwrap();
+    c.stdin.flush().unwrap();
+    let t = Instant::now();
+    while laptop.pending_state().unwrap().1.is_empty() { assert!(t.elapsed() < Duration::from_secs(5), "the turn does not show"); std::thread::sleep(Duration::from_millis(50)); }
+    // another device than the one whose conversation works: it hears of it all the same, and the app is not asked
+    let phone = linked(&paired(&s, "other"), "phone");
+    assert_eq!(phone.update_release("0.0.1", false).unwrap(), Updating::Busy(1));
+    assert_eq!(phone.update_release("0.0.1", true).unwrap(), Updating::To("9.9.9".into()), "the version the app goes to, not the one asked");
+    assert_eq!(phone.update_release("0.0.1", true).unwrap_err(), "Relay there is recording a meeting");
+    assert_eq!(calls.join().unwrap(), [r#"{"cmd":"update"}"#; 2]);
+    std::fs::remove_dir_all(&tmp).ok();
 }
 
 /// A phone of `parent`: the laptop opens a pairing for it, the phone pairs with that line like with any.

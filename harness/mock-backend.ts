@@ -152,6 +152,7 @@ const member = fixture === "shared-member" || fixture === "shared-member-dark" |
 // shared-convert: that keeper from the start, admin of the server's one workspace: its server's page offers Make it an
 // organisation (team_convert_check, team_convert)
 let serverVersion = "0.0.3";
+let macVersion = "0.0.3";
 // Claude Code on the machines and the organisation's server: one Update Claude Code moves it to the next version
 let claudeVersion = "2.1.3";
 // the Claude login there: signed out until the code from the sign-in page comes back
@@ -326,7 +327,7 @@ const phoneFollowed = new Set<string>();
 // the conversations closed from the phone's list: the machine lists them no more
 const phoneClosed = new Set<string>();
 let phoneListed = false;
-// ?phone=empty: the machine has no conversations; ?phone=asleep: opening the one shared from the Mac says the Mac does
+// ?phone=empty: the machine has no conversations; ?phone=mac: the machine is Relay on a Mac; ?phone=asleep: opening the one shared from the Mac says the Mac does
 // not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
 const phoneState = query.get("phone") || "";
 let phoneOffline = phoneState === "offline";
@@ -787,6 +788,16 @@ function handle(cmd: string, a: Args): unknown {
     case "machine_status":
       // shared-keeper: a server older than this Relay, so its row offers the update
       if (fixture === "shared-keeper") return { ok: true, version: "0.0.3", os: "linux", host: "server", update: true };
+      // Relay on a Mac, a release behind; -old: from before it could be updated from another device
+      if (fixture.startsWith("macmachine"))
+        return {
+          ok: true,
+          version: macVersion,
+          os: "macos",
+          host: "Mac mini",
+          update: false,
+          appUpdate: fixture === "macmachine",
+        };
       // addresses: the first address answers
       if (fixture === "addresses") {
         const m = settings.machines[0];
@@ -817,6 +828,11 @@ function handle(cmd: string, a: Args): unknown {
         version: "0.1.0",
         error: "relay-server 0.1.0 speaks protocol 1, this Relay 2",
       };
+    // two conversations work on that Mac: they stop only when told so
+    case "machine_update":
+      if (!a.force) return { busy: 2 };
+      macVersion = "0.0.4";
+      return { version: macVersion };
     // a pairing for a phone: the line and a QR, here a stand-in square pattern
     case "machine_pair_phone":
       return {
@@ -1752,8 +1768,9 @@ function handle(cmd: string, a: Args): unknown {
     case "server_version":
       if (phoneOffline) return phoneNoAnswer();
       return { version: "0.0.15", target: "0.0.16", update: true };
+    // ?phone=mac: the machine is a Mac where two conversations work
     case "server_update":
-      return "0.0.16";
+      return phoneState === "mac" && !a.force ? { busy: 2 } : { version: "0.0.16" };
     // where the phone's machine is: two addresses, the Tailscale one in use; a topic for its notifications
     case "machine":
       return {

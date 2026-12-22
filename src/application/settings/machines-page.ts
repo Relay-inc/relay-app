@@ -162,16 +162,24 @@ export async function addMachineAddress(machine: Machine, input: string) {
 }
 export const removeMachineAddress = (machine: Machine, host: string) =>
   saveHosts(machine, withoutAddress(machineHosts(machine), host));
-/** Update a machine's relay-server to this Relay's version, sent from here; then check it again. */
-export async function updateMachine(id: string) {
+/** The question whether an update may stop what works on a Mac, answered with no. */
+export const keepMachine = (id: string) =>
+  change(draft => {
+    delete draft.updateBusy[id];
+  });
+/** Update a machine's relay-server to this Relay's version, sent from here; then check it again. A Mac where
+ *  conversations work says how many (`updateBusy`) instead, unless `force`. */
+export async function updateMachine(id: string, force = false) {
   change(draft => {
     draft.updating = id;
+    delete draft.updateBusy[id];
     draft.messages[id] = null;
   });
   try {
-    const { version } = await backend.machineUpdate(id);
+    const done = await backend.machineUpdate(id, force);
     change(draft => {
-      draft.messages[id] = { text: t("mc.updated", { version }), ok: true };
+      if ("busy" in done) draft.updateBusy[id] = done.busy;
+      else draft.messages[id] = { text: t("mc.updated", { version: done.version }), ok: true };
     });
   } catch (error) {
     change(draft => {

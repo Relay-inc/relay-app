@@ -73,6 +73,9 @@ pub struct Info {
     /// for the reset when none is free), given the [`Switch`] of its launch: the app then neither moves it nor retries.
     #[serde(default)]
     pub account_switch: bool,
+    /// The server is the Relay app on a Mac, which `update_release` updates itself (`update` stays false there).
+    #[serde(default)]
+    pub app_update: bool,
 }
 
 /// What the app says per conversation about limit handling on a server (`launch`, and the profile for a conversation a

@@ -92,6 +92,10 @@ pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), S
     Ok((l, info))
 }
 
+/// What `update_release` did: the server goes to this version, or so many conversations work there and it waits for `force`.
+#[derive(Debug, PartialEq)]
+pub enum Updating { To(String), Busy(u64) }
+
 impl Client {
     pub fn new(host: &str, port: u16, fp: &str, id: Identity) -> Client { Client { addr: proto::addr(host, port), alts: vec![], fp: fp.to_lowercase(), id, link: None } }
     /// A server with several addresses, one port: `hosts` in order (the first is `addr`), the one that worked last first.
@@ -195,9 +199,21 @@ impl Client {
         self.call_bin(req, Some(data.to_vec()), None, Duration::from_secs(60)).map(|_| ())
     }
     /// The server updated to official release `version`, which it downloads from GitHub itself (relay-server
-    /// upgrade.rs install_release): for a phone, which has no binary to send. It restarts right after.
-    pub fn update_release(&self, version: &str) -> Result<(), String> {
-        self.call_bin(json!({"op": "update_release", "version": version}), None, None, Duration::from_secs(330)).map(|_| ())
+    /// upgrade.rs install_release): for a phone, which has no binary to send. It restarts right after. Relay on a Mac
+    /// goes to the newest release instead, and stops the conversations it runs for others: while one works it answers
+    /// how many do and leaves it there, unless `force`.
+    pub fn update_release(&self, version: &str, force: bool) -> Result<Updating, String> {
+        let (v, _) = self.call_bin(json!({"op": "update_release", "version": version, "force": force}), None, None, Duration::from_secs(330))?;
+        Ok(match v["busy"].as_u64() { Some(n) => Updating::Busy(n), None => Updating::To(v["version"].as_str().unwrap_or(version).to_string()) })
+    }
+    /// Whether an updated server is back with `version`: it restarts first, a few seconds, longer for Relay on a Mac.
+    pub fn back_with(&self, version: &str) -> bool {
+        let until = Instant::now() + Duration::from_secs(90);
+        while Instant::now() < until {
+            std::thread::sleep(Duration::from_secs(1));
+            if self.info_any().is_ok_and(|i| i.version == version) { return true; }
+        }
+        false
     }
     /// Claude Code there updated with its own `claude update` (relay-server upgrade.rs): {before, after, output}, the
     /// versions and its last lines. It downloads, so it may take minutes. Err with what it said when it failed.

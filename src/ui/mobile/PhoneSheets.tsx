@@ -90,25 +90,33 @@ export function NewSheet({ onClose }: { onClose: () => void }) {
 /** The machine the phone is paired with, as it says (the list asks it again here), its addresses (each labelled, the one
  *  in use marked, Add address), Pair again, and the notifications through the ntfy app. */
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
-  const { t } = useT();
+  const { t, tn } = useT();
   const server = usePhoneStore(s => s.server);
   const machine = usePhoneStore(s => s.machine);
   const busy = usePhoneStore(s => s.busy);
   const [input, setInput] = useState("");
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
-  // the server older than this phone: it can be updated from here (a Linux server; the Mac updates with Relay)
-  const [update, setUpdate] = useState<{ target: string; state: "offer" | "busy" | "done" } | null>(null);
+  // the server older than this phone: it can be updated from here. `working`: the conversations that would stop, on a Mac
+  const [update, setUpdate] = useState<{
+    target: string;
+    state: "offer" | "busy" | "done";
+    working?: number;
+  } | null>(null);
   useEffect(() => {
     serverVersion()
       .then(v => setUpdate(v.update ? { target: v.target, state: "offer" } : null))
       .catch(() => {});
   }, []);
-  const startUpdate = (target: string) => {
+  const startUpdate = (target: string, force = false) => {
     setUpdate({ target, state: "busy" });
     setProblem("");
-    updateServer()
-      .then(() => setUpdate({ target, state: "done" }))
+    updateServer(force)
+      .then(done =>
+        setUpdate(
+          "busy" in done ? { target, state: "offer", working: done.busy } : { target: done.version, state: "done" },
+        ),
+      )
       .catch(error => {
         setUpdate({ target, state: "offer" });
         setProblem(String(error));
@@ -157,6 +165,22 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
       <ServerUsage />
       {update?.state === "done" ? (
         <p className="text-sm text-ok">{t("mc.updated", { version: update.target })}</p>
+      ) : update?.working ? (
+        <div className="flex flex-col gap-2" role="alert">
+          <p className="text-sm leading-snug text-secondary">{tn("mc.updateBusy", update.working)}</p>
+          <button
+            className="h-11 rounded-xl bg-bad/10 font-semibold text-bad"
+            onClick={() => startUpdate(update.target, true)}
+          >
+            {t("mc.updateAnyway")}
+          </button>
+          <button
+            className="h-11 rounded-xl bg-well font-semibold"
+            onClick={() => setUpdate({ target: update.target, state: "offer" })}
+          >
+            {t("move.tasksWait")}
+          </button>
+        </div>
       ) : update ? (
         <button
           className="h-11 rounded-xl bg-accent font-semibold text-on-accent disabled:opacity-50"

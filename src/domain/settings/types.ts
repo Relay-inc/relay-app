@@ -83,6 +83,7 @@ export type MachineStatus = {
   error?: string;
   outdated?: "server" | "app"; // it answers but speaks another protocol: the side to update
   update?: boolean; // it takes an update from Relay (machine_update), not Relay on a Mac
+  appUpdate?: boolean; // it is Relay on a Mac, which updates itself when asked (machine_update)
   repos?: boolean; // it clones repos and connects to GitHub, false for a relay-server from before that
   claude?: string; // Claude Code's version there, "" or missing when it does not run (or a server from before)
 };

@@ -82,6 +82,7 @@ export async function open(
     long = false,
     tab = "",
     lock = "",
+    phone = "",
   } = {},
 ) {
   const q = new URLSearchParams({
@@ -95,6 +96,7 @@ export async function open(
     ...(long ? { long: "1" } : {}),
     ...(tab ? { tab } : {}),
     ...(lock ? { lock } : {}),
+    ...(phone ? { phone } : {}),
   });
   await page.goto(`${base}${path}?${q}`);
   await page.waitForFunction(() => window.__harness, null, { timeout: 15000 });

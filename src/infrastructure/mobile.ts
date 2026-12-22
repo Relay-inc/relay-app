@@ -24,8 +24,10 @@ export const phoneSetHosts = (hosts: string[]) => invoke("set_hosts", { hosts })
 /** The machine's relay-server version (also when it speaks another protocol), the phone's own (`target`), and whether
  *  it takes that as an update. */
 export const phoneServerVersion = () => invoke<{ version: string; target: string; update: boolean }>("server_version");
-/** Update the machine to the phone's version: it fetches the official release itself. Resolves with the version. */
-export const phoneServerUpdate = () => invoke<string>("server_update");
+/** Update the machine to the phone's version: it fetches the official release itself. Resolves with the version it went
+ *  to, or how many conversations work there (Relay on a Mac, which stops them): it then waits for `force`. */
+export const phoneServerUpdate = (force: boolean) =>
+  invoke<{ version: string } | { busy: number }>("server_update", { force });
 /** The machine's Claude logins with their limits: the last read while it is under 5 minutes old, else a new one (up to
  *  20 s); `fresh` reads anyway. */
 export const phoneServerUsage = (fresh = false) => invoke<ServerLogin[]>("server_usage", { fresh });

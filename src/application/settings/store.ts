@@ -104,6 +104,7 @@ export type SettingsState = {
     pairError: string;
     messages: Record<string, Message | null>; // per machine: why the last forget or update failed, or that it updated
     updating: string; // the machine being updated from here, "" for none
+    updateBusy: Record<string, number>; // per machine (a Mac): the conversations an update would stop, until answered
     updatingClaude: string; // the machine whose Claude Code is being updated from here, "" for none
     mirror: Record<string, MirrorStatus | null>; // the last mirror round per machine, polled while the page shows
     mirrorMessages: Record<string, Message | null>; // per machine: why the last mirror change failed
@@ -251,6 +252,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     pairError: "",
     messages: {},
     updating: "",
+    updateBusy: {},
     updatingClaude: "",
     mirror: {},
     mirrorMessages: {},

@@ -390,6 +390,7 @@ export function settings(fixture: string) {
   const onboarding = fixture === "onboarding";
   // a paired work machine that speaks an older protocol (Settings › Machines); phone: the same machine online; github:
   // online, connected to GitHub, with three repos (machineGit). mirror: online, its mirror holding deletes back.
+  // macmachine, macmachine-old: Relay on a Mac, one release behind; it updates from here, or is from before that
   // nomirror: online, next to a second one paired for workspaces only. every: online, its mirror set to every 15 minutes
   const machines =
     fixture === "machines" ||
@@ -398,6 +399,7 @@ export function settings(fixture: string) {
     fixture === "mirror" ||
     fixture === "every" ||
     fixture === "addresses" ||
+    fixture.startsWith("macmachine") ||
     fixture === "nomirror"
       ? {
           machines: [
