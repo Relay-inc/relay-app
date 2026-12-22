@@ -44,9 +44,19 @@ export async function onLinks(handler: (url: string) => void) {
 }
 /** Close the camera of a scan that runs (its scan rejects as cancelled). */
 export const cancelScan = () => cancel();
-/** Android's back button: while a handler is registered it replaces the default (closing the app). Resolves with the
- *  function that gives the default back. */
-export const takeBack = (handler: () => void) => onBackButtonPress(() => handler()).then(l => () => l.unregister());
+// one after the other: a sheet closed and another opened at once must not arrive the other way round
+let told: Promise<unknown> = Promise.resolve();
+const backOurs = (ours: boolean) => (told = told.catch(() => {}).then(() => invoke("back_ours", { ours })));
+/** Android's back button: while a handler is registered it replaces the default (leaving the app, which the system
+ *  previews under the swipe: `back_ours`). Resolves with the function that gives the default back. */
+export const takeBack = async (handler: () => void) => {
+  const listener = await onBackButtonPress(() => handler());
+  await backOurs(true);
+  return async () => {
+    await backOurs(false);
+    await listener.unregister();
+  };
+};
 /** Follow a conversation without writing to it: what it says from now on comes as `agent` events. */
 export const phoneOpen = (project: string) => invoke("open", { project });
 /** Write a message to a conversation on the server, started on `model` when it has no agent yet (voice mode's Desk). */

@@ -4,7 +4,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 
 // Android 17 (API 37) blocks connections to the local network without ACCESS_LOCAL_NETWORK, a runtime permission:
 // the relay-server is on the LAN, so without it every connection times out. Asked at start, it is all the app does.
@@ -13,6 +15,13 @@ private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
 
 class MainActivity : TauriActivity() {
+  @get:RequiresApi(33)
+  private val backGate by lazy { BackGate(super.getOnBackInvokedDispatcher()) }
+
+  // every back callback of the app registers through this (BackPlugin.kt)
+  @RequiresApi(33)
+  override fun getOnBackInvokedDispatcher(): OnBackInvokedDispatcher = backGate
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)

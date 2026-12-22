@@ -24,6 +24,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod headless;
 mod progress;
+mod back;
 mod push;
 mod record;
 mod share;
@@ -697,6 +698,7 @@ pub fn run() {
         .plugin(record::init())
         .plugin(share::init())
         .plugin(widget::init())
+        .plugin(back::init())
         // relay://conversation/<key>: a notification tapped opens its conversation (src/application/mobile)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -707,7 +709,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, back::back_ours, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {

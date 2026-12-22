@@ -1848,6 +1848,9 @@ function handle(cmd: string, a: Args): unknown {
     case "widget_set":
     case "widget_meeting":
       return null;
+    case "back_ours":
+      backOurs = a.ours as boolean;
+      return null;
     case "today": {
       return {
         snapshot: phoneToday(),
@@ -3371,6 +3374,7 @@ let writes = 0;
 let diskChanged = false;
 let followupMode: "ok" | "slow" | "fail" = "ok"; // the same for the follow-up mail
 let backButton: { onmessage: (payload: unknown) => void } | null = null; // who has Android's back button, null the system
+let backOurs = false; // whether Android hands the back gesture to the app (back_ours)
 let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
@@ -3502,8 +3506,8 @@ const harness = {
   fileFetch: (why: string) => void (fileFetchFails = why),
   /** Android's back button; false when the app does not have it, so the system would close the app */
   pressBack: () => {
-    backButton?.onmessage({ canGoBack: false });
-    return !!backButton;
+    if (backOurs) backButton?.onmessage({ canGoBack: false });
+    return backOurs && !!backButton;
   },
   phoneOpen: (mode: string) => void (phoneOpenMode = mode),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
