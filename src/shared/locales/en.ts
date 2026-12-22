@@ -3052,6 +3052,7 @@ const en = {
   "phone.problem.other": "This conversation didn't open",
   "phone.problem.otherHelp": "Try again. If it keeps failing, the line below says what went wrong.",
   "phone.retry": "Try again",
+  "phone.refreshing": "Refreshing…",
   "phone.offline": "Offline. Showing what the phone saw last.",
   "phone.onMac": "On your Mac",
   "phone.macOffline": "Mac is offline. You can read along; replying works again once Relay is open on the Mac.",

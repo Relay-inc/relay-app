@@ -33,6 +33,15 @@ const ask = () =>
       input: { questions: [{ question: "Is the chart clear?", options: [{ label: "Yes" }, { label: "No" }] }] },
     }),
   );
+// a finger dragged down `dy` px over the list, from its top; `letGo: false` keeps it on the screen
+const pull = async (dy, { letGo = true } = {}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 195, y }] : [] });
+  await touch("touchStart", 300);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", 300 + (dy * i) / 8);
+  if (letGo) await touch("touchEnd");
+  return cdp;
+};
 // a finger dragged sideways over a conversation in the list, `dx` px, over `ms`
 const swipe = async (title, dx, ms = 0) => {
   const box = await page.getByText(title).first().boundingBox();
@@ -115,6 +124,35 @@ const flows = {
     assert.equal(await field.inputValue(), "Bigger labels");
     await button("Submit").click();
     await field.waitFor({ state: "detached" });
+  },
+  "a list pulled down asks the machine again, a short pull or a held row does not": async () => {
+    await start();
+    await button("Chats").click();
+    await page.getByText("Pipeline chart").first().waitFor();
+    const refreshing = page.getByText("Refreshing…");
+    const asked = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "conversations").length);
+    await pull(60);
+    assert.equal(await refreshing.count(), 0);
+    const before = await asked();
+    const finger = await pull(200, { letGo: false });
+    await page.waitForTimeout(600); // longer than a hold: the row under the finger must not open its menu
+    assert.equal(await page.locator(".phone-sheet").count(), 0);
+    // it shows for under half a second: watched for from before, a busy machine would look too late
+    const said = page.evaluate(
+      () =>
+        new Promise(done =>
+          new MutationObserver((_, watch) => {
+            if (!document.body.textContent.includes("Refreshing…")) return;
+            watch.disconnect();
+            done(true);
+          }).observe(document.body, { childList: true, subtree: true }),
+        ),
+    );
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await said;
+    assert.ok((await asked()) > before);
+    await refreshing.waitFor({ state: "detached" });
+    await button("Chats").waitFor(); // and nothing opened
   },
   "a capture put away keeps its words, Cancel drops them": async () => {
     await start();

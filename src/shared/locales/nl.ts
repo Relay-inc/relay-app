@@ -3070,6 +3070,7 @@ export default {
   "phone.problem.other": "Dit gesprek ging niet open",
   "phone.problem.otherHelp": "Probeer het opnieuw. Blijft het mislukken, dan zegt de regel hieronder wat er misging.",
   "phone.retry": "Opnieuw proberen",
+  "phone.refreshing": "Vernieuwen…",
   "phone.offline": "Offline. Je ziet wat de telefoon het laatst zag.",
   "phone.onMac": "Op je Mac",
   "phone.macOffline": "Je Mac is offline. Je kunt meelezen; antwoorden kan weer zodra Relay open staat op de Mac.",

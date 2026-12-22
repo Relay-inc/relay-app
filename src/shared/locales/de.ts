@@ -3098,6 +3098,7 @@ export default {
   "phone.problem.other": "Diese Unterhaltung ließ sich nicht öffnen",
   "phone.problem.otherHelp": "Versuch es erneut. Klappt es weiter nicht, sagt die Zeile darunter, was schiefging.",
   "phone.retry": "Erneut versuchen",
+  "phone.refreshing": "Wird aktualisiert…",
   "phone.offline": "Offline. Zuletzt gesehener Stand des Telefons.",
   "phone.onMac": "Auf deinem Mac",
   "phone.macOffline":
