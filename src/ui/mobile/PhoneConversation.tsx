@@ -357,7 +357,7 @@ export function Conversation({ id }: { id: string }) {
         </section>
       ) : null}
       <PhoneTasks id={id} />
-      {card ? <DockedCard request={card} /> : null}
+      {card ? <DockedCard key={card.id} request={card} /> : null}
       <VoiceProblem className="mx-3 mb-2 flex-none" />
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         {suggestion && !card && !macAsleep ? (

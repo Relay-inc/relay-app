@@ -37,6 +37,7 @@ import {
 } from "../../application/mail/mail";
 import { useT } from "../hooks/useT";
 import { Html } from "../components/Html";
+import { ImageZoom } from "../components/ImageZoom";
 import { copyText } from "../components/copy";
 import { NavigationView } from "../features/navigation/NavigationView";
 import { ConversationsView } from "../features/conversations/ConversationsView";
@@ -306,7 +307,6 @@ export function App() {
   const drawer = useNavigationStore(s => s.drawer);
   const quickAsk = useNavigationStore(s => s.quickAsk);
   const quickText = useNavigationStore(s => s.quickText);
-  const zoomed = useNavigationStore(s => s.zoom);
   const snapErr = useWorkspaceStore(s => s.snapErr);
 
   useEffect(() => {
@@ -335,15 +335,7 @@ export function App() {
       {drawer ? <DrawerView className="min-h-0 min-w-0 overflow-hidden" drawer={drawer} /> : null}
       {drawer ? <ColumnResize column="drawer" /> : null}
       {quickAsk ? <QuickAskView key={quickText} /> : null}
-      {zoomed ? (
-        <div
-          className="fixed inset-0 z-30 flex overflow-auto p-10 bg-black/55 cursor-zoom-out"
-          onClick={() => zoom("")}
-        >
-          {/* m-auto centres a short image and lets a tall one start at the top and scroll */}
-          <img className="m-auto max-w-full rounded-lg shadow-2xl bg-bg" alt="" src={zoomed} />
-        </div>
-      ) : null}
+      <ImageZoom />
       <WorkspaceView />
     </div>
   );

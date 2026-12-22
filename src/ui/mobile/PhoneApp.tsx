@@ -12,6 +12,7 @@ import { PhoneAgent } from "./PhoneAgent";
 import { List } from "./PhoneList";
 import { PairActions } from "./PhoneParts";
 import { Icon } from "../components/Icon";
+import { ImageZoom } from "../components/ImageZoom";
 import { Share } from "./PhoneShare";
 import { Review } from "./PhoneReview";
 import { Today } from "./PhoneToday";
@@ -75,6 +76,7 @@ export function PhoneApp() {
           {capturing ? <CaptureSheet /> : null}
         </>
       )}
+      <ImageZoom />
     </div>
   );
 }

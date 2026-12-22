@@ -3,6 +3,7 @@ import type { Pending, Question } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { planSteps } from "../../domain/mobile/rules";
 import { answer } from "../../application/conversations/actions";
+import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
 import { useT } from "../hooks/useT";
@@ -20,11 +21,34 @@ export function DockedCard({ request }: { request: Pending }) {
   );
 }
 
+/** A tall card's title: a tap folds the card to a bar, to read the conversation behind it, and back. `line` shows under
+ *  the title while it is folded. */
+function FoldTitle(props: { title: string; line?: string; folded: boolean; onFold: (folded: boolean) => void }) {
+  const { title, line, folded, onFold } = props;
+  return (
+    <button
+      className="-my-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
+      aria-expanded={!folded}
+      onClick={() => onFold(!folded)}
+    >
+      <Icon
+        name="chevron"
+        className={`glyph size-4 flex-none stroke-2 text-accent-text ${folded ? "rotate-180" : ""}`}
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">{title}</span>
+        {folded && line ? <span className="truncate text-base font-medium">{line}</span> : null}
+      </span>
+    </button>
+  );
+}
+
 /** Claude asks to leave plan mode: its plan as a numbered list (as a document when it has no list), Change… to send it
- *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. */
+ *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. Its title folds it. */
 function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
+  const [folded, setFolded] = useState(false);
   const steps = planSteps(plan);
   const pick = async (choice: "allow" | "deny") => {
     setBusy(true);
@@ -33,8 +57,10 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   };
   return (
     <div className={`${dock} max-h-3/4 p-3.5`}>
-      <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">{t("phone.planTitle")}</span>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex flex-none">
+        <FoldTitle title={t("phone.planTitle")} folded={folded} onFold={setFolded} />
+      </div>
+      <div className={`${folded ? "hidden" : ""} min-h-0 flex-1 overflow-y-auto`}>
         {steps.length ? (
           <ol className="flex flex-col gap-2.5">
             {steps.map((step, i) => (
@@ -50,7 +76,7 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
           <Markdown className="md-note" text={plan} />
         )}
       </div>
-      <div className="flex gap-2">
+      <div className={`${folded ? "hidden" : "flex"} gap-2`}>
         <button
           className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
           disabled={busy}
@@ -115,7 +141,8 @@ function PermissionCard({ request }: { request: Pending }) {
 const OTHER = "\u0000other";
 
 /** AskUserQuestion on a phone: one question at a time, its options as 56px rows with a radio (a check when several
- *  may be picked), "Other…" to type an answer, Next until the last question, then Submit. */
+ *  may be picked), "Other…" to type an answer, Next until the last question, then Submit. Its title folds the card to a
+ *  bar, to read the conversation and open its pictures before answering; what was picked stays. */
 function QuestionCard({ request }: { request: Pending }) {
   const { t } = useT();
   const questions: Question[] = request.input.questions ?? [];
@@ -124,6 +151,7 @@ function QuestionCard({ request }: { request: Pending }) {
   const [other, setOther] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [folded, setFolded] = useState(false);
   const question = questions[at];
   if (!question) return null;
   const chosen = picked[at] ?? [];
@@ -162,12 +190,17 @@ function QuestionCard({ request }: { request: Pending }) {
   const kind = question.multiSelect ? "checkbox" : "radio";
   return (
     <div className={`${dock} max-h-3/4 p-4`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold tracking-wide text-accent-text uppercase">
-          {questions.length > 1
-            ? t("phone.claudeAsks", { n: at + 1, total: questions.length })
-            : t("phone.claudeAsksOne")}
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <FoldTitle
+          title={
+            questions.length > 1
+              ? t("phone.claudeAsks", { n: at + 1, total: questions.length })
+              : t("phone.claudeAsksOne")
+          }
+          line={question.question}
+          folded={folded}
+          onFold={setFolded}
+        />
         <button
           className="-my-2 -mr-2 h-11 px-2 text-sm font-medium text-secondary"
           disabled={busy}
@@ -177,7 +210,7 @@ function QuestionCard({ request }: { request: Pending }) {
         </button>
       </div>
       {/* a long question scrolls with its options, so they and Submit stay on the card */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <div className={`${folded ? "hidden" : "flex"} min-h-0 flex-1 flex-col gap-3 overflow-y-auto`}>
         <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
         {err ? <p className="phone-error">{err}</p> : null}
         <div
@@ -225,7 +258,7 @@ function QuestionCard({ request }: { request: Pending }) {
         </div>
       </div>
       <button
-        className="h-12 flex-none rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40"
+        className={`${folded ? "hidden" : ""} h-12 flex-none rounded-2xl bg-accent text-lg font-semibold text-on-accent disabled:opacity-40`}
         disabled={busy || !ready}
         onClick={() => (last ? decide("submit") : setAt(at + 1))}
       >
