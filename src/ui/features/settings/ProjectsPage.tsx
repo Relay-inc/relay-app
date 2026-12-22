@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { jobAgent } from "../../../application/agents/agents";
 import { needsSetup } from "../../../domain/pipeline/rules";
 import { provider as providerById } from "../../../shared/plugins";
 import { useSettingsStore } from "../../../application/settings/store";
 import { saveFavicons } from "../../../application/settings/general-page";
 import { askedProject, findIcons, showProjectsPage } from "../../../application/settings/projects-page";
 import { Icon } from "../../components/Icon";
+import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { BUTTON_GLYPH, EMPTY_LIST } from "./blocks";
 import { Footer } from "./Footer";
@@ -20,6 +22,7 @@ type Filter = "all" | "on" | "setup";
  *  the first time the page shows. */
 export function ProjectsPage({ active }: { active: boolean }) {
   const { t, tn } = useT();
+  const findAgent = useDerived(jobAgent);
   const icons = useSettingsStore(s => s.projectsPage.icons);
   const names = useSettingsStore(s => s.projectsPage.names);
   const projects = useSettingsStore(s => s.projectsPage.projects);
@@ -137,7 +140,7 @@ export function ProjectsPage({ active }: { active: boolean }) {
               )
             }
             items={[
-              { id: "find", name: t("pi.findNow"), tip: t("pi.findHelp") },
+              { id: "find", name: t("pi.findNow"), tip: t("pi.findHelp", { agent: findAgent }) },
               { id: "daily", name: t("pi.daily"), tip: t("pi.dailyHelp"), checked: daily },
             ]}
             onPick={id => (id === "find" ? !finding && findIcons() : saveFavicons(!daily))}

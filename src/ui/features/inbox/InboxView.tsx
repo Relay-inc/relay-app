@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { clockTime } from "../../../shared/format";
 import { acceptAll, fileWithClaude, loadInboxNotes, useInboxStore } from "../../../application/inbox/inbox";
 import { keeps, type InboxNote } from "../../../domain/inbox/rules";
+import { jobAgent } from "../../../application/agents/agents";
 import { activeFolder } from "../../../application/navigation/workspaces";
 import { bindingLabel } from "../../../domain/settings/shortcuts";
 import { useDerived } from "../../hooks/useDerived";
@@ -20,6 +21,7 @@ const CAPTURE_KEY = bindingLabel("ctrl+alt+meta+KeyN");
 export function InboxView({ className }: { className: string }) {
   const { t, tn, locale } = useT();
   const folder = useDerived(() => activeFolder());
+  const agent = useDerived(jobAgent);
   const notes = useInboxStore(s => s.notes[folder]) ?? NONE;
   const proposal = useInboxStore(s => s.proposal[folder]);
   const skipped = useInboxStore(s => s.skipped);
@@ -30,7 +32,7 @@ export function InboxView({ className }: { className: string }) {
   }, [folder]);
   const items = proposal?.items ?? [];
   const sub = proposal
-    ? t("inbox.proposed", { time: clockTime(new Date(proposal.at).toISOString(), locale) })
+    ? t("inbox.proposed", { agent, time: clockTime(new Date(proposal.at).toISOString(), locale) })
     : t("inbox.unproposed");
   return (
     <div className={`${className} min-h-0 relative`}>
@@ -57,7 +59,7 @@ export function InboxView({ className }: { className: string }) {
               onClick={() => void fileWithClaude()}
             >
               <Icon name="wand" className="glyph size-3.25" />
-              {busy === "propose" ? t("inbox.filing") : t("inbox.fileWith")}
+              {busy === "propose" ? t("inbox.filing", { agent }) : t("inbox.fileWith", { agent })}
             </button>
           </header>
           {notes.length ? (

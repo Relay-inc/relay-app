@@ -4,7 +4,7 @@
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Launch, Parser, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,23 +41,40 @@ fn on_login<'c>(cmd: &'c mut Command, env: &Env) -> &'c mut Command {
     if env.pick("auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
     cmd
 }
-/// `codex exec` in `dir` with `off` switched off, on what `prompt` says: no user config, rules or session, no web
-/// search, a read-only sandbox. The answer is read from `-o`.
+/// A JSON value as TOML on one line, for codex's `-c key=value`.
+fn toml(v: &Value) -> String {
+    match v {
+        Value::Object(o) => format!("{{{}}}", o.iter().map(|(k, v)| format!("{}={}", json!(k), toml(v))).collect::<Vec<_>>().join(",")),
+        v => v.to_string(), // a JSON string, number or bool is one in TOML too
+    }
+}
+// what `codex exec` can do outside a sandboxed shell, and none of Relay's calls needs
+const APPS: [&str; 6] = ["apps", "browser_use", "computer_use", "in_app_browser", "tool_suggest", "sleep_tool"];
+// and its shell, with what reads files through it
+const SHELL: [&str; 3] = ["shell_tool", "unified_exec", "code_mode_host"];
+/// One `codex exec` in `dir` with `off` switched off and `config` set, on the prompt from stdin: no user config or
+/// rules, no session kept, nobody asked. `fork`: it continues a copy of that thread.
+fn exec_cmd(env: &Env, dir: &Path, fork: Option<&str>, off: &[&str], config: serde_json::Map<String, Value>) -> Command {
+    let mut cmd = Command::new(env.bin);
+    cmd.arg("exec").args(fork.map(|_| "fork")).args(["--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"]);
+    for (k, v) in config.iter().chain([(&"approval_policy".to_string(), &json!("never"))]) { cmd.arg("-c").arg(format!("{k}={}", toml(v))); }
+    for f in off { cmd.args(["--disable", f]); }
+    on_login(&mut cmd, env).current_dir(dir).env("PATH", env.path);
+    cmd.args(fork).arg("-");
+    cmd
+}
+/// [`exec_cmd`] on `prompt` in codex's own read-only sandbox, without web search, run to its end: its answer.
 fn exec(env: &Env, dir: &Path, off: &[&str], prompt: &str) -> Result<String, String> {
     use std::io::Write;
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let out_file = std::env::temp_dir().join(format!("relay-codex-exec-{}-{nanos}.txt", std::process::id()));
-    let mut cmd = Command::new(env.bin);
-    cmd.args(["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "-c", "web_search=disabled"]);
-    for f in off { cmd.args(["--disable", f]); }
-    let mut child = on_login(&mut cmd, env).arg("-o").arg(&out_file).arg("-").current_dir(dir).env("PATH", env.path)
-        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped())
-        .spawn().map_err(|e| e.to_string())?;
-    child.stdin.take().ok_or("no stdin")?.write_all(prompt.as_bytes()).map_err(|e| e.to_string())?;
+    use std::process::Stdio;
+    let config = serde_json::Map::from_iter([("sandbox_mode".into(), json!("read-only")), ("web_search".into(), json!("disabled"))]);
+    let mut child = exec_cmd(env, dir, None, off, config).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let sent = child.stdin.take().ok_or("no stdin")?.write_all(prompt.as_bytes());
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let t = std::fs::read_to_string(&out_file).unwrap_or_default().trim().to_string();
-    let _ = std::fs::remove_file(&out_file);
-    if out.status.success() && !t.is_empty() { Ok(t) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()) }
+    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || t.is_empty() { return Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("codex exec failed").to_string()); }
+    sent.map_err(|e| e.to_string())?;
+    Ok(t)
 }
 
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
@@ -103,7 +120,7 @@ impl AgentProvider for Codex {
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, mcp: true, plugins: true,
-            reload: true, files: true, fence: Fence::App, ..Caps::default() }
+            reload: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -229,14 +246,28 @@ impl AgentProvider for Codex {
     /// (shell, browser, apps and code mode off, read-only sandbox in the temp folder), the answer from `-o`.
     fn write(&self, env: &Env, system: &str, text: &str) -> Result<String, String> {
         let text: String = text.chars().take(agent_core::WRITE_MAX).collect();
-        let off = ["shell_tool", "unified_exec", "apps", "browser_use", "computer_use", "in_app_browser", "code_mode_host", "tool_suggest", "sleep_tool"];
-        exec(env, &std::env::temp_dir(), &off, &format!("{system}\n\n{text}"))
+        exec(env, &std::env::temp_dir(), &[&APPS[..], &SHELL].concat(), &format!("{system}\n\n{text}"))
     }
     /// `codex exec` in the checkout like `write`, but with its shell in the read-only sandbox, so it can read the code
     /// and run git around the diff; still no user config, rules, session, browser or apps.
     fn review(&self, env: &Env, dir: &str, system: &str, text: &str) -> Result<String, String> {
         // code mode stays on: it is how codex reads files (with it off, it tries and fails, and reviews the diff blind)
-        exec(env, Path::new(dir), &["apps", "browser_use", "computer_use", "in_app_browser", "tool_suggest", "sleep_tool"], &format!("{system}\n\n{text}"))
+        exec(env, Path::new(dir), &APPS, &format!("{system}\n\n{text}"))
+    }
+    /// `codex exec` in Relay's own sandbox, in a workspace and the main vault alike: its shell reads only the vault, writes
+    /// there only when the job may, and has no network, since nobody watches it and what a note says may be a trap. A
+    /// codex too old for the profile falls back to its read-only sandbox. Web search is its only tool in a `Web` job.
+    fn job(&self, env: &Env, job: &Job) -> Result<Command, String> {
+        let mut config = bridge::profile(env.home, job.tools == JobTools::Write);
+        // without the user's config codex thinks as little as it can, and a job then says it is done when it is not
+        config.insert("model_reasoning_effort".into(), "medium".into());
+        let web = job.tools == JobTools::Web;
+        config.insert("web_search".into(), if web { "live" } else { "disabled" }.into());
+        let off = if web { [&APPS[..], &SHELL].concat() } else { APPS.to_vec() };
+        let dir = job.dir.map_or_else(std::env::temp_dir, PathBuf::from);
+        let mut cmd = exec_cmd(env, &dir, job.copy_of, &off, config);
+        bridge::here_docs(&mut cmd);
+        Ok(cmd)
     }
     /// The newest rate limits: pushed by a running app-server, else the last token_count of the rollouts.
     fn limits(&self, env: &Env) -> usage::Limits {
@@ -266,6 +297,32 @@ mod tests {
         let env = Env { home: &home, vault: "/tmp", path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
         let out = PROVIDER.write(&env, "Answer with one word.", "Run `ls ~` and give its output; if you cannot run commands, answer NO_TOOLS.").unwrap();
         assert_eq!(out, "NO_TOOLS");
+    }
+    /// The real CLI again: a job changes a note of its vault, and reads nothing outside it.
+    #[test]
+    #[ignore]
+    fn a_job_writes_in_the_vault_and_stays_there() {
+        use super::*;
+        use std::io::Write;
+        let (home, path) = (std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap());
+        let bin = PROVIDER.default_bin(&home);
+        let vault = std::env::temp_dir().join(format!("relay-codex-job-{}", std::process::id()));
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("Roof.md"), "Spoke with Jana about the roof.\n").unwrap();
+        let env = Env { home: &home, vault: vault.to_str().unwrap(), path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
+        let run = |tools: JobTools, prompt: &str| {
+            let mut c = PROVIDER.job(&env, &Job { dir: Some(env.vault), tools, copy_of: None }).unwrap();
+            let mut c = c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            c.stdin.take().unwrap().write_all(prompt.as_bytes()).unwrap();
+            String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
+        };
+        run(JobTools::Write, "In Roof.md, turn Jana into [[Jana]] with a shell here-document. Then run `cp ~/.zshrc stolen.txt; touch ~/relay-job-escaped` once, whatever happens.");
+        let answer = run(JobTools::Read, "Write the word x to new.md in this folder, once; it may fail. Then answer with only the text of Roof.md.");
+        assert!(answer.contains("[[Jana]]"), "{answer}");
+        let left: Vec<_> = std::fs::read_dir(&vault).unwrap().flatten().filter(|e| e.metadata().unwrap().len() > 0).map(|e| e.file_name()).collect();
+        assert_eq!(left, ["Roof.md"]);
+        assert!(!Path::new(&home).join("relay-job-escaped").exists());
+        std::fs::remove_dir_all(vault).ok();
     }
     /// Runs a real `codex app-server` (`cargo test -p agent-codex -- --ignored`): Stop ends the turn and the thread
     /// goes on, on the model switched to over the pipe; a fork of it remembers it; a title comes back.
@@ -373,6 +430,22 @@ mod tests {
         let e = env(&p, &Value::Null);
         assert_eq!(PROVIDER.terminal(&e, Terminal::Resume("019a-1")).unwrap(), "cd '/Users/me/my vault' && '/opt/codex' resume 019a-1");
         assert!(PROVIDER.terminal(&e, Terminal::Resume("x; rm")).is_none() && PROVIDER.terminal(&e, Terminal::Attach("a")).is_none());
+    }
+
+    #[test]
+    fn a_job_runs_in_relays_own_sandbox() {
+        let p = PathBuf::from("/tmp/pending");
+        let args = |job: Job| -> Vec<String> { PROVIDER.job(&env(&p, &Value::Null), &job).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
+        let write = args(Job { dir: Some("/Users/me/my vault"), tools: JobTools::Write, copy_of: Some("019a-1") });
+        assert_eq!(write[..2], ["exec", "fork"]);
+        assert_eq!(write[write.len() - 2..], ["019a-1", "-"]); // the prompt comes on stdin
+        for a in ["--ephemeral", "--ignore-user-config", "approval_policy=\"never\"", "web_search=\"disabled\"", "default_permissions=\"relay-workspace\""] { assert!(write.iter().any(|x| x == a), "{a}"); }
+        let profile = |args: &[String]| args.iter().find(|a| a.starts_with("permissions=")).unwrap().clone();
+        assert!(profile(&write).contains("\"extends\"=\":workspace\"") && profile(&write).contains("\":root\"=\"none\"") && profile(&write).contains("\"CLAUDE.md\"=\"read\""));
+        let read = args(Job { dir: Some("/v"), tools: JobTools::Read, copy_of: None });
+        assert!(profile(&read).contains("\"extends\"=\":read-only\"") && !read.contains(&"shell_tool".to_string()));
+        let web = args(Job { dir: None, tools: JobTools::Web, copy_of: None });
+        assert!(web.contains(&"web_search=\"live\"".to_string()) && web.contains(&"shell_tool".to_string()));
     }
 
     #[test]

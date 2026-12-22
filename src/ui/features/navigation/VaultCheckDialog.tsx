@@ -17,9 +17,11 @@ import { brokenLink, bytes, commonFolder, findingGroups, isGarden, type Group } 
 import { outsideKinds, tidySample } from "../../../domain/workspace/tidy";
 import { openPageAtLine, trashPages } from "../../../application/navigation/pages";
 import { activeFolder } from "../../../application/navigation/workspaces";
+import { jobAgent } from "../../../application/agents/agents";
 import { toast } from "../../../application/navigation/navigation";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
+import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { DryRunSheet } from "./DryRunSheet";
 
@@ -62,6 +64,7 @@ export function VaultCheckDialog({
   kind?: string;
 }) {
   const { t, th, tn, locale } = useT();
+  const agent = useDerived(jobAgent);
   const [found, setFound] = useState<VaultFinding[] | null>(null);
   const [checkedAt, setCheckedAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,7 +167,7 @@ export function VaultCheckDialog({
           admin ? act(t("vc.tidy"), tidy, !repairAll && !sheet) : lock(t("vc.outsideAdmin")),
         ];
       case "no_project":
-        return [t("garden.noProjectSub"), act(t("garden.noProjectAsk"), () => setSheet("about"))];
+        return [t("garden.noProjectSub"), act(t("garden.noProjectAsk", { agent }), () => setSheet("about"))];
       case "broken_link":
         return [tn("garden.brokenSub", g.n, { first: brokenLink(g.paths[0]).target, more: g.n - 1 }), review(g)];
       case "orphan":
@@ -178,7 +181,7 @@ export function VaultCheckDialog({
           admin ? act(t("garden.trash"), () => setSheet("trash")) : lock(t("garden.trashAdmin")),
         ];
       case "no_type":
-        return [t("garden.noTypeSub"), act(t("garden.fixProps"), () => setSheet("properties"))];
+        return [t("garden.noTypeSub"), act(t("garden.fixProps", { agent }), () => setSheet("properties"))];
       case "missing_tool":
         return [t("vc.missingToolSub"), null];
       default:
@@ -387,17 +390,17 @@ export function VaultCheckDialog({
         ) : sheet ? (
           <DryRunSheet
             title={t(`page.action.${sheet}`)}
-            summary={t("garden.askSummary", { notes: tn("tidy.notes", Math.min(askPaths.length, ASK)) })}
+            summary={t("garden.askSummary", { agent, notes: tn("tidy.notes", Math.min(askPaths.length, ASK)) })}
             rows={askPaths.slice(0, ASK).map(p => (
               <span className="min-w-0 truncate">{p}</span>
             ))}
             extra={
               askPaths.length > ASK ? (
-                <p className="text-xs text-secondary">{t("garden.askFirst", { n: ASK })}</p>
+                <p className="text-xs text-secondary">{t("garden.askFirst", { agent, n: ASK })}</p>
               ) : null
             }
-            note={t("garden.askNote")}
-            apply={t("garden.askApply")}
+            note={t("garden.askNote", { agent })}
+            apply={t("garden.askApply", { agent })}
             busy={busy}
             onCancel={() => setSheet(null)}
             onApply={() => {

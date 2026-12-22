@@ -65,6 +65,16 @@ fn readable(home: &str, windows: bool) -> Map<String, Value> {
     if abs { for x in [".gitconfig", ".config/git/config", ".config/git/ignore", ".config/git/attributes"] { fs.insert(format!("{home}{sep}{}", x.replace('/', &sep.to_string())), "read".into()); } }
     fs
 }
+/// Relay's permission profile as codex config: a sandbox that reads the project and `readable`, and writes the project
+/// (READ_ONLY aside) when `write`.
+pub fn profile(home: &str, write: bool) -> Map<String, Value> {
+    let mut fs = readable(home, cfg!(windows));
+    let (base, roots) = if write { (":workspace", READ_ONLY.iter().map(|p| (p.to_string(), json!("read"))).collect::<Map<_, _>>().into()) } else { (":read-only", json!("read")) };
+    fs.insert(":project_roots".into(), roots);
+    Map::from_iter([("default_permissions".into(), PROFILE.into()), ("permissions".into(), json!({PROFILE: {"extends": base, "filesystem": fs}}))])
+}
+/// zsh puts a here-document in `$TMPPREFIX*`, by default in /tmp, which the profile closes: in the temp folder it opens.
+pub fn here_docs(cmd: &mut Command) { cmd.env("TMPPREFIX", std::env::temp_dir().join("zsh")); }
 // the first codex-cli this ran against with permission profiles (docs/workspaces.md › Trust)
 const MIN_FENCED: (u32, u32) = (0, 163);
 
@@ -120,17 +130,8 @@ fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
         config.insert("features".into(), json!({"plugins": false, "apps": false}));
         config.insert("mcp_servers".into(), mcp.iter().map(|n| (n.clone(), json!({"enabled": false}))).collect::<Map<_, _>>().into());
         // codex takes a sandbox or a profile, not both: both modes a workspace allows become Relay's profile
-        let mut fs = readable(cfg["home"].as_str().unwrap_or(""), cfg!(windows));
-        let base = if sandbox == "workspace-write" {
-            fs.insert(":project_roots".into(), READ_ONLY.iter().map(|p| (p.to_string(), json!("read"))).collect::<Map<_, _>>().into());
-            ":workspace"
-        } else {
-            fs.insert(":project_roots".into(), "read".into());
-            ":read-only"
-        };
         opts.as_object_mut().unwrap().remove("sandbox");
-        config.insert("default_permissions".into(), PROFILE.into());
-        config.insert("permissions".into(), json!({PROFILE: {"extends": base, "filesystem": fs}}));
+        config.extend(profile(cfg["home"].as_str().unwrap_or(""), sandbox == "workspace-write"));
     } else if let Some(sock) = socket(cfg).filter(|_| open_socket) {
         opts.as_object_mut().unwrap().remove("sandbox");
         config.insert("features".into(), json!({"network_proxy": true}));
@@ -191,6 +192,7 @@ fn skill_map(result: &Value) -> HashMap<String, Value> {
 pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRead, out: W, gone: fn(i32)) -> i32 {
     let mut cmd = Command::new(bin);
     cmd.arg("app-server").stdin(Stdio::piped()).stdout(Stdio::piped());
+    if cfg["fenced"] == true { here_docs(&mut cmd); }
     let Some((_kept, mut codex)) = bridge::spawn(&mut cmd) else { return 1 };
     let pid = codex.id();
     let cin = In::new(codex.stdin.take().unwrap());

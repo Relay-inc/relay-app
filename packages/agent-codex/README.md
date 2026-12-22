@@ -28,6 +28,12 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   process and thread stay. The app sends it before it stops a conversation for a move; Stop itself kills the process,
   as for every provider.
 - **Title** (`caps.title`): Claude Code's title prompt through `write` (`codex exec`, no tools).
+- **Jobs** (`caps.jobs`: page actions, filing the Inbox, a closed conversation's vault capture, finding icons): one
+  `codex exec --ephemeral` in the vault, `codex exec fork <thread>` when it continues a copy of a conversation, the prompt
+  on stdin and the answer on stdout. Always in the profile `relay-workspace` below, in the main vault too: it runs
+  without anyone watching. So it reads only the vault, writes there only when the job may, and has no network. The icon
+  job runs in the temp folder with web search as its only tool. No user config, rules, MCP servers, plugins or apps, and
+  effort `medium` (without the user's config codex starts at none, and then said it made edits that had failed).
 - **Account**: `OPENAI_API_KEY` and `CODEX_API_KEY` are removed from the environment, so it runs on the ChatGPT login,
   unless Settings › Agents › Codex › Account is "OPENAI_API_KEY from the environment".
 - **Sandbox and approvals** (Settings › Agents › Codex, stored as `settings.agents.providers.codex.{sandbox, approval}`):
@@ -44,7 +50,7 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   (`default_permissions` and `permissions` in the thread's `config`, no `sandbox`: codex takes one or the other): it
   extends `:workspace` and keeps `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `.codex`, `.agents` and `.git`
   read-only. Outside the workspace it reads only `:minimal`, `/opt/homebrew` (not `var`), git's global config and
-  `$TMPDIR` (`bridge::readable`, `:root` and `/tmp` are `none`), and the `read-only` sandbox gets the same as a profile
+  `$TMPDIR` (`bridge::readable`, `:root` and `/tmp` are `none`; `TMPPREFIX` points zsh's here-documents at `$TMPDIR`), and the `read-only` sandbox gets the same as a profile
   that extends `:read-only`. The bridge reads `config/read` for the folder first and sets each MCP server in it `enabled = false`,
   with `features.plugins` and `features.apps` off. It refuses a codex older than 0.163 (from initialize's `userAgent`),
   which would ignore the profile. Checked against codex-cli 0.163.0.
@@ -124,7 +130,6 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
 ## Known gaps
 
 - No subagents.
-- Fork is in the provider only: the app forks terminal sessions, which it lists from Claude Code's transcripts.
 - "Accept for the session" and exec-policy amendments are not offered: a card is allow or deny once.
 - Sessions from the thread index are all reported idle, so the app does not follow a Codex turn running in a terminal.
 - Tokens are unpriced (no public per-token prices for the ChatGPT plan's models); the Usage view counts them as such.

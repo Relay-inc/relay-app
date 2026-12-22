@@ -55,6 +55,12 @@ export function setReviewAgent(id: string) {
     draft.review = id;
   });
 }
+/** The name of the agent that does Relay's own jobs (a page action, filing the Inbox, finding icons), picked as the
+ *  backend's `job_agent` does: the default one when it can, else the first that can. */
+export const jobAgent = () => {
+  const able = onAgents().filter(x => x.caps.jobs);
+  return (able.find(x => x.id === as().status.default) ?? able[0])?.name.replace("Claude Code", "Claude") ?? "Claude";
+};
 /** The switched-on agents that can read a diff in one call without tools: the review screen's. */
 export const writeAgents = () => onAgents().filter(x => x.caps.write);
 /** The review screen's first pass: the PR review pick when that agent can, else the first that can. */
