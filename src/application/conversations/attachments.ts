@@ -1,6 +1,6 @@
 import { t } from "../../shared/i18n";
 import type { Img } from "../../domain/conversations/types";
-import { fileName } from "../../domain/conversations/files";
+import { fileName, PICTURE } from "../../domain/conversations/files";
 import * as backend from "../../infrastructure/backend";
 import { blobUrl, fileOf } from "../../infrastructure/images";
 import { toast } from "../navigation/navigation";
@@ -11,7 +11,6 @@ import { prepImages } from "./images";
 // Files attached by their path: dropped from Finder, picked with +, or pasted after a Finder copy. Nothing is copied:
 // a picture goes inline (read from its path, like a pasted one), every other file or folder goes as its path.
 
-const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
 /** Paths as what waits in a composer: the pictures as images, the rest as paths. A picture that cannot be read inline
  *  (too big, broken) goes as its path too: the agent can still read it. */
 export async function fromPaths(paths: string[]): Promise<{ images: Img[]; files: string[] }> {

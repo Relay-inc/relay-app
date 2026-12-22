@@ -3,9 +3,13 @@ import type { Pending, Question } from "../../domain/conversations/types";
 import { isQuestion } from "../../domain/conversations/rules";
 import { planSteps } from "../../domain/mobile/rules";
 import { answerCard, type CardDraft, keepAnswer, usePhoneStore } from "../../application/mobile/phone";
+import { fileName, picturesAsked } from "../../domain/conversations/files";
+import { useConversationsStore } from "../../application/conversations/store";
+import { zoom } from "../../application/navigation/navigation";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
+import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
 import { resize } from "./motion";
 
@@ -139,6 +143,45 @@ function PermissionCard({ request }: { request: Pending }) {
   );
 }
 
+/** The pictures a question is about, on the card itself: a tap shows one large. */
+function AskedPictures({ chat }: { chat: string }) {
+  const items = useConversationsStore(s => s.messages[chat]);
+  const { paths, urls } = picturesAsked(items);
+  if (!paths.length && !urls.length) return null;
+  return (
+    <div className="-mx-4 flex flex-none gap-2 overflow-x-auto px-4 py-0.5">
+      {paths.map(path => (
+        <SentPicture key={path} path={path} chat={chat} />
+      ))}
+      {urls.map(url => (
+        <Picture key={url} url={url} name="" />
+      ))}
+    </div>
+  );
+}
+
+function SentPicture({ path, chat }: { path: string; chat: string }) {
+  return <Picture url={usePicture(path, chat)} name={fileName(path)} />;
+}
+
+// its name stands in while it loads, or when it cannot be read
+function Picture({ url, name }: { url: string | null; name: string }) {
+  const { t } = useT();
+  return url ? (
+    <button
+      className="flex-none"
+      aria-label={[t("img.open"), name].filter(Boolean).join(" ")}
+      onClick={() => zoom(url)}
+    >
+      <img className="block h-28 max-w-56 rounded-xl bg-well object-cover ring-1 ring-separator" src={url} alt="" />
+    </button>
+  ) : (
+    <span className="grid h-28 w-36 flex-none place-items-center rounded-xl bg-well p-2 text-xs wrap-anywhere text-secondary">
+      {name}
+    </span>
+  );
+}
+
 const OTHER = "\u0000other";
 const UNANSWERED: CardDraft = { at: 0, picked: {}, other: {} };
 
@@ -216,6 +259,7 @@ function QuestionCard({ request }: { request: Pending }) {
       {/* a long question scrolls with its options, so they and Submit stay on the card */}
       <div className={`${folded ? "hidden" : "flex"} min-h-0 flex-1 flex-col gap-3 overflow-y-auto`}>
         <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
+        <AskedPictures chat={request.project} />
         {err ? <p className="phone-error">{err}</p> : null}
         <div
           role={question.multiSelect ? "group" : "radiogroup"}

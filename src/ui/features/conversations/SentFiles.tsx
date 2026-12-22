@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { fileName } from "../../../domain/conversations/files";
+import { fileName, PICTURE } from "../../../domain/conversations/files";
 import { openAttached, pictureUrl, releaseUrl } from "../../../application/conversations/attachments";
 import { useNavigationStore } from "../../../application/navigation/store";
 import { FileChips } from "../../components/FileChips";
-
-export const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
 
 /** A picture of a conversation, fetched from the agent's machine, as a blob url: null while it loads or when it cannot
  *  be read. */

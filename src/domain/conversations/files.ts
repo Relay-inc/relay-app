@@ -28,6 +28,20 @@ export function noteIn(path: string, roots: string[]) {
 /** The name a path shows: its last part. */
 export const fileName = (path: string) => path.replace(/\/+$/, "").split("/").pop() || path;
 
+/** A path to a picture the app can show. */
+export const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+/** The pictures a question is likely about: those Claude sent since the user's last message (`paths`), else the last
+ *  ones a tool gave back since then (`urls`: a screenshot, a picture it read). The newest `max`, in their order. */
+export function picturesAsked(items: Item[] | undefined, max = 6): { paths: string[]; urls: string[] } {
+  const all = items ?? [];
+  const since = all.slice(all.map(item => item.kind).lastIndexOf("me") + 1);
+  const sent = since.flatMap(item => item.sent?.files ?? []).filter(path => PICTURE.test(path));
+  const paths = [...new Set(sent)].slice(-max);
+  if (paths.length) return { paths, urls: [] };
+  const urls = since.filter(item => item.kind === "tool").flatMap(item => item.imgs ?? []);
+  return { paths, urls: urls.filter(Boolean).slice(-max) };
+}
+
 /** Every path attached in a conversation's messages. */
 export const attachedIn = (items: Item[] | undefined) => (items ?? []).flatMap(item => item.files ?? []);
 // a path that steps out of where it starts (`..`) or is not absolute never counts as attached

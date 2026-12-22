@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type ConversationFile, fileName, filesOf } from "../../../domain/conversations/files";
+import { PICTURE, type ConversationFile, fileName, filesOf } from "../../../domain/conversations/files";
 import { artifactName, glyphOf } from "../../../domain/artifacts/rules";
 import { sentAt } from "../../../shared/format";
 import { machineOf, openAttached } from "../../../application/conversations/attachments";
@@ -11,7 +11,7 @@ import { useFileState } from "../../components/FileChips";
 import { Icon } from "../../components/Icon";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
-import { PICTURE, usePicture } from "./SentFiles";
+import { usePicture } from "./SentFiles";
 
 type Filter = "all" | "claude" | "you";
 

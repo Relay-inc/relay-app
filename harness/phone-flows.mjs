@@ -136,6 +136,23 @@ const flows = {
     await button("Capture").click();
     assert.doesNotMatch(await words.inputValue(), /printer/);
   },
+  "the pictures a question is about are on its card": async () => {
+    await start();
+    await ask();
+    await openChart();
+    const card = page.locator("[data-card]", { hasText: "Is the chart clear?" });
+    await card
+      .getByRole("button", { name: /^Show larger/ })
+      .first()
+      .click();
+    const large = page.locator(".cursor-zoom-out");
+    await large.waitFor();
+    assert.equal(await back(), true);
+    await large.waitFor({ state: "detached" });
+    await card.getByLabel("Yes").click();
+    await button("Submit").click();
+    await card.waitFor({ state: "detached" });
+  },
   "a swipe archives a conversation, undo brings it back": async () => {
     await start();
     await button("Chats").click();
