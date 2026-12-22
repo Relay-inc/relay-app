@@ -5,7 +5,6 @@ use super::{account::limit_key, pipe, reconnect, release, Feed};
 use crate::{agents, broker, home, orch, pending_dir, retry, save_sids, save_worktrees, unlinked_repos, App};
 use agent_core::{pending, AgentProvider};
 use serde_json::{json, Value};
-use std::io::BufRead;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -158,9 +157,8 @@ pub(super) fn read_agent(app: &AppHandle, key: &str, p: &'static dyn AgentProvid
     let mut reader = Reader::new(p, feed.backlog, feed.inherit, PathBuf::from(home()).join("projects"));
     let Some(host) = feed.host else { std::thread::spawn(move || reader.run(&sink, feed.frames)); return };
     std::thread::spawn(move || {
-        let HostConn { link, first, r, mut w, end, gen } = host;
-        let lines = first.into_iter().chain(r.lines().map_while(Result::ok));
-        let exited = reader.hosted().run_host(&sink, lines.map_while(|l| link.receive(&mut w, &l)).flatten());
+        let HostConn { link, updates, end, gen } = host;
+        let exited = reader.hosted().run_host(&sink, updates.into_iter());
         // the connection is gone before the app is told, so nothing is sent on it while it is taken back
         link.detach(gen);
         end();

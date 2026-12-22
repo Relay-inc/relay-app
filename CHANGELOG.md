@@ -14,6 +14,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.103] - 2026-12-22
+
+### Fixed
+
+- **Conversations with Claude start again**: in 0.0.102 a conversation that had to start Claude waited ten seconds and then said "claude start: There is no connection to the conversation right now: your message was not sent", and left a Claude process running each time. A message sent while Claude is working can no longer get stuck the same way. (#844)
+
 ## [0.0.102] - 2026-12-21
 
 ### Added

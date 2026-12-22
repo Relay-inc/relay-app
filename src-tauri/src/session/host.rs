@@ -9,14 +9,15 @@ use serde_json::{json, Value};
 use relay_remote::link::{held, rp};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 const NO_STOP: &str = "There is no connection to the conversation right now: the conversation will be stopped when the connection is back.";
 
 static GEN: AtomicU64 = AtomicU64::new(0);
 
-/// The connection of a conversation followed through its host. `w` takes the replies `Link::receive` writes, `end` ends the connection.
-pub(super) struct HostConn { pub link: Arc<Link>, pub first: Option<String>, pub r: Box<dyn BufRead + Send>, pub w: Box<dyn Write + Send>, pub end: Box<dyn FnOnce() + Send>, pub gen: u64 }
+/// The connection of a conversation followed through its host. `updates`: what `follow` read from it, `end` ends the connection.
+pub(super) struct HostConn { pub link: Arc<Link>, pub updates: Receiver<rp::Update>, pub end: Box<dyn FnOnce() + Send>, pub gen: u64 }
 
 /// What a work machine's connection gives: a `broker::Conn`'s parts, and for a conversation followed through its host the
 /// connection to read it from (`frames` is empty then). `stdin` and the agent's stop go as commands to the host.
@@ -112,12 +113,28 @@ fn hosted(state: &App, key: &str, link: Arc<Link>, pid: u32, first: Option<Strin
     state.machines.host(key, link.clone());
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     link.attach(w.clone(), gen);
+    let updates = follow(link.clone(), first, r, w, gen);
     let l = link.clone();
     let stop = Arc::new(move |pid: u32| {
         let sent = if local && !l.connected() { Err(NO_STOP.to_string()) } else { told(l.run(WAIT, "stop", json!({}), false), NO_STOP) };
         sent.or_else(|e| if local { broker::Agent::from(pid).kill() } else { Err(std::io::Error::other(e)) })
     });
-    Remote { agent: broker::Agent::remote(pid, stop), stdin: Box::new(HostLines { link: link.clone(), buf: vec![] }), frames: Box::new(std::io::empty()), backlog: 0, host: Some(HostConn { link, first, r: Box::new(r), w: Box::new(w), end, gen }) }
+    Remote { agent: broker::Agent::remote(pid, stop), stdin: Box::new(HostLines { link: link.clone(), buf: vec![] }), frames: Box::new(std::io::empty()), backlog: 0, host: Some(HostConn { link, updates, end, gen }) }
+}
+
+/// Reads the connection on a thread of its own, from the moment it is there, and queues the updates for the frame loop. The
+/// result of a command must come in while the loop waits: whoever writes a line holds the app's `procs` lock until its
+/// result is there, and the loop takes that lock for a state. Ends, and lets the connection go, when it closes or has a gap.
+fn follow(link: Arc<Link>, first: Option<String>, r: impl BufRead + Send + 'static, mut w: impl Write + Send + 'static, gen: u64) -> Receiver<rp::Update> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        for l in first.into_iter().chain(r.lines().map_while(Result::ok)) {
+            let Some(u) = link.receive(&mut w, &l) else { break };
+            if u.is_some_and(|u| tx.send(u).is_err()) { break; }
+        }
+        link.detach(gen);
+    });
+    rx
 }
 
 #[cfg(test)]
@@ -132,5 +149,38 @@ mod tests {
         assert!(w.write_all(b"{\"type\":\"user\"}").is_ok());
         let e = w.write_all(b"\n").unwrap_err();
         assert_eq!(e.to_string(), NO_MESSAGE);
+    }
+
+    // 0.0.102: the first line of a new conversation waited for its result while nobody read the connection yet, so no
+    // conversation started ("claude start: There is no connection to the conversation right now")
+    #[cfg(unix)]
+    #[test]
+    fn a_line_gets_its_result_while_the_frame_loop_has_not_taken_an_update() {
+        use std::os::unix::net::UnixStream;
+        let (app, host) = UnixStream::pair().unwrap();
+        let t = std::thread::spawn(move || {
+            let mut w = host.try_clone().unwrap();
+            let mut h = rp::Host::new(7, json!({"turn": "idle"}), 16);
+            let mut got = vec![];
+            for l in BufReader::new(host).lines().map_while(Result::ok) {
+                let replies = h.receive("app", rp::Frame::decode(&l).unwrap(), 0, |_, b| { got.push(b["line"].clone()); rp::Outcome::Applied });
+                for f in replies { relay_remote::link::put(&mut w, &f).unwrap(); }
+            }
+            got
+        });
+        let link = Arc::new(Link::resuming(broker::APP));
+        let (mut r, mut w) = (BufReader::new(app.try_clone().unwrap()), app.try_clone().unwrap());
+        let Ok(Opened::Host(first)) = link.open(&mut r, &mut w) else { panic!("no state") };
+        link.attach(app.try_clone().unwrap(), 1);
+        let updates = follow(link.clone(), first, r, w, 1);
+        // both are written before anyone takes an update, as `send` does with the `procs` lock held
+        let mut lines = HostLines { link: link.clone(), buf: vec![] };
+        writeln!(lines, "init").unwrap();
+        writeln!(lines, "hi").unwrap();
+        assert!(matches!(updates.recv().unwrap(), rp::Update::State(_)), "the state is kept for the frame loop");
+        app.shutdown(std::net::Shutdown::Both).unwrap();
+        assert!(updates.recv().is_err(), "the updates end with the connection");
+        assert!(!link.connected());
+        assert_eq!(t.join().unwrap(), [json!("init"), json!("hi")]);
     }
 }
