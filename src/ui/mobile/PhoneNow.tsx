@@ -4,7 +4,7 @@ import { isQuestion } from "../../domain/conversations/rules";
 import { swipeChoice, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { answer } from "../../application/conversations/actions";
-import { openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { openReview, useWorkStore } from "../../application/mobile/work";
 import { canMerge, shortPr } from "../../domain/mobile/work";
 import { describe } from "../components/PermissionCard";
@@ -102,19 +102,32 @@ function Wants({ card }: { card: Pending }) {
   );
 }
 
-// a swipe this far (px) answers, any less snaps back
+// a swipe this far (px) counts, any less snaps back
 const SWIPE = 96;
-/** Swipe a permission card sideways: right allows, left denies. The buttons stay (the swipe is a shortcut, not the only
- *  way). `bind` goes on the card, `dx` is how far it has moved, `shown` the answer a release would give. */
-function useSwipe(choose: (choice: "allow" | "deny") => void, off: boolean) {
+type Side = { label: string; className: string; run: () => void };
+/** What a swipe sideways does something to: a permission card, a conversation. What it will do shows behind it, faded
+ *  until the swipe is far enough. Always a shortcut, never the only way. `className` is the outer box. */
+function Swipeable({
+  left,
+  right,
+  off = false,
+  className = "",
+  children,
+}: {
+  left: Side;
+  right: Side;
+  off?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
   const [dx, setDx] = useState(0);
   const from = useRef<number | null>(null);
   const moved = useRef(false);
   const end = (release: boolean) => {
-    const choice = release ? swipeChoice(dx, SWIPE) : null;
+    const side = release ? swipeChoice(dx, SWIPE) : null;
     from.current = null;
     setDx(0);
-    if (choice) choose(choice);
+    if (side) (side === "right" ? right : left).run();
   };
   const bind = {
     onPointerDown: (e: React.PointerEvent) => {
@@ -132,7 +145,7 @@ function useSwipe(choose: (choice: "allow" | "deny") => void, off: boolean) {
     },
     onPointerUp: () => end(true),
     onPointerCancel: () => end(false),
-    // the click that ends a drag is not a tap on the card
+    // the click that ends a drag is not a tap on what was swiped
     onClickCapture: (e: React.MouseEvent) => {
       if (!moved.current) return;
       moved.current = false;
@@ -140,7 +153,26 @@ function useSwipe(choose: (choice: "allow" | "deny") => void, off: boolean) {
       e.preventDefault();
     },
   };
-  return { bind, dx, shown: swipeChoice(dx, SWIPE) };
+  const side = dx > 0 ? right : left;
+  return (
+    <div className={`relative overflow-hidden ${className}`}>
+      {dx ? (
+        <div
+          aria-hidden
+          className={`absolute inset-0 flex items-center px-5 font-semibold ${dx > 0 ? "justify-start" : "justify-end"} ${side.className} ${swipeChoice(dx, SWIPE) ? "" : "opacity-60"}`}
+        >
+          {side.label}
+        </div>
+      ) : null}
+      <div
+        {...bind}
+        style={{ transform: `translateX(${dx}px)`, transition: dx ? undefined : "transform 0.2s" }}
+        className="relative touch-pan-y"
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /** A card that needs the user: Deny and Allow in the list for a permission, the question's summary to open for a question. */
@@ -219,22 +251,14 @@ function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode })
     await answer(card, choice).catch(() => false);
     setBusy(false);
   };
-  const swipe = useSwipe(pick, busy);
   return (
-    <div className="relative overflow-hidden rounded-2xl">
-      {swipe.dx ? (
-        <div
-          aria-hidden
-          className={`absolute inset-0 flex items-center px-5 font-semibold text-on-accent ${swipe.dx > 0 ? "justify-start bg-ok" : "justify-end bg-late"} ${swipe.shown ? "" : "opacity-60"}`}
-        >
-          {t(swipe.dx > 0 ? "phone.allowButton" : "phone.deny")}
-        </div>
-      ) : null}
-      <div
-        {...swipe.bind}
-        style={{ transform: `translateX(${swipe.dx}px)`, transition: swipe.dx ? undefined : "transform 0.2s" }}
-        className="relative flex touch-pan-y flex-col gap-2.5 rounded-2xl border-2 border-accent bg-bg p-3.5"
-      >
+    <Swipeable
+      className="rounded-2xl"
+      off={busy}
+      right={{ label: t("phone.allowButton"), className: "bg-ok text-on-accent", run: () => pick("allow") }}
+      left={{ label: t("phone.deny"), className: "bg-late text-on-accent", run: () => pick("deny") }}
+    >
+      <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-accent bg-bg p-3.5">
         <button className="flex flex-col gap-2.5 text-left" onClick={() => openConversation(card.project, true)}>
           {head}
           <Wants card={card} />
@@ -256,7 +280,7 @@ function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode })
           </button>
         </div>
       </div>
-    </div>
+    </Swipeable>
   );
 }
 
@@ -272,6 +296,8 @@ function useLastSaid(key: string) {
 // a press this long on a row is a hold (its menu), not a tap
 const HOLD_MS = 500;
 
+/** A conversation in the list: a tap opens it, a long press offers its menu (`onHold`), a swipe to either side archives
+ *  it with the undo bar, as in a mail app. One that works would be stopped by that, so its swipe asks first (the menu). */
 export function ConversationRow({ row, onHold }: { row: Row; onHold: () => void }) {
   const { t } = useT();
   const entry = usePhoneStore(s => s.list.find(c => c.key === row.key));
@@ -286,38 +312,48 @@ export function ConversationRow({ row, onHold }: { row: Row; onHold: () => void 
     onHold();
   };
   const release = () => clearTimeout(timer.current);
+  const archive = {
+    label: t("ctx.archiveChat"),
+    className: "bg-accent text-on-accent",
+    run: () => (row.busy ? onHold() : closeFromList(row.key)),
+  };
   return (
-    <button
-      className={`flex min-h-11 w-full items-center gap-3 px-1 py-2.5 text-left select-none active:bg-fill ${row.busy ? "" : "border-b border-separator last:border-b-0"}`}
-      onPointerDown={() => {
-        held.current = false;
-        timer.current = window.setTimeout(hold, HOLD_MS);
-      }}
-      onPointerUp={release}
-      onPointerLeave={release}
-      onPointerCancel={release}
-      onContextMenu={e => {
-        e.preventDefault();
-        release();
-        if (!held.current) hold();
-      }}
-      onClick={() => {
-        if (!held.current) openConversation(row.key, true);
-      }}
-    >
-      <span
-        className={`grid size-9 flex-none place-items-center rounded-full ${row.busy ? "bg-accent-soft text-accent-text" : "bg-well"}`}
-      >
-        <Glyph svg={glyphOf(entry?.provider)} className="glyph size-4.5" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className={`min-w-0 truncate text-base ${row.busy ? "font-medium" : ""}`}>{row.title}</span>
-          {row.busy ? <span className="text-xs text-accent-text">{t("phone.agoNow")}</span> : null}
-        </span>
-        {preview ? <span className="truncate text-sm text-secondary">{preview}</span> : null}
-        <span className="text-xs text-secondary">{entry?.shared ? t("phone.onMac") : t("phone.server")}</span>
-      </span>
-    </button>
+    <Swipeable left={archive} right={archive} className={row.busy ? "" : "border-b border-separator last:border-b-0"}>
+      {/* solid under the pressed row's tint, which would let the swipe's colour through */}
+      <div className="bg-bg">
+        <button
+          className="flex min-h-11 w-full items-center gap-3 px-1 py-2.5 text-left select-none active:bg-fill"
+          onPointerDown={() => {
+            held.current = false;
+            timer.current = window.setTimeout(hold, HOLD_MS);
+          }}
+          onPointerUp={release}
+          onPointerLeave={release}
+          onPointerCancel={release}
+          onContextMenu={e => {
+            e.preventDefault();
+            release();
+            if (!held.current) hold();
+          }}
+          onClick={() => {
+            if (!held.current) openConversation(row.key, true);
+          }}
+        >
+          <span
+            className={`grid size-9 flex-none place-items-center rounded-full ${row.busy ? "bg-accent-soft text-accent-text" : "bg-well"}`}
+          >
+            <Glyph svg={glyphOf(entry?.provider)} className="glyph size-4.5" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className={`min-w-0 truncate text-base ${row.busy ? "font-medium" : ""}`}>{row.title}</span>
+              {row.busy ? <span className="text-xs text-accent-text">{t("phone.agoNow")}</span> : null}
+            </span>
+            {preview ? <span className="truncate text-sm text-secondary">{preview}</span> : null}
+            <span className="text-xs text-secondary">{entry?.shared ? t("phone.onMac") : t("phone.server")}</span>
+          </span>
+        </button>
+      </div>
+    </Swipeable>
   );
 }

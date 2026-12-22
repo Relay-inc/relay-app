@@ -3029,7 +3029,6 @@ export default {
   "phone.empty": "Auf der Maschine laufen keine Gespräche.",
   "phone.new": "Neues Gespräch",
   "phone.cancel": "Abbrechen",
-  "phone.close": "Gespräch schließen",
   "phone.closeHelp":
     "Es stoppt und verschwindet aus dieser Liste; die Sitzung bleibt, und Relay auf dem Laptop hat es noch.",
   "phone.closeHelpMac": "Es schließt auch auf deinem Mac: Es stoppt und wird nicht mehr geteilt; die Sitzung bleibt.",
