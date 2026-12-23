@@ -120,7 +120,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, mcp: true, plugins: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, picked: true, mcp: true, plugins: true,
             reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }

@@ -23,6 +23,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A Codex conversation no longer stays busy after a message that reached Codex while it was working: Codex answers both in one go, and Relay kept waiting for a second answer (#864).
 - In a workspace, a Codex command that writes a file with a here-document no longer fails with "operation not permitted" (#862).
 - A Pi session you continue as a copy can no longer take over the token usage of the session it was copied from (#859).
 - The page of a Mac that runs as a machine no longer shows Docker commands to update it, but where to do it on that Mac (#858).

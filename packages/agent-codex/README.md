@@ -21,6 +21,9 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   so a turn never waits on something nobody can answer. Closing its stdin stops codex.
 - **Fork** (`caps.fork`): `thread/fork` of the given thread (`excludeTurns`, with the new thread's own params) instead of
   `thread/start`; when codex refuses it, a new thread.
+- **Messages during a turn** (`caps.picked`): codex takes a `turn/start` while a turn runs into that turn (0.179), so one
+  `turn/completed` answers both. Its `userMessage` item says when it took a message up and becomes `picked`, by which
+  the app counts what a turn end answers.
 - **Side question** (`caps.aside`, `/btw`): the bridge's own `relay/aside`. It forks the thread (`ephemeral`, read-only,
   never asks, effort low, every tool, MCP server and web search off), also while a turn runs, asks the question there and gives the app only the answer.
   Before the first message there is nothing to fork and a new ephemeral thread answers. The copy leaves no rollout.

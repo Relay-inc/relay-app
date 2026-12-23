@@ -52,7 +52,7 @@ test("what is known of the built-in providers before the status arrives", () => 
     files: true,
   });
   assert.deepEqual(knownCaps("codex"), {
-    picked: false,
+    picked: true,
     remote: false,
     bridge: false,
     aside: true,

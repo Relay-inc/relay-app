@@ -830,7 +830,7 @@ export const agentsStatus = {
       id: "codex",
       name: "Codex",
       on: true,
-      caps: { ...caps(false), mcp: true, plugins: true, reload: true, aside: true, jobs: true, files: true, fence: "app" },
+      caps: { ...caps(false), picked: true, mcp: true, plugins: true, reload: true, aside: true, jobs: true, files: true, fence: "app" },
       textOnly: ["compact", "review"],
       detect: { installed: true, bin: "/opt/homebrew/bin/codex", version: "0.61.0", loggedIn: true, note: null },
       models: choices([["gpt-5.3-codex", "GPT-5.3 Codex"]]),

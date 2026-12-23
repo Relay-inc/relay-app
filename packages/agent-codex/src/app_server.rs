@@ -237,6 +237,11 @@ impl State {
                 out.extend(self.piece(p["itemId"].as_str().unwrap_or(""), p["delta"].as_str().unwrap_or(""), true)),
             "item/started" => {
                 let it = &p["item"];
+                // a message sent while a turn runs joins it, and that turn's end then answers both
+                if it["type"] == "userMessage" && p["threadId"].as_str() == self.session.as_deref() {
+                    let text: Vec<&str> = it["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
+                    out.push(Event::Picked { text: text.join("\n\n") });
+                }
                 if it["type"] == "fileChange" { self.changes.insert(it["id"].as_str().unwrap_or("").into(), it["changes"].clone()); }
                 // the token update codex sends while it compacts is the context's size after it
                 if it["type"] == "contextCompaction" { self.pre = self.used.take(); out.push(Event::Compacting); }
@@ -367,6 +372,16 @@ mod tests {
         // a turn that could not start
         let refused = json!({"id": 3, "error": {"message": "usage limit reached"}}).to_string();
         assert!(State::default().parse(&refused).iter().any(|e| matches!(e, Event::TurnLimited)));
+    }
+
+    /// Measured with codex-cli 0.179: a turn/start while a turn runs joins it, so one turn/completed follows.
+    #[test]
+    fn a_message_is_picked_when_codex_takes_it_up() {
+        let mut st = State::default();
+        st.parse(&json!({"id": 1, "result": {"thread": {"id": "t"}}}).to_string());
+        let item = |thread: &str| json!({"method": "item/started", "params": {"threadId": thread, "turnId": "u", "item": {"type": "userMessage", "id": "i", "content": [{"type": "text", "text": "also this"}, {"type": "image", "url": "data:x"}]}}}).to_string();
+        assert_eq!(st.parse(&item("t")), [Event::Picked { text: "also this".into() }]);
+        assert!(st.parse(&item("another thread")).is_empty());
     }
 
     #[test]
