@@ -5030,6 +5030,13 @@ const VIEWS = {
     await page.locator("button[aria-expanded]").filter({ hasText: "Pages" }).click();
     await intoView("page.open");
   },
+  // Privacy & access with Today and Meetings unfolded: what agents may do with the user's day
+  "settings-access-today": async () => {
+    await accessTable(1500);
+    for (const name of ["Today", "Meetings"])
+      await page.locator("button[aria-expanded]").filter({ hasText: name }).click();
+    await intoView("meeting.wrap_up");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");

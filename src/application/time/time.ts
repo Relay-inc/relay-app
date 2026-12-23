@@ -15,7 +15,7 @@ import { useTodayStore } from "../today/store";
 // the other sources acme/team-tools' timesheet skill reads (calendar, Slack, git, other sessions, ...).
 
 /** The day's time lines from the conversations under a project. One whose agent keeps no session files gives none. */
-async function linesOf(date: string) {
+export async function linesOf(date: string) {
   const { chats, sidOf } = useConversationsStore.getState();
   const bySid = new Map<string, { project: string; title: string }>();
   for (const [key, chat] of Object.entries(chats))

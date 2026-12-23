@@ -1843,6 +1843,8 @@ const en = {
   "set.terminalHelp": "Automatic takes iTerm, WezTerm, then Terminal.",
   "act.conversations": "Conversations",
   "act.pages": "Pages",
+  "act.today": "Today",
+  "act.meetings": "Meetings",
   "act.projects": "Projects",
   "act.reminders": "Reminders",
   "act.knowledge": "Knowledge workspaces",

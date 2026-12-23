@@ -282,5 +282,86 @@
     "args": [["path", "the page's path in the workspace, or the whole path"]],
     "write": true,
     "default": "ask"
+  },
+  {
+    "ext": "today",
+    "id": "queue",
+    "about": "The user's day as Relay's Today shows it: everything that needs them in order, each with its kind, project, minutes and the time it is planned at; the free slots between the meetings; the meetings that still need a summary; what is snoozed and what is done. An item about a mail comes without its title: mail.read has it.",
+    "args": [],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "today",
+    "id": "time",
+    "about": "The minutes per project of one day, from when the user wrote in their conversations. An estimate to book time from, not what is booked.",
+    "args": [["date?", "YYYY-MM-DD, default today"]],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "today",
+    "id": "snooze",
+    "about": "Take an item off Today until a later day. A reminder moves to that day in the vault too.",
+    "args": [
+      ["id", "the item's id from today.queue"],
+      ["until?", "YYYY-MM-DD, default a week from now"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "today",
+    "id": "hide",
+    "about": "Take an item off Today. Nothing changes where it lives: the ticket, pull request or mail stays as it is.",
+    "args": [["id", "the item's id from today.queue"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "today",
+    "id": "bring_back",
+    "about": "Put a snoozed or hidden item back on Today.",
+    "args": [["id", "its id from today.queue: under snoozed, or under done with can_come_back"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "today",
+    "id": "plan",
+    "about": "Plan an item at another time of the day.",
+    "args": [
+      ["id", "the item's id from today.queue"],
+      [
+        "slot",
+        "one of today.queue's slots, later (the end of the queue) or tomorrow; tomorrow moves a reminder in the vault too"
+      ]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "read",
+    "about": "How far one of today's meetings is: planned, briefed, live (being recorded) or wrapped (it has its summary), the path of its note, the conversation that prepares it and the draft of its wrap-up.",
+    "args": [["id", "the meeting's id from calendar.meetings"]],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "meeting",
+    "id": "prepare",
+    "about": "Prepare a meeting: a conversation of its own reads what the vault has about it and writes the briefing in the meeting's note. Gives its key.",
+    "args": [["id", "the meeting's id from calendar.meetings"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "wrap_up",
+    "about": "Draft a meeting's summary, next steps and decisions from its notes and transcript. The user reads and accepts the draft in the meeting's Wrap-up.",
+    "args": [["id", "the meeting's id from calendar.meetings"]],
+    "write": true,
+    "default": "ask"
   }
 ]
