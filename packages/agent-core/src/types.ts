@@ -6,7 +6,7 @@ import type { Locales } from "./i18n";
 export type Caps = {
   persistent: boolean; images: boolean; thinking: boolean; permissions: boolean; questions: boolean; subagents: boolean;
   fork: boolean; terminal: boolean; background: boolean; effort: boolean; limits: boolean; title: boolean; write: boolean; accounts: boolean;
-  liveModel: boolean; control: boolean; picked: boolean; remote: boolean; mcp: boolean; bridge: boolean; plugins: boolean;
+  liveModel: boolean; control: boolean; orch: boolean; picked: boolean; remote: boolean; mcp: boolean; bridge: boolean; plugins: boolean;
   skills: boolean; reload: boolean; aside: boolean; jobs: boolean; files: boolean; fence: "none" | "own" | "app";
 };
 export type Choice = { id: string; label: string };

@@ -173,13 +173,14 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let mut eb = env_of(app, state, p);
         eb.vault = dir.clone();
         if p.caps().accounts { eb.opts["account"] = json!(account); }
-        if caps.control && orch::is_orch(project) { // the orchestrator's coordinator and workers (orch.rs)
+        if caps.orch && orch::is_orch(project) { // the orchestrator's coordinator and workers (orch.rs)
             orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref());
             eb.grants.mode = crate::automations::mode_of(app, project); // an automation's run: its permissions
         }
         // fenced and started under the vault lock, which the caller holds (taken before `procs`, policy.rs): a vault
         // added meanwhile (policy::hold_for_vault) waits for this
         crate::fence_in(app, state, &mut eb);
+        if eb.grants.mail { eb.grants.servers.push(crate::mail::server()); }
         let mut cmd = p.command(&eb.env(), &l)?;
         // `relay` (actions.rs) first on the PATH, and which conversation it speaks for
         let bin = actions::bin_dir(app).map(|b| format!("{}{}", b.display(), agent_core::PATH_SEP)).unwrap_or_default();
@@ -190,7 +191,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let host::Remote { mut agent, mut stdin, frames, backlog, host } = c;
     // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
     if caps.control {
-        let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
+        let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && caps.orch && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
         if let Some(line) = p.control_init(&servers) {
             // an agent that did not take it is nobody's: stopped, not left running
             writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| { agent.kill().ok(); format!("{} start: {e}", p.id()) })?;
@@ -431,7 +432,7 @@ pub(crate) fn spawn_or_get(app: &AppHandle, key: &str, name: &str, model: &str, 
     let state = app.state::<App>();
     // the orchestrator's tools are answered over a provider's control pipe: Claude Code's, unless the conversation has another
     let p = provider_of(&state, key, Some("claude"));
-    if !p.caps().control { return Err("the orchestrator runs on Claude Code".into()); }
+    if !p.caps().orch { return Err("the orchestrator runs on Claude Code".into()); }
     let model = if agent_core::safe_model(model) { model.to_string() } else { String::new() };
     let account = account_of(&state, p, key, &model);
     let taint = taint || orch::tainted(app, key);

@@ -4,7 +4,7 @@
 # app has no card for, reports the answers.
 import json, sys
 
-seen, answers, turns = [], [], 0
+seen, answers, turns, tools = [], [], 0, None
 def say(m):
     print(json.dumps(m), flush=True)
 
@@ -12,7 +12,7 @@ for line in sys.stdin:
     m = json.loads(line)
     if "method" not in m:
         answers.append(m)
-        if len(answers) == 2:
+        if len(answers) == (3 if tools else 2):
             say({"method": "got", "params": sorted(answers, key=lambda a: a["id"])})
         continue
     seen.append(m["method"])
@@ -23,6 +23,7 @@ for line in sys.stdin:
     elif m["method"] == "thread/resume":
         say({"id": m["id"], "error": {"code": -32600, "message": "no rollout found for thread id " + m["params"]["threadId"]}})
     elif m["method"] == "thread/start":
+        tools = m["params"].get("dynamicTools")
         say({"id": m["id"], "result": {"thread": {"id": "019a0000-ffff-7000-8000-00000000000f"}, "model": m["params"].get("model")}})
     elif m["method"] == "config/read":
         say({"id": m["id"], "result": {"config": {"mcp_servers": {"mine": {}}}}})
@@ -44,7 +45,7 @@ for line in sys.stdin:
         say({"method": "echo", "params": m["params"]})
         say({"id": m["id"], "error": {"code": -32600, "message": "no active turn"}})
     elif m["method"] == "turn/interrupt":
-        say({"method": "echo", "params": m["params"], "id": m["id"]})
+        say({"method": "echo", "params": m["params"], "sent": m["id"]})
     elif m["method"] == "turn/start":
         turns += 1
         say({"method": "echo", "params": m["params"], "seen": seen})
@@ -55,4 +56,6 @@ for line in sys.stdin:
         if turns > 1:
             continue
         say({"id": 5, "method": "item/commandExecution/requestApproval", "params": {"threadId": m["params"]["threadId"], "turnId": "t1", "itemId": "c1", "command": "ls", "cwd": "/v"}})
-        say({"id": 6, "method": "item/tool/call", "params": {}})
+        say({"id": 6, "method": "item/tool/call", "params": {"namespace": "relay-orch", "tool": "dispatch", "callId": "c5", "arguments": {}}})
+        if tools:
+            say({"id": 7, "method": "item/tool/call", "params": {"threadId": m["params"]["threadId"], "namespace": "relay-mail", "tool": "search", "callId": "c6", "arguments": {"query": json.dumps(tools)}}})

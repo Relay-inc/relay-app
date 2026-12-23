@@ -327,9 +327,10 @@ the socket the app listens on and the CLI side.
   "actions": { "productive": { "*": "ask", "add_time": "auto" }, "trello": { "access": false }, "linear": "auto" }
   ```
 
-  The agent works in the vault, so Claude Code is denied `Edit(./.relay/**)`: it cannot hand itself permissions.
+  The agent works in the vault, so Claude Code is denied `Edit(./.relay/**)` and Codex's sandbox keeps `.relay`
+  read-only (its default sandbox, on macOS): it cannot hand itself permissions.
 
-- Mail actions only run for Claude Code. A session that holds mail text keeps its own permission mode, it only stays
+- Mail actions only run for an agent with a control pipe (`caps.control`: Claude Code and Codex). A session that holds mail text keeps its own permission mode, it only stays
   on this Mac (see `mark_tainted` in lib.rs).
 - Claude Code runs `relay` without a Bash card (`Bash(relay *)` in its allowed tools, so the action's own policy
   decides) and learns about it from one `--append-system-prompt` line. The other providers have `relay` on their
