@@ -182,10 +182,11 @@ export function ensureCoordinator(chats: Record<string, Chat>, provider?: string
   delete chats[ORCH].closed;
 }
 
-/** A project's pipeline conversation, under that project, made when it is new. True when it was. */
-export function ensurePipeChat(chats: Record<string, Chat>, project: string): boolean {
+/** A project's pipeline conversation, under that project, made when it is new. `provider`: the agent of its session, or
+ *  the pipeline's before it has one. True when something changed. */
+export function ensurePipeChat(chats: Record<string, Chat>, project: string, provider: string): boolean {
   const key = pipeKey(project);
-  if (chats[key] && !chats[key].closed) return false;
+  if (chats[key] && !chats[key].closed && chats[key].provider === provider) return false;
   chats[key] = {
     ...chats[key],
     key,
@@ -193,7 +194,7 @@ export function ensurePipeChat(chats: Record<string, Chat>, project: string): bo
     title: "Pipeline",
     at: chats[key]?.at ?? 0,
     draft: false,
-    provider: "claude",
+    provider,
   };
   delete chats[key].closed;
   return true;

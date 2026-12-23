@@ -2,7 +2,7 @@ import { newChatKey } from "../../domain/navigation/keys";
 import type { PrepRun } from "../../domain/calendar/briefing";
 import { activeWorkspace, chatsToStore, newChatEntry, pickedVault } from "../../domain/conversations/rules";
 import { useNavigationStore } from "../navigation/store";
-import { ORCH, ensureCoordinator, ensurePipeChat, ensureWorkerChat } from "../../domain/orchestrator/rules";
+import { ORCH, ensureCoordinator, ensurePipeChat, ensureWorkerChat, pipeKey } from "../../domain/orchestrator/rules";
 import type { Worker } from "../../domain/orchestrator/types";
 import { storage } from "../../infrastructure/storage";
 import { useConversationsStore } from "./store";
@@ -103,10 +103,13 @@ export function ensureCoordinatorChat() {
   saveChats();
 }
 /** The conversation of each project's board pipeline, under that project (application/pipeline). */
-export function ensurePipeChats(projects: string[]) {
+export function ensurePipeChats(pipelines: [project: string, agent: string | undefined][]) {
   let changed = false;
   useConversationsStore.setState(draft => {
-    for (const project of projects) changed = ensurePipeChat(draft.chats, project) || changed;
+    for (const [project, agent] of pipelines) {
+      const provider = draft.sidOf[pipeKey(project)]?.provider ?? (agent || "claude");
+      changed = ensurePipeChat(draft.chats, project, provider) || changed;
+    }
   });
   if (changed) saveChats();
 }

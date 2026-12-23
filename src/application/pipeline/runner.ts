@@ -140,6 +140,7 @@ export async function resetPipeline(project: string) {
     draft.status[key] = "idle";
     draft.queued[key] = 0;
   });
+  ensurePipeChats([[project, settings().pipelines?.[project]?.agent]]); // the agent picked since it began
   await backend.orchPipeReset(project, digestText(projectName(project), rows, [], d));
   said[project] = { sig: digestSig(rows, d), waits: waiting(rows).map(r => r.ref) };
   storage.set("pipelineDigest", said);
@@ -176,7 +177,7 @@ export function runPipelines() {
     queued = false;
     const pipelines = runnable(settings().pipelines, settings().pipelinesPaused);
     // each pipeline's conversation, where the user follows it, made once its pipeline runs
-    ensurePipeChats(pipelines.map(([project]) => project));
+    ensurePipeChats(pipelines.map(([project, p]) => [project, p.agent]));
     for (const [project, p] of pipelines) {
       try {
         await runOne(project, p);

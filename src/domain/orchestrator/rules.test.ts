@@ -112,7 +112,7 @@ test("a pipeline's conversation: its own key per project, permanent, under its p
   assert.equal(pipeProject("c:orch:"), null);
   assert.ok(isOrchKey(key) && isCoordKey(key) && isCoordKey(ORCH) && !isCoordKey("c:orch-w-abc"));
   const chats: Record<string, Chat> = { [key]: { key, project: "Acme Web", title: "Pipeline", at: 5, closed: 9 } };
-  assert.equal(ensurePipeChat(chats, "Acme Web"), true, "a closed one comes back");
+  assert.equal(ensurePipeChat(chats, "Acme Web", "claude"), true, "a closed one comes back");
   assert.deepEqual(chats[key], {
     key,
     project: "Acme Web",
@@ -121,8 +121,10 @@ test("a pipeline's conversation: its own key per project, permanent, under its p
     draft: false,
     provider: "claude",
   });
-  assert.equal(ensurePipeChat(chats, "Acme Web"), false);
-  assert.equal(ensurePipeChat(chats, "Northwind"), true);
+  assert.equal(ensurePipeChat(chats, "Acme Web", "claude"), false);
+  assert.equal(ensurePipeChat(chats, "Acme Web", "codex"), true, "another agent since it started over");
+  assert.equal(chats[key].provider, "codex");
+  assert.equal(ensurePipeChat(chats, "Northwind", "claude"), true);
   assert.equal(chats[pipeKey("Northwind")].at, 0);
 });
 

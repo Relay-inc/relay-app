@@ -1950,6 +1950,13 @@ const VIEWS = {
     await waitText("acme/northwind-api");
   },
   // the same with the pipeline off (the board linked, the switch off), and on a narrow window: the flow in two lines
+  // built by Codex (PR codex-pipeline)
+  "settings-project-pipeline-codex": async () => {
+    await VIEWS["settings-project-pipeline"]();
+    await page.getByLabel("Agent", { exact: true }).selectOption("codex");
+    await page.getByLabel("Agent", { exact: true }).scrollIntoViewIfNeeded();
+    await settle(page);
+  },
   "settings-project-pipeline-off": async () => {
     await projectTab("Pipeline", { height: 1100 });
     await waitText("Branches & checks");

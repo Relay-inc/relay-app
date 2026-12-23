@@ -569,7 +569,9 @@ export default {
   "pl.mineHelp":
     "Les tickets assignés à quelqu'un d'autre ou à personne restent dans la colonne. Productive a besoin de votre ID utilisateur dans Intégrations.",
   "pl.skill": "Skill",
-  "pl.skillHelp": "Un skill Claude Code que l'agent suit pour chaque ticket. Vide : le déroulé de Relay.",
+  "pl.skillHelp": "Un skill que l'agent suit pour chaque ticket. Vide : le déroulé de Relay.",
+  "pl.agentHelp":
+    "Les nouveaux tickets vont à cet agent ; un ticket en cours garde le sien. La conversation du pipeline change quand elle recommence.",
   "pl.plan": "D'abord un plan",
   "pl.planHelp": "Le plan va sur le ticket pour une personne avant tout code. Masqué quand un skill en décide.",
   "pl.parallel": "Agents en même temps",
