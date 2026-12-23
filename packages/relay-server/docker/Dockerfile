@@ -19,8 +19,8 @@ COPY --from=build /relay-server /relay-server
 
 FROM debian:stable-slim AS base
 LABEL org.opencontainers.image.source="https://github.com/Relay-inc/relay-app"
-# git for the repos, curl for the Claude Code installer
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+# git for the repos, curl for the installers of Claude Code and Codex, bubblewrap for Codex's sandbox (compose.yml: security_opt)
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl bubblewrap \
     && rm -rf /var/lib/apt/lists/* && useradd -m relay
 COPY --from=build /relay-server /usr/local/bin/relay-server
 COPY packages/relay-server/docker/entrypoint.sh /usr/local/bin/relay-entrypoint
@@ -31,7 +31,7 @@ ENV RELAY_SERVER_DATA=/home/relay/data
 ENV RELAY_SERVER_WORKDIR=/home/relay/work
 # where the Claude Code installer puts `claude`, so `docker exec … claude` finds it too
 ENV PATH=/home/relay/.local/bin:$PATH
-RUN mkdir -p /home/relay/data /home/relay/.claude /home/relay/repos /home/relay/work /home/relay/.local/bin
+RUN mkdir -p /home/relay/data /home/relay/.claude /home/relay/.codex /home/relay/repos /home/relay/work /home/relay/.local/bin
 EXPOSE 47800
 ENTRYPOINT ["relay-entrypoint"]
 CMD ["relay-server", "serve"]

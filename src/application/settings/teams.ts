@@ -3,8 +3,8 @@ import type { OrgConvertCheck, SharedRole, TeamOverview, TeamSlackBot, TeamSso }
 import { refusedLogin } from "../../domain/settings/servers";
 import * as backend from "../../infrastructure/backend";
 import { reload, run } from "./shared-vaults";
-import { claudeUpdateText } from "./machines-page";
-import { loadClaudeLogin } from "./claude-login";
+import { agentUpdateText } from "./machines-page";
+import { loadServerLogins } from "./server-login";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Team servers, on Organisations and servers (servers.ts), (src-tauri/src/team.rs, docs/workspaces.md, Teams): log in,
@@ -54,7 +54,7 @@ export async function loadTeam(fp: string) {
 export async function loadServerInfo(fp: string) {
   const info = await backend.teamServerInfo(fp).catch(() => null);
   change(draft => void (draft.server[fp] = info));
-  if (info?.claudeUpdate) void loadClaudeLogin({ team: fp });
+  if (info?.claudeUpdate) loadServerLogins({ team: fp }, info);
 }
 /** Team server `fp` updated to this Relay's version, sent from here as a machine is (signed, an admin only). Busy and
  *  the outcome under "update:<fp>". */
@@ -68,15 +68,15 @@ export async function updateTeamServer(fp: string) {
   await loadServerInfo(fp);
 }
 
-/** Claude Code on team server `fp` updated there (`claude update`, an organisation admin only). Busy and the outcome
- *  under "claude:<fp>". */
-export async function updateTeamServerClaude(fp: string) {
+/** An agent on team server `fp` updated there, or installed (an organisation admin only). Busy and the outcome under
+ *  "<agent>:<fp>". */
+export async function updateTeamServerAgent(fp: string, agent: string) {
   let text = "";
   const ok = await run(
-    `claude:${fp}`,
-    async () => void (text = claudeUpdateText(await backend.teamServerClaudeUpdate(fp))),
+    `${agent}:${fp}`,
+    async () => void (text = agentUpdateText(agent, await backend.teamServerAgentUpdate(fp, agent))),
   );
-  if (ok) useSettingsStore.setState(draft => void (draft.shared.messages[`claude:${fp}`] = { text, ok: true }));
+  if (ok) useSettingsStore.setState(draft => void (draft.shared.messages[`${agent}:${fp}`] = { text, ok: true }));
   await loadServerInfo(fp);
 }
 

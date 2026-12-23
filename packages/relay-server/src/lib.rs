@@ -18,12 +18,12 @@
 pub mod accounts;
 mod agents;
 pub mod channel;
-mod claude_login;
 pub mod docs;
 pub mod cli;
 pub mod github;
 pub mod mirror;
 mod push;
+mod sign_in;
 mod webpush;
 mod supervisor;
 pub mod switch;
@@ -125,7 +125,7 @@ const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite
 /// Never a conversation, the mirror, a phone, GitHub or a vault of its own. `team_convert`: made an organisation, by an
 /// admin of every vault here (team.rs `convert` checks that).
 const KEEPER_OPS: &[&str] = &["info", "update", "update_release", "claude_update", "team_convert"];
-/// Claude Code's login on the server (claude_login.rs): the owner's full devices always; a vault-only device only on a
+/// An agent's login on the server (sign_in.rs): the owner's full devices always; a vault-only device only on a
 /// team server, as an organisation admin, since there the organisation owns the server and its login.
 const CLAUDE_LOGIN_OPS: &[&str] = &["claude_login_start", "claude_login_code", "claude_login_status", "claude_login_cancel"];
 /// Whether a vault-only device may ask `op`: from its memberships now, so a promotion or a demotion counts at once.
@@ -499,12 +499,14 @@ impl Server {
                 Ok(())
             }
             // Claude Code there updated by its own `claude update` (where `update` goes too, upgrade.rs)
-            "claude_update" => reply(&mut w, upgrade::claude_update(&self.info.claude, &self.info.path)),
-            // the server's own Claude login, signed in from Relay (claude_login.rs): the link, then the code it shows
-            "claude_login_start" => reply(&mut w, claude_login::start(&self.info.claude, &self.info.path)),
-            "claude_login_code" => reply(&mut w, claude_login::code(s("code")).map(|_| claude_login::status(&self.info.home))),
-            "claude_login_status" => reply(&mut w, Ok(claude_login::status(&self.info.home))),
-            "claude_login_cancel" => { claude_login::cancel(); reply(&mut w, Ok(claude_login::status(&self.info.home))) }
+            // named for Claude Code, which was the only one: `agent` is another
+            "claude_update" => reply(&mut w, agents::named(&req).and_then(|a| upgrade::agent_update(a, || agents::program(a, &self.info), &self.info.path))),
+            // an agent's own login on the server, signed in from Relay (sign_in.rs): the link, then the code it shows
+            "claude_login_start" | "claude_login_code" | "claude_login_status" | "claude_login_cancel" => reply(&mut w, agents::named(&req).and_then(|a| match op {
+                "claude_login_start" => sign_in::start(a, &agents::program(a, &self.info), &self.info.path),
+                "claude_login_code" => sign_in::code(s("code")).map(|_| sign_in::status(a, &self.info.home)),
+                _ => { if op == "claude_login_cancel" { sign_in::cancel(); } Ok(sign_in::status(a, &self.info.home)) }
+            })),
             // GitHub there (github.rs), not from a linked device: the token, and the repos cloned with it
             "github_status" => reply(&mut w, Ok(json!({"github": self.github.status(ns)}))),
             "github_login_start" => reply(&mut w, self.github.login_start(ns).map(|d| json!({"device": d}))),
@@ -1343,6 +1345,7 @@ impl Server {
             Some(dir) => {
                 meta.account = String::new();
                 if let Some(k) = agent.account_env() { spec.env.push((k.into(), Some(dir.to_string_lossy().into_owned()))); }
+                if !agents::sandboxed(agent, &agents::program(agent, &self.info), &self.info.path) { agent.without_sandbox(&mut spec.args); }
                 false
             }
             None => match self.on_login(agent, &mut meta, &mut spec, switch) { Ok(m) => m, Err(e) => return bang(&mut w, &e) },

@@ -222,54 +222,63 @@ pub(crate) fn not_here() -> String {
     if cfg!(target_os = "macos") { "this machine is Relay on a Mac: it updates with Relay there" } else { "this machine is the Relay app: it updates with Relay there" }.into()
 }
 
-// ---------- Claude Code there: its version in `info`, and `claude_update` from Relay wherever `update` goes (`can`)
+// ---------- the agents there: their versions in `info`, and `claude_update` from Relay wherever `update` goes (`can`)
 
-/// How long `info` reuses what an agent's `--version` said: `info` comes with every sync round.
-const VERSION_TTL: Duration = Duration::from_secs(600);
-/// How long `claude update` may take: it downloads Claude Code's new build.
-const CLAUDE_UPDATE_MAX: Duration = Duration::from_secs(240);
-/// Per program when it was asked last, and the version it gave.
-static VERSIONS: Mutex<BTreeMap<String, (Instant, String)>> = Mutex::new(BTreeMap::new());
+/// How long `info` reuses what an agent said (its version, its sandbox): `info` comes with every sync round.
+const SAID_TTL: Duration = Duration::from_secs(600);
+/// How long an agent's own update may take: it downloads its new build.
+const AGENT_UPDATE_MAX: Duration = Duration::from_secs(240);
+/// Per command line when it was asked last, and what it printed (None: it failed).
+static SAID: Mutex<BTreeMap<String, (Instant, Option<String>)>> = Mutex::new(BTreeMap::new());
 
 /// The version in a CLI's version line: "2.1.289 (Claude Code)" gives 2.1.289 (as the app's updater reads it).
 fn semver_in(line: &str) -> Option<String> {
     line.split(|c: char| !c.is_ascii_digit() && c != '.').map(|w| w.trim_matches('.')).find(|w| w.matches('.').count() >= 2).map(String::from)
 }
-/// `claude args` with the server's login `path`: whether it succeeded and what it printed (stdout, then stderr). An
+/// `bin args` with the server's login `path`: whether it succeeded and what it printed (stdout, then stderr). An
 /// error when it does not start, or when it runs longer than `max` (then it is stopped).
-fn run(claude: &str, args: &[&str], path: &str, max: Duration) -> Result<(bool, String), String> {
-    let child = crate::cmd(claude).args(args).env("PATH", path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|e| format!("{claude}: {e}"))?;
+fn run(bin: &str, args: &[&str], path: &str, max: Duration) -> Result<(bool, String), String> {
+    let child = crate::cmd(bin).args(args).env("PATH", path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("{bin}: {e}"))?;
     let pid = child.id();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || { tx.send(child.wait_with_output()).ok(); });
     match rx.recv_timeout(max) {
         Ok(Ok(o)) => Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))),
         Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => { agent_core::terminate(pid); Err(format!("claude {} took longer than {} s and was stopped", args.join(" "), max.as_secs())) }
+        Err(_) => { agent_core::terminate(pid); Err(format!("{} {} took longer than {} s and was stopped", Path::new(bin).file_name().unwrap_or_default().to_string_lossy(), args.join(" "), max.as_secs())) }
     }
 }
-/// An agent's version there ("" when `bin` does not run), asked again after VERSION_TTL so `info` stays quick.
-pub fn version(bin: &str, path: &str) -> String {
-    let mut kept = VERSIONS.lock().unwrap();
-    if let Some((_, v)) = kept.get(bin).filter(|(at, _)| at.elapsed() < VERSION_TTL) { return v.clone(); }
-    let v = run(bin, &["--version"], path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).and_then(|(_, out)| semver_in(&out)).unwrap_or_default();
-    kept.insert(bin.into(), (Instant::now(), v.clone()));
-    v
+/// What `bin args` prints there, None when it fails: asked again after SAID_TTL so `info` stays quick.
+pub fn says(bin: &str, args: &[&str], path: &str) -> Option<String> {
+    let line = format!("{bin} {}", args.join(" "));
+    let mut kept = SAID.lock().unwrap();
+    if let Some((_, said)) = kept.get(&line).filter(|(at, _)| at.elapsed() < SAID_TTL) { return said.clone(); }
+    let said = run(bin, args, path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).map(|(_, out)| out);
+    kept.insert(line, (Instant::now(), said.clone()));
+    said
 }
-/// The `claude_update` request: `claude update` there, with the server's PATH and home. Claude Code's version
-/// `before` and `after`, and the last lines it printed; when it fails, those lines as the error. Not where the Relay
-/// app is the server (`can`): that machine updates Claude Code itself.
-pub fn claude_update(claude: &str, path: &str) -> Result<serde_json::Value, String> {
+/// An agent's version there ("" when `bin` does not run).
+pub fn version(bin: &str, path: &str) -> String { says(bin, &["--version"], path).and_then(|out| semver_in(&out)).unwrap_or_default() }
+/// The `claude_update` request: `agent`'s own `update` there (`claude update`, `codex update`), or its installer when it
+/// has no program yet, with the server's PATH and home. Its version `before` ("" none) and `after`, and the last lines it
+/// printed; when it fails, those lines as the error. Not where the Relay app is the server (`can`): that machine updates
+/// its agents itself.
+pub fn agent_update(agent: &dyn agent_core::AgentProvider, bin: impl Fn() -> String, path: &str) -> Result<serde_json::Value, String> {
     if !can() { return Err(not_here()); }
-    let before = version(claude, path);
-    let done = run(claude, &["update"], path, CLAUDE_UPDATE_MAX);
-    VERSIONS.lock().unwrap().remove(claude);
+    let old = bin();
+    let before = if old.is_empty() { String::new() } else { version(&old, path) };
+    let done = match agent.installer().filter(|_| old.is_empty()) {
+        Some(line) if cfg!(unix) => run("/bin/sh", &["-c", line], path, AGENT_UPDATE_MAX),
+        _ if old.is_empty() => return Err(format!("{} is not installed here", agent.name())),
+        _ => run(&old, &["update"], path, AGENT_UPDATE_MAX),
+    };
+    SAID.lock().unwrap().clear();
     let (ok, out) = done?;
     let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let tail = lines[lines.len().saturating_sub(6)..].join("\n");
-    if !ok { return Err(if tail.is_empty() { "claude update failed".into() } else { tail }); }
-    Ok(serde_json::json!({"before": before, "after": version(claude, path), "output": tail}))
+    if !ok { return Err(if tail.is_empty() { format!("the update of {} failed", agent.name()) } else { tail }); }
+    Ok(serde_json::json!({"before": before, "after": version(&bin(), path), "output": tail}))
 }
 
 /// Go on in the binary `install` kept. Logs and keeps running the old one when that fails.
@@ -357,13 +366,13 @@ mod tests {
         assert_eq!(version("/no/such/claude", "/usr/bin:/bin"), "", "no claude there: no version");
         if !can() {
             // Relay on a Mac is the server: it updates Claude Code itself, the request is refused
-            assert!(claude_update(&claude, "/usr/bin:/bin").unwrap_err().contains("Relay"));
+            assert!(agent_update(&agent_claude::PROVIDER, || claude.clone(), "/usr/bin:/bin").unwrap_err().contains("Relay"));
         } else {
-            let r = claude_update(&claude, "/usr/bin:/bin").unwrap();
+            let r = agent_update(&agent_claude::PROVIDER, || claude.clone(), "/usr/bin:/bin").unwrap();
             assert_eq!((r["before"].as_str(), r["after"].as_str()), (Some("2.0.0"), Some("2.0.1")), "{r}");
             assert_eq!(version(&claude, "/usr/bin:/bin"), "2.0.1", "the version is asked again after an update");
-            assert_eq!(claude_update(&claude, "/usr/bin:/bin").unwrap()["output"], "Claude Code is up to date");
-            assert_eq!(claude_update(&broken, "/usr/bin:/bin").unwrap_err(), "Error: no permission to write");
+            assert_eq!(agent_update(&agent_claude::PROVIDER, || claude.clone(), "/usr/bin:/bin").unwrap()["output"], "Claude Code is up to date");
+            assert_eq!(agent_update(&agent_claude::PROVIDER, || broken.clone(), "/usr/bin:/bin").unwrap_err(), "Error: no permission to write");
         }
         fs::remove_dir_all(&dir).ok();
     }

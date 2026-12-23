@@ -157,6 +157,10 @@ let macVersion = "0.0.3";
 let claudeVersion = "2.1.3";
 // the Claude login there: signed out until the code from the sign-in page comes back
 let claudeEmail = "";
+// Codex on the server: not there until Install, its sandbox off as in a container; the code of its sign-in is entered at the third ask
+const codexThere = { version: "", sandbox: true };
+let codexAsks = -1;
+let codexIn = false;
 const convert = fixture === "shared-convert";
 // shared-rekey: someone left the vault, and the key change waits for a member whose Relay has no public key yet
 // shared-live (-dark): "shared", and a page of the side vault is a shared document two mock peers edit (ticket 9)
@@ -821,6 +825,7 @@ function handle(cmd: string, a: Args): unknown {
           update: true,
           repos: true,
           claude: claudeVersion,
+          agents: { codex: { ...codexThere } },
         };
       return {
         ok: false,
@@ -1005,17 +1010,42 @@ function handle(cmd: string, a: Args): unknown {
       return structuredClone(teamMe);
     // the organisation's server, one release behind this app (server_setup's 0.0.4), which takes an update from here
     case "team_server_info":
-      return { version: serverVersion, update: true, claude: claudeVersion, claudeUpdate: true };
-    // `claude update` there downloads a moment, then reports the version before and after
-    case "server_claude_login":
+      return {
+        version: serverVersion,
+        update: true,
+        claude: claudeVersion,
+        claudeUpdate: true,
+        agents: { codex: { ...codexThere } },
+      };
+    case "server_login":
+      if (a.agent === "codex") {
+        if (a.step === "start") {
+          codexAsks = 0;
+          return { url: "https://auth.openai.com/codex/device", code: "HRNS-12345" };
+        }
+        if (a.step === "cancel") codexAsks = -1;
+        if (codexAsks >= 0 && ++codexAsks > 2) {
+          codexAsks = -1;
+          codexIn = true;
+        }
+        return { loggedIn: codexIn, email: null, pending: codexAsks >= 0, error: null };
+      }
       if (a.step === "start") return { url: "https://claude.ai/oauth/authorize?z-harness" };
       if (a.step === "code") {
         if (a.code !== "good-code") return Promise.reject("Couldn't log in: That code wasn't accepted.");
         claudeEmail = "alex@example.com";
       }
       return { loggedIn: !!claudeEmail, email: claudeEmail || null, pending: false };
-    case "machine_claude_update":
-    case "team_server_claude_update": {
+    case "machine_agent_update":
+    // an agent's own update there downloads a moment, then reports the version before and after
+    case "team_server_agent_update": {
+      if (a.agent === "codex") {
+        const before = codexThere.version;
+        Object.assign(codexThere, { version: "0.179.0", sandbox: false });
+        return new Promise(resolve =>
+          setTimeout(() => resolve({ before, after: "0.179.0", output: "installed successfully" }), 600),
+        );
+      }
       const before = claudeVersion;
       claudeVersion = "2.1.4";
       return new Promise(resolve =>

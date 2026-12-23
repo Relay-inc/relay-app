@@ -1,5 +1,5 @@
 import { t } from "../../shared/i18n";
-import type { ClaudeUpdate, DeviceCode, Machine, MachineGithub } from "../../domain/settings/types";
+import type { ServerAgentUpdate, DeviceCode, Machine, MachineGithub } from "../../domain/settings/types";
 import {
   excludePath,
   machineHosts,
@@ -10,7 +10,8 @@ import {
 } from "../../domain/settings/machines";
 import * as backend from "../../infrastructure/backend";
 import { checkAgents } from "./agents-page";
-import { loadClaudeLogin } from "./claude-login";
+import { loadServerLogins } from "./server-login";
+import { agent as agentOf } from "../../shared/plugins";
 import { commit } from "./window";
 import { useSettingsStore } from "./store";
 
@@ -115,8 +116,8 @@ export async function checkMachine(id: string) {
     draft.status[id] = status;
   });
   if (hasRepos(id)) readMachineGit(id);
-  // the Claude login there, where Relay may sign it in (as for Update Claude Code)
-  if (status.ok && "update" in status && status.update && status.claude) void loadClaudeLogin({ machine: id });
+  // the agents' logins there, where Relay may sign them in (as for their updates)
+  if (status.ok && "update" in status && status.update) loadServerLogins({ machine: id }, status);
 }
 export const checkAll = () => machines().forEach(machine => checkMachine(machine.id));
 
@@ -192,21 +193,24 @@ export async function updateMachine(id: string, force = false) {
     checkMachine(id);
   }
 }
-/** What `claude update` did, for the message under the server: updated, or already the newest. */
-export const claudeUpdateText = (r: ClaudeUpdate) =>
-  r.after && r.after !== r.before
-    ? t("mc.claudeUpdated", { version: r.after })
-    : t("mc.claudeCurrent", { version: r.after || r.before });
-/** Claude Code on a machine updated there (`claude update`); then check it again, for its new version. */
-export async function updateMachineClaude(id: string) {
+/** What an agent's update did, for the message under the server: installed, updated, or already the newest. */
+export const agentUpdateText = (id: string, r: ServerAgentUpdate) => {
+  const agent = agentOf(id)?.name ?? id;
+  if (!r.before && r.after) return t("mc.agentInstalled", { agent, version: r.after });
+  return r.after && r.after !== r.before
+    ? t("mc.agentUpdated", { agent, version: r.after })
+    : t("mc.agentCurrent", { agent, version: r.after || r.before });
+};
+/** An agent on a machine updated there (its own `update`), or installed; then check it again, for its new version. */
+export async function updateMachineAgent(id: string, agent: string) {
   change(draft => {
-    draft.updatingClaude = id;
+    draft.updatingAgent = `${id}:${agent}`;
     draft.messages[id] = null;
   });
   try {
-    const result = await backend.machineClaudeUpdate(id);
+    const result = await backend.machineAgentUpdate(id, agent);
     change(draft => {
-      draft.messages[id] = { text: claudeUpdateText(result), ok: true };
+      draft.messages[id] = { text: agentUpdateText(agent, result), ok: true };
     });
   } catch (error) {
     change(draft => {
@@ -214,7 +218,7 @@ export async function updateMachineClaude(id: string) {
     });
   } finally {
     change(draft => {
-      draft.updatingClaude = "";
+      draft.updatingAgent = "";
     });
     checkMachine(id);
   }

@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Machine } from "../../../domain/settings/types";
-import { addressKind, machineHosts, newerVersion, setupCommands } from "../../../domain/settings/machines";
+import {
+  addressKind,
+  machineHosts,
+  newerVersion,
+  setupCommands,
+  serverAgents,
+} from "../../../domain/settings/machines";
 import { useSettingsStore } from "../../../application/settings/store";
 import {
   forgetMachine,
   keepMachine,
   pairPhone,
   updateMachine,
-  updateMachineClaude,
+  updateMachineAgent,
 } from "../../../application/settings/machines-page";
 import { Html } from "../../components/Html";
 import { useT } from "../../hooks/useT";
@@ -16,7 +22,7 @@ import { ADDRESS_KIND_KEY, MachineAddresses } from "./MachineAddresses";
 import { MachineGithub } from "./MachineGithub";
 import { MachineMirror } from "./MachineMirror";
 import { MachineRepos } from "./MachineRepos";
-import { ServerClaudeLogin } from "./ServerClaudeLogin";
+import { ServerAgentVersion, ServerLogin } from "./ServerLogin";
 import { CommandBlock } from "./MachineSetup";
 import { Folded, ROW } from "./OrgServer";
 import { Section } from "./Section";
@@ -113,7 +119,10 @@ export function MachineUses({ machine }: { machine: Machine }) {
       </div>
       {online ? (
         <div className="grid gap-2.5">
-          <ServerClaudeLogin target={{ machine: machine.id }} />
+          <ServerLogin target={{ machine: machine.id }} agent="claude" />
+          {Object.keys(status?.agents ?? {}).map(agent => (
+            <ServerLogin key={agent} target={{ machine: machine.id }} agent={agent} />
+          ))}
           <MachineGithub machine={machine} hasRepos={!!status?.repos} />
           {status?.repos ? <MachineRepos machine={machine} /> : null}
         </div>
@@ -133,12 +142,12 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
   const setupPlatform = useSettingsStore(s => s.machinesPage.setupPlatform);
   const updating = useSettingsStore(s => s.machinesPage.updating === machine.id);
   const busyThere = useSettingsStore(s => s.machinesPage.updateBusy[machine.id]);
-  const updatingClaude = useSettingsStore(s => s.machinesPage.updatingClaude === machine.id);
+  const updatingAgent = useSettingsStore(s => s.machinesPage.updatingAgent);
   // a release of Relay brings a machine to its own version, never back to an older one
   const behind = !!status && !!setup && !setup.dev && !!status.version && newerVersion(setup.version, status.version);
   const canUpdate = behind && (!!status?.update || !!status?.appUpdate);
-  // Claude Code there updates with its own `claude update`, where the server takes updates from Relay
-  const canUpdateClaude = !!status?.ok && !!status.update && !!status.claude;
+  // the agents there update with their own command, where the server takes updates from Relay
+  const canUpdateAgents = !!status?.ok && !!status.update;
   const byHand = !!status && (status.outdated === "server" || (behind && !canUpdate));
   // the Relay app as the machine has no container the commands could update
   const isApp = !!status?.os && status.os !== "linux";
@@ -187,20 +196,16 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
         ) : null}
         {message ? <span className={message.ok ? HINT_IN_ROW : ERROR_MESSAGE}>{message.text}</span> : null}
       </div>
-      {status?.claude ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className={`${TITLE} min-w-0 flex-1`}>{t("mc.claudeVersion", { version: status.claude })}</span>
-          {canUpdateClaude || updatingClaude ? (
-            <button
-              className={buttonClass("ghost")}
-              disabled={updatingClaude}
-              onClick={() => updateMachineClaude(machine.id)}
-            >
-              {updatingClaude ? t("mc.claudeUpdating") : t("mc.claudeUpdate")}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {serverAgents(status).map(([id, agent]) => (
+        <ServerAgentVersion
+          key={id}
+          id={id}
+          agent={agent}
+          canUpdate={canUpdateAgents}
+          updating={updatingAgent === `${machine.id}:${id}`}
+          onUpdate={() => updateMachineAgent(machine.id, id)}
+        />
+      ))}
     </Section>
   );
 }

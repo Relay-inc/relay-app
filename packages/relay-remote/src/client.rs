@@ -215,15 +215,17 @@ impl Client {
         }
         false
     }
-    /// Claude Code there updated with its own `claude update` (relay-server upgrade.rs): {before, after, output}, the
-    /// versions and its last lines. It downloads, so it may take minutes. Err with what it said when it failed.
-    pub fn claude_update(&self) -> Result<Value, String> {
-        self.call_bin(json!({"op": "claude_update"}), None, None, Duration::from_secs(300)).map(|(v, _)| v)
+    /// `agent` there updated with its own `update`, or installed when it is not there (relay-server upgrade.rs):
+    /// {before, after, output}, the versions and its last lines. It downloads, so it may take minutes. Err with what it
+    /// said when it failed. An agent besides Claude Code only on a server whose `info` lists it.
+    pub fn agent_update(&self, agent: &str) -> Result<Value, String> {
+        self.call_bin(json!({"op": "claude_update", "agent": agent}), None, None, Duration::from_secs(300)).map(|(v, _)| v)
     }
-    /// The server's own Claude login (relay-server claude_login.rs), `step` one of `start` ({url}), `code` (the code
-    /// the sign-in page shows; the status once signed in), `status` ({loggedIn, email, pending}) and `cancel`.
-    pub fn claude_login(&self, step: &str, code: &str) -> Result<Value, String> {
-        self.call_bin(json!({"op": format!("claude_login_{step}"), "code": code}), None, None, Duration::from_secs(40)).map(|(v, _)| v)
+    /// The server's own login of `agent` (relay-server sign_in.rs), `step` one of `start` ({url, code}, the code when the
+    /// page asks for one), `code` (the code the page shows; the status once signed in), `status` ({loggedIn, email,
+    /// pending, error}) and `cancel`. As with `agent_update`, only for an agent the server's `info` lists.
+    pub fn agent_login(&self, agent: &str, step: &str, code: &str) -> Result<Value, String> {
+        self.call_bin(json!({"op": format!("claude_login_{step}"), "agent": agent, "code": code}), None, None, Duration::from_secs(40)).map(|(v, _)| v)
     }
     /// The claude.ai logins there (relay-server accounts.rs), its own first (dir ""): [{dir, email, limits}]. Each
     /// login's limits are read there (one request to Anthropic each, side by side), so it waits up to 20 s longer. Err

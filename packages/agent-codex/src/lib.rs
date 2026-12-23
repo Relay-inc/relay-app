@@ -4,7 +4,7 @@
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, SignIn, Terminal, Turn};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -272,6 +272,25 @@ impl AgentProvider for Codex {
             link(&to, &at, folder).map_err(|e| format!("{}: {e}", at.display()))?;
         }
         Ok(())
+    }
+    fn sign_in(&self) -> &'static [&'static str] { &["login", "--device-auth"] }
+    /// The page, and the one-time code printed below it ("ABCD-12345").
+    fn sign_in_asks(&self, said: &str) -> Option<SignIn> {
+        let url = agent_core::first_url(said)?;
+        let is_code = |w: &&str| w.split_once('-').is_some_and(|(a, b)| [a, b].iter().all(|p| p.len() >= 4 && p.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())));
+        let code = said[said.find(&url)? + url.len()..].split_whitespace().find(is_code)?;
+        Some(SignIn { url, code: Some(code.into()) })
+    }
+    fn installer(&self) -> Option<&'static str> { Some("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh") }
+    fn sandbox_check(&self) -> &'static [&'static str] { &["sandbox", "--permission-profile", ":read-only", "--", "true"] }
+    /// `untrusted`: every command and every edit is a card (codex 0.179, `ls` too). Not in a workspace, whose fence is the
+    /// sandbox: that one fails instead.
+    fn without_sandbox(&self, args: &mut [String]) {
+        let Some(cfg) = args.get_mut(2) else { return };
+        let Ok(mut v) = serde_json::from_str::<Value>(cfg) else { return };
+        if v["fenced"] == true || v["sandbox"] == "danger-full-access" { return; }
+        (v["sandbox"], v["approval"]) = ("danger-full-access".into(), "untrusted".into());
+        *cfg = v.to_string();
     }
     /// The bridge's config, the last argument, says which thread it continues.
     fn resumes(&self, args: &[String]) -> Option<String> { agent_core::bridge::text(&serde_json::from_str(args.get(2)?).ok()?, "resume") }
@@ -731,6 +750,27 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     fn env<'a>(p: &'a Path, opts: &'a Value) -> Env<'a> { Env { home: "/Users/me", vault: "/Users/me/my vault", path: "/usr/bin", bin: "/opt/codex", pending: p, grants: &agent_core::NO_GRANTS, opts } }
 
+    #[test]
+    fn a_sign_in_shows_a_page_and_a_code() {
+        let said = "Follow these steps:\n\n1. Open this link in your browser\n   https://auth.openai.com/codex/device\n\n2. Enter this one-time code (expires in 15 minutes)\n   ";
+        assert_eq!(PROVIDER.sign_in_asks(said), None, "the code is not there yet");
+        assert_eq!(PROVIDER.sign_in_asks(&format!("{said}AB12-CD345\n")), Some(SignIn { url: "https://auth.openai.com/codex/device".into(), code: Some("AB12-CD345".into()) }));
+    }
+    #[test]
+    fn without_its_sandbox_it_asks() {
+        let run = |cfg: Value| {
+            let mut args = vec!["--codex-bridge".to_string(), "codex".into(), cfg.to_string()];
+            PROVIDER.without_sandbox(&mut args);
+            let v: Value = serde_json::from_str(&args[2]).unwrap();
+            (v["sandbox"].as_str().unwrap().to_string(), v["approval"].as_str().unwrap().to_string())
+        };
+        for sandbox in ["workspace-write", "read-only"] {
+            assert_eq!(run(json!({"sandbox": sandbox, "approval": "never"})), ("danger-full-access".into(), "untrusted".into()));
+        }
+        // no sandbox was the user's own pick; a workspace never runs without one
+        assert_eq!(run(json!({"sandbox": "danger-full-access", "approval": "never"})).1, "never");
+        assert_eq!(run(json!({"sandbox": "workspace-write", "approval": "on-request", "fenced": true})), ("workspace-write".into(), "on-request".into()));
+    }
     #[test]
     fn a_thread_stays_on_the_login_it_began_on() {
         let d = std::env::temp_dir().join(format!("relay-codex-logins-{}", std::process::id()));

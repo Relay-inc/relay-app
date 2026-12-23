@@ -1369,7 +1369,7 @@ fn real_codex_through_the_server() {
         let mut conn = c.launch(&Meta { provider: "codex".into(), ..meta("c:codex") }, &Spec::of(&cmd)).unwrap();
         writeln!(conn.stdin, "{}", agent_codex::PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true }).unwrap()).unwrap();
         conn.stdin.flush().unwrap();
-        let (mut parse, mut said, mut sid) = (agent_codex::PROVIDER.parser(), String::new(), String::new());
+        let (mut parse, mut said, mut sid, mut asked) = (agent_codex::PROVIDER.parser(), String::new(), String::new(), 0);
         loop {
             let mut l = String::new();
             if conn.frames.read_line(&mut l).unwrap() == 0 { panic!("codex went: {said}"); }
@@ -1378,18 +1378,25 @@ fn real_codex_through_the_server() {
                 match e {
                     agent_core::Event::Session { id } => sid = id,
                     agent_core::Event::Text { text, .. } => said += &text,
-                    agent_core::Event::TurnEnd { ok, error, .. } => { assert!(ok, "{error:?}"); c.kill("c:codex", conn.agent.id()).unwrap(); return (sid, said) }
+                    agent_core::Event::TurnEnd { ok, error, .. } => { assert!(ok, "{error:?}"); c.kill("c:codex", conn.agent.id()).unwrap(); return (sid, said, asked) }
+                    agent_core::Event::Permission { request } => {
+                        asked += 1;
+                        writeln!(conn.stdin, "{}", agent_codex::PROVIDER.respond(&request, &json!({"behavior": "allow"})).unwrap()).unwrap();
+                        conn.stdin.flush().unwrap();
+                    }
                     _ => {}
                 }
             }
         }
     };
-    let (sid, _) = ask(None, "Run this command, nothing else, then answer with one word: WRITE echo relay-orchard > note.txt END");
+    let (sid, _, asked) = ask(None, "Run this command, nothing else, then answer with one word: WRITE echo relay-orchard > note.txt END");
     assert_eq!(std::fs::read_to_string(PathBuf::from(&vault).join("note.txt")).unwrap().trim(), "relay-orchard");
+    // where its sandbox does not work (a container with the default seccomp profile) it asked before the command
+    assert_eq!(asked, i32::from(!info.agents["codex"].sandbox));
     std::thread::sleep(Duration::from_secs(2)); // a sealing round
     let _s = restart(s);
     c.unlock(&key).unwrap();
-    let (again, said) = ask(Some(&sid), "What word went into the file note.txt? One word.");
+    let (again, said, _) = ask(Some(&sid), "What word went into the file note.txt? One word.");
     assert_eq!(again, sid, "the same thread");
     assert!(said.contains("orchard"), "{said}");
 }

@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from "react";
 import type { TeamServer } from "../../../domain/settings/types";
 import { orgServerCommands } from "../../../domain/settings/servers";
-import { newerVersion } from "../../../domain/settings/machines";
+import { newerVersion, serverAgents } from "../../../domain/settings/machines";
 import { useSettingsStore } from "../../../application/settings/store";
-import { updateTeamServer, updateTeamServerClaude } from "../../../application/settings/teams";
+import { updateTeamServer, updateTeamServerAgent } from "../../../application/settings/teams";
 import { Html } from "../../components/Html";
 import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
-import { ServerClaudeLogin } from "./ServerClaudeLogin";
+import { ServerAgentVersion, ServerLogin } from "./ServerLogin";
 import { StatusLine } from "./StatusLine";
 
 export const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
@@ -37,8 +37,8 @@ export function OrgServer({ team }: { team: TeamServer }) {
   const info = useSettingsStore(s => s.team.server[team.fp]);
   const updating = useSettingsStore(s => !!s.shared.busy[`update:${team.fp}`]);
   const message = useSettingsStore(s => s.shared.messages[`update:${team.fp}`]);
-  const updatingClaude = useSettingsStore(s => !!s.shared.busy[`claude:${team.fp}`]);
-  const claudeMessage = useSettingsStore(s => s.shared.messages[`claude:${team.fp}`]);
+  const busy = useSettingsStore(s => s.shared.busy);
+  const messages = useSettingsStore(s => s.shared.messages);
   const c = setup ? orgServerCommands(setup.image, setup.version) : null;
   // a release of Relay brings the server to its own version, never back to an older one
   const behind = !!info && !!setup && !setup.dev && newerVersion(setup.version, info.version);
@@ -74,30 +74,26 @@ export function OrgServer({ team }: { team: TeamServer }) {
         </div>
         {message ? <span className={message.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{message.text}</span> : null}
       </div>
-      {info?.claude ? (
-        <div className={ROW}>
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <span className="min-w-0 flex-1 text-[13px] font-medium text-s-fg">
-              {t("mc.claudeVersion", { version: info.claude })}
-            </span>
-            {info.claudeUpdate || updatingClaude ? (
-              <button
-                className={buttonClass("ghost")}
-                disabled={updatingClaude}
-                onClick={() => void updateTeamServerClaude(team.fp)}
-              >
-                {updatingClaude ? t("mc.claudeUpdating") : t("mc.claudeUpdate")}
-              </button>
-            ) : null}
+      {serverAgents(info).map(([id, agent]) => {
+        const said = messages[`${id}:${team.fp}`];
+        return (
+          <div key={id} className={ROW}>
+            <ServerAgentVersion
+              id={id}
+              agent={agent}
+              canUpdate={!!info?.claudeUpdate}
+              updating={!!busy[`${id}:${team.fp}`]}
+              onUpdate={() => void updateTeamServerAgent(team.fp, id)}
+            />
+            {said ? <span className={said.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{said.text}</span> : null}
           </div>
-          {claudeMessage ? (
-            <span className={claudeMessage.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{claudeMessage.text}</span>
-          ) : null}
+        );
+      })}
+      {serverAgents(info).map(([id]) => (
+        <div key={id} className={`${ROW} empty:hidden`}>
+          <ServerLogin target={{ team: team.fp }} agent={id} />
         </div>
-      ) : null}
-      <div className={`${ROW} empty:hidden`}>
-        <ServerClaudeLogin target={{ team: team.fp }} />
-      </div>
+      ))}
       <Folded title={t("srv.backups")} help={t("srv.backupsHelp")} more={t("srv.how")}>
         {c ? (
           <>
