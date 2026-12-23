@@ -107,6 +107,11 @@ A finished action may play one ending of up to 600ms, once: a check that draws i
 ring in `--ok`, the worker crab's hop (`src/ui/styles/delight.css`). Only for what happened just now, never for
 history drawn again or a view opened later. Settings › General › Small animations and Reduce motion turn them off.
 
+A switch's thumb stretches on its way across (240ms), only when it was used. An update's button is its own progress:
+a bar where the size is known, a spinner where it is not (never an invented percentage), then a check. A conversation
+that loads longer than 150ms shows a skeleton, which clears (90ms) before the messages rise in together. Menus open at
+once, without a movement (decided 2026-12-23).
+
 On the phone what covers the screen moves as in any phone app: a conversation slides in from the right and back off, a
 sheet rises and sinks, an archived row slides off and the list closes over it, a card folds to its title. All up to
 260ms (`src/ui/styles/phone-motion.css`, `src/ui/mobile/motion.ts`). A tick can be felt when a swipe is far enough and

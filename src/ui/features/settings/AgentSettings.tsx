@@ -12,7 +12,7 @@ import { Html } from "../../components/Html";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
 import { useT } from "../../hooks/useT";
-import { buttonClass, ERROR_MESSAGE, FIELD_BASE, OK_MESSAGE, PILL, SELECT, withoutColon } from "./blocks";
+import { buttonClass, ERROR_MESSAGE, FIELD_BASE, PILL, SELECT, withoutColon } from "./blocks";
 import { AgentAccounts } from "./AgentAccounts";
 import { AgentGlyph, AgentStatusLine } from "./AgentBits";
 import { ChangeInput } from "./ChangeInput";
@@ -21,6 +21,7 @@ import { Field } from "./Field";
 import { Section } from "./Section";
 import { SkillsSection } from "./SkillsSection";
 import { Switch } from "./Switch";
+import { UpdateButton } from "./UpdateButton";
 
 export type AgentTab = "general" | "skills" | "plugins";
 
@@ -200,10 +201,8 @@ function VersionRow({ id }: { id: string }) {
       hint={
         <>
           {line}
-          {message && (
-            <span className={`block whitespace-pre-wrap ${message.ok ? OK_MESSAGE : ERROR_MESSAGE}`}>
-              {message.text}
-            </span>
+          {message && !message.ok && (
+            <span className={`block whitespace-pre-wrap ${ERROR_MESSAGE}`}>{message.text}</span>
           )}
           {behind && !update.command && <span className="block">{t("upd.agentManual")}</span>}
         </>
@@ -214,15 +213,18 @@ function VersionRow({ id }: { id: string }) {
           {t("upd.changelog")}
         </button>
       )}
-      {behind && update.command && (
-        <button
+      {update.command && (
+        <UpdateButton
           className={buttonClass("primary")}
+          label={t("upd.update")}
+          busyLabel={t("upd.updating")}
+          busy={updating === id}
+          ok={message?.ok}
+          show={behind}
           disabled={!!updating}
           title={update.command}
           onClick={() => updateAgent(id)}
-        >
-          {updating === id ? t("upd.updating") : t("upd.update")}
-        </button>
+        />
       )}
     </Field>
   );

@@ -11,7 +11,7 @@ import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { ConversationItem } from "./ConversationItem";
 import { NoteLine } from "./NoteLine";
-import { Icon } from "../../components/Icon";
+import { LoadedHistory } from "./LoadedHistory";
 import { ProjectHome } from "./ProjectHome";
 import { PendingRequest } from "./PendingRequest";
 import { RouteChoice } from "./RouteChoice";
@@ -88,34 +88,31 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   const toolRunning = busy && [...(items || [])].reverse().find(item => item.kind === "tool")?.state === "run";
   return (
     <div className="flex flex-col gap-5">
-      {/* the rest is append-only, so an index is stable; a tool line keeps its call id */}
-      {items?.length ? (
-        groupSteps(items).map(entry =>
-          entry.steps ? (
-            <ToolGroup key={entry.at} steps={entry.steps} />
-          ) : (
-            <ConversationItem key={entry.item.id ?? entry.at} item={entry.item} />
-          ),
-        )
-      ) : loading ? (
-        <div className="flex items-center justify-center gap-2 text-sm text-secondary" role="status">
-          <Icon name="refresh" className="glyph size-3.5 animate-spin" />
-          {t("chat.loading")}
-        </div>
-      ) : where.home && empty === undefined && !busy && !unread?.length ? (
-        <ProjectHome name={where.home} />
-      ) : (
-        <NoteLine
-          text={
-            empty ??
-            (where.coordinator
-              ? t("chat.emptyOrch")
-              : where.name
-                ? t("chat.emptyProject", { name: where.name })
-                : t("chat.emptyGeneral"))
-          }
-        />
-      )}
+      <LoadedHistory key={selected} loading={loading && !items?.length}>
+        {/* the rest is append-only, so an index is stable; a tool line keeps its call id */}
+        {items?.length ? (
+          groupSteps(items).map(entry =>
+            entry.steps ? (
+              <ToolGroup key={entry.at} steps={entry.steps} />
+            ) : (
+              <ConversationItem key={entry.item.id ?? entry.at} item={entry.item} />
+            ),
+          )
+        ) : where.home && empty === undefined && !busy && !unread?.length ? (
+          <ProjectHome name={where.home} />
+        ) : (
+          <NoteLine
+            text={
+              empty ??
+              (where.coordinator
+                ? t("chat.emptyOrch")
+                : where.name
+                  ? t("chat.emptyProject", { name: where.name })
+                  : t("chat.emptyGeneral"))
+            }
+          />
+        )}
+      </LoadedHistory>
       {routeHits ? <RouteChoice hits={routeHits} onRoute={routeTo} /> : null}
       {askHits ? <RouteChoice hits={askHits} onRoute={answerAsk} /> : null}
       {cards ? waiting.map(request => <PendingRequest key={request.id} request={request} />) : null}

@@ -23,6 +23,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An agent can work with your day: with `relay` it reads what is on Today and when, your time per project and how far a meeting is, and it snoozes, hides or plans an item, prepares a meeting and drafts its wrap-up for you to accept. Only from a conversation in your own vault. Looking runs, each change asks you first; change that under Settings › Privacy & access › Today and Meetings. Not on Windows yet (#884).
 - An agent can record a meeting for you: with `relay` it starts and stops a recording, saves one again that failed and attaches an audio file from elsewhere. Turning on the microphone and throwing a recording away ask you each time, whatever you chose under Settings › Privacy & access › Meetings (#885).
 
+### Changed
+
+- A conversation that takes a moment to load shows the outline of its messages, which then rise into place, on the Mac and on the phone. One that loads at once shows no outline (#886).
+- An update shows how it goes in its own button: Relay's shrinks to a progress bar and grows back when it restarts, an agent's or a server's has a spinner and ends on a check (#886).
+- Switches stretch as they move. Settings › General › Small animations and Reduce motion turn it off (#886).
+
 ## [0.0.105] - 2026-12-23
 
 ### Added

@@ -24,6 +24,7 @@ import { useT } from "../../hooks/useT";
 import { buttonClass, CODE, EMPTY_LIST, ERROR_MESSAGE, HINT_IN_ROW, OK_MESSAGE, TILE } from "./blocks";
 import { Section } from "./Section";
 import { StatusLine } from "./StatusLine";
+import { UpdateButton } from "./UpdateButton";
 
 // the release notes are CHANGELOG.md sections: ### groups, bullets with a bold lead
 const NOTES = `grid gap-1.5 text-xs leading-normal text-s-fg [&_h3]:mt-1.5 [&_h3]:text-[11px] [&_h3]:font-semibold [&_h3]:tracking-wide [&_h3]:text-s-muted [&_h3]:uppercase [&_ul]:grid [&_ul]:list-disc [&_ul]:gap-1 [&_ul]:pl-4 [&_a]:underline ${CODE}`;
@@ -61,7 +62,8 @@ export function UpdatesPage({ active }: { active: boolean }) {
         when: `${dayMonth(new Date(status.checked).toISOString(), locale)} ${clockTime(new Date(status.checked).toISOString(), locale)}`,
       })
     : "";
-  const pct = progress?.total ? Math.round((progress.done / progress.total) * 100) : null;
+  // nothing downloaded yet is 0%, whatever the size turns out to be
+  const pct = progress?.total ? Math.round((progress.done / progress.total) * 100) : progress?.done ? null : 0;
   const stale = agentsToUpdate(agents ?? []).length;
 
   return (
@@ -92,18 +94,14 @@ export function UpdatesPage({ active }: { active: boolean }) {
           )}
           <span className="flex-1"></span>
           {status.latest ? (
-            progress ? (
-              <span className="flex w-48 items-center gap-2">
-                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-s-mutedbg">
-                  <span className="block h-full bg-s-primary transition-[width]" style={{ width: `${pct ?? 0}%` }} />
-                </span>
-                <span className={OK_MESSAGE}>{pct === null ? t("upd.downloading") : `${pct}%`}</span>
-              </span>
-            ) : (
-              <button className={buttonClass("primary")} onClick={() => installUpdate()}>
-                {t("upd.install")}
-              </button>
-            )
+            <UpdateButton
+              className={`${buttonClass("primary")} min-w-34`}
+              label={t("upd.install")}
+              busyLabel={t("upd.downloading")}
+              busy={!!progress}
+              pct={pct}
+              onClick={() => installUpdate()}
+            />
           ) : null}
           {message ? <span className={`basis-full ${ERROR_MESSAGE}`}>{message.text}</span> : null}
         </div>
@@ -182,21 +180,22 @@ function AgentRow({ update: a }: { update: AgentUpdate }) {
           {t("upd.setUp")}
         </button>
       ) : null}
-      {behind && a.command ? (
-        <button
+      {a.command ? (
+        <UpdateButton
           className={buttonClass("primary")}
+          label={t("upd.update")}
+          busyLabel={t("upd.updating")}
+          busy={updating === a.id || (updating === ALL && behind && !message)}
+          ok={message?.ok}
+          show={behind}
           disabled={!!updating}
           title={a.command}
           onClick={() => updateAgent(a.id)}
-        >
-          {updating === a.id || updating === ALL ? t("upd.updating") : t("upd.update")}
-        </button>
+        />
       ) : null}
       {behind && !a.command ? <span className={`basis-full ${HINT_IN_ROW}`}>{t("upd.agentManual")}</span> : null}
-      {message ? (
-        <span className={`basis-full whitespace-pre-wrap ${message.ok ? OK_MESSAGE : ERROR_MESSAGE}`}>
-          {message.text}
-        </span>
+      {message && !message.ok ? (
+        <span className={`basis-full whitespace-pre-wrap ${ERROR_MESSAGE}`}>{message.text}</span>
       ) : null}
     </div>
   );

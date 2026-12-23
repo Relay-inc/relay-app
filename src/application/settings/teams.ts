@@ -59,24 +59,23 @@ export async function loadServerInfo(fp: string) {
 /** Team server `fp` updated to this Relay's version, sent from here as a machine is (signed, an admin only). Busy and
  *  the outcome under "update:<fp>". */
 export async function updateTeamServer(fp: string) {
-  let version = "";
-  const ok = await run(`update:${fp}`, async () => void ({ version } = await backend.teamServerUpdate(fp)));
-  if (ok)
+  // the message is set before `run` ends the busy: the button reads both to say it worked
+  await run(`update:${fp}`, async () => {
+    const { version } = await backend.teamServerUpdate(fp);
     useSettingsStore.setState(
       draft => void (draft.shared.messages[`update:${fp}`] = { text: t("mc.updated", { version }), ok: true }),
     );
+  });
   await loadServerInfo(fp);
 }
 
 /** An agent on team server `fp` updated there, or installed (an organisation admin only). Busy and the outcome under
  *  "<agent>:<fp>". */
 export async function updateTeamServerAgent(fp: string, agent: string) {
-  let text = "";
-  const ok = await run(
-    `${agent}:${fp}`,
-    async () => void (text = agentUpdateText(agent, await backend.teamServerAgentUpdate(fp, agent))),
-  );
-  if (ok) useSettingsStore.setState(draft => void (draft.shared.messages[`${agent}:${fp}`] = { text, ok: true }));
+  await run(`${agent}:${fp}`, async () => {
+    const text = agentUpdateText(agent, await backend.teamServerAgentUpdate(fp, agent));
+    useSettingsStore.setState(draft => void (draft.shared.messages[`${agent}:${fp}`] = { text, ok: true }));
+  });
   await loadServerInfo(fp);
 }
 

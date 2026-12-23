@@ -23,6 +23,7 @@ import { MachineGithub } from "./MachineGithub";
 import { MachineMirror } from "./MachineMirror";
 import { MachineRepos } from "./MachineRepos";
 import { ServerAgentVersion, ServerLogin } from "./ServerLogin";
+import { UpdateButton } from "./UpdateButton";
 import { CommandBlock } from "./MachineSetup";
 import { Folded, ROW } from "./OrgServer";
 import { Section } from "./Section";
@@ -171,10 +172,16 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
                   : (status?.os ?? "")}
             </span>
           </span>
-          {(canUpdate || updating) && !busyThere ? (
-            <button className={buttonClass("primary")} disabled={updating} onClick={() => updateMachine(machine.id)}>
-              {updating ? t("mc.updating") : t("mc.update", { version: setup!.version })}
-            </button>
+          {setup && !busyThere ? (
+            <UpdateButton
+              className={buttonClass("primary")}
+              label={t("mc.update", { version: setup.version })}
+              busyLabel={t("mc.updating")}
+              busy={updating}
+              ok={message?.ok}
+              show={canUpdate}
+              onClick={() => updateMachine(machine.id)}
+            />
           ) : null}
         </div>
         {busyThere ? (
@@ -203,6 +210,7 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
           agent={agent}
           canUpdate={canUpdateAgents}
           updating={updatingAgent === `${machine.id}:${id}`}
+          updated={message?.ok}
           onUpdate={() => updateMachineAgent(machine.id, id)}
         />
       ))}

@@ -2624,7 +2624,8 @@ export default {
   "upd.changelog": "Notes de version",
   "upd.update": "Mettre à jour",
   "upd.updating": "Mise à jour…",
-  "upd.agentDone": "Mis à jour.",
+  "upd.agentDone": "Mis à jour",
+  "upd.restarting": "Redémarrage…",
   "upd.agentManual":
     "Relay ne sait pas comment cet agent a été installé : mettez-le à jour comme vous l'avez installé.",
   "nav.updateTooltip": "Relay {version} est disponible",
