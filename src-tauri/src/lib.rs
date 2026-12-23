@@ -403,6 +403,10 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.machine_mail", ["A conversation about a mail runs on this Mac, not on a work machine", "Een gesprek over een mail loopt op deze Mac, niet op een werkmachine",
         "Une conversation sur un mail tourne sur ce Mac, pas sur une machine de travail", "Ein Gespräch über eine Mail läuft auf diesem Mac, nicht auf einer Arbeitsmaschine"]),
     ("err.machine_down", ["Work machine unreachable: {v}", "Werkmachine niet bereikbaar: {v}", "Machine de travail injoignable : {v}", "Arbeitsmaschine nicht erreichbar: {v}"]),
+    ("err.machine_agent_old", ["Relay on {v} is too old to run {agent}: update it in Settings › Machines", "Relay op {v} is te oud voor {agent}: werk het bij in Instellingen › Machines",
+        "Relay sur {v} est trop ancien pour {agent} : mettez-le à jour dans Réglages › Machines", "Relay auf {v} ist zu alt für {agent}: aktualisiere es unter Einstellungen › Maschinen"]),
+    ("err.machine_agent_missing", ["{agent} is not installed on {v}", "{agent} is niet geïnstalleerd op {v}", "{agent} n'est pas installé sur {v}", "{agent} ist auf {v} nicht installiert"]),
+    ("err.machine_agent_login", ["{agent} is not signed in on {v}", "{agent} is niet aangemeld op {v}", "{agent} n'est pas connecté sur {v}", "{agent} ist auf {v} nicht angemeldet"]),
     ("err.machine_terminal", ["This conversation runs on {v}: open it in the terminal there", "Dit gesprek loopt op {v}: open het daar in de terminal",
         "Cette conversation tourne sur {v} : ouvrez-la là-bas dans le terminal", "Dieses Gespräch läuft auf {v}: öffne es dort im Terminal"]),
     ("err.machine", ["Invalid work machine in the settings", "Ongeldige werkmachine in de instellingen", "Machine de travail invalide dans les réglages", "Ungültige Arbeitsmaschine in den Einstellungen"]),
@@ -2312,7 +2316,7 @@ async fn move_conversation(app: AppHandle, key: String, to: String, mail: bool, 
 fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>, choice: Option<&str>, stop_tasks: bool) -> Result<(), String> {
     let state = app.state::<App>();
     let sess = state.sids.lock().unwrap().get(key).cloned().ok_or_else(|| trc("err.move_no_session"))?;
-    let p = agents::get(&sess.provider).ok().filter(|p| p.caps().remote).ok_or_else(|| trc("err.move_only_claude"))?;
+    let p = agents::get(&sess.provider).ok().filter(|p| p.id() == agents::FIRST).ok_or_else(|| trc("err.move_only_claude"))?;
     let from = state.machines.bind_of(key);
     if from.as_ref().map_or("", |b| b.machine.as_str()) == to { return Ok(()); }
     if machines::Machines::find(&state.settings.lock().unwrap(), to).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
@@ -2789,7 +2793,7 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
     // the app's own conversations by their key, so the UI can show their title
     let keys: HashMap<(String, String), String> = state.sids.lock().unwrap().iter().map(|(k, s)| ((s.provider.clone(), s.sid.clone()), k.clone())).collect();
     let vault = vault(&state);
-    // the work machines that answered the poller last: only Claude Code runs there (machines.rs)
+    // the work machines that answered the poller last
     let remote: Vec<_> = {
         let (settings, seen) = (state.settings.lock().unwrap(), state.machines.seen.lock().unwrap());
         machines::runners(&settings).filter(|m| m["id"].as_str().and_then(|id| seen.get(id)).is_some_and(|s| s.info.is_some() && s.error.is_none()))
@@ -2800,7 +2804,7 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
         let (mut all, mut touches) = (vec![], vec![]);
         let providers: Vec<Value> = bufs.iter().map(|(p, eb)| {
             let mut recs = p.usage(&eb.env(), since);
-            if p.caps().remote { recs = with_remote(recs, &remote, since); }
+            if p.caps().remote { recs = with_remote(recs, p.id(), &remote, since); }
             let mut v = usage::aggregate(&recs, today, week);
             for s in v["sessions"].as_array_mut().into_iter().flatten() {
                 if let Some(k) = s["sid"].as_str().and_then(|sid| keys.get(&(p.id().to_string(), sid.to_string()))) { s["key"] = json!(k); }
@@ -2815,13 +2819,15 @@ async fn usage_tokens(app: AppHandle, state: State<'_, App>, today: i64, week: i
     }).await.map_err(|e| e.to_string())
 }
 
-/// This Mac's Claude records and the machines' of this device's conversations there. A conversation that moved has
+/// This Mac's records of an agent and the machines' of this device's conversations there. A conversation that moved has
 /// its transcript on both sides, the same message counts once. A machine that fails (or predates `usage`) adds none.
-fn with_remote(mut recs: Vec<usage::Record>, remote: &[relay_remote::client::Client], since: i64) -> Vec<usage::Record> {
+fn with_remote(mut recs: Vec<usage::Record>, agent: &str, remote: &[relay_remote::client::Client], since: i64) -> Vec<usage::Record> {
     let key = |r: &usage::Record| (r.session.clone(), r.at, r.input, r.output);
     let mut seen: HashSet<_> = recs.iter().map(key).collect();
     for c in remote {
-        let Ok(v) = c.call(json!({"op": "usage", "since": since})) else { continue };
+        // a server from before it ran others answers with Claude's
+        if agent != agents::FIRST && !c.info().is_ok_and(|i| i.agents.contains_key(agent)) { continue; }
+        let Ok(v) = c.call(json!({"op": "usage", "provider": agent, "since": since})) else { continue };
         let got: Vec<usage::Record> = serde_json::from_value(v["records"].clone()).unwrap_or_default();
         recs.extend(got.into_iter().filter(|r| seen.insert(key(r))));
     }

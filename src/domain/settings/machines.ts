@@ -1,14 +1,15 @@
 import type { Machine, MachineChoice, MachineRepo, SharedVault } from "./types";
 
 /** Where a new conversation runs, as the composer's pick shows it: "" this Mac, else a machine id. The user's pick
- *  while that machine is still paired, else the default machine, else this Mac; always this Mac when only this Mac
- *  can run it (another agent, a mail). Null when there is nothing to pick (no machines, or not known yet): the backend
+ *  while that machine is still paired, else the default machine, each only when its agent runs there, else this Mac;
+ *  always this Mac when only this Mac can run it (another agent, a mail: `agent` null). Null when there is nothing to pick (no machines, or not known yet): the backend
  *  then applies the default itself. */
-export function machinePick(list: MachineChoice[] | undefined, picked: string | undefined, remote: boolean) {
+export function machinePick(list: MachineChoice[] | undefined, picked: string | undefined, agent: string | null) {
   if (!list?.length) return null;
-  if (!remote) return "";
-  if (picked === "" || list.some(machine => machine.id === picked)) return picked!;
-  return list.find(machine => machine.default)?.id ?? "";
+  if (agent === null) return "";
+  const ready = list.filter(machine => machine.runs.includes(agent));
+  if (picked === "" || ready.some(machine => machine.id === picked)) return picked!;
+  return ready.find(machine => machine.default)?.id ?? "";
 }
 
 /** A machine's addresses in the order they are tried: `hosts`, or for settings from before there were several, `host`. */

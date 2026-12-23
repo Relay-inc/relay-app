@@ -132,7 +132,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     if machine.and_then(|id| machines::Machines::find(&settings, id)).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
     // where the composer or Settings › Machines says (machines.rs); a fork copies a session of this Mac, so stays
     // a shared vault's conversation stays on this Mac: a machine has the main vault's mirror only
-    let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, project, resume.is_some(), machine) } else { None };
+    let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, p.id(), project, resume.is_some(), machine) } else { None };
     // a work machine has logins of its own: the account is one of them (account.rs account_there), never this Mac's
     let mut account = match &remote {
         Some((_, b)) if account::machine_of(account).is_some_and(|(id, _)| id == b.machine) => account.to_string(),
@@ -145,25 +145,33 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn), hosted: false };
     let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
-        let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
+        let name = m["name"].as_str().unwrap_or("");
+        let down = |e: String| trc_v("err.machine_down", &format!("{name}: {e}"));
+        let mut info = state.machines.info(&m).map_err(down)?;
+        // installed or signed in since the poller asked
+        if machines::bin_on(&info, p, name).is_err() { info = state.machines.client(&m).info().map_err(down)?; }
+        let bin = machines::bin_on(&info, p, name)?;
         bind.cwd = machines::cwd_or_vault(bind.cwd, &info);
         let mut eb = env_of(app, state, p);
-        // that machine's paths and its claude; no mail tools there, and the mode comes with the mirrored settings
+        // that machine's paths and its agent; no mail tools there, and the mode comes with the mirrored settings
         eb.grants = agent_core::Grants { mail: false, machine: true, ..eb.grants };
         // at its first start, the project's repo the page made ready there (machine_git.rs): the agent gets its folder
         // and a line saying where it is. The conversation itself stays in the vault, so the vault's rules load
         let repo = if resume.is_none() { machine_git::ready(project, &bind.machine) } else { None };
-        if let Some(r) = &repo { eb.grants.system = Some(machine_git::repo_line(eb.grants.system.as_deref(), r)); }
+        if let Some(r) = &repo { eb.grants.system = Some(machine_git::repo_line(eb.grants.system.as_deref(), r)); eb.grants.trees.push(r.path.clone()); }
         // the login there goes with the launch (meta.account), not as a folder of this Mac
         let mut opts = eb.opts;
         if p.caps().accounts && opts.is_object() { opts["account"] = json!(""); opts["accounts"] = json!([]); }
-        let eb = EnvBuf { home: info.home.clone(), vault: bind.cwd.clone(), path: info.path.clone(), bin: info.claude.clone(), pending: PathBuf::from(&info.pending), grants: eb.grants, opts };
+        let eb = EnvBuf { home: info.home.clone(), vault: bind.cwd.clone(), path: info.path.clone(), bin, pending: PathBuf::from(&info.pending), grants: eb.grants, opts };
         let mut cmd = p.command(&eb.env(), &l)?;
         cmd.current_dir(&bind.cwd).env("PATH", &info.path);
-        // the mirror gives the session there what Claude Code here has: context, plugins, permissions, the vault's memory
-        let (args, env) = mirror::session_args(&info, &bind.cwd);
-        cmd.args(args).envs(env);
-        if let Some(r) = &repo { cmd.arg("--add-dir").arg(&r.path); }
+        // the mirror gives the session there what Claude Code here has: context, plugins, permissions, the vault's memory.
+        // Another agent gets the server's own settings, and the repo as one of its worktrees (above)
+        if p.id() == agents::FIRST {
+            let (args, env) = mirror::session_args(&info, &bind.cwd);
+            cmd.args(args).envs(env);
+            if let Some(r) = &repo { cmd.arg("--add-dir").arg(&r.path); }
+        }
         let switch = switch_of(&settings, p, &state.pins.lock().unwrap().get(project).cloned().unwrap_or_default());
         let c = host::dial(state, &m, project, Some((&meta, &broker::Spec::of(&cmd), switch))).and_then(|c| c.ok_or_else(|| "relay-server: no broker".to_string())).map_err(|e| format!("{} start ({}): {e}", p.id(), m["name"].as_str().unwrap_or("")))?;
         state.machines.set_bind(project, bind);

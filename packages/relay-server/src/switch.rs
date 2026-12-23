@@ -143,6 +143,13 @@ impl Server {
 
     /// The logins here with their limits read now (network), the marks that went stale dropped.
     fn read_logins(&self) -> Vec<Login> { serde_json::from_value(self.claude_accounts()["accounts"].clone()).unwrap_or_default() }
+    /// Those of `agent` for conversation `key`, with the name the conversation's own login has among them: an agent whose
+    /// conversations stay with their login has that one, named after the agent.
+    fn logins_for(&self, key: &str, agent: &dyn AgentProvider, account: &str) -> (Vec<Login>, String) {
+        if agent.caps().switches { return (self.read_logins(), account.into()); }
+        let ns = key.split_once(':').map_or("", |x| x.0);
+        (vec![Login { dir: agent.id().into(), limits: self.reading(ns, agent, "", |env| agent.limits(env).json()) }], agent.id().into())
+    }
     /// What `claude_accounts` read, kept: `start` decides on it without a network call of its own.
     pub(crate) fn note_limits(&self, accounts: &Value) {
         let logins: Vec<Login> = serde_json::from_value(accounts.clone()).unwrap_or_default();
@@ -193,14 +200,14 @@ impl Server {
 
     fn on_limit(self: &Arc<Self>, key: &str, end: Ended) {
         let Some(rec) = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned() else { return };
-        let (model, cur, now) = (rec.meta.model.clone(), rec.meta.account.clone(), now_ms());
+        let (agent, model, now) = (agent_registry::get_or_first(Some(&rec.meta.provider)), rec.meta.model.clone(), now_ms());
         // the limits first, so what they say about the refused turn's own login cannot undo the mark
-        let logins = self.read_logins();
+        let (logins, cur) = self.logins_for(key, agent, &rec.meta.account);
         let reset = end.hint.or_else(|| logins.iter().find(|l| l.dir == cur).and_then(|l| reset_of(&l.limits, &model)));
         let p = {
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
             st.mark(Mark { dir: cur.clone(), model: model.clone(), until: reset.map_or(now + RECHECK, |t| t.max(now)), known: reset.is_some() });
-            plan(&logins, &cur, &model, rec.switch.auto, rec.switch.retry, &st.marks, now)
+            plan(&logins, &cur, &model, rec.switch.auto && agent.caps().switches, rec.switch.retry, &st.marks, now)
         };
         let text = if end.fresh && !end.said.is_empty() { end.said } else { RESUME.to_string() };
         eprintln!("relay-server: {} {key} hit its limit on login {cur:?}: {p:?}", stamp());
@@ -225,6 +232,9 @@ impl Server {
         let _moving = Moving(self, key.into());
         let rec = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned().ok_or("not started here")?;
         let agent = agent_registry::get_or_first(Some(&rec.meta.provider));
+        // one with a folder per device (agents.rs) stays on its login: `dir` only names the agent
+        let apart = self.agent_home(key.split_once(':').map_or("", |x| x.0), agent)?;
+        let dir = if apart.is_some() { "" } else { dir };
         let logins = self.logins();
         let login = logins.iter().find(|a| a.dir == dir).ok_or("no such login")?;
         let op = self.sup.op(key);
@@ -241,21 +251,14 @@ impl Server {
                 while self.watching.lock().unwrap_or_else(|e| e.into_inner()).contains(key) && t.elapsed() < Duration::from_secs(5) { thread::sleep(Duration::from_millis(10)); }
             }
             let mut spec = rec.spec.clone();
-            if let Some(k) = agent.account_env() {
+            if let Some(k) = agent.account_env().filter(|_| apart.is_none()) {
                 spec.env.retain(|(x, _)| x != k);
                 if !dir.is_empty() { spec.env.push((k.into(), Some(dir.into()))); }
             }
             // the same session goes on there: its transcript goes along
             if let Some(sid) = self.sids.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned() {
                 agent.resume_with(&mut spec.args, &sid);
-                if let Some(cwd) = spec.cwd.as_deref() {
-                    let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
-                    let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
-                    let cwd = std::fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
-                    let pending = self.data.join("pending");
-                    let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
-                    agent.carry(&env, &sid)?;
-                }
+                if let Some(cwd) = spec.cwd.as_deref().filter(|_| apart.is_none()) { self.carry(agent, &logins, login, &sid, cwd)?; }
             }
             let meta = Meta { account: dir.into(), pid: 0, ..rec.meta.clone() };
             eprintln!("relay-server: {} moving {key} to login {dir:?}", stamp());
@@ -264,7 +267,7 @@ impl Server {
             if let Some(l) = agent.control_init(&[]) { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
             conn = Some(c);
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(r) = st.launched.get_mut(key) { (r.meta.account, r.spec, r.moved) = (dir.into(), spec, true); }
+            if let Some(r) = st.launched.get_mut(key) { (r.meta.account, r.spec, r.moved) = (dir.into(), spec, apart.is_none()); }
             self.save_switch(&st);
         }
         drop(op);
@@ -303,7 +306,7 @@ impl Server {
         let due: Vec<Retry> = self.sw.lock().unwrap_or_else(|e| e.into_inner()).retries.iter().filter(|r| r.at <= now).cloned().collect();
         for r in due {
             if !r.known {
-                let logins = self.read_logins();
+                let (logins, _) = self.logins_for(&r.key, self.agent_for(&r.key), "");
                 if let Some(l) = logins.iter().find(|l| l.dir == r.account).filter(|l| used_up(&l.limits, &r.model)) {
                     let at = reset_of(&l.limits, &r.model).map_or(now + RECHECK, |x| x + MARGIN);
                     let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());

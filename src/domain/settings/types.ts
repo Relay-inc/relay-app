@@ -51,8 +51,9 @@ export type Machine = {
   sharedOnly?: boolean; // paired for shared vaults only: no mirror and no conversations there
   auto?: boolean; // shared vaults only, added because this Mac is admin of a vault there: goes again with that role
 };
-/** A machine in the composer's pick (`machines_list`): `default` when the project runs there without a pick. */
-export type MachineChoice = { id: string; name: string; online: boolean; default: boolean };
+/** A machine in the composer's pick (`machines_list`): `default` when the project runs there without a pick, `runs` the
+ *  agents ready there. */
+export type MachineChoice = { id: string; name: string; online: boolean; default: boolean; runs: string[] };
 /** What `mirror_status` says about the last sync round of a machine; `at` is unix seconds. */
 export type MirrorStatus = {
   at: number;

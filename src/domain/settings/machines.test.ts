@@ -21,20 +21,23 @@ import {
 } from "./machines.ts";
 
 const list = [
-  { id: "a", name: "LServer", online: true, default: false },
-  { id: "b", name: "docker", online: false, default: true },
+  { id: "a", name: "LServer", online: true, default: false, runs: ["claude"] },
+  { id: "b", name: "docker", online: false, default: true, runs: ["claude"] },
 ];
 test("machine pick: the user's, else the default machine, else this Mac", () => {
-  assert.equal(machinePick(list, "a", true), "a");
-  assert.equal(machinePick(list, "", true), "");
-  assert.equal(machinePick(list, undefined, true), "b");
-  assert.equal(machinePick(list, "gone", true), "b", "a machine forgotten since reads as the default");
-  assert.equal(machinePick([{ ...list[0] }], undefined, true), "");
+  assert.equal(machinePick(list, "a", "claude"), "a");
+  assert.equal(machinePick(list, "", "claude"), "");
+  assert.equal(machinePick(list, undefined, "claude"), "b");
+  assert.equal(machinePick(list, "a", "codex"), "", "picked before the agent was");
+  assert.equal(machinePick(list, undefined, "codex"), "", "the default does not run it");
+  assert.equal(machinePick([{ ...list[1], runs: ["claude", "codex"] }], undefined, "codex"), "b");
+  assert.equal(machinePick(list, "gone", "claude"), "b", "a machine forgotten since reads as the default");
+  assert.equal(machinePick([{ ...list[0] }], undefined, "claude"), "");
 });
 test("machine pick: this Mac only for another agent or a mail, nothing without machines", () => {
-  assert.equal(machinePick(list, "a", false), "");
-  assert.equal(machinePick([], "a", true), null);
-  assert.equal(machinePick(undefined, undefined, true), null);
+  assert.equal(machinePick(list, "a", null), "");
+  assert.equal(machinePick([], "a", "claude"), null);
+  assert.equal(machinePick(undefined, undefined, "claude"), null);
 });
 
 test("exclude: trimmed, trailing slash dropped, nested paths kept", () => {

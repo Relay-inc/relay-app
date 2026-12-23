@@ -493,6 +493,10 @@ pub trait AgentProvider: Sync {
     /// The account a session has to run on, for an agent whose conversations stay with their login (`!caps.switches`).
     /// None: the one the app picks.
     fn session_account(&self, _env: &Env, _sid: &str) -> Option<String> { None }
+    /// On a server, for an agent that keeps every session in one folder: makes `dir` an account folder of one device's own,
+    /// on the login of the CLI's own folder under `home`, with its sessions in `sessions` (which the server seals) and the
+    /// device's own instructions and skills for the agent from `brought`.
+    fn device_home(&self, _home: &str, _dir: &Path, _sessions: &Path, _brought: &Path) -> Result<(), String> { Err("unsupported".into()) }
     /// A session continued on another account (`env.opts.account`): what it needs of the old one goes along.
     fn carry(&self, _env: &Env, _sid: &str) -> Result<(), String> { Ok(()) }
     /// The session a command line of [`AgentProvider::command`] resumes, and the same line resuming another one.

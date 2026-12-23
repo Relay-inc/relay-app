@@ -164,6 +164,14 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
    then `thread/compact/start`. Its notifications and its rollout are `tests/fixtures/*-live-tools.jsonl` (account,
    MCP and skills notifications, the harness's messages and the compaction's replacement history left out).
 
+## On a work machine
+
+relay-server runs this same bridge (`relay-server --codex-bridge`). `device_home` gives each device a `CODEX_HOME` in its
+working copy: `auth.json` and `config.toml` are links to the server's own, `sessions` is the device's sealed folder,
+`AGENTS.md` and `skills` come from the device's vault context. `state_5.sqlite` is not kept: codex 0.179 resumes a
+thread from its rollout alone (`real_codex_through_the_server` in relay-server's e2e tests, `--ignored`, with a
+made-up login and a stand-in model). `auth.json` is linked and checked for existence, never read.
+
 ## Known gaps
 
 - A conversation started while mail was off, or before Relay gave codex the mail tools, doesn't get them: codex takes tools

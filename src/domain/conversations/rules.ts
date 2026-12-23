@@ -234,7 +234,7 @@ export const waitsForPickup = (caps: Pick<Caps, "picked"> | undefined) => !!caps
  *  vault (a machine has the main vault's mirror only). */
 export const machineBlock = (caps: Pick<Caps, "remote"> | undefined, fromMail: boolean, shared = false): Key | null =>
   !caps?.remote
-    ? "composer.machineOnlyClaude"
+    ? "composer.machineAgents"
     : fromMail
       ? "composer.machineNoMail"
       : shared

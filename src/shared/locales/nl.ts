@@ -2909,7 +2909,9 @@ export default {
   "composer.thisMac": "Deze Mac",
   "composer.available": "beschikbaar",
   "composer.unavailable": "niet bereikbaar",
-  "composer.machineOnlyClaude": "Enkel Claude Code loopt op een werkmachine.",
+  "composer.machineAgents": "Enkel Claude Code en Codex lopen op een werkmachine.",
+  "composer.machineStays": "Een gesprek met deze agent blijft op de machine waar het begon.",
+  "composer.machineNoAgent": "{agent} is daar niet geïnstalleerd of niet aangemeld.",
   "composer.machineNoMail": "Een gesprek over een mail blijft op deze Mac, want de mailtools draaien hier.",
   "composer.machineSharedVault":
     "Een gesprek in een andere workspace dan Persoonlijk blijft op deze Mac: een werkmachine heeft enkel je workspace Persoonlijk.",

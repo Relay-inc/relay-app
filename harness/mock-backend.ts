@@ -1159,11 +1159,14 @@ function handle(cmd: string, a: Args): unknown {
       settings = { ...settings, machines_default: a.id };
       return null;
     case "machines_list":
-      if (machineDown) return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false }];
+      if (machineDown)
+        return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false, runs: ["claude", "codex"] }];
       if (fixture === "github" || fixture === "accounts-machine")
-        return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false }];
+        return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false, runs: ["claude", "codex"] }];
       // shared: its Team server, so a new main-vault conversation's Runs on shows next to the Vault pick
-      return shared ? [{ id: "a1b2c3d4e5f6", name: "Team server", online: true, default: false }] : [];
+      return shared
+        ? [{ id: "a1b2c3d4e5f6", name: "Team server", online: true, default: false, runs: ["claude", "codex"] }]
+        : [];
     // fixture "github": the Harbor CRM conversation that asks a question runs on Server
     case "chat_machines":
       if (machineDown) return { [conv.LONG_KEY]: { machine: "Server", id: "a1b2c3d4e5f6", cwd: "/home/relay/vault" } };

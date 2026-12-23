@@ -118,6 +118,12 @@ fn source(data: &Path, id: &str, root: &str, vault: &str) -> Option<PathBuf> {
             for name in ["CLAUDE.md", "skills", "agents", "commands"] {
                 if claude.join(name).exists() { link(&stage, name, &claude.join(name)); } else { std::fs::remove_file(stage.join(name)).ok(); }
             }
+            // what Codex there reads of the user's own (agent-codex device_home)
+            let codex = agent_codex::codex_home(&home());
+            std::fs::create_dir_all(stage.join("codex")).ok()?;
+            for name in ["AGENTS.md", "skills"] {
+                if codex.join(name).exists() { link(&stage.join("codex"), name, &codex.join(name)); } else { std::fs::remove_file(stage.join("codex").join(name)).ok(); }
+            }
             Some(stage)
         }
         "plugins" => {

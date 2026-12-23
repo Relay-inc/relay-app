@@ -66,6 +66,8 @@ pub(crate) fn here(account: &str) -> &str { if machine_of(account).is_some() { "
 /// accounts, has its own login only.
 pub(crate) fn account_there(st: &App, p: &dyn AgentProvider, key: &str, model: &str, id: &str) -> String {
     let mine = on_machine(id, "");
+    // one whose conversations stay with their login: the machine has that one (relay-server agents.rs)
+    if !p.caps().switches { return mine; }
     let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone()).filter(|a| a.starts_with(&mine));
     let logins = st.machines.accounts_of(id);
     let list = list_there(st, id);
