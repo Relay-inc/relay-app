@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// One that is not Claude Code: no logins to choose from, a folder per device.
-fn kept_apart(agent: &dyn AgentProvider) -> bool { agent.caps().remote && !agent.caps().switches }
+pub(crate) fn kept_apart(agent: &dyn AgentProvider) -> bool { agent.caps().remote && !agent.caps().switches }
 
 /// `RELAY_<ID>`, else where its installer puts it, else on the PATH ("" nowhere).
 fn bin(agent: &dyn AgentProvider, home: &str, path: &str) -> String {
@@ -35,20 +35,32 @@ pub fn sandboxed(agent: &dyn AgentProvider, bin: &str, path: &str) -> bool {
 /// `agent`'s program here: Claude Code's is the server's own setting.
 pub fn program(agent: &dyn AgentProvider, info: &relay_remote::proto::Info) -> String { if kept_apart(agent) { bin(agent, &info.home, &info.path) } else { info.claude.clone() } }
 /// Each of them here now: one installed or signed in since the server started counts.
-pub fn here(home: &str, path: &str) -> BTreeMap<String, AgentInfo> {
+fn here(home: &str, path: &str) -> BTreeMap<String, AgentInfo> {
     agent_registry::PROVIDERS.iter().filter(|a| kept_apart(**a)).map(|a| {
         let bin = bin(*a, home, path);
         let version = if bin.is_empty() { String::new() } else { upgrade::version(&bin, path) };
-        (a.id().to_string(), AgentInfo { signed_in: signed_in(*a, home), sandbox: !bin.is_empty() && sandboxed(*a, &bin, path), version, bin })
+        (a.id().to_string(), AgentInfo { signed_in: signed_in(*a, home), sandbox: !bin.is_empty() && sandboxed(*a, &bin, path), version, bin, ..Default::default() })
     }).collect()
 }
 
 impl Server {
+    /// `here`, with what the profile of device `ns`'s laptop says a phone can start.
+    pub(crate) fn agents_here(&self, ns: &str) -> BTreeMap<String, AgentInfo> {
+        let profile = self.profile(ns).unwrap_or_default();
+        let mut agents = here(&self.info.home, &self.info.path);
+        for (id, a) in &mut agents {
+            let p = &profile["agents"][id];
+            let list = |k: &str| serde_json::from_value(p[k].clone()).unwrap_or_default();
+            (a.starts, a.models, a.efforts) = (p.is_object() && a.signed_in && !a.version.is_empty(), list("models"), list("efforts"));
+        }
+        agents
+    }
     /// The agent of conversation `key`, running or stopped.
-    pub(crate) fn agent_for(&self, key: &str) -> &'static dyn AgentProvider {
-        let id = broker::load_meta(&broker::meta_path(key)).map(|m| m.provider)
-            .or_else(|| self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).map(|l| l.meta.provider.clone()));
-        agent_registry::get_or_first(id.as_deref())
+    pub(crate) fn agent_for(&self, key: &str) -> &'static dyn AgentProvider { agent_registry::get_or_first(self.known_agent(key).as_deref()) }
+    /// The same by id, None for a conversation that never ran here.
+    pub(crate) fn known_agent(&self, key: &str) -> Option<String> {
+        broker::load_meta(&broker::meta_path(key)).map(|m| m.provider)
+            .or_else(|| self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).map(|l| l.meta.provider.clone()))
     }
     /// The agent whose session a request of device `ns` names: by `provider`, else its conversation (`key`, or the one with `sid`).
     pub(crate) fn agent_asked(&self, ns: &str, req: &Value) -> &'static dyn AgentProvider {

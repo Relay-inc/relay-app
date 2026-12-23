@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fencedAgent, inheritedOf, knownCaps, knownTextOnly, picksOf, seeDefaults } from "./rules.ts";
+import { fencedAgent, inheritedOf, knownCaps, knownTextOnly, picksOf, seeDefaults, startable } from "./rules.ts";
 import type { AgentsStatus } from "./types";
 
 // Cmd-K sends with its destination's picks (Lit's quick-send.test.ts): picks are per provider, a stale one is the default
@@ -71,4 +71,16 @@ test("another vault than the main one runs on Claude Code or Codex, the rest fal
     ["claude", "codex", "claude", "claude"],
   );
   assert.equal(fencedAgent("opencode", false), "opencode");
+});
+
+test("a phone offers the agents its server can start, with their models", () => {
+  const models = [{ id: "m0", label: "M0" }];
+  const providers = startable({ codex: { starts: true, models }, pi: {}, later: { starts: true } }, () => "Codex");
+  assert.deepEqual(
+    providers.map(p => [p.id, p.name, p.on, p.models]),
+    [["codex", "Codex", false, models]],
+  );
+  assert.equal(picksOf({ default: "codex", providers }, "codex", "model", "m0").value, "m0");
+  assert.equal(picksOf({ default: "codex", providers }, "claude", "model", "opus").value, "opus");
+  assert.deepEqual(startable(undefined), [], "a server from before");
 });

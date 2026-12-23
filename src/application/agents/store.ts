@@ -11,6 +11,7 @@ type AgentsState = {
   loaded: boolean;
   picked: Record<string, string>; // by pick key (`model`, `effort.codex`, …), as stored
   seen: Record<string, Seen>; // by provider, stored as `defaults.<id>`
+  of: Record<string, string>; // on the phone: each conversation's agent, as its server lists them
   review: string; // the agent PR reviews last started on, stored as `review.agent`
 };
 
@@ -25,5 +26,6 @@ export const useAgentsStore = makeStore<AgentsState>(() => ({
     ),
   ),
   seen: Object.fromEntries(AGENTS.map(agent => [agent.id, storage.get<Seen>(seenKey(agent.id), {})])),
+  of: {},
   review: storage.get("review.agent", ""),
 }));

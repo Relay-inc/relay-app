@@ -6,25 +6,31 @@ import {
   refresh,
   removeAddress,
   serverVersion,
+  setNewAgent,
   startConversation,
   updateServer,
   usePhoneStore,
 } from "../../application/mobile/phone";
+import { useAgentsStore } from "../../application/agents/store";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
 import { Switch } from "../features/settings/Switch";
 import { BETA_PILL } from "../features/settings/blocks";
 import { setVoiceModeBeta, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { FilesCount, FilesList } from "../features/conversations/FilesList";
+import { nameOf } from "../../shared/plugins";
 import { useT } from "../hooks/useT";
 import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
 import { ServerUsage } from "./PhoneUsage";
 import { LockSetting } from "./PhoneLock";
 
-/** Start a conversation: where it runs (the server; the Mac is for later), what to do, its model and effort. */
+/** Start a conversation: where it runs (the server; the Mac is for later), its agent when there is a choice, what to do, its model and effort. */
 export function NewSheet({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const [text, setText] = useState("");
+  const agent = useAgentsStore(s => s.status.default);
+  const others = useAgentsStore(s => s.status.providers);
+  const agents = ["claude", ...others.map(a => a.id)];
   const start = () => {
     if (!text.trim()) return;
     onClose();
@@ -61,8 +67,30 @@ export function NewSheet({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
+      {agents.length > 1 ? (
+        <div className="flex flex-col gap-2">
+          <Label>{t("composer.agent")}</Label>
+          <div
+            role="radiogroup"
+            aria-label={t("composer.agent")}
+            className="grid grid-cols-2 gap-1 rounded-xl bg-well p-1"
+          >
+            {agents.map(id => (
+              <button
+                key={id}
+                role="radio"
+                aria-checked={id === agent}
+                className={`h-10 rounded-lg text-sm ${id === agent ? "bg-raised font-semibold shadow-sm" : "text-secondary"}`}
+                onClick={() => setNewAgent(id)}
+              >
+                {nameOf(id)}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <label className="flex flex-col gap-2">
-        <Label>{t("phone.whatShould")}</Label>
+        <Label>{t("phone.whatShould", { agent: nameOf(agent) })}</Label>
         <textarea
           autoFocus
           rows={4}

@@ -1,7 +1,7 @@
 package be.laurentmeersman.relay.mobile
 
 // What runs, as a notification while Relay is not on the screen (mobile/src-tauri/src/progress.rs says what): leaving the
-// app while Claude works starts ProgressService, coming back or the turn's end stops it. A foreground service, so Android
+// app while an agent works starts ProgressService, coming back or the turn's end stops it. A foreground service, so Android
 // leaves the connection open and the step it shows is the real one. The server pushes nothing to a phone that is
 // connected, so what the push would have told (a card, a turn that ended) is told from here too.
 import android.Manifest
@@ -123,13 +123,14 @@ class ProgressService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Working", NotificationManager.IMPORTANCE_LOW))
         val key = turn.optString("key")
         val more = turn.optInt("more")
+        val works = turn.optString("agent").ifEmpty { "Claude" } + " is working"
         val since = turn.optLong("since")
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("relay://conversation/" + Uri.encode(key))).setPackage(packageName)
         val tap = PendingIntent.getActivity(this, key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = Intent(this, AnswerReceiver::class.java).setAction(AnswerReceiver.ANSWER).putExtra("key", key).putExtra("card", "").putExtra("action", "stop")
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_relay)
-            .setContentTitle(turn.optString("title").ifEmpty { "Claude is working" })
+            .setContentTitle(turn.optString("title").ifEmpty { works })
             .setContentText(turn.optString("step").ifEmpty { "Working" })
             .setSubText(if (more > 0) "+$more more" else null)
             .setContentIntent(tap)
@@ -140,7 +141,7 @@ class ProgressService : Service() {
             .addAction(0, "Stop", PendingIntent.getBroadcast(this, (key + "stop").hashCode(), stop, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             // what it works on stays off the lock screen
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_relay).setContentTitle("Claude is working").build())
+            .setPublicVersion(NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_relay).setContentTitle(works).build())
             // Android 16 shows it in the status bar as a live update
             .addExtras(Bundle().apply { putBoolean(PROMOTED, true) })
         // Android counts the time itself; not known when it already ran when the phone came to it

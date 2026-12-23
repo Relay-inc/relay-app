@@ -43,7 +43,10 @@ export function chatAgent(chatKey: string) {
   if (chatKey === ORCH && !conversation?.provider)
     return coordinatorAgent(useSettingsStore.getState().settings.orch?.agent, as().status.default, onAgents());
   if (isTerminal(chatKey)) return "claude";
-  return fencedAgent(conversation?.provider || as().status.default || "claude", !!otherVaultOf(conversation));
+  return fencedAgent(
+    as().of[chatKey] || conversation?.provider || as().status.default || "claude",
+    !!otherVaultOf(conversation),
+  );
 }
 /** What a conversation's agent can do; before the providers are known, what the built-in ones are known for. */
 export const chatCaps = (chatKey: string) => agentOf(chatAgent(chatKey))?.caps ?? knownCaps(chatAgent(chatKey));

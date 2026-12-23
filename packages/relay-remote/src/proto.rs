@@ -81,10 +81,11 @@ pub struct Info {
     pub agents: std::collections::BTreeMap<String, AgentInfo>,
 }
 /// An agent on a server: its program, its version ("" when it does not run), whether the server's own login is there, and
-/// whether its sandbox works there (without it, it asks before what it runs).
+/// whether its sandbox works there (without it, it asks before what it runs). `starts`: a phone can start it there now, from
+/// the laptop's profile, which also says the `models` and `efforts` to pick from.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
-pub struct AgentInfo { pub bin: String, pub version: String, pub signed_in: bool, pub sandbox: bool }
+pub struct AgentInfo { pub bin: String, pub version: String, pub signed_in: bool, pub sandbox: bool, pub starts: bool, pub models: Vec<agent_core::Choice>, pub efforts: Vec<agent_core::Choice> }
 
 /// What the app says per conversation about limit handling on a server (`launch`, and the profile for a conversation a
 /// phone starts): Settings › Agents' auto-switch and auto-retry as the conversation's pin resolves them. Absent (an app

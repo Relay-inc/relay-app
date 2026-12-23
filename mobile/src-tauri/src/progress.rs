@@ -4,7 +4,7 @@
 //! server pushes nothing to a phone that follows, so a card or a turn's end in the background is told from here too, as
 //! the push would tell it (agent_core::notice). Elsewhere (a desktop run of this crate; iOS) nothing shows.
 
-use agent_core::{notice, pending::Request, Event};
+use agent_core::{notice, pending::Request, AgentProvider, Event};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -39,6 +39,8 @@ pub struct Turns {
     /// the conversations with background tasks: their turn may end, they are not done
     tasks: HashSet<String>,
     titles: HashMap<String, String>,
+    /// the agents' names, by conversation ("Codex")
+    agents: HashMap<String, &'static str>,
     count: u64,
     /// what was last handed to Android: only a change goes there
     shown: Value,
@@ -50,6 +52,8 @@ impl Turns {
         let at = self.count;
         self.running.entry(key.into()).or_insert(Turn { since, step: String::new(), said: String::new(), at })
     }
+
+    fn agent(&self, key: &str) -> &'static str { self.agents.get(key).copied().unwrap_or("Claude") }
 
     /// A line of the conversation. What to tell the user, when it ended a turn.
     fn event(&mut self, key: &str, ev: &Event, now: u64) -> Option<String> {
@@ -72,8 +76,8 @@ impl Turns {
                 // not done yet: its tasks wake it again when they end
                 if self.tasks.contains(key) { return None; }
                 let said = self.running.remove(key)?.said;
-                let (what, said) = if *ok { ("Claude finished", said) } else { ("Claude stopped with an error", error.clone().unwrap_or_default()) };
-                return Some(notice::private_body(what, key, None, self.titles.get(key).map(String::as_str), Some(&said)));
+                let (what, said) = if *ok { ("finished", said) } else { ("stopped with an error", error.clone().unwrap_or_default()) };
+                return Some(notice::private_body(&format!("{} {what}", self.agent(key)), key, None, self.titles.get(key).map(String::as_str), Some(&said)));
             }
             _ => {}
         }
@@ -83,7 +87,7 @@ impl Turns {
     /// A card that came in now: what to tell the user.
     fn card(&mut self, key: &str, card: &Request) -> String {
         self.begin(key, None).step = "Waiting for your answer".into();
-        notice::private_body("Claude is waiting for your answer", key, Some(card), self.titles.get(key).map(String::as_str), None)
+        notice::private_body(&format!("{} is waiting for your answer", self.agent(key)), key, Some(card), self.titles.get(key).map(String::as_str), None)
     }
 
     /// Whether the conversation works, as its host or the server says it: after a connection that went, or on opening it.
@@ -99,7 +103,7 @@ impl Turns {
     /// What the notification shows, null for none: the conversation that began last, and how many more work.
     fn show(&self) -> Value {
         let Some((key, t)) = self.running.iter().max_by_key(|(_, t)| t.at) else { return Value::Null };
-        json!({"key": key, "title": self.titles.get(key).map(|t| notice::cut(t, TITLE_MAX)).unwrap_or_default(),
+        json!({"key": key, "agent": self.agent(key), "title": self.titles.get(key).map(|t| notice::cut(t, TITLE_MAX)).unwrap_or_default(),
             "step": notice::cut(t.step.lines().next().unwrap_or(""), STEP_MAX), "since": t.since.unwrap_or(0), "more": self.running.len() - 1})
     }
 
@@ -131,6 +135,8 @@ pub fn event(app: &AppHandle, key: &str, ev: &Event) {
 pub fn card(app: &AppHandle, key: &str, card: &Request) { update(app, |t| Some(t.card(key, card))) }
 pub fn state(app: &AppHandle, key: &str, busy: bool) { update(app, |t| { t.state(key, busy); None }) }
 pub fn gone(app: &AppHandle, key: &str) { update(app, |t| { t.gone(key); None }) }
+/// The agent a conversation runs on.
+pub fn agent(app: &AppHandle, key: &str, agent: &'static dyn AgentProvider) { update(app, |t| { t.agents.insert(key.into(), agent.short_name()); None }) }
 /// The conversations' names, as the list has them; `new`: a first message names one the list does not have yet.
 pub fn titles(app: &AppHandle, titles: impl IntoIterator<Item = (String, String)>) {
     update(app, |t| { t.titles.extend(titles); None });
@@ -155,7 +161,7 @@ mod tests {
         assert_eq!(t.show(), Value::Null);
         assert!(t.event("c:1", &Event::Working, 5000).is_none());
         t.event("c:1", &tool("npm test\nsecond line"), 6000);
-        assert_eq!(t.changed().unwrap(), json!({"key": "c:1", "title": "Invoice export", "step": "Bash: npm test second line", "since": 5000, "more": 0}));
+        assert_eq!(t.changed().unwrap(), json!({"key": "c:1", "agent": "Claude", "title": "Invoice export", "step": "Bash: npm test second line", "since": 5000, "more": 0}));
         assert!(t.changed().is_none(), "only a change goes to Android");
         t.event("c:1", &text("All ", true), 7000);
         t.event("c:1", &text("green.", true), 7000);
@@ -188,6 +194,9 @@ mod tests {
         assert_eq!((t.show()["step"].as_str(), t.show()["since"].as_u64()), (Some("Waiting for your answer"), Some(1)));
         let v = told(t.event("c:1", &end(false), 2));
         assert_eq!((v["text"].as_str(), v["said"].as_str()), (Some("Claude stopped with an error"), Some("no credit")));
+        t.agents.insert("c:2".into(), "Codex");
+        t.event("c:2", &Event::Working, 3);
+        assert_eq!(told(t.event("c:2", &end(true), 4)), json!({"text": "Codex finished", "agent": "Codex", "key": "c:2"}));
     }
 
     #[test]

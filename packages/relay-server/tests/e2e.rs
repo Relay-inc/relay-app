@@ -264,15 +264,15 @@ fn start_builds_claude_from_the_laptops_profile() {
     let phone = linked(&laptop, "phone");
 
     // nothing to start from before the laptop sent its profile, and only the laptop sends one
-    assert!(phone.start("p:1", "Phone", "", "", None).err().unwrap().contains("open Relay on the laptop"));
+    assert!(phone.start("p:1", "Phone", "", "", "", None).err().unwrap().contains("open Relay on the laptop"));
     let profile = serde_json::json!({"opts": {}, "args": ["--add-dir", "/ctx"], "env": [["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"]]});
     assert!(phone.profile_put(&profile).unwrap_err().contains("not allowed from a linked device"));
     laptop.profile_put(&profile).unwrap();
     // the vault there is the mirror's: locked until a key opens it
-    assert!(phone.start("p:1", "Phone", "", "", None).err().unwrap().contains("locked"));
+    assert!(phone.start("p:1", "Phone", "", "", "", None).err().unwrap().contains("locked"));
     phone.unlock(&relay_remote::tls::random_key()).unwrap();
 
-    let mut c = phone.start("p:1", "Phone", "", "", None).unwrap();
+    let mut c = phone.start("p:1", "Phone", "", "", "", None).unwrap();
     let args = next(&mut c.frames);
     assert!(args.starts_with("args ") && args.contains("--add-dir /ctx") && args.contains("stream-json"), "{args}");
     assert!(next(&mut c.frames).ends_with("/vault"));
@@ -284,7 +284,7 @@ fn start_builds_claude_from_the_laptops_profile() {
     assert_eq!(laptop.list().unwrap().iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["p:1"]);
 
     // voice mode's Desk starts bare: no tools, MCP servers, settings or the laptop's arguments, in a folder of its own
-    let mut d = phone.start("c:desk-1", "c:desk-1", "haiku", "", None).unwrap();
+    let mut d = phone.start("c:desk-1", "c:desk-1", "", "haiku", "", None).unwrap();
     let args = next(&mut d.frames);
     assert!(args.contains("--tools  --strict-mcp-config --setting-sources") && !args.contains("--add-dir"), "{args}");
     assert!(args.contains("--model haiku") && args.contains("mcp__claude-in-chrome"), "{args}");
@@ -385,7 +385,7 @@ fn a_waiting_conversation_nobody_follows_goes_to_ntfy() {
     laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": [], "notify": url})).unwrap();
 
     // a card while the laptop follows the conversation: it sees it, no notification
-    let mut c = laptop.start("n:1", "N", "", "", None).unwrap();
+    let mut c = laptop.start("n:1", "N", "", "", "", None).unwrap();
     assert!(next(&mut c.frames).contains("session_id"));
     // the server saw the session too: a device that comes later (a phone) gets it with the list
     assert_eq!(laptop.list_sessions().unwrap().1.get("n:1").map(String::as_str), Some("0b1e2c3d-0000-4000-8000-000000000001"));
@@ -429,7 +429,7 @@ fn a_stopped_conversation_keeps_its_session() {
     laptop.unlock(&relay_remote::tls::random_key()).unwrap();
     laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
 
-    let mut c = laptop.start("k:1", "K", "", "", None).unwrap();
+    let mut c = laptop.start("k:1", "K", "", "", "", None).unwrap();
     assert!(next(&mut c.frames).contains("session_id"));
     let pid = c.agent.id();
     laptop.kill("k:1", pid).unwrap();
@@ -444,7 +444,7 @@ fn a_stopped_conversation_keeps_its_session() {
     let sid = sids.get("k:1").cloned();
     assert_eq!(sid.as_deref(), Some("0b1e2c3d-0000-4000-8000-000000000002"));
     // the next message starts the agent again on it
-    let _c = laptop.start("k:1", "K", "", "", sid.as_deref()).unwrap();
+    let _c = laptop.start("k:1", "K", "", "", "", sid.as_deref()).unwrap();
     let args = std::fs::read_to_string(&log).unwrap();
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
 }
@@ -533,6 +533,23 @@ fn codex_runs_here_on_the_servers_login_with_sealed_sessions() {
     assert!(turn(&mut conn, "And the gutter", "agentMessage").contains("answer to And the gutter"));
     assert!(said(&laptop).contains("Fix the roof") && said(&laptop).contains("And the gutter"), "{}", said(&laptop));
     laptop.kill("c:1", conn.agent.id()).unwrap();
+
+    // a phone starts one there from the laptop's profile, once that has Codex in it, and goes on with one by its session
+    let phone = linked(&laptop, "phone");
+    assert!(!codex(&phone).starts);
+    laptop.profile_put(&json!({"opts": {}, "args": ["--add-dir", "/ctx"], "env": []})).unwrap();
+    assert!(phone.start("p:1", "Phone", "codex", "", "", None).err().unwrap().contains("switch it on in Relay on the laptop"));
+    laptop.profile_put(&json!({"opts": {}, "args": ["--add-dir", "/ctx"], "env": [], "agents": {"codex": {"opts": {}, "grants": {}, "models": [{"id": "m0", "label": "M0"}], "efforts": []}}})).unwrap();
+    assert_eq!((codex(&phone).starts, codex(&phone).models), (true, vec![agent_core::Choice::new("m0", "M0")]));
+    let mut conn = phone.start("p:1", "Phone", "codex", "m0", "", None).unwrap();
+    assert!(turn(&mut conn, "From the phone", "agentMessage").contains("answer to From the phone"));
+    let at = |key: &str| laptop.list().unwrap().into_iter().find(|m| m.key == key).unwrap();
+    assert_eq!((at("p:1").provider.as_str(), at("p:1").model.as_str()), ("codex", "m0"));
+    // named wrongly, or not at all (a phone from before): a session goes on with the agent it is of
+    let mut conn = phone.start("c:1", "Roof", "claude", "", "", Some(sid)).unwrap();
+    assert!(turn(&mut conn, "And the tiles", "agentMessage").contains("answer to And the tiles"));
+    assert_eq!(at("c:1").provider, "codex");
+    for key in ["p:1", "c:1"] { laptop.kill(key, at(key).pid).unwrap(); }
     std::fs::remove_dir_all(&own).ok();
 }
 
@@ -550,7 +567,7 @@ fn two_starts_of_one_conversation_run_one_agent() {
     laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
     let barrier = std::sync::Barrier::new(8);
     let conns: Vec<_> = std::thread::scope(|sc| {
-        let hs: Vec<_> = (0..8).map(|_| sc.spawn(|| { barrier.wait(); laptop.start("k:1", "K", "", "", None).unwrap() })).collect();
+        let hs: Vec<_> = (0..8).map(|_| sc.spawn(|| { barrier.wait(); laptop.start("k:1", "K", "", "", "", None).unwrap() })).collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     std::thread::sleep(Duration::from_millis(300));
@@ -570,7 +587,7 @@ fn a_forgotten_conversation_is_not_listed() {
     let laptop = paired(&s, "laptop");
     laptop.unlock(&relay_remote::tls::random_key()).unwrap();
     laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
-    let mut c = laptop.start("f:1", "F", "", "", None).unwrap();
+    let mut c = laptop.start("f:1", "F", "", "", "", None).unwrap();
     assert!(next(&mut c.frames).contains("session_id"));
     assert!(laptop.list_sessions().unwrap().1.contains_key("f:1"));
     laptop.forget("f:1").unwrap();
@@ -1250,7 +1267,7 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     phone.close("c:mac").unwrap();
     assert_eq!(*mac.closed.lock().unwrap(), ["c:mac"]);
     // the phone never forks it onto the server
-    assert!(phone.start("c:mac", "x", "", "", None).err().unwrap().contains("runs on the Mac"));
+    assert!(phone.start("c:mac", "x", "", "", "", None).err().unwrap().contains("runs on the Mac"));
 
     // what the Mac does not share is not reachable, also when the server forwards it
     assert_eq!(phone.attach("c:unshared").err().unwrap(), "not shared with the phone");

@@ -5,6 +5,7 @@ import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
 import { filesOf } from "../../domain/conversations/files";
 import { agent } from "../../shared/plugins";
+import { chatAgent } from "../../application/agents/agents";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
 import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
@@ -229,13 +230,16 @@ export function Conversation({ id }: { id: string }) {
   useEffect(() => {
     if (!useServerUsageStore.getState().logins) void loadServerUsage();
   }, []);
-  const login = entry?.shared ? null : loginLabel(logins, entry?.account, t("phone.usageOwn"));
+  const login =
+    entry?.shared || (entry && entry.provider !== "claude")
+      ? null
+      : loginLabel(logins, entry?.account, t("phone.usageOwn"));
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const photos = useRef<HTMLInputElement>(null);
   const { stickRef, onScroll } = useStickToBottom(scroller, content);
-  const name = agent(entry?.provider || "claude")?.name ?? "";
+  const name = useDerived(() => agent(chatAgent(id))?.name ?? "");
   const macAsleep = !!failure?.mac;
   const changes = changeSummary(editsOf(items));
   const fileCount = filesOf(items).count;

@@ -36,6 +36,10 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { ageNow, closeWrap, meetingOf, refreshToday, useTodayStore } from "./today";
 import { useConversationsStore } from "../conversations/store";
+import { useAgentsStore } from "../agents/store";
+import { startable } from "../../domain/agents/rules";
+import { storage } from "../../infrastructure/storage";
+import { nameOf } from "../../shared/plugins";
 import { closeReview, refreshWork, useWorkStore } from "./work";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
 import {
@@ -325,6 +329,7 @@ export async function refresh() {
       // a closed one the machine no longer lists is done; the Mac stops offering one a moment after it closed it
       draft.closed = draft.closed.filter(key => key === draft.undo?.key || list.some(c => c.key === key));
     });
+    syncAgents(list, server);
     keepList({ list, seen: usePhoneStore.getState().seen });
     syncPush().catch(() => {});
     syncTargets();
@@ -342,6 +347,25 @@ export async function refresh() {
   }
 }
 
+// what the phone knows of the agents, for the picks and the names: which one each conversation runs on, the ones besides
+// Claude Code that start there with their models, and the one a new conversation starts on (the last picked)
+const NEW_AGENT = "phone.agent";
+function syncAgents(list: PhoneConversation[], server: PhoneServer | null) {
+  const providers = startable(server?.agents, nameOf);
+  const picked = storage.get(NEW_AGENT, "claude");
+  useAgentsStore.setState(draft => {
+    for (const c of list) draft.of[c.key] = c.provider;
+    draft.status = { default: providers.some(p => p.id === picked) ? picked : "claude", providers };
+  });
+}
+/** The agent new conversations start on. */
+export function setNewAgent(id: string) {
+  storage.set(NEW_AGENT, id);
+  useAgentsStore.setState(draft => {
+    draft.status.default = id;
+  });
+}
+
 /** Only the conversations, again: a conversation moved to another login at its limit shows that while it is open. */
 export async function refreshList() {
   try {
@@ -349,6 +373,7 @@ export async function refreshList() {
     set(draft => {
       draft.list = list;
     });
+    syncAgents(list, usePhoneStore.getState().server);
   } catch {
     // the next one tries again
   }
@@ -518,6 +543,9 @@ export async function startConversation(text: string, title = text) {
   const key = `c:${Date.now().toString(36)}`;
   set(draft => {
     draft.named[key] = title.split(/\s+/).join(" ").slice(0, 80);
+  });
+  useAgentsStore.setState(draft => {
+    draft.of[key] = draft.status.default;
   });
   await openConversation(key, false);
   setTyped(text);

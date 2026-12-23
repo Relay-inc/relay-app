@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { asksFor, sizeOf, usable, whereOf, type SharedFile } from "../../domain/mobile/share";
+import { chatAgent } from "../../application/agents/agents";
 import { titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelShare, sendShare, useShareStore } from "../../application/mobile/share";
+import { nameOf } from "../../shared/plugins";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
@@ -28,6 +30,7 @@ export function Share() {
         )
       : null,
   );
+  const agent = useDerived(() => nameOf(chatAgent(where ?? "")));
   if (!share) return null;
   const withFiles = usable(share).length > 0;
   const ask = (id: string) => {
@@ -58,7 +61,7 @@ export function Share() {
           ) : null}
         </section>
         <section className="flex flex-col gap-2">
-          <Label>{t("phone.share.asks")}</Label>
+          <Label>{t("phone.share.asks", { agent })}</Label>
           <div className="flex flex-wrap gap-2">
             {asksFor(share).map(id => {
               const text = t(`phone.share.ask.${id}` as never);

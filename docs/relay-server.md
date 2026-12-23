@@ -88,6 +88,10 @@ Each device's Codex conversations are in a folder of their own inside its workin
 login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex conversation stays on the machine
 it started on, and on that machine's login: at its limit it waits for the reset.
 
+A paired phone starts Codex conversations there too: New asks for the agent once Codex is signed in on the machine and
+switched on in Relay on your laptop, which has been open since (it sends its Codex settings and models along, as it does
+Claude Code's).
+
 **Codex's sandbox in the container.** On a Mac Codex runs its commands in a sandbox and only asks to leave it. Docker's
 default seccomp profile does not let a container make one. Relay notices, and Codex then runs there without a sandbox
 and asks before every edit and every command (codex 0.179: `ls` too), whatever approval you picked, except when you

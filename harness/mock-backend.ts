@@ -331,7 +331,7 @@ const phoneFollowed = new Set<string>();
 // the conversations closed from the phone's list: the machine lists them no more
 const phoneClosed = new Set<string>();
 let phoneListed = false;
-// ?phone=empty: the machine has no conversations; ?phone=mac: the machine is Relay on a Mac; ?phone=asleep: opening the one shared from the Mac says the Mac does
+// ?phone=empty: the machine has no conversations; ?phone=mac: the machine is Relay on a Mac; ?phone=codex: Codex starts there too, and the conversation with the permission card runs on it; ?phone=asleep: opening the one shared from the Mac says the Mac does
 // not answer; window.__phone.offline(true): the machine stops answering (the list keeps what it saw)
 const phoneState = query.get("phone") || "";
 let phoneOffline = phoneState === "offline";
@@ -497,7 +497,7 @@ const emitAgent = (project: string, event: unknown, provider = "claude") => emit
 const SPEECH_DEFAULT = "check why the export skips archived orders and fix it".split(" ");
 let SPEECH = SPEECH_DEFAULT;
 let hearNext: string[] | null = null; // `__harness.hear`: what the next start hears, once
-let lastSend: { project: string; text: string; model: string } | null = null; // the last `send`, for voice mode's Desk
+let lastSend: { project: string; text: string; model: string; provider: string } | null = null; // the last `send`, for voice mode's Desk
 let speakingUntil = 0; // voice mode's answer read out: the mock "speaks" 3 s
 let speechWords = 0;
 let speechOn = false;
@@ -1779,7 +1779,18 @@ function handle(cmd: string, a: Args): unknown {
     case "info":
       if (phoneState === "slow") return new Promise(() => {}); // the machine has not answered yet
       if (phoneOffline) return phoneNoAnswer();
-      return { host: "server", version: "0.0.15", mirror_open: true };
+      return {
+        host: "server",
+        version: "0.0.15",
+        mirror_open: true,
+        agents: {
+          codex: {
+            starts: phoneState === "codex",
+            models: ["GPT-6 Sol", "GPT-6 Luna"].map(label => ({ id: label.toLowerCase().replace(" ", "-"), label })),
+            efforts: ["Low", "Medium", "High"].map(label => ({ id: label.toLowerCase(), label })),
+          },
+        },
+      };
     // the phone's server logins with their limits: one fine, one near its limit, one not signed in
     case "server_usage": {
       if (phoneOffline) return phoneNoAnswer();
@@ -1947,7 +1958,7 @@ function handle(cmd: string, a: Args): unknown {
         .map(key => ({
           key,
           title: conv.conversations.find(c => c.key === key)?.title ?? null,
-          provider: "claude",
+          provider: phoneState === "codex" && key === conv.PERMISSION_KEY ? "codex" : "claude",
           model: "sonnet",
           effort: "",
           // the long conversation runs on the server's second login (it moved there at a limit)
@@ -2203,6 +2214,8 @@ function handle(cmd: string, a: Args): unknown {
       return (a.from ?? 0) === 0 ? { items, next: items.length ? 4096 : 0 } : { items: [], next: a.from };
     }
     case "pending":
+      if (phoneState === "codex")
+        pending = pending.map(x => (x.project === conv.PERMISSION_KEY ? { ...x, provider: "codex" } : x));
       // the phone, as the real one: the cards of the conversations it follows, and (once it listed) the server's for
       // every other conversation it lists; not the ones of conversations the machine does not run
       if (fixture === "phone" && phoneState === "empty") return [];
@@ -2227,7 +2240,7 @@ function handle(cmd: string, a: Args): unknown {
       )
         return Promise.reject(`${a.vault} is not one of the vaults here`);
       phoneFollowed.add(a.project); // the phone follows what it writes to
-      lastSend = { project: a.project, text: a.text, model: a.model ?? "" };
+      lastSend = { project: a.project, text: a.text, model: a.model ?? "", provider: a.provider ?? "" };
       // Claude Code and Codex say when they take a message up (caps.picked); `echo: false` keeps it unread
       if (harness.echo && ["claude", "codex"].includes(a.provider ?? "claude"))
         setTimeout(() => emitAgent(a.project, { type: "picked", text: a.text }), 0);
