@@ -2024,6 +2024,9 @@ function handle(cmd: string, a: Args): unknown {
     case "history":
       // fixture history-slow: a transcript that never arrives, the conversation shows it loads (#780)
       if (fixture.includes("history-slow")) return new Promise(() => {});
+      // fixture history-late: it arrives after 0.7 s, so the skeleton hands over to it
+      if (fixture.includes("history-late"))
+        return new Promise(resolve => setTimeout(() => resolve(conv.history(a.project)), 700));
       if ((orchEmpty || orchClosed) && a.project === orch.ORCH) return [];
       return (
         (orchOn && orch.history(a.project)) ||

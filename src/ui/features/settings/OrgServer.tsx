@@ -10,6 +10,7 @@ import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, HINT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
 import { ServerAgentVersion, ServerLogin } from "./ServerLogin";
+import { UpdateButton } from "./UpdateButton";
 import { StatusLine } from "./StatusLine";
 
 export const ROW = "grid min-w-0 gap-3 border-t border-s-border px-3.5 py-2.5 first:border-t-0";
@@ -62,14 +63,16 @@ export function OrgServer({ team }: { team: TeamServer }) {
                   : t("srv.versionHelp")}
             </span>
           </span>
-          {(behind && info?.update) || updating ? (
-            <button
+          {setup ? (
+            <UpdateButton
               className={buttonClass("primary")}
-              disabled={updating}
+              label={t("mc.update", { version: setup.version })}
+              busyLabel={t("mc.updating")}
+              busy={updating}
+              ok={message?.ok}
+              show={behind && !!info?.update}
               onClick={() => void updateTeamServer(team.fp)}
-            >
-              {updating ? t("mc.updating") : t("mc.update", { version: setup!.version })}
-            </button>
+            />
           ) : null}
         </div>
         {message ? <span className={message.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{message.text}</span> : null}
@@ -83,6 +86,7 @@ export function OrgServer({ team }: { team: TeamServer }) {
               agent={agent}
               canUpdate={!!info?.claudeUpdate}
               updating={!!busy[`${id}:${team.fp}`]}
+              updated={said?.ok}
               onUpdate={() => void updateTeamServerAgent(team.fp, id)}
             />
             {said ? <span className={said.ok ? "text-xs text-s-fg" : ERROR_MESSAGE}>{said.text}</span> : null}

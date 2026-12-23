@@ -11,6 +11,7 @@ import {
   useTodayStore,
 } from "../../application/mobile/today";
 import { Icon } from "../components/Icon";
+import { Switch } from "../features/settings/Switch";
 import { useT } from "../hooks/useT";
 import { Label, RoundButton } from "./PhoneParts";
 
@@ -114,20 +115,13 @@ export function Wrapup() {
               )}
             </section>
             <section className="flex flex-col gap-1">
-              <button
-                role="switch"
-                aria-checked={mail}
-                disabled={lock || wrapped || wrap.followed}
-                className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-well px-3.5 text-left disabled:opacity-60"
-                onClick={() => setMail(!mail)}
+              <label
+                htmlFor="wrapmail"
+                className={`flex min-h-11 items-center justify-between gap-3 rounded-xl bg-well px-3.5 ${lock || wrapped || wrap.followed ? "opacity-60" : ""}`}
               >
                 <span className="text-base">{t("phone.wrap.mail")}</span>
-                <span className={`h-6 w-10 flex-none rounded-full p-0.5 ${mail ? "bg-accent" : "bg-separator-strong"}`}>
-                  <span
-                    className={`block size-5 rounded-full bg-bg transition-transform ${mail ? "translate-x-4" : ""}`}
-                  />
-                </span>
-              </button>
+                <Switch id="wrapmail" on={mail} disabled={lock || wrapped || wrap.followed} onToggle={setMail} />
+              </label>
               <span className="mx-1 text-xs text-secondary">{t("phone.wrap.mailHelp")}</span>
               {result?.actions?.find(a => a.key === "mail") ? (
                 <span

@@ -13,6 +13,7 @@ import { useT } from "../../hooks/useT";
 import { buttonClass, ERROR_MESSAGE, FIELD, HINT_IN_ROW } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
 import { StatusLine } from "./StatusLine";
+import { UpdateButton } from "./UpdateButton";
 
 /** Whose account an agent signs in with. */
 const ACCOUNT: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
@@ -99,6 +100,7 @@ export function ServerAgentVersion(props: {
   agent: ServerAgent;
   canUpdate: boolean;
   updating: boolean;
+  updated?: boolean; // the last update worked
   onUpdate: () => void;
 }) {
   const { t } = useT();
@@ -110,20 +112,15 @@ export function ServerAgentVersion(props: {
         <span className="min-w-0 flex-1 text-[13px] font-medium text-s-fg">
           {version ? t("mc.agentVersion", { agent, version }) : t("mc.agentMissing", { agent })}
         </span>
-        {props.canUpdate || props.updating ? (
-          <button className={buttonClass("ghost")} disabled={props.updating} onClick={props.onUpdate}>
-            {t(
-              props.updating
-                ? version
-                  ? "mc.agentUpdating"
-                  : "mc.agentInstalling"
-                : version
-                  ? "mc.agentUpdate"
-                  : "mc.agentInstall",
-              { agent },
-            )}
-          </button>
-        ) : null}
+        <UpdateButton
+          className={buttonClass("ghost")}
+          label={t(version ? "mc.agentUpdate" : "mc.agentInstall", { agent })}
+          busyLabel={t(version ? "mc.agentUpdating" : "mc.agentInstalling", { agent })}
+          busy={props.updating}
+          ok={props.updated}
+          show={props.canUpdate}
+          onClick={props.onUpdate}
+        />
       </div>
       {version && !sandbox ? <span className={HINT_IN_ROW}>{t("mc.agentNoSandbox", { agent })}</span> : null}
     </div>

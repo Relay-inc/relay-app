@@ -103,7 +103,95 @@
   }
 }
 
+/* a skeleton that makes room for what loaded; what replaces it rises in after (LoadedHistory) */
+.dl-clear {
+  opacity: 0;
+  animation: dl-clear 90ms ease-out;
+}
+@keyframes dl-clear {
+  from {
+    opacity: 1;
+  }
+}
+
+/* Switches: the thumb widens while pressed and stretches on its way across. Not `*` in base.css, which leaves
+   ::after alone */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .dl-squash::after {
+    transition:
+      translate 200ms cubic-bezier(0.3, 0.7, 0.3, 1),
+      width 120ms ease-out,
+      margin 120ms ease-out;
+  }
+  :root:not([data-motion="off"]) .dl-squash:active:enabled::after {
+    width: 19px;
+  }
+  :root:not([data-motion="off"]) .dl-squash:active:enabled:checked::after {
+    margin-left: -3px;
+  }
+  :root:not([data-motion="off"]) .dl-squash[data-used]:checked::after {
+    animation: dl-squash-on 240ms ease-out;
+  }
+  :root:not([data-motion="off"]) .dl-squash[data-used]:not(:checked)::after {
+    animation: dl-squash-off 240ms ease-out;
+  }
+}
+/* twice the same: an animation plays again only under another name */
+@keyframes dl-squash-on {
+  35% {
+    width: 22px;
+    height: 13px;
+    margin: 1.5px 0 0 -3px;
+  }
+}
+@keyframes dl-squash-off {
+  35% {
+    width: 22px;
+    height: 13px;
+    margin: 1.5px 0 0 -3px;
+  }
+}
+
+/* Update buttons (UpdateButton.tsx), by data-state: `wait` with a spinner, `bar` shrunk to its last 96px, `full` and
+   `done` with a check. Clipped, not resized: nothing around it moves. The rest inset leaves room for the focus ring */
+.dl-up {
+  position: relative;
+  clip-path: inset(-4px round 12px);
+  transition:
+    clip-path 240ms cubic-bezier(0.3, 0.7, 0.3, 1),
+    background-color 180ms ease-out,
+    border-color 180ms ease-out,
+    color 180ms ease-out;
+}
+.dl-up:not([data-state="idle"]) {
+  opacity: 1;
+}
+.dl-up[data-state="wait"] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.dl-up[data-state="done"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--label);
+}
+.dl-up[data-state="bar"] {
+  border-color: transparent;
+  background: var(--fill-2);
+  clip-path: inset(calc(50% - 3px) 0 calc(50% - 3px) calc(100% - 96px) round 3px);
+}
+.dl-up-fill {
+  position: absolute;
+  inset: 0 -1px 0 auto;
+  width: 97px;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 180ms linear;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .dl-clear,
   .dl-rise,
   .dl-wipe,
   .dl-ring,
@@ -117,6 +205,20 @@
   }
 }
 :root[data-motion="off"]
-  :is(.dl-rise, .dl-wipe, .dl-ring, .dl-hop, .dl-roll-in, .dl-roll-out, .dl-strike, .dl-ring-late, .dl-glide) {
+  :is(
+    .dl-clear,
+    .dl-rise,
+    .dl-wipe,
+    .dl-ring,
+    .dl-hop,
+    .dl-roll-in,
+    .dl-roll-out,
+    .dl-strike,
+    .dl-ring-late,
+    .dl-glide
+  ) {
   animation: none;
+}
+:root[data-motion="off"] :is(.dl-up, .dl-up-fill) {
+  transition: none;
 }

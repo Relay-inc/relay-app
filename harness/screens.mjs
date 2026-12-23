@@ -1043,10 +1043,10 @@ const VIEWS = {
     await waitText("Sprint review Northwind Portal");
     await waitText(titles.permission);
   },
-  // a conversation whose transcript is still being read: a spinner and "Loading the conversation…", not the empty line (#780)
+  // a conversation whose transcript is still being read: a skeleton of messages, not the empty line (#780)
   "conversation-loading": async () => {
     await open(page, server.url, { fixture: "history-slow", sel: keys.long });
-    await waitText("Loading the conversation");
+    await page.locator("#msgs .animate-skel").waitFor();
   },
   "conversation-long-top": async () => {
     await open(page, server.url, { sel: keys.long });
@@ -3252,6 +3252,12 @@ const VIEWS = {
   // Updates with two agents behind (Update all) and one not installed (Set up in Agents) (PR #577)
   "settings-updates-all": async () => {
     await settingsPage("Updates", undefined, "updates-all");
+  },
+  // Update all pressed: an agent that is done says so with a check
+  "settings-updates-done": async () => {
+    await settingsPage("Updates", undefined, "updates-all");
+    await page.getByRole("button", { name: /^Update all/ }).click();
+    await page.getByRole("button", { name: "Updated" }).first().waitFor();
   },
   // Language and Meetings side by side on a wide window (PR #577)
   "settings-voice-meetings": async () => {

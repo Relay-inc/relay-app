@@ -69,7 +69,7 @@ export async function updateAgent(id: string) {
 /** Every agent that is behind, one after another (two npm installs at once fight over the same cache). */
 export async function updateAllAgents() {
   const ids = agentsToUpdate(useSettingsStore.getState().updatesPage.agents ?? []).map(a => a.id);
-  page({ updating: ALL });
+  page({ updating: ALL, agentMessages: {} });
   for (const id of ids) await runUpdate(id);
   page({ updating: "" });
   await checkAgentUpdates();

@@ -14,7 +14,9 @@ import {
 import { useAgentsStore } from "../../application/agents/store";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
+import { Icon } from "../components/Icon";
 import { Switch } from "../features/settings/Switch";
+import { UpdateButton } from "../features/settings/UpdateButton";
 import { BETA_PILL } from "../features/settings/blocks";
 import { setVoiceModeBeta, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { FilesCount, FilesList } from "../features/conversations/FilesList";
@@ -192,7 +194,10 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
       ) : null}
       <ServerUsage />
       {update?.state === "done" ? (
-        <p className="text-sm text-ok">{t("mc.updated", { version: update.target })}</p>
+        <p className="flex items-center gap-1.5 text-sm text-ok">
+          <Icon name="check" className="dl-wipe glyph size-4 flex-none stroke-2" />
+          {t("mc.updated", { version: update.target })}
+        </p>
       ) : update?.working ? (
         <div className="flex flex-col gap-2" role="alert">
           <p className="text-sm leading-snug text-secondary">{tn("mc.updateBusy", update.working)}</p>
@@ -210,13 +215,13 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       ) : update ? (
-        <button
-          className="h-11 rounded-xl bg-accent font-semibold text-on-accent disabled:opacity-50"
-          disabled={update.state === "busy"}
+        <UpdateButton
+          className="h-11 rounded-xl bg-accent font-semibold text-on-accent"
+          label={t("mc.update", { version: update.target })}
+          busyLabel={t("mc.updating")}
+          busy={update.state === "busy"}
           onClick={() => startUpdate(update.target)}
-        >
-          {update.state === "busy" ? t("mc.updating") : t("mc.update", { version: update.target })}
-        </button>
+        />
       ) : null}
       <button
         className="h-11 rounded-xl border border-separator-strong font-semibold disabled:opacity-50"
