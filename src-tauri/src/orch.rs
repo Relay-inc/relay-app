@@ -340,8 +340,10 @@ pub fn flags(grants: &mut agent_core::Grants, key: &str, vault: &str, shared: &S
         None => prompt::fill(if role == "coordinator" { COORD_PROMPT } else { WORKER_PROMPT }, &[("shared", &shared.listed(vault))]),
     });
 }
-/// The provider an orchestrator conversation starts on: a worker's own, the one picked for the coordinator.
+/// The provider an orchestrator conversation starts on: a worker's own, the one picked for the coordinator or for the
+/// pipeline.
 pub fn agent_of(app: &AppHandle, key: &str) -> String {
+    if let Some(p) = pipe_project(key) { return pipe_agent(&app.state::<App>().settings.lock().unwrap(), p); }
     if key == COORD { return coord_agent(&app.state::<App>().settings.lock().unwrap()); }
     worker_of(app, key).map(|w| w.agent).filter(|a| !a.is_empty()).unwrap_or_else(|| super::agents::FIRST.into())
 }
@@ -353,6 +355,11 @@ fn coord_agent(s: &Value) -> String {
     let default = super::agents::default_id(s);
     let picked = s["orch"]["agent"].as_str().unwrap_or("");
     if can(picked) { picked.into() } else if can(&default) { default } else { super::agents::FIRST.into() }
+}
+/// The agent a project's pipeline builds with and talks through (settings.pipelines[project].agent), Claude Code when
+/// none is picked.
+fn pipe_agent(s: &Value, project: &str) -> String {
+    s["pipelines"][project]["agent"].as_str().filter(|a| !a.is_empty()).unwrap_or(super::agents::FIRST).into()
 }
 /// The provider conversation `key` runs on: the workers it starts run on the same one.
 fn provider(app: &AppHandle, key: &str) -> &'static dyn agent_core::AgentProvider {
@@ -1171,7 +1178,7 @@ fn dispatch(app: &AppHandle, title: Option<String>, task: Option<String>, projec
 /// What a board pipeline adds to a dispatch: the project's checkouts the worker gets (each with its checks), the branch
 /// to start from (else each remote's default branch), the one to open the PRs against (else the one it started from),
 /// and its ticket.
-/// `skill`: a Claude Code skill the worker follows for the ticket, within these rules; empty: none.
+/// `skill`: a skill of its agent the worker follows for the ticket, within these rules; empty: none.
 pub struct Pipe { pub repos: Vec<RepoIn>, pub base: Option<String>, pub into: Option<String>, pub ticket: Value, pub validate: Validate, pub plan: bool, pub skill: String }
 
 /// A worker that starts from somewhere else than the coordinator or the board (an automation, a mention), with where
@@ -1185,7 +1192,11 @@ pub fn start_routed(app: &AppHandle, title: String, task: String, project: Strin
 /// `base`. The agent changes the repos the ticket needs, Relay opens a PR in each one it committed in.
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> {
     if pipe.repos.is_empty() { return Err("no checkout of this project's repos on this Mac".into()); }
-    start(app, Some(title), Some(task), Some(project), None, String::new(), model, Some(pipe), None)
+    let settings = app.state::<App>().settings.lock().unwrap().clone();
+    let agent = pipe_agent(&settings, &project);
+    // never quietly on another agent than the one picked: the ticket goes to a person with why
+    if !super::agents::enabled(&settings).iter().any(|p| p.id() == agent && p.caps().orch) { return Err(format!("{agent} is switched off in Settings › Agents")); }
+    start(app, Some(title), Some(task), Some(project), None, agent, model, Some(pipe), None)
 }
 /// Undo the worktrees a start made before one failed: each removed, its branch deleted.
 fn drop_trees(made: &[Tree], branch: &str) {
@@ -1788,6 +1799,8 @@ mod tests {
         assert_eq!(s("claude", Some("codex"), &["claude"]), "claude", "switched off again");
         assert_eq!(s("codex", Some("claude"), &["codex"]), "codex");
         assert_eq!(s("pi", None, &["pi", "codex"]), "claude", "Pi has no orchestrator tools");
+        let p = json!({"pipelines": {"Acme Web": {"agent": "codex"}, "Harbor": {"agent": ""}}});
+        assert_eq!(["Acme Web", "Harbor", "Northwind"].map(|x| pipe_agent(&p, x)), ["codex", "claude", "claude"]);
         // the models a worker can run on are the coordinator's agent's, none of them known: any
         let model = |m: &[agent_core::Choice]| tool_list("coordinator", Destination::Coordinator, m)["tools"][0]["inputSchema"]["properties"]["model"].clone();
         assert_eq!(model(&[agent_core::Choice::new("gpt-6-luna", "Luna")])["enum"], json!(["gpt-6-luna"]));
@@ -2036,7 +2049,7 @@ mod tests {
         let none = pipe_brief(&pipe("", false), &[]);
         assert!(none.starts_with(&pipe_rules()) && !none.contains("skill"), "no skill: Relay's rules only");
         let b = pipe_brief(&pipe(" /ticket-flow:develop ", false), &[]);
-        assert!(b.contains("Follow the `/ticket-flow:develop` skill") && b.ends_with(&format!("{}\n", prompt::fill(SKILL_RULE, &[("skill", "ticket-flow:develop")]))), "the skill comes after Relay's rules, which win");
+        assert!(b.contains("Follow the `ticket-flow:develop` skill") && b.ends_with(&format!("{}\n", prompt::fill(SKILL_RULE, &[("skill", "ticket-flow:develop")]))), "the skill comes after Relay's rules, which win");
         assert!(pipe_brief(&pipe("", true), &[]).contains(PLAN_RULE), "plan first without a skill");
         assert!(!pipe_brief(&pipe("ticket-flow:develop", true), &[]).contains(PLAN_RULE), "with a skill the skill decides on a plan, not the switch");
         assert!(!b.contains(SKILL_REVIEW_RULE), "review off: the skill reviews itself");

@@ -558,7 +558,9 @@ const en = {
   "pl.mineHelp":
     "Tickets assigned to someone else or to nobody stay in the column. Productive needs your user ID under Integrations.",
   "pl.skill": "Skill",
-  "pl.skillHelp": "A Claude Code skill the agent follows per ticket. Empty: Relay's own flow.",
+  "pl.skillHelp": "A skill the agent follows per ticket. Empty: Relay's own flow.",
+  "pl.agentHelp":
+    "New tickets go to this agent; one being built stays with the agent it has. The pipeline's conversation changes when it starts over.",
   "pl.plan": "Plan first",
   "pl.planHelp": "The plan goes on the ticket for a person before any code. Hidden when a skill decides this.",
   "pl.parallel": "Agents at once",

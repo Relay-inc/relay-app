@@ -19,6 +19,11 @@ import { Stepper } from "./Stepper";
 import { Switch } from "./Switch";
 
 type Cols = { groupings: { id: string; label: string }[]; group: string; columns: Column[] };
+// the agents that build and review; the other ones cannot do either
+const AGENTS = [
+  { id: "claude", name: "Claude Code" },
+  { id: "codex", name: "Codex" },
+];
 type Step = "pick" | "busy" | "review" | "merged";
 
 // a card of rows: each with its padding and a hairline above it
@@ -34,6 +39,8 @@ export function PipelineSettings({ name, onGeneral }: { name: string; onGeneral:
   const stored = useSettingsStore(s => s.settings.pipelines?.[name]);
   const p: Pipeline = { ...EMPTY_PIPELINE, ...stored };
   const board = useSettingsStore(s => s.settings.boards?.[name]);
+  const agents = useSettingsStore(s => s.settings.agents?.providers);
+  const agent = p.agent || "claude";
   const linked = !!board;
   // only Productive has a client portal to keep comments out of
   const clients = board?.provider === "productive";
@@ -241,6 +248,15 @@ export function PipelineSettings({ name, onGeneral }: { name: string; onGeneral:
 
       <div className="grid grid-cols-1 items-start gap-5 @2xl:grid-cols-2">
         <Section title={t("pl.build")} rows>
+          <Field wrap label={t("auto.agent")} hint={t("pl.agentHelp")}>
+            <Select
+              className={`${SELECT} h-7.5 w-36 text-[13px]`}
+              aria-label={t("auto.agent")}
+              options={AGENTS.filter(x => x.id === agent || agents?.[x.id]?.on)}
+              value={agent}
+              onChange={id => set({ agent: id })}
+            />
+          </Field>
           <Field wrap label={t("pl.skill")} id={`pl-skill-${name}`} hint={t("pl.skillHelp")}>
             <ChangeInput
               id={`pl-skill-${name}`}
@@ -264,12 +280,7 @@ export function PipelineSettings({ name, onGeneral }: { name: string; onGeneral:
             <Select
               className={`${SELECT} h-7.5 w-36 text-[13px]`}
               aria-label={t("pl.review")}
-              options={[
-                { id: "", name: t("pl.reviewAny") },
-                { id: "claude", name: "Claude Code" },
-                { id: "codex", name: "Codex" },
-                { id: "off", name: t("pl.reviewOff") },
-              ]}
+              options={[{ id: "", name: t("pl.reviewAny") }, ...AGENTS, { id: "off", name: t("pl.reviewOff") }]}
               value={p.reviewer ?? ""}
               onChange={reviewer => set({ reviewer })}
             />

@@ -565,7 +565,9 @@ export default {
   "pl.mineHelp":
     "Tickets, die jemand anderem oder niemandem zugewiesen sind, bleiben in der Spalte. Productive braucht deine Benutzer-ID unter Integrationen.",
   "pl.skill": "Skill",
-  "pl.skillHelp": "Ein Claude-Code-Skill, dem der Agent pro Ticket folgt. Leer: Relays eigener Ablauf.",
+  "pl.skillHelp": "Ein Skill, dem der Agent pro Ticket folgt. Leer: Relays eigener Ablauf.",
+  "pl.agentHelp":
+    "Neue Tickets gehen an diesen Agenten; ein laufendes behält seinen. Das Gespräch der Pipeline wechselt, wenn es neu beginnt.",
   "pl.plan": "Zuerst ein Plan",
   "pl.planHelp":
     "Der Plan kommt vor jedem Code für eine Person aufs Ticket. Ausgeblendet, wenn ein Skill das entscheidet.",

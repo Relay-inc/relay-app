@@ -563,7 +563,9 @@ export default {
   "pl.mineHelp":
     "Tickets van iemand anders of van niemand blijven in de kolom. Productive heeft je gebruikers-id nodig onder Integraties.",
   "pl.skill": "Skill",
-  "pl.skillHelp": "Een Claude Code-skill die de agent per ticket volgt. Leeg: Relays eigen flow.",
+  "pl.skillHelp": "Een skill die de agent per ticket volgt. Leeg: Relays eigen flow.",
+  "pl.agentHelp":
+    "Nieuwe tickets gaan naar deze agent; een ticket dat al loopt, houdt zijn agent. Het gesprek van de pipeline wisselt als je opnieuw begint.",
   "pl.plan": "Eerst een plan",
   "pl.planHelp":
     "Het plan komt op het ticket voor een persoon, nog voor er code is. Verborgen als een skill dit beslist.",

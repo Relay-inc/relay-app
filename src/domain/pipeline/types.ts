@@ -52,7 +52,10 @@ export type Pipeline = {
   mode?: "auto" | "manual";
   /** the agent reports its plan on the ticket first and builds once the ticket comes back to it; absent: off */
   plan?: boolean;
-  /** a Claude Code skill the worker follows for the ticket (e.g. ticket-flow:develop), within Relay's own rules; the
+  /** the agent that builds the tickets and answers in the pipeline's conversation, a provider id; empty or absent:
+   *  Claude Code. A worker, and the conversation until it starts over, stay on the agent they began on */
+  agent?: string;
+  /** a skill of that agent the worker follows for the ticket (e.g. ticket-flow:develop), within Relay's own rules; the
    *  skill then judges whether the ticket is ready and whether it needs a plan approved, so Relay's pre-flight and
    *  `plan` are skipped, and with Relay's review on, the skill's own review is skipped. Empty or absent: Relay's flow */
   skill?: string;
