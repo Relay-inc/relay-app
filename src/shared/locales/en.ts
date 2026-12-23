@@ -1840,6 +1840,7 @@ const en = {
   "set.terminal": "Open in Terminal uses",
   "set.terminalAuto": "Automatic",
   "set.terminalHelp": "Automatic takes iTerm, WezTerm, then Terminal.",
+  "act.conversations": "Conversations",
   "act.reminders": "Reminders",
   "act.knowledge": "Knowledge workspaces",
   "vs.title": "Git backup",

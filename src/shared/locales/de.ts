@@ -1865,6 +1865,7 @@ export default {
   "set.terminal": "„Im Terminal öffnen“ nutzt",
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch nimmt iTerm, WezTerm, dann Terminal.",
+  "act.conversations": "Unterhaltungen",
   "act.reminders": "Erinnerungen",
   "act.knowledge": "Wissens-Workspaces",
   "vs.title": "Git-Backup",

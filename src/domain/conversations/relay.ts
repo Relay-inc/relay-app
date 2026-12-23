@@ -1,0 +1,148 @@
+import type { Snapshot } from "../workspace/types";
+import { isCoordKey } from "../orchestrator/rules.ts";
+import { chatVault, isWaiting, label, needsYou } from "./rules.ts";
+import type { ConversationsState, Translate } from "./state";
+import type { Chat, Item } from "./types";
+
+// What an agent gets of the user's conversations through the `relay` command (commands/window.json): plain data, only
+// of the workspace it runs in, and nothing of a conversation about a mail beyond that it is there.
+
+/** A `relay` command the backend passes to this window: the conversation that asks, the vault that one runs in ("" the
+ *  main one, from the backend's own record) and the arguments, strings from the command line. */
+export type RelayCall = { id: number; from: string; vault: string; action: string; args: Record<string, unknown> };
+/** `mail`: the result holds text of a conversation that read mail, so the one that asked counts as one too. */
+export type RelayAnswer = { result: unknown; mail?: boolean };
+
+type S = Pick<ConversationsState, "chats" | "messages" | "status" | "pendingList" | "recap" | "outside">;
+type Snap = Pick<Snapshot, "projects" | "vault">;
+
+const iso = (ms: number) => new Date(ms).toISOString();
+const said = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+/** A number argument in its range; `fallback` when it is left out. */
+export function limitOf(value: unknown, max: number, fallback: number) {
+  if (!said(value)) return fallback;
+  const limit = Number(said(value));
+  if (!Number.isInteger(limit) || limit < 1 || limit > max) throw new Error(`limit is a number from 1 to ${max}`);
+  return limit;
+}
+
+export type RelayState = "waiting" | "working" | "needs_you" | "idle";
+export function stateOf(s: S, key: string): RelayState {
+  if (isWaiting(s, key)) return "waiting";
+  if (s.status[key] === "busy" || s.outside[key] !== undefined) return "working";
+  return needsYou(s, key) ? "needs_you" : "idle";
+}
+
+const folder = (vault: string, snap: Snap) => vault || (snap.vault?.vault ?? "");
+/** Whether a conversation in `vault` may see this one: it runs in the same workspace and is no coordinator's. */
+const visible = (chat: Chat, vault: string, snap: Snap) =>
+  !isCoordKey(chat.key) && chatVault(chat, snap) === folder(vault, snap);
+/** The workspace's project by its key or the name it shows by. */
+const projectNamed = (name: string, vault: string, snap: Snap) =>
+  snap.projects.find(
+    p => (p.name === name || p.label === name) && (p.vault || folder("", snap)) === folder(vault, snap),
+  );
+
+const row = (s: S, snap: Snap, chat: Chat, t: Translate) => ({
+  key: chat.key,
+  title: chat.fromMail ? null : label(s, chat.key, t),
+  ...(chat.fromMail && { mail: true }),
+  project: snap.projects.find(p => p.name === chat.project)?.label ?? chat.project,
+  agent: chat.provider ?? null,
+  state: stateOf(s, chat.key),
+  last_active: iso(chat.at),
+  ...(chat.closed && { archived: iso(chat.closed) }),
+});
+
+export function listChats(s: S, snap: Snap, call: Pick<RelayCall, "from" | "vault" | "args">, t: Translate) {
+  const { args } = call;
+  const [project, query] = [said(args.project), said(args.query).toLowerCase()];
+  const archived = ["yes", "true", "1"].includes(said(args.archived).toLowerCase()) || args.archived === true;
+  const limit = limitOf(args.limit, 100, 30);
+  const wanted = project && project !== "-" ? projectNamed(project, call.vault, snap)?.name : null;
+  if (wanted === undefined) throw new Error(`no project '${project}' in this workspace`);
+  return Object.values(s.chats)
+    .filter(chat => !chat.draft && !!chat.closed === archived && visible(chat, call.vault, snap))
+    .filter(chat => !project || chat.project === wanted)
+    .map(chat => ({ ...row(s, snap, chat, t), ...(chat.key === call.from && { this: true }) }))
+    .filter(chat => !query || !!chat.title?.toLowerCase().includes(query))
+    .sort((newer, older) => older.last_active.localeCompare(newer.last_active))
+    .slice(0, limit);
+}
+
+/** The conversation `key` names, when the one that asks may see it. The same answer when it does not exist and when it
+ *  is another workspace's. */
+export function chatFor(s: Pick<S, "chats">, snap: Snap, call: Pick<RelayCall, "vault" | "args">): Chat {
+  const key = said(call.args.key);
+  const chat = Object.values(s.chats).find(c => c.key === key);
+  if (!chat || chat.draft || !visible(chat, call.vault, snap))
+    throw new Error(`no conversation '${key}' in this workspace: conversation.list has them`);
+  return chat;
+}
+
+const LONG = 8000;
+const cut = (text: string) => (text.length > LONG ? `${text.slice(0, LONG)}… (${text.length} characters)` : text);
+/** What a tool call works on, in one line. */
+const toolLine = ({ tool }: Item) => {
+  const on = [
+    tool?.input?.description,
+    tool?.input?.command,
+    tool?.input?.file_path,
+    tool?.input?.path,
+    tool?.input?.pattern,
+  ];
+  return [tool?.name, on.find(value => typeof value === "string" && value)].filter(Boolean).join(": ").slice(0, 200);
+};
+const FROM: Partial<Record<Item["kind"], string>> = { me: "user", ai: "agent", err: "error" };
+
+/** A conversation's last messages, oldest first. Its steps are left out, but for the one that runs now. */
+export function readChat(s: S, snap: Snap, chat: Chat, args: RelayCall["args"], t: Translate) {
+  const limit = limitOf(args.limit, 200, 20);
+  const items = s.messages[chat.key] ?? [];
+  const messages = items.filter(item => FROM[item.kind] && (item.text || item.files?.length));
+  const state = stateOf(s, chat.key);
+  const doing = state === "working" && items.filter(item => item.kind === "tool" && item.state === "run").pop();
+  return {
+    ...row(s, snap, chat, t),
+    title: label(s, chat.key, t),
+    ...(doing && { doing: toolLine(doing) }),
+    earlier_messages: Math.max(0, messages.length - limit),
+    messages: messages.slice(-limit).map(item => ({
+      from: FROM[item.kind],
+      text: cut(item.text),
+      ...(item.files?.length && { files: item.files }),
+      ...(item.kind === "me" && item.at && { at: iso(item.at) }),
+    })),
+  };
+}
+
+/** What waits for the user: the open cards and questions, and the turns that ended on something only they can do. */
+export function waitingFor(s: S, snap: Snap, vault: string, t: Translate) {
+  const about = (key: string) => {
+    const mail = !!s.chats[key]?.fromMail;
+    return { conversation: key, title: mail ? null : label(s, key, t), ...(mail && { mail: true }) };
+  };
+  const seen = (key: string) => !!s.chats[key] && !s.chats[key].closed && visible(s.chats[key], vault, snap);
+  const cards = s.pendingList
+    .filter(request => seen(request.project))
+    .map(request => {
+      const questions = request.input?.questions;
+      const what = questions
+        ? questions.map(q => q.question)
+        : [toolLine({ kind: "tool", text: "", tool: { name: request.tool_name, input: request.input ?? {} } })];
+      return {
+        ...about(request.project),
+        kind: questions ? "question" : "permission",
+        ...(!s.chats[request.project].fromMail && { what }),
+        ...(request.at && { since: iso(request.at * 1000) }),
+      };
+    });
+  const turns = Object.keys(s.recap)
+    .filter(key => seen(key) && stateOf(s, key) === "needs_you")
+    .map(key => ({
+      ...about(key),
+      kind: "needs_you",
+      ...(!s.chats[key].fromMail && { what: [s.recap[key].needs] }),
+    }));
+  return [...cards, ...turns];
+}

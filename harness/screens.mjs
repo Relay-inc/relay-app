@@ -4990,6 +4990,12 @@ const VIEWS = {
     await click("Reminders");
     await intoView("reminders.push");
   },
+  // Privacy & access with Conversations unfolded: what agents may do with the app's own conversations
+  "settings-access-conversations": async () => {
+    await accessTable(1000);
+    await click("Conversations");
+    await intoView("conversation.waiting");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");

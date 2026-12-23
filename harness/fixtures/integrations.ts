@@ -1,4 +1,5 @@
 // Mail (60 mails over two pages), GitHub PRs, a Productive board (JSON:API as integration_call returns it), usage and agents.
+import windowActions from "../../commands/window.json";
 import { NOW, HOUR, DAY, iso, rng } from "./util";
 import { MAIL_ACCOUNT, MAIL_ACCOUNT_2 } from "./vault";
 import { LONG_KEY, sidOf, conversations } from "./conversations";
@@ -1185,6 +1186,10 @@ actions.push(
   act("calendar", "meetings", "Meetings on the user's calendars from an hour ago to 12 hours ahead.", false, "auto"),
   act("trello", "search", "Search cards by text, up to 20.", false, "auto"),
   act("trello", "create_card", "Create a card in a list.", true, "ask"),
+);
+actions.push(
+  act("conversation", "send_file", "Send a file to the user: it shows in this conversation.", false, "auto"),
+  ...windowActions.map(a => act(a.ext, a.id, a.about, a.write, a.default)),
 );
 export const actionConfig = (): Record<string, unknown> => ({ productive: { "*": "ask", add_time: "auto" } });
 
