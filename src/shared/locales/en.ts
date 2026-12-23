@@ -2896,7 +2896,6 @@ const en = {
   "composer.available": "available",
   "composer.unavailable": "not available",
   "composer.machineAgents": "Only Claude Code and Codex run on a work machine.",
-  "composer.machineStays": "This agent's conversation stays on the machine it started on.",
   "composer.machineNoAgent": "{agent} is not installed or not signed in there.",
   "composer.machineNoMail": "A conversation about a mail stays on this Mac: the mail tools run here.",
   "composer.machineSharedVault":

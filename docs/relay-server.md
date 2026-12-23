@@ -85,8 +85,9 @@ browser and enter the code there. By hand: `docker compose exec relay-server cod
 Mac or Windows as the machine it is that computer's own Codex and login.
 
 Each device's Codex conversations are in a folder of their own inside its working copy, with links to the server's
-login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex conversation stays on the machine
-it started on, and on that machine's login: at its limit it waits for the reset.
+login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex conversation
+stays on that machine's login: at its limit it waits for the reset. It moves between your Mac and the machine as one with
+Claude Code does (Runs on), when both are signed in to the same ChatGPT account.
 
 A paired phone starts Codex conversations there too: New asks for the agent once Codex is signed in on the machine and
 switched on in Relay on your laptop, which has been open since (it sends its Codex settings and models along, as it does

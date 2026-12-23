@@ -27,13 +27,16 @@ for line in sys.stdin:
         say({"id": m["id"], "result": {"userAgent": "relay/0.179.0"}})
     elif method == "skills/list":
         say({"id": m["id"], "result": {"data": []}})
+    elif method == "account/read":
+        with open(home + "/auth.json") as f:
+            say({"id": m["id"], "result": {"account": {"type": "chatgpt"}, "workspaceRouting": {"chatgptAccountId": json.load(f).get("account")}}})
     elif method == "config/read":
         say({"id": m["id"], "result": {"config": {}}})
     elif method == "model/list":
         say({"id": m["id"], "result": {"data": [{"model": "m0", "isDefault": True}]}})
     elif method == "thread/start":
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        keep("session_meta", {"id": sid, "cwd": os.getcwd(), "source": "vscode"})
+        keep("session_meta", {"id": sid, "timestamp": "2026-12-23T10:00:00.000Z", "cwd": os.getcwd(), "source": "vscode"})
         say({"id": m["id"], "result": {"thread": {"id": sid}, "model": "m0"}})
     elif method == "thread/resume":
         found = glob.glob(home + "/sessions/*/*/*/*" + p["threadId"] + ".jsonl")

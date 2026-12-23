@@ -531,7 +531,10 @@ pub trait AgentProvider: Sync {
     fn read_session(&self, _env: &Env, _sid: &str) -> Result<Vec<u8>, String> { Err("unsupported".into()) }
     /// `caps.remote`: stores a transcript as the session's own for `env`'s vault and account, so a resume finds it.
     fn write_session(&self, _env: &Env, _sid: &str, _bytes: &[u8]) -> Result<(), String> { Err("unsupported".into()) }
-    /// `caps.remote`: the folder of the provider's own memory for `env`'s vault, whose paths move with a conversation.
+    /// `caps.remote`: whose sessions `env`'s account can continue, for a provider that ties them to an account: a session only
+    /// moves to a machine signed in to the same one. None: any login goes on with it. Asks the CLI.
+    fn session_owner(&self, _env: &Env) -> Result<Option<String>, String> { Ok(None) }
+    /// `caps.remote`: the folder of the provider's own memory for `env`'s vault, whose paths move with a conversation (None without one).
     fn memory_dir(&self, _env: &Env) -> Option<String> { None }
     /// Sessions outside the app (terminal, background), each `{id, sessionId, name?, kind, status, state?}`
     /// with status "busy" | "idle" and kind "interactive" | "background".

@@ -534,6 +534,23 @@ fn codex_runs_here_on_the_servers_login_with_sealed_sessions() {
     assert!(said(&laptop).contains("Fix the roof") && said(&laptop).contains("And the gutter"), "{}", said(&laptop));
     laptop.kill("c:1", conn.agent.id()).unwrap();
 
+    // it moves to the laptop and back: only where the same ChatGPT account is signed in, with what was said in both places
+    let unsaid = laptop.session_owner("codex");
+    assert!(unsaid.as_ref().is_err_and(|e| e.contains("which ChatGPT account")), "a login that does not say whose it is: {unsaid:?}");
+    std::fs::write(own.join("auth.json"), "{\"account\": \"ws-1\"}").unwrap();
+    assert_eq!(laptop.session_owner("codex").unwrap().as_deref(), Some("ws-1"));
+    assert_eq!(laptop.session_owner("claude").unwrap(), None);
+    let left = String::from_utf8(laptop.session_get("codex", sid).unwrap()).unwrap();
+    assert!(left.contains("And the gutter"), "{left}");
+    assert!(laptop.session_get("claude", sid).unwrap_err().contains("no such session"));
+    let more = left.clone() + r#"{"timestamp":"2026-12-23T11:00:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Said on the laptop"}]}}"# + "\n";
+    let vault = format!("{}/vault", laptop.info().unwrap().work);
+    assert!(laptop.session_put("codex", "c:1", sid, &vault, b"{}\n").is_err() && said(&laptop).contains("And the gutter"), "what is no thread leaves the one there alone");
+    laptop.session_put("codex", "c:1", sid, &vault, more.as_bytes()).unwrap();
+    assert!(said(&laptop).contains("Said on the laptop"), "{}", said(&laptop));
+    let files = || walk(&PathBuf::from(laptop.info().unwrap().work)).into_iter().filter(|f| f.to_string_lossy().ends_with(&format!("{sid}.jsonl"))).map(|f| f.canonicalize().unwrap()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(files().len(), 1, "over the older copy: {:?}", files());
+
     // a phone starts one there from the laptop's profile, once that has Codex in it, and goes on with one by its session
     let phone = linked(&laptop, "phone");
     assert!(!codex(&phone).starts);
@@ -608,7 +625,7 @@ fn a_moved_conversation_is_listed_with_its_session() {
     let sid = "0b1e2c3d-0000-4000-8000-000000000003";
     let cwd = s.data.join("proj");
     std::fs::create_dir_all(&cwd).unwrap();
-    laptop.session_put("m:1", sid, cwd.to_str().unwrap(), b"{}\n").unwrap();
+    laptop.session_put("claude", "m:1", sid, cwd.to_str().unwrap(), b"{}\n").unwrap();
     let (metas, sids) = laptop.list_sessions().unwrap();
     assert_eq!(metas.iter().find(|m| m.key == "m:1").map(|m| m.pid), Some(0));
     assert_eq!(sids.get("m:1").map(String::as_str), Some(sid));
