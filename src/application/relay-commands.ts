@@ -32,7 +32,8 @@ import { startChat } from "./conversations/chats";
 import { ensureHistory } from "./conversations/history";
 import { label } from "./conversations/selectors";
 import { useConversationsStore } from "./conversations/store";
-import { nameOf, workspacePaths } from "./navigation/pages";
+import { abs, nameOf, workspacePaths } from "./navigation/pages";
+import { PAGE_READS, PAGE_WRITES } from "./relay-pages";
 import { useWorkspaceStore } from "./workspace/store";
 import { loadSnapshot, projectName } from "./workspace/vault";
 
@@ -43,8 +44,7 @@ const cs = () => useConversationsStore.getState();
 const snap = () => useWorkspaceStore.getState().snap;
 /** The workspace a call comes from, and a path of it as an absolute one: an agent may run in a repo. */
 const folderOf = (call: RelayCall) => workspaceFolder(call.vault, snap());
-const absolute = (call: RelayCall, path: string) =>
-  `${call.vault || useWorkspaceStore.getState().notes.root || folderOf(call)}/${path}`;
+const absolute = (call: RelayCall, path: string) => abs(path, folderOf(call));
 
 const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnswer>> = {
   "conversation.list": call => ({ result: listChats(cs(), snap(), call, t) }),
@@ -69,7 +69,7 @@ const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnsw
 };
 
 /** A change an agent asks for, looked at but not done: `shown` is what the user's card says of it. */
-type Change = { shown: Record<string, unknown>; run: () => unknown };
+export type Change = { shown: Record<string, unknown>; run: () => unknown };
 /** An agent's message, with who wrote it: the one that gets it must not take it for the user's word. */
 const written = (call: RelayCall, text: string) =>
   fill(prompts.conversation.fromConversation, { title: label(call.from).replace(/\s+/g, " "), text });
@@ -198,9 +198,9 @@ const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
 };
 
 async function answer(call: RelayCall): Promise<RelayAnswer> {
-  const read = READS[call.action];
+  const read = READS[call.action] ?? PAGE_READS[call.action];
   if (read) return read(call);
-  const write = WRITES[call.action];
+  const write = WRITES[call.action] ?? PAGE_WRITES[call.action];
   if (!write) throw new Error(`Relay's window has no ${call.action}`);
   const change = await write(call);
   return { result: call.check ? change.shown : ((await change.run()) ?? "done") };

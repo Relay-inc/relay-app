@@ -47,8 +47,8 @@ export const toggleFavourite = (path: string) => {
   return save(activeFolder(), list.includes(path) ? list.filter(p => p !== path) : [...list, path]);
 };
 /** A pinned note or folder was renamed or moved: its pin follows. */
-export function followFavourites(from: string, to: string) {
-  const list = favouritesOf();
+export function followFavourites(from: string, to: string, folder = activeFolder()) {
+  const list = favouritesOf(folder);
   const next = list.map(p => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p));
-  if (next.some((p, i) => p !== list[i])) void save(activeFolder(), next);
+  if (next.some((p, i) => p !== list[i])) void save(folder, next);
 }

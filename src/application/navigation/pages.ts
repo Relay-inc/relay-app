@@ -88,6 +88,25 @@ type Built = {
 /** Admin of the workspace shown: always of one's own vault and the folders added, of a shared one when its role says. */
 export const isAdmin = (workspace: string) =>
   settings().sharedVaults?.find(vault => vault.folder === workspace)?.role !== "member";
+/** A workspace's contexts with their projects, and its folders. */
+export function modelOf(workspace: string, paths = workspacePaths(workspace)) {
+  const { snap } = useWorkspaceStore.getState();
+  const projects = snap.projects
+    .filter(project => (project.vault || snap.vault?.vault) === workspace)
+    // another vault's project key is "name␟vault id" (policy.rs `project_key`): its note is named by the first part
+    .map(project => ({
+      key: project.name,
+      name: nameOf(project.name),
+      label: projectName(project.name),
+      context: project.context,
+    }));
+  return pagesModel(
+    paths.filter(path => !isSystemPage(path)),
+    projects,
+    contexts(),
+    snap.contexts?.[workspace] ?? [],
+  );
+}
 let built: Built | null = null;
 // the tree is built again only when the notes, the projects or the workspace changed, not on every click
 function build(): Built {
@@ -99,23 +118,9 @@ function build(): Built {
   // the notes the vault runs on stay out of the tree; an admin finds them under System and in the search, a member not
   const all = workspacePaths(workspace);
   const admin = isAdmin(workspace);
-  const system = all.filter(isSystemPage);
+  const system = all.filter(path => isSystemPage(path));
   const paths = admin ? all : all.filter(path => !isSystemPage(path));
-  const projects = snap.projects
-    .filter(project => (project.vault || snap.vault?.vault) === workspace)
-    // another vault's project key is "name␟vault id" (policy.rs `project_key`): its note is named by the first part
-    .map(project => ({
-      key: project.name,
-      name: project.name.split("\u001f")[0],
-      label: projectName(project.name),
-      context: project.context,
-    }));
-  const model = pagesModel(
-    paths.filter(path => !isSystemPage(path)),
-    projects,
-    contexts(),
-    snap.contexts?.[workspace] ?? [],
-  );
+  const model = modelOf(workspace, paths);
   built = {
     notes,
     snap,
@@ -492,8 +497,8 @@ export const clearRecent = () => removeFromRecent(null);
 
 // ---------- managing files: new page or folder, rename and move (links to it follow), duplicate, trash with Undo
 /** The workspace shown's folder, and a path of it as an absolute one ("" is the folder itself). */
-const rootOf = () => (isMain(activeFolder()) ? useWorkspaceStore.getState().notes.root : activeFolder());
-export const abs = (path: string) => (path ? `${rootOf()}/${path}` : rootOf());
+const rootOf = (folder = activeFolder()) => (isMain(folder) && useWorkspaceStore.getState().notes.root) || folder;
+export const abs = (path: string, folder = activeFolder()) => (path ? `${rootOf(folder)}/${path}` : rootOf(folder));
 /** The workspace shown is shared on a relay-server: a delete there deletes for every member. */
 export const sharedWorkspace = () => workspaces().find(workspace => workspace.active && workspace.team)?.name ?? "";
 /** How many pages a folder of the workspace shown holds, at any depth (what Delete names). */
@@ -535,17 +540,17 @@ export async function duplicatePage(path: string) {
 /** How many links a move would rewrite, before asking. */
 export const countLinks = (from: string, to: string) => backend.movePath(abs(from), abs(to), true);
 /** Rename or move a page or folder within the workspace shown; the open page follows it. */
-export async function movePage(from: string, to: string) {
-  const open = openPagePath();
-  try {
-    const { path } = await backend.movePath(abs(from), abs(to), false);
-    await loadSnapshot();
-    followFavourites(from, path);
-    if (open === from) openPage(path);
-    else if (open.startsWith(`${from}/`)) openPage(path + open.slice(from.length));
-  } catch (e) {
-    fail(e);
-  }
+export const movePage = (from: string, to: string) => movePageIn(activeFolder(), from, to).catch(fail);
+/** The same in any workspace; gives the new path. */
+export async function movePageIn(folder: string, from: string, to: string) {
+  const { path } = await backend.movePath(abs(from, folder), abs(to, folder), false);
+  await loadSnapshot();
+  followFavourites(from, path, folder);
+  const open = pageOf(useNavigationStore.getState().selected);
+  const was = noteTarget(folder, from);
+  if (open === was) openPageIn(folder, path);
+  else if (open.startsWith(`${was}/`)) openPageIn(folder, path + open.slice(was.length));
+  return path;
 }
 /** A page or folder into the workspace's .trash/, with Undo. */
 export async function trashPage(path: string) {
