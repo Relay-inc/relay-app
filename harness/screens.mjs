@@ -5024,6 +5024,12 @@ const VIEWS = {
     await page.locator("button[aria-expanded]").filter({ hasText: "Projects" }).click();
     await intoView("project.set_repos");
   },
+  // Privacy & access with Pages unfolded: what agents may do with the workspace's pages
+  "settings-access-pages": async () => {
+    await accessTable(1500);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Pages" }).click();
+    await intoView("page.open");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");

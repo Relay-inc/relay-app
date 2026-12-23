@@ -163,5 +163,124 @@
     ],
     "write": true,
     "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "search",
+    "about": "Search the pages (notes) of this workspace by name and by text, best first. Gives each page's path in the workspace and the line that matched; read or edit the file itself with your own tools.",
+    "args": [["query", "words; also type:Meeting, in:folder and #tag"]],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "page",
+    "id": "list",
+    "about": "The pages of this workspace with their properties (the frontmatter), last changed first.",
+    "args": [
+      ["type?", "only pages of this type, as Meeting or Person"],
+      ["folder?", "only pages in this folder"],
+      ["linked?", "only pages whose about, context or with names this project, context or person"],
+      ["limit?", "1 to 200, default 50"]
+    ],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "page",
+    "id": "links",
+    "about": "What is around a page: the pages that link to it, the ones that mention its name without a link, and the ones about the same.",
+    "args": [["path", "the page's path in the workspace, or the whole path"]],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "page",
+    "id": "history",
+    "about": "The versions of a page, newest first: who, when and how much changed. With a version, the page's text as it was then.",
+    "args": [
+      ["path", "the page's path in the workspace, or the whole path"],
+      ["version?", "a version from this list, to read it"],
+      ["limit?", "1 to 100, default 20"]
+    ],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "page",
+    "id": "templates",
+    "about": "The templates a new page can be made from in this workspace.",
+    "args": [],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "page",
+    "id": "create",
+    "about": "Make a page, empty or from a template (a template puts it in its type's own folder when that has one). Gives its path; write its text with your own tools.",
+    "args": [
+      ["name", "its name"],
+      ["template?", "one of page.templates"],
+      ["folder?", "where it goes: a folder with pages in it, / for the top; else the project's folder"],
+      ["project?", "vault project name it is about"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "daily",
+    "about": "Today's daily note: the one there is, else made from the Daily template. Gives its path.",
+    "args": [],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "duplicate",
+    "about": "Copy a page, next to it. Gives the copy's path.",
+    "args": [["path", "the page's path in the workspace, or the whole path"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "move",
+    "about": "Rename or move a page in its workspace; the links to it in other pages follow, which moving the file yourself does not do.",
+    "args": [
+      ["path", "the page's path in the workspace, or the whole path"],
+      ["to", "its new path in the workspace, or a folder with / at its end to keep its name"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "restore",
+    "about": "Bring back an earlier version of a page: its text replaces what the page holds now.",
+    "args": [
+      ["path", "the page's path in the workspace, or the whole path"],
+      ["version", "a version from page.history"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "pin",
+    "about": "Pin a page above Recent in the sidebar, or take the pin off.",
+    "args": [
+      ["path", "the page's path in the workspace, or the whole path"],
+      ["pinned?", "no to take the pin off"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "page",
+    "id": "open",
+    "about": "Show the user a page: it opens in Relay's window, in place of what they look at.",
+    "args": [["path", "the page's path in the workspace, or the whole path"]],
+    "write": true,
+    "default": "ask"
   }
 ]

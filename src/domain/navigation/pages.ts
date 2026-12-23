@@ -142,9 +142,12 @@ export function typedTree(
 // the templates. ponytail: one list for every vault, a `system` key in .relay/config.json when a vault lays them out apart
 const SYSTEM_FILES = ["CLAUDE.md", "AGENTS.md"];
 const SYSTEM_FOLDERS = ["System/", "scripts/", "Resources/Meta/", "Resources/Templates/"];
-/** A note the vault runs on (a path relative to the workspace): in the Pages tab only an admin sees it, apart. */
-export const isSystemPage = (path: string) =>
-  SYSTEM_FILES.includes(path) || SYSTEM_FOLDERS.some(folder => path.startsWith(folder));
+/** A note the vault runs on (a path relative to the workspace): in the Pages tab only an admin sees it, apart.
+ *  `anyCase`: also one that only differs in upper and lower case. */
+export const isSystemPage = (path: string, anyCase = false) => {
+  const as = (text: string) => (anyCase ? text.toLowerCase() : text);
+  return SYSTEM_FILES.some(file => as(path) === as(file)) || SYSTEM_FOLDERS.some(f => as(path).startsWith(as(f)));
+};
 
 /** The notes whose name holds the search text, by name, at most `max`. */
 export const findPages = (paths: string[], query: string, max = 50) =>

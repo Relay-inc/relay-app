@@ -1870,6 +1870,7 @@ export default {
   "set.terminalAuto": "Automatique",
   "set.terminalHelp": "Automatique prend iTerm, WezTerm, puis Terminal.",
   "act.conversations": "Conversations",
+  "act.pages": "Pages",
   "act.projects": "Projets",
   "act.reminders": "Rappels",
   "act.knowledge": "Espaces de connaissances",

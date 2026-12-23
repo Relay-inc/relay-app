@@ -17,6 +17,18 @@
     "project.create_context": ["create_context"],
     "project.set_state": ["set_project_state"],
     "project.set_repos": ["set_project_repos"],
+    "page.search": ["find_notes"],
+    "page.list": ["notes_collection", "vault_notes", "property_values"],
+    "page.links": ["note_rail", "notes_linked", "notes_graph"],
+    "page.history": ["page_history"],
+    "page.templates": ["note_templates"],
+    "page.create": ["create_note", "new_from_template"],
+    "page.daily": ["daily_note"],
+    "page.duplicate": ["duplicate_note"],
+    "page.move": ["move_path"],
+    "page.restore": ["page_restore"],
+    "page.pin": ["favourites", "set_favourites"],
+    "page.open": ["ui:open a page"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -57,37 +69,17 @@
       "ui:switch workspace"
     ],
     "pages and notes": [
-      "read_note",
-      "write_note",
-      "create_note",
       "note_home",
       "note_by_event",
-      "property_values",
-      "duplicate_note",
-      "move_path",
-      "vault_notes",
-      "find_notes",
-      "note_rail",
       "note_touches",
-      "note_templates",
-      "new_from_template",
-      "daily_note",
-      "favourites",
-      "set_favourites",
-      "notes_graph",
-      "notes_linked",
-      "notes_collection",
       "views_list",
       "view_save",
       "page_action",
-      "page_history",
-      "page_restore",
       "page_comment",
       "attach_copy",
       "attach_save",
       "shared_doc_edit",
-      "restore_path",
-      "ui:open a page"
+      "restore_path"
     ],
     "inbox, vault check and changes": [
       "inbox_list",
@@ -375,6 +367,7 @@
       "share::phone_work_wanted",
       "share::phone_work_put"
     ],
-    "a model call the app makes itself: an agent is one": ["ai_write"]
+    "a model call the app makes itself: an agent is one": ["ai_write"],
+    "reading and writing a file: an agent has its own tools for that": ["read_note", "write_note"]
   }
 }

@@ -319,11 +319,12 @@ the socket the app listens on and the CLI side.
   `attachment`, `save_draft`, the relay-mail tools), the vault's reminders (`list`, `add`, `done`, `push`),
   `knowledge.search` (docs/workspaces.md, Teams) and the app's own conversations (`conversation.list`, `read`,
   `waiting`, `start`, `send`, `stop`, `rename`, `move`, `archive`, `reopen`) and projects (`project.list`, `read`,
-  `create`, `create_context`, `set_state`, `set_repos`). Only set-up extensions are listed.
-- What the app's window does (its conversations and projects, and what follows) is defined in `commands/window.json`: name,
+  `create`, `create_context`, `set_state`, `set_repos`) and, with Files on, pages (`page.search`, `list`, `links`,
+  `history`, `templates`, `create`, `daily`, `duplicate`, `move`, `restore`, `pin`, `open`). Only set-up extensions are listed.
+- What the app's window does (its conversations, projects and pages, and what follows) is defined in `commands/window.json`: name,
   arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
   policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
-  `src/application/relay-commands.ts` answers it with the use case the app's own buttons call. A new one is an entry in
+  `src/application/relay-commands.ts` (pages: `relay-pages.ts`) answers it with the use case the app's own buttons call. A new one is an entry in
   that file and a function there; a test compares the two.
 - A conversation sees the conversations of its own workspace only, never the orchestrator's own. One about a mail is
   listed without its title, and a conversation that reads it counts as one that read mail itself. Text of a
@@ -333,13 +334,17 @@ the socket the app listens on and the CLI side.
   the conversation it came from (`prompts/conversation/from-conversation.md`): its agent must not take it for the user's
   word. An agent whose conversation holds mail text is asked for each change whatever the policy, and what it starts or
   writes to counts as holding it too. The orchestrator's workers are left alone.
+- There is no command to read or write a page's text: a page is a file, an agent has its own tools for that. What
+  `page.*` adds is what a file tool does not know: the index, links that follow a move, templates and versions. A page
+  is one the workspace lists, so no link leads out of it, and the pages the workspace runs on (`CLAUDE.md`, `System/`,
+  the templates) are not changed this way.
 - `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
   one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
   people). `pnpm test` fails for a new command that is in none of them.
 - Per extension, **agent access** on or off (off: not listed, every call refused), and per action a policy:
   `auto` runs, `ask` shows a card in the conversation (the pending folder, like a permission; the command waits for
   it), `deny` refuses. Reads default to `auto`, writes to `ask`, a mail draft and the reminders to `auto`. Both are set in each
-  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations and projects under Privacy & access) and kept in
+  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations, projects and pages under Privacy & access) and kept in
   the vault's `.relay/config.json`, read on every call, so a hand edit applies at once:
 
   ```json
@@ -457,7 +462,7 @@ Processes and local sockets work on Windows:
   parent that started after its child (a reused pid) or one the user may not inspect ends the walk: the call then
   counts as untraced, as a terminal of the user's own does on macOS. The walk picks the conversation but proves
   nothing: any process of the user may start a child with another process named as its parent, or run code inside
-  another process. So `relay` reads none of the user's own mail, reminders, calendar, conversations or projects on Windows, for any caller
+  another process. So `relay` reads none of the user's own mail, reminders, calendar, conversations, projects or pages on Windows, for any caller
   (`TRACE_PROVES` in `src-tauri/src/actions.rs`).
 - **Process groups** (`agent_core::job`): a Job Object that ends everything in it when it is killed or its last
   handle closes. Discovery runs its probes in one, a plugin and the codex and OpenCode bridges' CLI in one each, the
