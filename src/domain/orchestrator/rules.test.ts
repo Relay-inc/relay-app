@@ -56,6 +56,8 @@ test("a new worker gets its conversation under its project", () => {
     provider: "claude",
     orch: true,
   });
+  ensureWorkerChat(chats, worker("c:orch-w-2", { agent: "codex" }));
+  assert.equal(chats["c:orch-w-2"].provider, "codex");
 });
 
 test("a known worker keeps what the user changed, one adopted as a plain chat becomes the worker", () => {

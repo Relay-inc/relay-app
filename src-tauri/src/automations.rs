@@ -2,7 +2,7 @@
 // `automations` (project -> list, like `pipelines`), edited in the Automations view:
 //
 //   {id, name, on, prompt, trigger: {kind: hourly|daily|weekdays|weekly|cron, time: "HH:MM", day: 0-6, cron},
-//    precheck, model, permissions: ask|edits|full, grace (minutes), repo}
+//    precheck, agent (empty: Claude Code), model, permissions: ask|edits|full, grace (minutes), repo}
 //
 // A run is an orchestrator worker with origin `schedule` (ref: the automation's id) and destination `waiting`: its end
 // is kept on the worker and shows in Waiting for you unless it reports `nothing` (orch.rs). Before it starts, the
@@ -299,8 +299,13 @@ fn run(app: &AppHandle, project: &str, a: &Value, precheck: bool, at: i64) {
     let title = format!("{name} · {}", local(at).format("%H:%M"));
     let task = format!("Run by {name} · {}\n\n{}", words(&a["trigger"]), fill_last(a["prompt"].as_str().unwrap_or(""), &last));
     let model = a["model"].as_str().filter(|m| !m.is_empty()).map(String::from);
+    // an agent switched off since: a failed run says so, it never quietly runs on another with other permissions
+    let agent = a["agent"].as_str().unwrap_or("").to_string();
+    if !agent.is_empty() && !crate::agents::enabled(&st.settings.lock().unwrap()).iter().any(|p| p.id() == agent && p.caps().orch) {
+        return record(Run { at, result: Some("failed".into()), summary: format!("{agent} is switched off in Settings › Agents"), worker: None });
+    }
     let origin = orch::Origin { kind: orch::OriginKind::Schedule, reference: json!(id) };
-    match orch::start_routed(app, title, task, project.to_string(), repo, model, origin, orch::Destination::Waiting) {
+    match orch::start_routed(app, title, task, project.to_string(), repo, agent, model, origin, orch::Destination::Waiting) {
         Ok(w) => record(Run { at, worker: Some(w.key), ..Default::default() }),
         Err(e) => record(Run { at, result: Some("failed".into()), summary: e, worker: None }),
     }

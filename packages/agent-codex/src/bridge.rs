@@ -14,6 +14,7 @@ use agent_core::bridge::{self, exit_code, read_line, text, In, Out};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -44,7 +45,7 @@ impl Asides {
         let mut cfg = cfg.clone();
         for (k, v) in [("sandbox", "read-only"), ("approval", "never"), ("effort", "low")] { cfg[k] = v.into(); }
         if let Some(m) = model { cfg["model"] = m.into(); }
-        let mut p = thread_params(&cfg, mcp, false);
+        let mut p = thread_params(&cfg, mcp, false, &Value::Null);
         p["config"]["features"] = crate::APPS.iter().chain(&crate::SHELL).chain(&["plugins"]).map(|f| (f.to_string(), json!(false))).collect::<Map<_, _>>().into();
         p["config"]["mcp_servers"] = off(mcp);
         p["config"]["web_search"] = "disabled".into();
@@ -160,6 +161,41 @@ const MIN_SOCKET: (u32, u32) = (0, 177);
 // codex's own permission text says "Network access is enabled" for a profile with network on
 const SOCKET_NOTE: &str = "In the sandbox the network reaches only Relay's socket (for `relay`): a command that needs the internet fails there, so run it with `require_escalated` straight away.";
 
+/// What a worker's sandbox opens for a git worktree outside the vault, so it can edit and commit there: the worktree and,
+/// of the checkout's `.git`, the objects, refs, logs and this worktree's own folder. Not what decides what git runs or
+/// where it looks (hooks, config, the pointers between the two), since you and Relay run git there outside the sandbox,
+/// and not the checkout itself. Measured with codex-cli 0.179 (`codex sandbox`): the commit works, each of the rest is refused.
+fn worktree_rules(dir: &str) -> Map<String, Value> {
+    let at = |p: PathBuf, a: &str| (p.to_string_lossy().into_owned(), Value::from(a));
+    let tree = Path::new(dir);
+    let mut fs: Map<String, Value> = std::iter::once(at(tree.into(), "write")).chain([".git", ".relay", ".codex", ".agents"].map(|p| at(tree.join(p), "read"))).collect();
+    // `<checkout>/.git/worktrees/<name>`, from the worktree's `.git` file
+    let own = std::fs::read_to_string(tree.join(".git")).ok().and_then(|s| Some(tree.join(s.trim().strip_prefix("gitdir: ")?))).and_then(|p| p.canonicalize().ok());
+    let Some((own, git)) = own.as_deref().and_then(|p| Some((p, p.parent().filter(|w| w.ends_with("worktrees"))?.parent()?))) else { return fs };
+    fs.extend(["objects", "refs", "logs"].map(|p| at(git.join(p), "write")));
+    fs.insert(own.to_string_lossy().into_owned(), "write".into());
+    fs.extend(["commondir", "gitdir", "config.worktree"].map(|p| at(own.join(p), "read")));
+    fs
+}
+
+/// Every file of a change (`changes` of a fileChange item) is in one of `roots`, by its real path, and none is what
+/// READ_ONLY names: a change that Accept edits lets through. Codex, asked to ask, asks for edits too, and applies an accepted one
+/// outside its sandbox.
+fn within(changes: &Value, cwd: &Path, roots: &[PathBuf]) -> bool {
+    let ok = |p: &str| {
+        let p = cwd.join(p);
+        let mut at = p.as_path();
+        // a new file: by the folder it goes in, and a link to nowhere is no new file
+        while at.symlink_metadata().is_err() { match at.parent() { Some(up) => at = up, None => return false } }
+        let (Ok(real), Ok(rest)) = (at.canonicalize(), p.strip_prefix(at)) else { return false };
+        let real = real.join(rest);
+        let plain = |c: std::path::Component| matches!(c, std::path::Component::Normal(n) if !READ_ONLY.iter().any(|r| n.eq_ignore_ascii_case(r)));
+        rest.components().all(plain) && roots.iter().any(|r| real.strip_prefix(r).is_ok_and(|x| x.components().next().is_some() && x.components().all(plain)))
+    };
+    changes.as_array().is_some_and(|c| !c.is_empty() && c.iter().all(|c| c["path"].as_str().is_some_and(ok)
+        && match &c["kind"]["move_path"] { Value::Null => true, m => m.as_str().is_some_and(ok) }))
+}
+
 /// From initialize's `userAgent` ("relay/0.163.0 (Mac OS ...) ..."): a codex of at least `min` (major, minor).
 fn at_least(user_agent: &str, min: (u32, u32)) -> bool {
     let v = user_agent.split_once('/').map(|(_, r)| r).unwrap_or("").split([' ', '-', '+']).next().unwrap_or("");
@@ -186,9 +222,12 @@ fn plain_sandbox(c: &Value) -> bool {
 /// same sandbox with READ_ONLY kept and none of the user's own extra writable roots, `read-only` the same read-only one,
 /// both reading only the workspace and `readable` outside it. `open_socket`: a main vault's `workspace-write` becomes
 /// SOCKET_PROFILE (the handshake checked the codex and the user's config).
-fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
+/// A worker's worktrees (`trees`) are open in that profile ([`worktree_rules`]); in the plain sandbox they are writable roots
+/// next to the user's own (`roots`, from config/read), where codex keeps `.git` closed and a commit asks.
+fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool, roots: &Value) -> Value {
     let sandbox = text(cfg, "sandbox").unwrap_or("workspace-write".into());
     let mut opts = json!({"cwd": cfg["cwd"], "approvalPolicy": text(cfg, "approval").unwrap_or("on-request".into()), "sandbox": sandbox});
+    let trees: Vec<&str> = cfg["trees"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let mut config = Map::new();
     if let Some(m) = text(cfg, "model") { opts["model"] = m.into(); }
     if let Some(e) = text(cfg, "effort") { config.insert("model_reasoning_effort".into(), e.into()); }
@@ -206,8 +245,13 @@ fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
         opts.as_object_mut().unwrap().remove("sandbox");
         config.insert("features".into(), json!({"network_proxy": true}));
         config.insert("default_permissions".into(), SOCKET_PROFILE.into());
-        config.insert("permissions".into(), json!({SOCKET_PROFILE: {"extends": ":workspace", "filesystem": {":project_roots": read_only(&KEPT)}, "network": {"enabled": true, "unix_sockets": {sock: "allow"}}}}));
+        let mut fs = Map::from_iter([(":project_roots".to_string(), read_only(&KEPT))]);
+        for t in trees { fs.extend(worktree_rules(t)); }
+        config.insert("permissions".into(), json!({SOCKET_PROFILE: {"extends": ":workspace", "filesystem": fs, "network": {"enabled": true, "unix_sockets": {sock: "allow"}}}}));
         opts["developerInstructions"] = match text(cfg, "instructions") { Some(i) => format!("{i}\n\n{SOCKET_NOTE}"), None => SOCKET_NOTE.into() }.into();
+    } else if sandbox == "workspace-write" && !trees.is_empty() {
+        let roots: Vec<&Value> = roots.as_array().into_iter().flatten().chain(cfg["trees"].as_array().unwrap()).collect();
+        config.insert("sandbox_workspace_write.writable_roots".into(), json!(roots));
     }
     if !config.is_empty() { opts["config"] = config.into(); }
     opts
@@ -303,7 +347,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         let mcp: Vec<String> = c["result"]["config"]["mcp_servers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         // unreadable, or settings of the user's own: the plain sandbox, where an action asks as before
         open_socket = open_socket && c.get("error").is_none() && plain_sandbox(&c["result"]["config"]);
-        let opts = thread_params(cfg, &mcp, open_socket);
+        let opts = thread_params(cfg, &mcp, open_socket, &c["result"]["config"]["sandbox_workspace_write"]["writable_roots"]);
         let mut r = None;
         if let Some(id) = text(cfg, "resume") {
             let mut p = opts.clone();
@@ -355,6 +399,10 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let pump = {
         // the thread may know tools it was given earlier and is not now (mail switched off)
         let mine: Vec<String> = cfg["servers"].as_array().into_iter().flatten().filter_map(|s| text(s, "name")).collect();
+        // Accept edits: the folders a change may be in without asking, and the changes codex announced
+        let cwd = PathBuf::from(cfg["cwd"].as_str().unwrap_or(""));
+        let editable: Vec<PathBuf> = if cfg["accept_edits"] == true { cfg["trees"].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).chain([cwd.clone()]).filter_map(|p| p.canonicalize().ok()).collect() } else { vec![] };
+        let mut changes: HashMap<String, Value> = HashMap::new();
         let home = crate::codex_home(cfg["home"].as_str().unwrap_or("")).to_string_lossy().into_owned();
         let (cin, out, turns, agents, skills, asides, main) = (cin.clone(), out.clone(), turns.clone(), agents.clone(), skills.clone(), asides.clone(), thread.clone());
         std::thread::spawn(move || {
@@ -367,6 +415,18 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     if let Some(s) = send { let _ = cin.send(&s); }
                     if let Some(t) = tell { out.json(&t); }
                     continue;
+                }
+                if let Some(m) = m.as_ref().ok().filter(|_| !editable.is_empty()) {
+                    let p = &m["params"];
+                    match m["method"].as_str() {
+                        Some("item/started") if p["item"]["type"] == "fileChange" => { changes.insert(text(&p["item"], "id").unwrap_or_default(), p["item"]["changes"].clone()); }
+                        Some("item/fileChange/patchUpdated") => { changes.insert(text(p, "itemId").unwrap_or_default(), p["changes"].clone()); }
+                        Some("item/fileChange/requestApproval") if p["grantRoot"].is_null() && changes.get(p["itemId"].as_str().unwrap_or("")).is_some_and(|c| within(c, &cwd, &editable)) => {
+                            let _ = cin.send(&json!({"id": m["id"], "result": {"decision": "accept"}}));
+                            continue;
+                        }
+                        _ => {}
+                    }
                 }
                 if let Some(m) = m.as_ref().ok().filter(|m| m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x))) {
                     if m["method"] != "item/tool/call" || !mine.iter().any(|s| m["params"]["namespace"] == **s) {
@@ -476,18 +536,18 @@ mod tests {
     #[test]
     fn main_vault_threads_keep_the_chosen_sandbox_and_codexs_own_mcp() {
         let cfg = json!({"cwd": "/v", "model": "m", "effort": "high", "sandbox": "workspace-write", "approval": "on-request", "fenced": false, "instructions": "i"});
-        assert_eq!(thread_params(&cfg, &["mine".into()], false), json!({"cwd": "/v", "approvalPolicy": "on-request", "sandbox": "workspace-write", "model": "m", "developerInstructions": "i", "config": {"model_reasoning_effort": "high"}}));
-        assert!(thread_params(&json!({"cwd": "/v"}), &[], false).get("config").is_none());
-        assert!(thread_params(&json!({"cwd": "/v"}), &[], false).get("approvalsReviewer").is_none());
-        assert_eq!(thread_params(&json!({"cwd": "/v", "reviewer": "auto_review"}), &[], false)["approvalsReviewer"], "auto_review");
+        assert_eq!(thread_params(&cfg, &["mine".into()], false, &Value::Null), json!({"cwd": "/v", "approvalPolicy": "on-request", "sandbox": "workspace-write", "model": "m", "developerInstructions": "i", "config": {"model_reasoning_effort": "high"}}));
+        assert!(thread_params(&json!({"cwd": "/v"}), &[], false, &Value::Null).get("config").is_none());
+        assert!(thread_params(&json!({"cwd": "/v"}), &[], false, &Value::Null).get("approvalsReviewer").is_none());
+        assert_eq!(thread_params(&json!({"cwd": "/v", "reviewer": "auto_review"}), &[], false, &Value::Null)["approvalsReviewer"], "auto_review");
         // a workspace: the user, whatever was asked for
-        assert_eq!(thread_params(&json!({"cwd": "/w", "reviewer": "auto_review", "fenced": true}), &[], false)["approvalsReviewer"], "user");
+        assert_eq!(thread_params(&json!({"cwd": "/w", "reviewer": "auto_review", "fenced": true}), &[], false, &Value::Null)["approvalsReviewer"], "user");
     }
 
     #[test]
     fn a_workspace_thread_gets_relays_profile_and_no_mcp_servers() {
         let cfg = json!({"cwd": "/w", "home": "/me/", "sandbox": "workspace-write", "approval": "on-request", "fenced": true});
-        let p = thread_params(&cfg, &["node_repl".into(), "fake".into()], false);
+        let p = thread_params(&cfg, &["node_repl".into(), "fake".into()], false, &Value::Null);
         assert!(p.get("sandbox").is_none()); // a profile, not a sandbox mode: codex refuses both
         assert_eq!(p["approvalsReviewer"], "user");
         assert_eq!(p["config"]["default_permissions"], PROFILE);
@@ -500,14 +560,14 @@ mod tests {
         assert_eq!(p["config"]["mcp_servers"], json!({"node_repl": {"enabled": false}, "fake": {"enabled": false}}));
         assert_eq!(p["config"]["features"], json!({"plugins": false, "apps": false}));
         // read-only stays read-only, with the same reads, still without MCP servers
-        let p = thread_params(&json!({"cwd": "/w", "home": "/me", "sandbox": "read-only", "fenced": true}), &[], false);
+        let p = thread_params(&json!({"cwd": "/w", "home": "/me", "sandbox": "read-only", "fenced": true}), &[], false, &Value::Null);
         let mut fs = outside;
         fs[":project_roots"] = json!("read");
         assert!(p.get("sandbox").is_none());
         assert_eq!(p["config"]["permissions"], json!({"relay-workspace": {"extends": ":read-only", "filesystem": fs}}));
         assert_eq!(p["config"]["mcp_servers"], json!({}));
         // no home known: no home path at all, rather than one at the disk's root
-        let p = thread_params(&json!({"cwd": "/w", "fenced": true}), &[], false);
+        let p = thread_params(&json!({"cwd": "/w", "fenced": true}), &[], false, &Value::Null);
         assert!(p["config"]["permissions"][PROFILE]["filesystem"].get("/.gitconfig").is_none());
     }
 
@@ -534,23 +594,66 @@ mod tests {
     #[test]
     fn a_main_vault_thread_reaches_only_the_apps_socket() {
         let cfg = json!({"cwd": "/v", "sandbox": "workspace-write", "approval": "on-request", "fenced": false, "instructions": "i", "sock": "/t/relay-agents/relay.sock"});
-        let p = thread_params(&cfg, &[], true);
+        let p = thread_params(&cfg, &[], true, &Value::Null);
         assert!(p.get("sandbox").is_none()); // a profile, not a sandbox mode
         assert_eq!(p["config"], json!({"features": {"network_proxy": true}, "default_permissions": SOCKET_PROFILE,
             "permissions": {"relay-socket": {"extends": ":workspace", "filesystem": {":project_roots": {".relay": "read", ".codex": "read", ".agents": "read", ".git": "read"}}, "network": {"enabled": true, "unix_sockets": {"/t/relay-agents/relay.sock": "allow"}}}}}));
         assert_eq!(p["developerInstructions"], format!("i\n\n{SOCKET_NOTE}"));
         // not checked or not wanted, another sandbox, a workspace or no socket: as before
-        assert_eq!(thread_params(&cfg, &[], false)["sandbox"], "workspace-write");
+        assert_eq!(thread_params(&cfg, &[], false, &Value::Null)["sandbox"], "workspace-write");
         for (k, v) in [("sandbox", json!("read-only")), ("sandbox", json!("danger-full-access")), ("sock", Value::Null)] {
             let mut c = cfg.clone();
             c[k] = v.clone();
-            let p = thread_params(&c, &[], true);
+            let p = thread_params(&c, &[], true, &Value::Null);
             assert!(p["sandbox"] == c["sandbox"] && p.get("config").is_none(), "{k}={v}");
         }
         let mut c = cfg.clone();
         c["fenced"] = true.into();
-        assert_eq!(thread_params(&c, &[], true)["config"]["default_permissions"], PROFILE);
-        assert!(thread_params(&c, &[], true)["config"]["permissions"][PROFILE].get("network").is_none());
+        assert_eq!(thread_params(&c, &[], true, &Value::Null)["config"]["default_permissions"], PROFILE);
+        assert!(thread_params(&c, &[], true, &Value::Null)["config"]["permissions"][PROFILE].get("network").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn accepted_edits_stay_in_the_folders_and_off_the_agents_own_files() {
+        let d = std::env::temp_dir().join(format!("relay-codex-within-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(d.join("v/notes")).unwrap();
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        std::fs::write(d.join("v/a.md"), "").unwrap();
+        std::os::unix::fs::symlink(d.join("out"), d.join("v/link")).unwrap();
+        std::os::unix::fs::symlink(d.join("out/none.md"), d.join("v/dangling.md")).unwrap();
+        let (v, roots) = (d.join("v"), [d.join("v").canonicalize().unwrap()]);
+        let one = |p: &str, to: Value| within(&json!([{"path": p, "kind": {"type": "update", "move_path": to}, "diff": ""}]), &v, &roots);
+        for p in ["a.md", "notes/new.md", "new/deep/b.md", &v.join("a.md").to_string_lossy()] { assert!(one(p, Value::Null), "{p}"); }
+        for p in ["../out/x.md", "notes/../../out/x.md", "new/../../out/x.md", "link/x.md", "dangling.md", "/etc/hosts", ".git/hooks/pre-commit", ".GIT/config", "notes/CLAUDE.md", ".relay/config.json", ""] { assert!(!one(p, Value::Null), "{p}"); }
+        assert!(one("a.md", json!("notes/a.md")) && !one("a.md", json!("../out/a.md")));
+        assert!(!within(&json!([]), &v, &roots) && !within(&Value::Null, &v, &roots));
+        std::fs::remove_dir_all(d).ok();
+    }
+    #[test]
+    fn a_worker_commits_in_its_worktree_and_leaves_gits_own_settings() {
+        let d = std::env::temp_dir().join(format!("relay-codex-tree-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        let (own, tree) = (d.join("app/.git/worktrees/app-relay-1"), d.join("app-relay-1"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        let (git, own) = (d.canonicalize().unwrap().join("app/.git"), own.canonicalize().unwrap());
+        let tree = tree.to_string_lossy().into_owned();
+        let cfg = json!({"cwd": "/v", "sandbox": "workspace-write", "sock": "/t/relay.sock", "trees": [tree]});
+        let fs = thread_params(&cfg, &[], true, &Value::Null)["config"]["permissions"][SOCKET_PROFILE]["filesystem"].clone();
+        let of = |p: PathBuf| fs[&*p.to_string_lossy()].clone();
+        for p in [Path::new(&tree).to_path_buf(), git.join("objects"), git.join("refs"), git.join("logs"), own.clone()] { assert_eq!(of(p.clone()), "write", "{p:?}"); }
+        for p in [Path::new(&tree).join(".git"), Path::new(&tree).join(".codex"), own.join("commondir"), own.join("gitdir"), own.join("config.worktree")] { assert_eq!(of(p.clone()), "read", "{p:?}"); }
+        for p in [git.clone(), git.join("hooks"), git.join("config"), d.join("app")] { assert!(of(p.clone()).is_null(), "{p:?}"); }
+        assert_eq!(fs[":project_roots"], read_only(&KEPT));
+        // the user's own sandbox settings: their folders and the worktree, codex keeps `.git` closed there
+        let p = thread_params(&cfg, &[], false, &json!(["/mine"]));
+        assert_eq!((&p["sandbox"], &p["config"]["sandbox_workspace_write.writable_roots"]), (&json!("workspace-write"), &json!(["/mine", tree])));
+        // a folder that is no worktree opens nothing of git's
+        assert_eq!(worktree_rules("/nowhere").len(), 5);
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]

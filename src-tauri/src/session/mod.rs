@@ -432,9 +432,9 @@ pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {
 /// carry a stranger's words, so the conversation is restricted first. False, and nothing written, while a turn runs.
 pub(crate) fn spawn_or_get(app: &AppHandle, key: &str, name: &str, model: &str, taint: bool, text: &str) -> Result<bool, String> {
     let state = app.state::<App>();
-    // the orchestrator's tools are answered over a provider's control pipe: Claude Code's, unless the conversation has another
-    let p = provider_of(&state, key, Some("claude"));
-    if !p.caps().orch { return Err("the orchestrator runs on Claude Code".into()); }
+    // the orchestrator's tools are answered over a provider's control pipe
+    let p = provider_of(&state, key, Some(&orch::agent_of(app, key)));
+    if !p.caps().orch { return Err(format!("{} does not run the orchestrator's tools", p.name())); }
     let model = if agent_core::safe_model(model) { model.to_string() } else { String::new() };
     let account = account_of(&state, p, key, &model);
     let taint = taint || orch::tainted(app, key);

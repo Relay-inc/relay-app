@@ -97,6 +97,9 @@ pub struct Worker {
     pub reported: bool,
     #[serde(default)]
     pub model: String,
+    /// The provider it runs on; empty is Claude Code, as every worker from before there was a choice.
+    #[serde(default)]
+    pub agent: String,
     /// A board pipeline's worker (the webview's pipeline runner): its ticket, as the webview gave it and reads it back.
     /// Such a worker reports to Relay, not to the coordinator, and on `done` Relay pushes its branch and opens the PR.
     #[serde(default)]
@@ -324,6 +327,8 @@ pub fn flags(grants: &mut agent_core::Grants, key: &str, vault: &str, shared: &S
     let thread = worker.is_some_and(thread_conv);
     let role = if thread { "thread" } else { role(key) };
     grants.orch = Some(role.into());
+    grants.servers.push(json!({"name": "relay-orch", "instructions": "", "tools": tool_list(role, worker.map(|w| w.destination()).unwrap_or_default())["tools"]}));
+    grants.trees = worker.map(trees).unwrap_or_default().into_iter().map(|t| t.worktree).collect();
     if worker.is_some_and(|w| guest(&w.origin())) { grants.guest = true; grants.mail = false; }
     grants.system = Some(match pipe_project(key) {
         Some(p) => prompt::fill(PIPE_PROMPT, &[("project", p), ("untrusted", &prompt::untrusted_note(&["ticket"]))]),
@@ -333,6 +338,10 @@ pub fn flags(grants: &mut agent_core::Grants, key: &str, vault: &str, shared: &S
         }
         None => prompt::fill(if role == "coordinator" { COORD_PROMPT } else { WORKER_PROMPT }, &[("shared", &shared.listed(vault))]),
     });
+}
+/// The provider an orchestrator conversation starts on.
+pub fn agent_of(app: &AppHandle, key: &str) -> String {
+    worker_of(app, key).map(|w| w.agent).filter(|a| !a.is_empty()).unwrap_or_else(|| super::agents::FIRST.into())
 }
 /// The worker behind an orchestrator conversation's key, for its start flags.
 pub fn worker_of(app: &AppHandle, key: &str) -> Option<Worker> { if is_worker(key) { load(app).into_iter().find(|w| w.key == key) } else { None } }
@@ -1133,7 +1142,7 @@ fn running(app: &AppHandle) -> usize {
 }
 
 fn dispatch(app: &AppHandle, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, model: Option<String>) -> Result<Value, String> {
-    let w = start(app, title, task, project, repo, model, None, None)?;
+    let w = start(app, title, task, project, repo, String::new(), model, None, None)?;
     Ok(text(format!("Started worker {} \"{}\"{}{}. Its report arrives as a [Relay] message.", w.key, w.title,
         w.project.map(|p| format!(" in {p}")).unwrap_or_default(), w.branch.map(|b| format!(" on branch {b}")).unwrap_or_default())))
 }
@@ -1147,15 +1156,15 @@ pub struct Pipe { pub repos: Vec<RepoIn>, pub base: Option<String>, pub into: Op
 /// A worker that starts from somewhere else than the coordinator or the board (an automation, a mention), with where
 /// it came from and where its end goes.
 #[allow(clippy::too_many_arguments)]
-pub fn start_routed(app: &AppHandle, title: String, task: String, project: String, repo: Option<String>, model: Option<String>, origin: Origin, destination: Destination) -> Result<Worker, String> {
-    start(app, Some(title), Some(task), Some(project), repo, model, None, Some((origin, destination)))
+pub fn start_routed(app: &AppHandle, title: String, task: String, project: String, repo: Option<String>, agent: String, model: Option<String>, origin: Origin, destination: Destination) -> Result<Worker, String> {
+    start(app, Some(title), Some(task), Some(project), repo, agent, model, None, Some((origin, destination)))
 }
 
 /// A worker from the board pipeline: the ticket text as the brief, a worktree of each repo on one fresh branch from
 /// `base`. The agent changes the repos the ticket needs, Relay opens a PR in each one it committed in.
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> {
     if pipe.repos.is_empty() { return Err("no checkout of this project's repos on this Mac".into()); }
-    start(app, Some(title), Some(task), Some(project), None, model, Some(pipe), None)
+    start(app, Some(title), Some(task), Some(project), None, String::new(), model, Some(pipe), None)
 }
 /// Undo the worktrees a start made before one failed: each removed, its branch deleted.
 fn drop_trees(made: &[Tree], branch: &str) {
@@ -1181,7 +1190,7 @@ fn route_of(pipe: Option<&Pipe>, asked: Option<(Origin, Destination)>) -> Result
 
 /// `route`: where the run comes from and where its end goes, None for the default (see route_of).
 #[allow(clippy::too_many_arguments)]
-fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, model: Option<String>, pipe: Option<Pipe>, route: Option<(Origin, Destination)>) -> Result<Worker, String> {
+fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, agent: String, model: Option<String>, pipe: Option<Pipe>, route: Option<(Origin, Destination)>) -> Result<Worker, String> {
     let st = app.state::<App>();
     let vault = need_vault(&st)?;
     let (Some(title), Some(task)) = (title, task) else { return Err("title and task are required".into()) };
@@ -1227,7 +1236,7 @@ fn start(app: &AppHandle, title: Option<String>, task: Option<String>, project: 
     }
     let w = Worker { key: key.clone(), project: project.clone(), title: title.clone(), task: task.clone(), repo: repo.clone(), worktree: worktree.clone(), branch: branch.clone(),
         state: "running".into(), at: now(), ended: None, report: None,
-        base: snapshot(&vault, &shared(app, &vault).files, &made.iter().map(|t| t.repo.as_str()).collect::<Vec<_>>()).into_iter().chain(start.map(|s| ("start".to_string(), s))).collect(), reported: false, model: model.clone().unwrap_or_default(),
+        base: snapshot(&vault, &shared(app, &vault).files, &made.iter().map(|t| t.repo.as_str()).collect::<Vec<_>>()).into_iter().chain(start.map(|s| ("start".to_string(), s))).collect(), reported: false, model: model.clone().unwrap_or_default(), agent,
         base_branch, ticket: pipe.as_ref().map(|p| p.ticket.clone()), validate: pipe.as_ref().map(|p| p.validate.clone()),
         trees: if pipe.is_some() { made.clone() } else { vec![] }, origin: Some(origin), destination: Some(destination), ..Default::default() };
     let mut all = load(app);
@@ -1284,7 +1293,7 @@ fn places(source: &str) -> (&'static str, &'static str, &'static str) {
 /// A thread's conversation starts: the worker for a Slack message in a thread no conversation answers yet. `origin`:
 /// the thread (see slack.rs for its ref); the end of each turn goes back there.
 pub fn start_thread(app: &AppHandle, title: String, text: String, project: Option<String>, origin: Origin) -> Result<Worker, String> {
-    start(app, Some(title), Some(text), project, None, None, None, Some((origin, Destination::Thread)))
+    start(app, Some(title), Some(text), project, None, String::new(), None, None, Some((origin, Destination::Thread)))
 }
 /// A later message in the thread: the next turn of its conversation, with where the workers it dispatched stand.
 pub fn thread_say(app: &AppHandle, key: &str, text: &str) -> Result<(), String> {
@@ -1303,7 +1312,7 @@ pub fn thread_say(app: &AppHandle, key: &str, text: &str) -> Result<(), String> 
 fn dispatch_for_thread(app: &AppHandle, parent: &Worker, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, model: Option<String>) -> Result<Value, String> {
     let mut reference = parent.origin().reference;
     reference["parent"] = json!(parent.key);
-    let w = start(app, title, task, project.or(parent.project.clone()), repo, model, None, Some((Origin { kind: OriginKind::Thread, reference }, Destination::Thread)))?;
+    let w = start(app, title, task, project.or(parent.project.clone()), repo, String::new(), model, None, Some((Origin { kind: OriginKind::Thread, reference }, Destination::Thread)))?;
     Ok(text(format!("Started worker {} \"{}\"{}. Its report goes to the thread by itself.", w.key, w.title, w.branch.map(|b| format!(" on branch {b}")).unwrap_or_default())))
 }
 /// The conversation's "Post answer to thread": off, a turn's end stays in Relay.
@@ -1396,7 +1405,7 @@ pub fn restart(app: &AppHandle, worker: &str) -> Result<Worker, String> {
     let w = load(app).into_iter().find(|w| w.key == worker).ok_or_else(|| format!("no worker {worker}"))?;
     // where it came from and goes to stays, except a ticket's: without its pipeline it is the coordinator's
     let route = (w.destination() != Destination::Ticket).then(|| (w.origin(), w.destination()));
-    start(app, Some(w.title), Some(w.task), w.project, w.repo, Some(w.model).filter(|m| !m.is_empty()), None, route)
+    start(app, Some(w.title), Some(w.task), w.project, w.repo, w.agent, Some(w.model).filter(|m| !m.is_empty()), None, route)
 }
 /// A pipeline worker's ticket changed since it started: the ticket as it reads now becomes its task, which its review
 /// judges the work against from then on.
@@ -2240,6 +2249,14 @@ mod tests {
             && sys.contains("each of your turns in the Slack thread (or"), "Slack's prompt as before");
         let mut o = agent_core::Grants { mail: true, ..Default::default() };
         flags(&mut o, "c:orch-w-2", "/v", &sh, Some(&kid));
+        // an agent that names the app's tools at its start gets this worker's, and the worktree it commits in
+        let names: Vec<&str> = o.servers[0]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!((o.servers[0]["name"].as_str(), names), (Some("relay-orch"), vec!["step", "decision", "report"]));
+        assert!(o.trees.is_empty());
+        let tree = Worker { repo: Some("/r".into()), worktree: Some("/r-relay-2".into()), base: HashMap::from([("start".into(), "abc".into())]), ..kid.clone() };
+        let mut o2 = agent_core::Grants::default();
+        flags(&mut o2, "c:orch-w-2", "/v", &sh, Some(&tree));
+        assert_eq!(o2.trees, ["/r-relay-2"]);
         assert_eq!((o.orch.as_deref(), o.guest), (Some("worker"), true), "its worker is a worker, still a guest's");
         let mine = thread_worker("c:orch-w-3", "C1", "2.0", json!({"me": true}));
         let mut o = agent_core::Grants { mail: true, ..Default::default() };
