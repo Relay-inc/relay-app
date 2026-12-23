@@ -1,5 +1,6 @@
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
+import { jobAgent } from "../agents/agents";
 import { toast } from "../navigation/navigation";
 import { loadChanges } from "../navigation/changes";
 import { isAdmin } from "../navigation/pages";
@@ -48,11 +49,11 @@ export async function setAbout(path: string, project: string) {
   await backend.gardenAbout(activeFolder(), path, project);
   await loadSnapshot();
 }
-/** Claude does `action` (properties or about) on these notes in the background; what it writes lands in the Changes
+/** The job agent does `action` (properties or about) on these notes in the background; what it writes lands in the Changes
  *  feed as one entry, each note with Undo. */
 export async function askClaude(action: "properties" | "about", paths: string[]) {
   const folder = activeFolder();
-  toast(t("garden.working"), undefined, "", 4000);
+  toast(t("garden.working", { agent: jobAgent() }), undefined, "", 4000);
   try {
     await backend.gardenAsk(folder, action, paths);
   } catch (e) {

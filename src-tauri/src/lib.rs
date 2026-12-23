@@ -372,7 +372,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.no_pr", ["PR not found", "PR niet gevonden", "PR introuvable", "PR nicht gefunden"]),
     ("err.no_agent", ["Unknown agent '{v}'", "Onbekende agent '{v}'", "Agent inconnu '{v}'", "Unbekannter Agent '{v}'"]),
     ("err.no_import", ["Claude Code has no {v} MCP server with credentials", "Claude Code heeft geen {v}-MCP-server met inloggegevens", "Claude Code n'a pas de serveur MCP {v} avec des identifiants", "Claude Code hat keinen {v}-MCP-Server mit Zugangsdaten"]),
-    ("err.icons_no_claude", ["Finding websites needs Claude Code switched on under Agents", "Websites zoeken heeft Claude Code nodig, aangezet onder Agents", "La recherche de sites nécessite Claude Code activé dans Agents", "Websites suchen braucht Claude Code, eingeschaltet unter Agents"]),
+    ("err.no_job_agent", ["This needs Claude Code or Codex switched on under Agents", "Dit heeft Claude Code of Codex nodig, aangezet onder Agents", "Il faut Claude Code ou Codex, activé dans Agents", "Dafür muss Claude Code oder Codex unter Agents eingeschaltet sein"]),
     ("err.agent_none", ["Switch on at least one agent", "Zet minstens één agent aan", "Activez au moins un agent", "Schalte mindestens einen Agenten ein"]),
     ("err.agent_account", ["{v}: an account needs a name of 1 to 40 characters and an absolute folder", "{v}: een account heeft een naam van 1 tot 40 tekens en een absolute map nodig", "{v} : un compte a besoin d'un nom de 1 à 40 caractères et d'un dossier absolu", "{v}: ein Konto braucht einen Namen mit 1 bis 40 Zeichen und einen absoluten Ordner"]),
     ("err.agent_pin", ["That account is not in Settings › Agents any more", "Dat account staat niet meer in Instellingen › Agents", "Ce compte n'est plus dans Réglages › Agents", "Dieses Konto ist nicht mehr unter Einstellungen › Agents"]),
@@ -745,14 +745,15 @@ fn project_icons(app: AppHandle, state: State<App>) -> Value {
 /// else the first switched-on one that can.
 fn job_agent(s: &Value) -> Result<&'static dyn AgentProvider, String> {
     let on: Vec<_> = agents::enabled(s).into_iter().filter(|p| p.caps().jobs).collect();
-    on.iter().find(|p| s["agents"]["default"] == p.id()).or(on.first()).copied().ok_or_else(|| trc("err.icons_no_claude"))
+    on.iter().find(|p| s["agents"]["default"] == p.id()).or(on.first()).copied().ok_or_else(|| trc("err.no_job_agent"))
 }
 /// Gives a started job its prompt on stdin (as an argument a CLI's list flag would swallow it) and waits: what it answered.
 fn job_answer(mut child: std::process::Child, prompt: &str) -> Result<String, String> {
     let sent = child.stdin.take().unwrap().write_all(prompt.as_bytes());
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     // one that stopped before it read its prompt says why itself
-    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect()); }
+    // (its last line: Codex writes what it did before that)
+    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default().chars().take(300).collect()); }
     sent.map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -805,6 +806,9 @@ async fn agent_job(app: &AppHandle, state: &State<'_, App>, p: &'static dyn Agen
         // the fence's denies and, in a shared vault, no hook either, as in the conversation it closes
         let mut c = p.job(&eb.env(), &Job { dir: Some(&eb.vault), tools, copy_of: copy_of.as_deref() })?;
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // its own group: a vault change stops the whole job, not only a CLI's starter (policy::hold_for_vault)
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
         let child = c.spawn().map_err(|e| e.to_string())?;
         policy::CAPTURES.lock().unwrap().push(child.id());
         child
@@ -849,7 +853,7 @@ const ACTION_PROMPTS: [(&str, &str); 6] = [
     ("split", agent_core::prompt::text(include_str!("../../prompts/conversation/page-action-split.md"))),
     ("about", agent_core::prompt::text(include_str!("../../prompts/conversation/page-action-about.md"))),
 ];
-/// A page action: Claude does one job on a note in the background (`action`: summarise, next-steps, link, properties
+/// A page action: an agent does one job on a note in the background (`action`: summarise, next-steps, link, properties
 /// or split; `selection`: only the text the user selected). The result lands in the Changes feed. `path` is the note
 /// in the workspace `workspace`.
 #[tauri::command]
@@ -1373,7 +1377,7 @@ fn inbox_home(state: State<App>, workspace: String, kind: String) -> Result<Opti
     Ok(types::load(&root).home_of(&kind, "").map(|home| homes::home(&root, home, &year)).and_then(|p| p.strip_prefix(&root).ok().map(|r| r.to_string_lossy().into_owned())))
 }
 const FILE_PROMPT: &str = agent_core::prompt::text(include_str!("../../prompts/conversation/inbox-file.md"));
-/// File with Claude: one read-only Sonnet run over the Inbox's notes that proposes, per note, a title, type, folder and
+/// File with Claude (or Codex): one read-only run over the Inbox's notes that proposes, per note, a title, type, folder and
 /// links (inbox.rs `parse` keeps only what is safe). Nothing is written. Returns {at (ms), items: [{path, title, type,
 /// dest, links: [{k, v}]}]}; a note it said nothing about has dest "Inbox", meaning it stays.
 #[tauri::command]

@@ -292,10 +292,10 @@ pub fn hold_for_vault(app: &AppHandle) -> std::sync::MutexGuard<'_, ()> {
     }
     app.state::<pty::Ptys>().stop_agents();
     // a capture started after may_add_vault looked: it runs with the old fence
-    for pid in CAPTURES.lock().unwrap().iter() { std::process::Command::new("kill").args(["-9", &pid.to_string()]).status().ok(); }
+    for pid in CAPTURES.lock().unwrap().iter() { std::process::Command::new("kill").args(["-9", "--", &format!("-{pid}")]).status().ok(); }
     gate
 }
-/// The vault captures running now (lib.rs capture_vault), by pid: busy like a turn for a vault change.
+/// The agents' jobs running now (lib.rs agent_job), by pid, each the leader of its process group: busy like a turn for a vault change.
 pub static CAPTURES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 /// A folder a vault may be made, joined or added in: by its real path, fenceable, not inside another vault or holding

@@ -1,6 +1,7 @@
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { openCount, undoMerge, type Change, type Merge } from "../../domain/workspace/changes";
+import { jobAgent } from "../agents/agents";
 import { makeStore } from "../make-store";
 import { toast } from "./navigation";
 
@@ -102,9 +103,14 @@ export async function recordWrite(
   }
 }
 
-/** A page action: Claude does the job in the background and the result lands in the feed. */
+/** A page action: an agent does the job in the background and the result lands in the feed. */
 export async function runPageAction(folder: string, path: string, action: string, selection: string | null) {
-  toast(t("changes.working", { name: path.split("/").pop()!.replace(/\.md$/, "") }), undefined, "", 4000);
+  toast(
+    t("changes.working", { agent: jobAgent(), name: path.split("/").pop()!.replace(/\.md$/, "") }),
+    undefined,
+    "",
+    4000,
+  );
   try {
     await backend.pageAction(folder, path, action, selection);
   } catch (e) {

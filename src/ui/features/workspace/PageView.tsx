@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SidebarMenu, type MenuItem } from "../navigation/SidebarMenu";
 import { useDismiss } from "../../hooks/useDismiss";
 import { loadChanges, runPageAction, setChangesOpen, useChangesStore } from "../../../application/navigation/changes";
+import { jobAgent } from "../../../application/agents/agents";
 import { openCount } from "../../../domain/workspace/changes";
 import { Toast } from "../conversations/Toast";
 import {
@@ -93,6 +94,7 @@ export function PageView({ target, className }: { target: string; className: str
   // the page's own workspace, not the one the sidebar shows
   const own = () => workspaces().find(w => w.folder === workspaceOf(pageKey(target)));
   const workspace = useDerived(() => own()?.name ?? "");
+  const askAgent = useDerived(jobAgent);
   // a shared workspace this Mac only reads: its notes show, nothing on the page writes (docs/workspaces.md, Roles)
   const reader = useDerived(() => !!own()?.reader);
   const project = useDerived(() => pageProject(path));
@@ -268,7 +270,7 @@ export function PageView({ target, className }: { target: string; className: str
           onClick={openMenu("ask")}
         >
           <Icon name="wand" className="glyph size-3.5" />
-          {t("page.ask")}
+          {t("page.ask", { agent: askAgent })}
         </button>
       </div>
 
