@@ -80,7 +80,10 @@ pub struct Caps {
     /// Echoes a message when it takes it up ([`Event::Picked`]): one sent during a turn waits below the conversation
     /// until then, and often joins that turn.
     pub picked: bool,
-    /// Can run on a work machine (Settings › Machines) and be moved there.
+    /// Its lines say where the conversation stands ([`AgentProvider::standing`]), so the app follows it through its
+    /// broker's host rather than by its lines.
+    pub hosted: bool,
+    /// Can run on a work machine (Settings › Machines) and be moved there. Needs `hosted`.
     pub remote: bool,
     /// Lists its MCP servers with their state and signs in, reconnects and switches them ([`AgentProvider::mcp`]).
     pub mcp: bool,
@@ -362,7 +365,8 @@ pub enum Event {
 
 /// A background task as Claude Code lists it: its id, kind (`local_bash`, `local_agent`, ..), the subagent's type, what it was asked,
 /// and its run: a subagent resumed with SendMessage runs again under the same id, with a new run.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Task { pub id: String, pub kind: String, pub agent: Option<String>, pub description: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub run: Option<String> }
 

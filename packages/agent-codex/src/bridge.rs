@@ -11,8 +11,9 @@
 //! stdin (or is gone) codex is stopped.
 
 use agent_core::bridge::{self, exit_code, read_line, text, In, Out};
+use agent_core::Task;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -93,6 +94,40 @@ impl Asides {
 }
 /// These MCP servers switched off, as codex config.
 fn off(mcp: &[String]) -> Value { mcp.iter().map(|n| (n.clone(), json!({"enabled": false}))).collect::<Map<_, _>>().into() }
+
+/// The subagents at work, to the app: {tasks: [agent_core::Task]}, the whole set after each change.
+pub const TASKS: &str = "relay/tasks";
+/// What a line of codex leaves out and whoever reads it by itself needs (app_server.rs `standing`), put on it here.
+#[derive(Default)]
+struct Notes { changes: HashMap<String, Value>, said: String }
+impl Notes {
+    /// On `m`, a message of codex; `main` is the conversation's thread. True when it changed: `beside` for a turn or a message
+    /// of a subagent's thread, `changes` for the approval of a file change, `said` for the end of the conversation's turn.
+    fn put(&mut self, m: &mut Value, main: &str) -> bool {
+        let Some(method) = m["method"].as_str().map(String::from) else { return false };
+        let p = &mut m["params"];
+        let own = p["threadId"].as_str().is_none_or(|t| t == main);
+        match method.as_str() {
+            "item/started" if p["item"]["type"] == "fileChange" => { self.changes.insert(text(&p["item"], "id").unwrap_or_default(), p["item"]["changes"].clone()); }
+            "item/fileChange/patchUpdated" => { self.changes.insert(text(p, "itemId").unwrap_or_default(), p["changes"].clone()); }
+            "item/fileChange/requestApproval" => { p["changes"] = self.changes.get(p["itemId"].as_str().unwrap_or("")).cloned().unwrap_or_default(); return true; }
+            "item/completed" => {
+                self.changes.remove(p["item"]["id"].as_str().unwrap_or(""));
+                if own && p["item"]["type"] == "agentMessage" { self.said = text(&p["item"], "text").unwrap_or_default(); }
+            }
+            "turn/started" | "turn/completed" | "item/started" if !own => { p["beside"] = true.into(); return true; }
+            "turn/completed" => { p["said"] = std::mem::take(&mut self.said).into(); return true; }
+            _ => {}
+        }
+        false
+    }
+}
+/// [`TASKS`] of the threads with a turn running besides `main`, each by the name in `agents`.
+fn at_work(turns: &BTreeMap<String, String>, agents: &HashMap<String, (String, String)>, main: &str) -> Value {
+    let tasks: Vec<Task> = turns.keys().filter(|t| *t != main).map(|t| Task { id: t.clone(), kind: "local_agent".into(),
+        description: agents.get(t).map(|a| crate::rollout::agent_name(&a.1)).unwrap_or_default(), ..Default::default() }).collect();
+    json!({"method": TASKS, "params": {"tasks": tasks}})
+}
 
 const EOF: i32 = i32::MIN; // codex ended during the handshake
 
@@ -392,17 +427,17 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let skills = Arc::new(Mutex::new(skills));
 
     // the turn running in each thread (the conversation's, its subagents'), for turn/interrupt
-    let turns: Arc<Mutex<HashMap<String, String>>> = Arc::default();
+    let turns: Arc<Mutex<BTreeMap<String, String>>> = Arc::default();
     // each subagent's thread: the one that started it, and its name there
     let agents: Arc<Mutex<HashMap<String, (String, String)>>> = Arc::default();
     let asides: Arc<Mutex<Asides>> = Arc::default();
     let pump = {
         // the thread may know tools it was given earlier and is not now (mail switched off)
         let mine: Vec<String> = cfg["servers"].as_array().into_iter().flatten().filter_map(|s| text(s, "name")).collect();
-        // Accept edits: the folders a change may be in without asking, and the changes codex announced
+        // Accept edits: the folders a change may be in without asking
         let cwd = PathBuf::from(cfg["cwd"].as_str().unwrap_or(""));
         let editable: Vec<PathBuf> = if cfg["accept_edits"] == true { cfg["trees"].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).chain([cwd.clone()]).filter_map(|p| p.canonicalize().ok()).collect() } else { vec![] };
-        let mut changes: HashMap<String, Value> = HashMap::new();
+        let mut notes = Notes::default();
         let home = crate::codex_home(cfg["home"].as_str().unwrap_or("")).to_string_lossy().into_owned();
         let (cin, out, turns, agents, skills, asides, main) = (cin.clone(), out.clone(), turns.clone(), agents.clone(), skills.clone(), asides.clone(), thread.clone());
         std::thread::spawn(move || {
@@ -416,16 +451,11 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     if let Some(t) = tell { out.json(&t); }
                     continue;
                 }
-                if let Some(m) = m.as_ref().ok().filter(|_| !editable.is_empty()) {
-                    let p = &m["params"];
-                    match m["method"].as_str() {
-                        Some("item/started") if p["item"]["type"] == "fileChange" => { changes.insert(text(&p["item"], "id").unwrap_or_default(), p["item"]["changes"].clone()); }
-                        Some("item/fileChange/patchUpdated") => { changes.insert(text(p, "itemId").unwrap_or_default(), p["changes"].clone()); }
-                        Some("item/fileChange/requestApproval") if p["grantRoot"].is_null() && changes.get(p["itemId"].as_str().unwrap_or("")).is_some_and(|c| within(c, &cwd, &editable)) => {
-                            let _ = cin.send(&json!({"id": m["id"], "result": {"decision": "accept"}}));
-                            continue;
-                        }
-                        _ => {}
+                if let Some(m) = m.as_mut().ok() { if notes.put(m, &main) { line = m.to_string(); } }
+                if let Some(m) = m.as_ref().ok().filter(|m| m["method"] == "item/fileChange/requestApproval") {
+                    if m["params"]["grantRoot"].is_null() && within(&m["params"]["changes"], &cwd, &editable) {
+                        let _ = cin.send(&json!({"id": m["id"], "result": {"decision": "accept"}}));
+                        continue;
                     }
                 }
                 if let Some(m) = m.as_ref().ok().filter(|m| m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x))) {
@@ -446,6 +476,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     }
                     _ => {}
                 }
+                if matches!(m["method"].as_str(), Some("turn/started" | "turn/completed")) && m["params"]["beside"] == true { out.json(&at_work(&turns.lock().unwrap(), &agents.lock().unwrap(), &main)); }
                 if m["id"] == crate::app_server::RELOAD && m["result"].is_object() { *skills.lock().unwrap() = skill_map(&m["result"]); }
             }
             let code = exit_code(&mut codex);
@@ -501,6 +532,16 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     }
     agent_core::terminate(pid);
     pump.join().unwrap_or(1)
+}
+
+/// Codex's lines as the bridge passes them on, for the tests; the first thread named is the conversation's.
+#[cfg(test)]
+pub fn noted(lines: &str) -> Vec<Value> {
+    let mut all: Vec<Value> = lines.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let main = all.iter().find_map(|m| text(&m["result"]["thread"], "id").or_else(|| text(&m["params"], "threadId"))).unwrap();
+    let mut notes = Notes::default();
+    for m in &mut all { notes.put(m, &main); }
+    all
 }
 
 #[cfg(test)]

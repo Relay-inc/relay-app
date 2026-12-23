@@ -364,7 +364,7 @@ fn turns_count_up_and_down_and_report_changes() {
 }
 
 fn meta(key: &str, pid: u32, turns: u32) -> broker::Meta {
-    broker::Meta { key: key.into(), provider: "claude".into(), model: "opus".into(), effort: "".into(), tainted: false, pid, account: "/a".into(), turns }
+    broker::Meta { key: key.into(), provider: "claude".into(), model: "opus".into(), effort: "".into(), tainted: false, pid, account: "/a".into(), turns, hosted: false }
 }
 
 // eb47d73: after a restart a conversation runs the turns its broker file says, not one; every change goes to that file

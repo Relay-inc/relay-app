@@ -57,6 +57,12 @@ impl Request {
     }
 }
 
+/// The id of a card that everyone who reads the request derives alike: 12 hex digits of the conversation and the CLI's own id
+/// for the request. A request seen twice (the broker's replay after a restart, over a card already on disk) is one card.
+pub fn card_id(project: &str, request_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("{project}\0{request_id}")).iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
 /// 12 hex digits, unique enough for a folder of open requests.
 pub fn new_id() -> String {
     use std::hash::{BuildHasher, Hasher};

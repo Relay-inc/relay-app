@@ -9,6 +9,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 libc = "0.2"
 base64 = "0.23"
+sha2 = "0.10"
 shlex = "1"
 
 # Windows: the caller of a named pipe and its parents (src/peer.rs), Job Objects instead of process groups (src/job.rs)
