@@ -240,7 +240,8 @@ const NONE: never[] = [];
 export function Composer({ className }: { className: string }) {
   const { t } = useT();
   const selected = useNavigationStore(s => s.selected);
-  // in the orchestrator the composer talks to the coordinator or the open worker: their model is set, nothing to pick
+  // in the orchestrator the composer talks to the coordinator or the open worker: their model is set, only a new
+  // coordinator's agent is to pick
   const workerPage = useNavigationStore(s => s.orchDetail);
   const inOrchestrator = selected === ORCH || workerPage;
   const typed = useDraftsStore(s => s.typed[selected] ?? "");
@@ -262,7 +263,7 @@ export function Composer({ className }: { className: string }) {
   const machine = useConversationsStore(s => s.machines[selected]?.machine);
   // the agent is fixed once a conversation has a message, and the sidebar shows it then
   const agentFixed = useConversationsStore(
-    s => !s.chats[selected] || !!s.messages[selected]?.length || !!s.chats[selected]?.fork,
+    s => !s.chats[selected] || !!s.sidOf[selected] || !!s.messages[selected]?.length || !!s.chats[selected]?.fork,
   );
   const view = useDerived(() => {
     const { session, projectName } = chatBar(selected);
@@ -272,7 +273,7 @@ export function Composer({ className }: { className: string }) {
       projectName: project(projectName) ? projectName : null,
       agentId,
       agent: agentOf(agentId),
-      agents: onAgents(),
+      agents: onAgents().filter(option => selected !== ORCH || option.caps.orch),
       model: picks("model"),
       effort: picks("effort"),
       inherited: { model: inherited("model"), effort: inherited("effort") },
@@ -547,7 +548,7 @@ export function Composer({ className }: { className: string }) {
             <Icon name="add" className="glyph size-4" />
           </button>
           {/* with one agent there is nothing to pick */}
-          {view.agents.length > 1 && !isTerminal(selected) && !agentFixed && !inOrchestrator ? (
+          {view.agents.length > 1 && !isTerminal(selected) && !agentFixed && !workerPage ? (
             <>
               {/* another vault than the main one runs Claude Code or Codex only (FENCED_AGENTS) */}
               <PickMenu
@@ -562,7 +563,7 @@ export function Composer({ className }: { className: string }) {
                 title={inShared ? t("composer.agentSharedVault") : t("composer.agent")}
                 onPick={setAgent}
               />
-              <span className="w-px h-3.5 bg-separator-strong mx-1"></span>
+              {inOrchestrator ? null : <span className="w-px h-3.5 bg-separator-strong mx-1"></span>}
             </>
           ) : null}
           {hasChat && !agentFixed && !inOrchestrator && !isTerminal(selected) && vaults.list.length ? (

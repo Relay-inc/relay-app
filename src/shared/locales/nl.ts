@@ -285,6 +285,7 @@ export default {
   "orch.ph.worker": "Bericht aan de worker van {name}…",
   "orch.hint.coord": "De orchestrator start zelf workers; noem een project om hem te sturen.",
   "orch.hint.worker": "Gaat naar het eigen gesprek van deze worker. De orchestrator ziet het in het volgende rapport.",
+  "orch.resetHelp": "Een nieuw gesprek, op een andere agent als je er een kiest. De workers lopen door.",
   "orch.emptyTitle": "Geef hem een taak over projecten heen",
   "orch.emptyText":
     "De orchestrator start een worker per project, elk op zijn eigen branch. Hun rapporten komen hier terug, en wat op jou wacht verschijnt in de lijst.",

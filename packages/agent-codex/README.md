@@ -39,8 +39,8 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   comes back as `item/tool/call` and becomes `Event::Control`, answered by the app as for Claude Code: a workspace's
   conversation reads no mail, one that read mail stays marked. Codex keeps the tools with the thread, so a resumed one still
   names them, and the bridge refuses a server the conversation is not given now (mail switched off).
-- **Orchestrator** (`caps.orch`): a worker, today an automation's run, gets the relay-orch tools the same way as mail and
-  its role prompt (`Grants.system`) with the developer instructions. An automation's permissions go over the settings: Ask is
+- **Orchestrator** (`caps.orch`): the coordinator, its workers and an automation's run get the relay-orch tools the same way as mail and
+  their role prompt (`Grants.system`) with the developer instructions. An automation's permissions go over the settings: Ask is
   the read-only sandbox with `untrusted`, Accept edits `workspace-write` with `untrusted` (codex asks for edits too then, so
   the bridge accepts one whose files are all in the vault or worktree and not the agents' own, `within`), Full access no
   sandbox and no asking. The worktrees (`Grants.trees`) are outside the vault: the sandbox profile opens them, with of the

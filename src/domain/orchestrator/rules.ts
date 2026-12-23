@@ -157,8 +157,17 @@ export const reportKey = (text: string) => /Report from worker (c:orch-w-[a-z0-9
 export const runningCount = (workers: Iterable<Worker>) =>
   [...workers].filter(worker => worker.state === "running").length;
 
-/** The coordinator's conversation as the sidebar and the composer need it, whatever an older entry said. */
-export function ensureCoordinator(chats: Record<string, Chat>) {
+/** The agent a new coordinator starts on: the one picked in its empty conversation, else the default, each only when it
+ *  is on and runs the orchestrator's tools; else Claude Code (orch.rs coord_agent starts the same one). */
+export const coordinatorAgent = (
+  picked: string | undefined,
+  standard: string,
+  on: { id: string; caps: { orch: boolean } }[],
+) => [picked, standard].find(id => on.some(agent => agent.id === id && agent.caps.orch)) ?? "claude";
+
+/** The coordinator's conversation as the sidebar and the composer need it, whatever an older entry said. `provider`: its
+ *  session's agent; without a session it has none of its own and `coordinatorAgent` says. */
+export function ensureCoordinator(chats: Record<string, Chat>, provider?: string) {
   const existing = chats[ORCH];
   chats[ORCH] = {
     ...existing,
@@ -167,8 +176,9 @@ export function ensureCoordinator(chats: Record<string, Chat>) {
     title: "Orchestrator",
     at: existing?.at ?? 0,
     draft: false,
-    provider: "claude",
   };
+  if (provider) chats[ORCH].provider = provider;
+  else delete chats[ORCH].provider;
   delete chats[ORCH].closed;
 }
 

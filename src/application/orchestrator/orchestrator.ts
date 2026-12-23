@@ -25,6 +25,18 @@ export async function loadWorkers() {
   adopt((await backend.orchWorkers().catch(() => null)) ?? []);
 }
 
+/** The orchestrator's Start over: an empty conversation, on another agent if one is picked. The workers run on, and the
+ *  new conversation finds them with its `workers` tool. */
+export async function resetOrchestrator() {
+  await backend.orchReset();
+  useConversationsStore.setState(draft => {
+    draft.messages[ORCH] = [];
+    delete draft.sidOf[ORCH];
+    draft.status[ORCH] = "idle";
+    draft.queued[ORCH] = 0;
+  });
+}
+
 /** The backend's `orch` event. */
 export function onOrchEvent(event: OrchEvent) {
   if (event.type === "worker") adopt([event.worker]);

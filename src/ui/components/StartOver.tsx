@@ -1,17 +1,16 @@
 import { useState } from "react";
-import { resetPipeline } from "../../../application/pipeline/runner";
-import { useT } from "../../hooks/useT";
+import { useT } from "../hooks/useT";
 
-/** The reset button of a pipeline's conversation, in its title bar: asks in place first, then a fresh conversation
- *  starts with the pipeline as it is now. The pipeline runs on. */
-export function PipeReset({ project }: { project: string }) {
+/** The start over button of a pipeline's or the orchestrator's conversation, in its title bar: asks in place first.
+ *  `help`: what starting over does, its tooltip. */
+export function StartOver({ help, onConfirm }: { help: string; onConfirm: () => void }) {
   const { t } = useT();
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
       <button
         className="h-7 px-2.5 rounded-lg border-0 bg-transparent text-xs text-secondary whitespace-nowrap hover:bg-fill-2 hover:text-label cursor-default"
-        title={t("po.resetHelp")}
+        title={help}
         onClick={() => setAsking(true)}
       >
         {t("po.reset")}
@@ -19,12 +18,12 @@ export function PipeReset({ project }: { project: string }) {
     );
   // the bar is narrow: the two buttons only, what Start over does is in their tooltip
   return (
-    <span className="flex flex-none items-center gap-1.5 text-xs" title={t("po.resetHelp")}>
+    <span className="flex flex-none items-center gap-1.5 text-xs" title={help}>
       <button
         className="h-7 px-2.5 rounded-lg border-0 bg-accent text-on-accent font-medium whitespace-nowrap cursor-default"
         onClick={() => {
           setAsking(false);
-          void resetPipeline(project);
+          onConfirm();
         }}
       >
         {t("po.resetYes")}

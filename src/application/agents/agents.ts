@@ -9,11 +9,13 @@ import {
   seeDefaults,
 } from "../../domain/agents/rules";
 import { isTerminal } from "../../domain/navigation/keys";
+import { ORCH, coordinatorAgent } from "../../domain/orchestrator/rules";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { useConversationsStore } from "../conversations/store";
 import { useNavigationStore } from "../navigation/store";
 import { loadCommands } from "../conversations/commands";
+import { useSettingsStore } from "../settings/store";
 import { otherVaultOf } from "../workspace/vault";
 import { seenKey, useAgentsStore } from "./store";
 
@@ -38,6 +40,8 @@ export const agentOf = (id: string) => as().status.providers.find(x => x.id === 
  *  the main one only a fenced agent runs (`fencedAgent`). */
 export function chatAgent(chatKey: string) {
   const conversation = useConversationsStore.getState().chats[chatKey];
+  if (chatKey === ORCH && !conversation?.provider)
+    return coordinatorAgent(useSettingsStore.getState().settings.orch?.agent, as().status.default, onAgents());
   if (isTerminal(chatKey)) return "claude";
   return fencedAgent(conversation?.provider || as().status.default || "claude", !!otherVaultOf(conversation));
 }

@@ -15,6 +15,7 @@ import {
   splitRuns,
   reportKey,
   workerName,
+  coordinatorAgent,
   ensureCoordinator,
   ensurePipeChat,
   ensureWorkerChat,
@@ -74,9 +75,18 @@ test("a known worker keeps what the user changed, one adopted as a plain chat be
   assert.equal(chats["c:orch-w-2"].told, "x");
 });
 
-test("the coordinator is general, Claude's, never a draft and never closed", () => {
+test("the coordinator starts on the agent picked, else the default, never one without its tools", () => {
+  const on = (...ids: string[]) => ids.map(id => ({ id, caps: { orch: id !== "pi" } }));
+  assert.equal(coordinatorAgent("codex", "claude", on("claude", "codex")), "codex");
+  assert.equal(coordinatorAgent(undefined, "codex", on("claude", "codex")), "codex");
+  assert.equal(coordinatorAgent("codex", "claude", on("claude")), "claude", "switched off again");
+  assert.equal(coordinatorAgent("claude", "codex", on("codex")), "codex");
+  assert.equal(coordinatorAgent(undefined, "pi", on("pi", "codex")), "claude");
+});
+
+test("the coordinator is general, without an agent of its own, never a draft and never closed", () => {
   const chats: Record<string, Chat> = {
-    [ORCH]: { key: ORCH, project: "Harbor CRM", title: "Gesprek", at: 3, closed: 9 },
+    [ORCH]: { key: ORCH, project: "Harbor CRM", title: "Gesprek", at: 3, closed: 9, provider: "claude" },
   };
   ensureCoordinator(chats);
   assert.deepEqual(chats[ORCH], {
@@ -85,8 +95,9 @@ test("the coordinator is general, Claude's, never a draft and never closed", () 
     title: "Orchestrator",
     at: 3,
     draft: false,
-    provider: "claude",
   });
+  ensureCoordinator(chats, "codex");
+  assert.equal(chats[ORCH].provider, "codex", "its session's agent");
   const empty: Record<string, Chat> = {};
   ensureCoordinator(empty);
   assert.equal(empty[ORCH].at, 0);

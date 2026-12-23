@@ -2985,6 +2985,19 @@ const VIEWS = {
     await click("Fix the SSO redirect loop on the portal");
     await settle(page, 400);
   },
+  // Start over asked in the orchestrator's title bar, then its new conversation on Codex (PR codex-coordinator)
+  "orchestrator-start-over": async () => {
+    await VIEWS.orchestrator();
+    await button("Start over").click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+  },
+  "orchestrator-codex": async () => {
+    await VIEWS["orchestrator-start-over"]();
+    await button("Start over").click();
+    await waitText("Give it a task across projects");
+    await page.getByRole("button", { name: "Agent" }).first().click();
+    await settle(page);
+  },
   // the orchestrator: the coordinator with a folded [Relay] report and the worker board in the drawer (running, done
   // with a diff, silent); the report and a worker's details unfolded; live `orch` events; a worker under its project
   orchestrator: async () => {

@@ -287,6 +287,7 @@ export default {
   "orch.ph.worker": "Message au worker de {name}…",
   "orch.hint.coord": "L'orchestrateur lance lui-même les workers ; mentionnez un projet pour l'orienter.",
   "orch.hint.worker": "Va dans la conversation propre à ce worker. L'orchestrateur le verra dans le prochain rapport.",
+  "orch.resetHelp": "Une nouvelle conversation, avec un autre agent si vous en choisissez un. Les workers continuent.",
   "orch.emptyTitle": "Donnez-lui une tâche sur plusieurs projets",
   "orch.emptyText":
     "L'orchestrateur lance un worker par projet, chacun sur sa propre branche. Leurs rapports reviennent ici, et ce qui vous attend apparaît dans la liste.",
