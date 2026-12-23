@@ -339,7 +339,7 @@ export default {
   "ag.recheck": "Erneut prüfen",
   "ag.skills": "Skills",
   "ag.skillsHelp":
-    "Was Claude Code in diesem Vault nutzen kann: deine eigenen Skills, die des Projekts und die von Plugins.",
+    "Was {agent} in diesem Vault nutzen kann: deine eigenen Skills, die des Projekts und die von Plugins.",
   "ag.skillsReload": "Neu laden",
   "ag.skillsLoading": "Skills werden geladen…",
   "ag.skillsEmpty": "Keine Skills gefunden.",
