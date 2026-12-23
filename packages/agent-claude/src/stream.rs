@@ -368,8 +368,7 @@ pub fn title_of(ev: &Value) -> Option<String> {
     if ev["type"] != "user" { return None; }
     let c = &ev["message"]["content"];
     let text = c.as_str().or_else(|| c.as_array()?.iter().find(|b| b["type"] == "text")?["text"].as_str())?;
-    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!one.is_empty()).then(|| one.chars().take(80).collect())
+    agent_core::headline(text)
 }
 
 /// The context a message fills: everything it read plus what it wrote, which the next message reads as well.

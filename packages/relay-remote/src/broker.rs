@@ -77,7 +77,10 @@ impl Spec {
 /// `turns`: the turns running (see Proc in lib.rs), so a restart only shows the ones that really are; a file from
 /// before it was kept counts one, as every reattached agent did.
 pub struct Meta { pub key: String, pub provider: String, pub model: String, pub effort: String, pub tainted: bool, #[serde(default)] pub pid: u32, #[serde(default)] pub account: String,
-    #[serde(default = "one")] pub turns: u32 }
+    #[serde(default = "one")] pub turns: u32,
+    /// Started for its host (`launch_host`): its broker knows this agent's lines. shortcut: also read for a broker an older
+    /// app left running (session/mod.rs hosted_here); drop it once none can be
+    #[serde(default)] pub hosted: bool }
 fn one() -> u32 { 1 }
 
 /// The folder with the sockets (agent-core's `agents_dir`, where a Codex bridge also finds the app's socket).
@@ -208,7 +211,7 @@ pub fn launch_host(meta: &Meta, cmd: &Command) -> Result<(u32, UnixStream), Stri
     spawn_broker(meta, &Spec::of(cmd), "")?;
     for _ in 0..100 {
         if let Greeted::Numbered(pid, s) = greet(&meta.key)? {
-            save_meta(&Meta { pid, ..meta.clone() });
+            save_meta(&Meta { pid, hosted: true, ..meta.clone() });
             return Ok((pid, s));
         }
         thread::sleep(Duration::from_millis(50));
@@ -556,7 +559,7 @@ mod tests {
         assert_eq!(old.turns, 1);
         fs::create_dir_all(dir()).unwrap();
         let key = format!("test-turns-{}", std::process::id());
-        save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: String::new(), turns: 1 });
+        save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: String::new(), turns: 1, hosted: false });
         save_turns(&key, 7, 0);
         assert_eq!(load_meta(&meta_path(&key)).unwrap().turns, 0);
         save_turns(&key, 8, 3); // another process of the conversation: not this file

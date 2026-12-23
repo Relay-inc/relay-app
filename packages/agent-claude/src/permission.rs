@@ -2,18 +2,9 @@
 //! `can_use_tool` control request on stdout and waits for a control response on stdin, for every tool call that needs
 //! the user and for AskUserQuestion. The app turns the request into a card (agent-core's pending.rs, relay true) and
 //! [`respond`] makes the answer a control response.
-//!
-//! The card's id comes from the CLI's request id, so a request seen twice (the broker's replay after a restart, over
-//! a card already on disk) is the same card.
 
-use agent_core::pending::Request;
+use agent_core::pending::{card_id, Request};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-
-/// The card's id: 12 hex digits of the conversation and the CLI's request id.
-pub fn card_id(project: &str, request_id: &str) -> String {
-    Sha256::digest(format!("{project}\0{request_id}")).iter().take(6).map(|b| format!("{b:02x}")).collect()
-}
 
 /// The card for a `can_use_tool` control request line, None for any other line.
 pub fn card(project: &str, ev: &Value) -> Option<Request> {

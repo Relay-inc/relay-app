@@ -70,7 +70,7 @@ fn spec(cwd: &str) -> Spec {
     Spec { program: "/bin/sh".into(), args: vec!["-c".into(), "while IFS= read -r l; do if [ \"$l\" = later ]; then sleep 1; echo late; else echo \"got $l\"; fi; done".into()],
         env: vec![], cwd: Some(cwd.into()) }
 }
-fn meta(key: &str) -> Meta { Meta { key: key.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0 } }
+fn meta(key: &str) -> Meta { Meta { key: key.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false } }
 fn next(frames: &mut dyn BufRead) -> String {
     let mut l = String::new();
     frames.read_line(&mut l).unwrap();
@@ -581,7 +581,7 @@ fn a_restarted_server_still_lists_the_cards_that_wait() {
             std::thread::sleep(Duration::from_millis(50));
         }
     };
-    let id = agent_claude::permission::card_id("c:1", "r1");
+    let id = agent_core::pending::card_id("c:1", "r1");
     let (cards, busy) = poll(&laptop);
     // the id a device derives itself from the conversation's key, not the host's own idea of one
     assert_eq!((cards.len(), cards[0]["id"].as_str(), busy.as_slice()), (1, Some(id.as_str()), ["c:1".to_string()].as_slice()), "{cards:?}");

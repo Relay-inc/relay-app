@@ -84,6 +84,12 @@ pub fn title_of(answer: &str) -> Option<String> {
     Some(t).filter(|t| !t.is_empty())
 }
 
+/// A user message as its conversation's title: one line, at most 80 characters, None for one without text.
+pub fn headline(text: &str) -> Option<String> {
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one.is_empty()).then(|| one.chars().take(80).collect())
+}
+
 /// `s` as one word of a POSIX shell command line.
 pub fn quote_sh(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 

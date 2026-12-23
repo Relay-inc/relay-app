@@ -28,6 +28,7 @@ relay-protocol = { path = "../relay-protocol" }
 
 [dev-dependencies]
 agent-claude = { path = "../agent-claude" }
+agent-codex = { path = "../agent-codex" }
 
 # Windows: local sockets as named pipes (src/sock.rs), the broker's agent in a Job Object (agent-core's job.rs)
 [target.'cfg(windows)'.dependencies]

@@ -126,6 +126,21 @@ mod tests {
     }
 
     #[test]
+    fn a_codex_conversation_stands_where_its_lines_say() {
+        let mut r = Reducer::new(&agent_codex::PROVIDER, "c:1");
+        let turn = |m: &str| json!({"method": m, "params": {"threadId": "t", "turn": {"id": "u", "status": "completed"}}});
+        assert!(r.line(&json!({"id": 2, "result": {"thread": {"id": "019a0000-aaaa-7000-8000-000000000001"}}})));
+        assert!(r.line(&turn("turn/started")));
+        for id in [0, 1] { assert!(r.line(&json!({"id": id, "method": "item/commandExecution/requestApproval", "params": {"threadId": "t", "turnId": "u", "itemId": format!("i{id}"), "command": "ls"}}))); }
+        assert!(r.line(&json!({"method": "relay/tasks", "params": {"tasks": [{"id": "s1", "kind": "local_agent", "description": "look"}]}})));
+        assert_eq!((r.state()["turn"].clone(), r.cards.len(), r.state()["tasks"][0]["id"].clone()), (json!("running"), 2, json!("s1")));
+        assert!(r.line(&json!({"method": "serverRequest/resolved", "params": {"threadId": "t", "requestId": 0}})));
+        assert_eq!(r.cards.iter().map(|c| c.tool_use_id.clone().unwrap()).collect::<Vec<_>>(), ["v2:1"]);
+        assert!(r.line(&turn("turn/completed")) && r.line(&json!({"method": "relay/tasks", "params": {"tasks": []}})));
+        assert_eq!((r.state()["turn"].clone(), r.state()["tasks"].clone()), (json!("idle"), Value::Null));
+    }
+
+    #[test]
     fn the_first_answer_wins() {
         let mut r = Reducer::new(&agent_claude::PROVIDER, "c:1");
         r.line(&ask("r1", "Bash", "toolu_1"));

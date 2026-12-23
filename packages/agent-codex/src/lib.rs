@@ -181,7 +181,7 @@ impl AgentProvider for Codex {
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, live_model: true, control: true, picked: true, orch: true, mcp: true, plugins: true, skills: true,
-            reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
+            reload: true, aside: true, jobs: true, files: true, hosted: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -262,6 +262,9 @@ impl AgentProvider for Codex {
         Box::new(move |l| st.parse(l))
     }
     fn respond(&self, req: &agent_core::pending::Request, decision: &Value) -> Option<String> { app_server::respond(req, decision) }
+    fn standing(&self, project: &str, line: &Value) -> agent_core::Standing { app_server::standing(project, line) }
+    fn closes(&self, card: &agent_core::pending::Request, line: &Value, _replay: bool) -> bool { app_server::closes(card, line) }
+    fn tasks_event(&self, set: &Value) -> Option<Event> { app_server::tasks(set) }
     /// For the bridge, which puts it on the turns after it (turn/start takes a model per turn).
     fn set_model(&self, model: &str) -> Option<String> { Some(json!({"method": bridge::SET_MODEL, "params": {"model": model}}).to_string()) }
     /// For the bridge, which asks it on a copy of the thread (`thread/fork`) and gives back only the answer.

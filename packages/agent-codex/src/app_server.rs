@@ -1,7 +1,7 @@
 //! `codex app-server` (JSON-RPC 2.0 over stdio, v2 protocol of codex-cli 0.159) as the contract's events, the turns
 //! the app sends, and the answers to its approval requests. bridge.rs does the handshake and fills in the thread id.
 
-use agent_core::{pending::Request, Event, Hunk, Task, Turn, TurnUsage, IMAGE_TYPES};
+use agent_core::{pending::Request, Event, Hunk, Standing, Task, Turn, TurnUsage, IMAGE_TYPES};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -171,6 +171,101 @@ fn failed(item: &Value) -> bool {
     matches!(item["status"].as_str(), Some("failed" | "declined")) || item["exitCode"].as_i64().is_some_and(|c| c != 0) || !item["error"].is_null()
 }
 
+/// The card for an approval request or a question codex sends (bridge.rs `ASKS`), None for any other line. Its id is made of
+/// codex's own for the request, which starts at 0 in each process, and of the turn and item it is about.
+pub fn card(project: &str, m: &Value) -> Option<Request> {
+    let (id, p) = (m.get("id")?, m.get("params")?);
+    let mut r = match m["method"].as_str()? {
+        "item/commandExecution/requestApproval" => asking(ask_id(true, id), "tool", "Bash", json!({"command": p["command"], "cwd": p["cwd"], "reason": p["reason"]})),
+        "item/fileChange/requestApproval" => {
+            let ch = &p["changes"]; // from the item it is about (bridge.rs)
+            let (_, mut input) = tool_call(&json!({"type": "fileChange", "changes": ch})).unwrap();
+            input["reason"] = p["reason"].clone();
+            input["grantRoot"] = p["grantRoot"].clone();
+            // every file it changes, for Relay's guard (the card shows the first)
+            input["paths"] = ch.as_array().into_iter().flatten().map(|c| c["path"].clone()).chain(std::iter::once(p["grantRoot"].clone())).filter(|x| x.is_string()).collect();
+            asking(ask_id(true, id), "tool", "Edit", input)
+        }
+        // the v1 names, still sent by some versions
+        "execCommandApproval" => {
+            let cmd = p["command"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            asking(ask_id(false, id), "tool", "Bash", json!({"command": cmd, "cwd": p["cwd"], "reason": p["reason"]}))
+        }
+        "applyPatchApproval" => {
+            let files: Vec<&String> = p["fileChanges"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            let mut input = json!({"file_path": files.first(), "files": files.len(), "reason": p["reason"]});
+            input["paths"] = files.iter().map(|f| json!(f)).chain(std::iter::once(p["grantRoot"].clone())).filter(|x| x.is_string()).collect();
+            asking(ask_id(false, id), "tool", "Edit", input)
+        }
+        // the request_user_input tool: the question card, the codex ids kept to answer by
+        "item/tool/requestUserInput" => {
+            let questions: Vec<Value> = p["questions"].as_array().into_iter().flatten().map(|q| json!({"question": q["question"], "header": q["header"],
+                "id": q["id"], "options": q["options"].as_array().cloned().unwrap_or_default(), "multiSelect": false})).collect();
+            asking(format!("input:{id}"), "question", "AskUserQuestion", json!({"questions": questions}))
+        }
+        // an MCP server asks the user: a form of plain fields becomes questions, anything else (a URL to open, a
+        // form of codex's own) accept or decline
+        "mcpServer/elicitation/request" => {
+            let (server, message) = (p["serverName"].as_str().unwrap_or("MCP"), p["message"].as_str().unwrap_or(""));
+            match (p["mode"] == "form").then(|| form_questions(message, &p["requestedSchema"])).flatten() {
+                Some(questions) => asking(format!("elicit:{id}"), "question", "AskUserQuestion", json!({"questions": questions, "server": server})),
+                None => asking(format!("elicit:{id}"), "tool", &format!("mcp__{server}"), json!({"message": message, "url": p["url"]})),
+            }
+        }
+        "item/permissions/requestApproval" => {
+            let perms = &p["permissions"];
+            let mut r = asking(format!("perm:{id}"), "tool", "Permissions", json!({"reason": p["reason"], "cwd": p["cwd"], "permissions": perms,
+                "network": perms["network"]["enabled"], "paths": asked_paths(&perms["fileSystem"])}));
+            r.suggestions = vec![json!({"scope": "session"})];
+            r
+        }
+        _ => return None,
+    };
+    let of = |k: &str| p[k].as_str().unwrap_or("");
+    r.id = agent_core::pending::card_id(project, &[&id.to_string(), of("threadId"), of("turnId"), of("itemId"), of("callId")].join(" "));
+    (r.project, r.provider) = (project.into(), "codex".into());
+    Some(r)
+}
+fn asking(id: String, kind: &str, tool: &str, input: Value) -> Request {
+    let mut r = Request::new(kind, tool, input);
+    r.tool_use_id = Some(id);
+    r
+}
+
+/// Where a line leaves the conversation. What the line alone does not say is on it from the bridge (`Notes`): that it is of a
+/// subagent's thread, a turn's last words, the subagents at work.
+pub fn standing(project: &str, ev: &Value) -> Standing {
+    let (method, p) = (ev["method"].as_str(), &ev["params"]);
+    let own = p["beside"] != true;
+    Standing {
+        session: ev["result"]["thread"]["id"].as_str().filter(|s| agent_core::safe_id(s)).map(String::from),
+        title: (own && method == Some("item/started")).then(|| said(&p["item"])).flatten().and_then(|t| agent_core::headline(&t)),
+        running: match method {
+            Some("turn/started") if own => Some(true),
+            Some("turn/completed") if own => Some(false),
+            // a turn that could not start
+            None if ev["error"].is_object() && ev["id"] != RELOAD => Some(false),
+            _ => None,
+        },
+        said: p["said"].as_str().map(String::from),
+        tasks: (method == Some(crate::bridge::TASKS)).then(|| Some(&p["tasks"]).filter(|t| t.as_array().is_some_and(|t| !t.is_empty())).cloned().unwrap_or_default()),
+        card: card(project, ev),
+        closing: method == Some("serverRequest/resolved"),
+    }
+}
+/// Codex tells when a request is settled: answered, or dropped with its turn.
+pub fn closes(card: &Request, ev: &Value) -> bool {
+    ev["method"] == "serverRequest/resolved" && card.tool_use_id.as_deref().and_then(|t| t.split_once(':')).is_some_and(|(_, id)| id == ev["params"]["requestId"].to_string())
+}
+/// The subagents at work ([`Standing::tasks`], null: none).
+pub fn tasks(set: &Value) -> Option<Event> { serde_json::from_value::<Option<Vec<Task>>>(set.clone()).ok().map(|t| Event::Tasks { tasks: t.unwrap_or_default() }) }
+/// What the user said, of a `userMessage` item; None for another item and for the bridge's own note about a stopped subagent.
+fn said(item: &Value) -> Option<String> {
+    if item["type"] != "userMessage" { return None; }
+    let text: Vec<&str> = item["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
+    (!text.first().is_some_and(|t| t.starts_with(crate::bridge::NOTE))).then(|| text.join("\n\n"))
+}
+
 /// The answer to an `item/tool/call`, from the MCP server's JSON-RPC reply to that call.
 pub fn tool_reply(id: &Value, reply: Result<Value, String>) -> Value {
     let (content, ok) = match &reply {
@@ -187,7 +282,7 @@ pub fn tool_reply(id: &Value, reply: Result<Value, String>) -> Value {
 pub struct State {
     session: Option<String>,
     streamed: HashMap<String, bool>,
-    /// file changes by item id, for the approval card of that item
+    /// file changes by item id, for the approval card of that item when the bridge is from before it put them there itself
     changes: HashMap<String, Value>,
     /// the thread's token total at the last turn end, and the latest total
     base: Option<TurnUsage>,
@@ -197,9 +292,8 @@ pub struct State {
     /// the context in use at the last token update, and before the compaction that runs
     used: Option<u64>,
     pre: Option<u64>,
-    /// the subagents by their thread: what each was started for and its tool calls so far, and the ones at work
-    agents: HashMap<String, (String, u64)>,
-    running: Vec<Task>,
+    /// the subagents' tool calls so far, by their thread
+    uses: HashMap<String, u64>,
 }
 
 fn minus(a: &TurnUsage, b: &TurnUsage) -> TurnUsage {
@@ -224,12 +318,7 @@ impl State {
     /// page reads them from its rollout), only that it works, and that it is done.
     fn beside(&mut self, thread: &str, method: &str, p: &Value, out: &mut Vec<Event>) {
         match method {
-            "turn/started" if !self.running.iter().any(|t| t.id == thread) => {
-                let description = self.agents.get(thread).map(|a| a.0.clone()).unwrap_or_default();
-                self.running.push(Task { id: thread.into(), kind: "local_agent".into(), description, ..Default::default() });
-            }
             "turn/completed" => {
-                self.running.retain(|t| t.id != thread);
                 let status = match p["turn"]["status"].as_str() { Some("completed") => "completed", Some("interrupted") => "killed", _ => "failed" };
                 out.push(Event::TaskEnded { id: thread.into(), status: status.into() });
             }
@@ -237,19 +326,20 @@ impl State {
                 let Some((name, _)) = tool_call(&p["item"]) else { return };
                 // for the approval card of that change
                 if p["item"]["type"] == "fileChange" { self.changes.insert(p["item"]["id"].as_str().unwrap_or("").into(), p["item"]["changes"].clone()); }
-                let uses = &mut self.agents.entry(thread.into()).or_default().1;
+                let uses = self.uses.entry(thread.into()).or_default();
                 *uses += 1;
                 out.push(Event::TaskProgress { id: thread.into(), tool_uses: Some(*uses), tokens: None, last_tool: Some(name), summary: None });
-                return;
             }
-            "item/completed" => { self.changes.remove(p["item"]["id"].as_str().unwrap_or("")); return; }
-            _ => return,
+            "item/completed" => { self.changes.remove(p["item"]["id"].as_str().unwrap_or("")); }
+            _ => {}
         }
-        out.push(Event::Tasks { tasks: self.running.clone() });
     }
 
     pub fn parse(&mut self, line: &str) -> Vec<Event> {
-        let Ok(m) = serde_json::from_str::<Value>(line) else { return vec![] };
+        let Ok(mut m) = serde_json::from_str::<Value>(line) else { return vec![] };
+        if m["method"] == "item/fileChange/requestApproval" && m["params"]["changes"].is_null() {
+            m["params"]["changes"] = self.changes.get(m["params"]["itemId"].as_str().unwrap_or("")).cloned().unwrap_or_default();
+        }
         let mut out = vec![];
         let p = &m["params"];
         let Some(method) = m["method"].as_str() else {
@@ -272,14 +362,13 @@ impl State {
             return out;
         };
         let ask = m.get("id").filter(|_| m.get("params").is_some()).cloned();
-        let item = &p["item"];
-        if item["type"] == "subAgentActivity" && item["kind"] == "started" { self.agents.entry(item["agentThreadId"].as_str().unwrap_or("").into()).or_default().0 = crate::rollout::agent_name(item["agentPath"].as_str().unwrap_or("")); }
         // what a subagent asks is a card like any other, the rest of its thread is not this conversation
         if let Some(t) = p["threadId"].as_str().filter(|t| ask.is_none() && self.session.as_deref().is_some_and(|s| s != *t)) {
             self.beside(t, method, p, &mut out);
             return out;
         }
         match method {
+            crate::bridge::TASKS => out.extend(tasks(&p["tasks"])),
             crate::bridge::ASIDE => out.push(Event::SideAnswer { id: p["id"].as_str().unwrap_or("").into(), text: p["text"].as_str().unwrap_or("").into(), error: p["error"] == true }),
             "thread/started" => self.session(p["thread"]["id"].as_str(), &mut out),
             // a resumed thread reports its old total first: the turn's tokens are what it adds
@@ -290,11 +379,7 @@ impl State {
             "item/started" => {
                 let it = &p["item"];
                 // a message sent while a turn runs joins it, and that turn's end then answers both
-                if it["type"] == "userMessage" {
-                    let text: Vec<&str> = it["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
-                    // not the bridge's own note about a stopped subagent
-                    if !text.first().is_some_and(|t| t.starts_with(crate::bridge::NOTE)) { out.push(Event::Picked { text: text.join("\n\n") }); }
-                }
+                out.extend(said(it).map(|text| Event::Picked { text }));
                 if it["type"] == "fileChange" { self.changes.insert(it["id"].as_str().unwrap_or("").into(), it["changes"].clone()); }
                 // the token update codex sends while it compacts is the context's size after it
                 if it["type"] == "contextCompaction" { self.pre = self.used.take(); out.push(Event::Compacting); }
@@ -330,65 +415,7 @@ impl State {
             // the bridge passes on only calls of the servers this conversation was given
             "item/tool/call" if ask.is_some() => out.push(Event::Control { id: m["id"].clone(), server: p["namespace"].as_str().map(Into::into),
                 message: json!({"jsonrpc": "2.0", "id": p["callId"], "method": "tools/call", "params": {"name": p["tool"], "arguments": p["arguments"]}}) }),
-            "item/commandExecution/requestApproval" if ask.is_some() => {
-                let input = json!({"command": p["command"], "cwd": p["cwd"], "reason": p["reason"]});
-                let mut r = Request::new("tool", "Bash", input);
-                r.tool_use_id = Some(ask_id(true, ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            "item/fileChange/requestApproval" if ask.is_some() => {
-                let ch = self.changes.get(p["itemId"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null);
-                let (_, mut input) = tool_call(&json!({"type": "fileChange", "changes": ch})).unwrap();
-                input["reason"] = p["reason"].clone();
-                input["grantRoot"] = p["grantRoot"].clone();
-                // every file it changes, for Relay's guard (the card shows the first)
-                input["paths"] = ch.as_array().into_iter().flatten().map(|c| c["path"].clone()).chain(std::iter::once(p["grantRoot"].clone())).filter(|x| x.is_string()).collect();
-                let mut r = Request::new("tool", "Edit", input);
-                r.tool_use_id = Some(ask_id(true, ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            // the v1 names, still sent by some versions
-            "execCommandApproval" if ask.is_some() => {
-                let cmd = p["command"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
-                let mut r = Request::new("tool", "Bash", json!({"command": cmd, "cwd": p["cwd"], "reason": p["reason"]}));
-                r.tool_use_id = Some(ask_id(false, ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            "applyPatchApproval" if ask.is_some() => {
-                let files: Vec<&String> = p["fileChanges"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
-                let mut r = Request::new("tool", "Edit", json!({"file_path": files.first(), "files": files.len(), "reason": p["reason"]}));
-                r.input["paths"] = files.iter().map(|f| json!(f)).chain(std::iter::once(p["grantRoot"].clone())).filter(|x| x.is_string()).collect();
-                r.tool_use_id = Some(ask_id(false, ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            // the request_user_input tool: the question card, the codex ids kept to answer by
-            "item/tool/requestUserInput" if ask.is_some() => {
-                let questions: Vec<Value> = p["questions"].as_array().into_iter().flatten().map(|q| json!({"question": q["question"], "header": q["header"],
-                    "id": q["id"], "options": q["options"].as_array().cloned().unwrap_or_default(), "multiSelect": false})).collect();
-                let mut r = Request::new("question", "AskUserQuestion", json!({"questions": questions}));
-                r.tool_use_id = Some(format!("input:{}", ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            // an MCP server asks the user: a form of plain fields becomes questions, anything else (a URL to open, a
-            // form of codex's own) accept or decline
-            "mcpServer/elicitation/request" if ask.is_some() => {
-                let (server, message) = (p["serverName"].as_str().unwrap_or("MCP"), p["message"].as_str().unwrap_or(""));
-                let form = (p["mode"] == "form").then(|| form_questions(message, &p["requestedSchema"])).flatten();
-                let mut r = match form {
-                    Some(questions) => Request::new("question", "AskUserQuestion", json!({"questions": questions, "server": server})),
-                    None => Request::new("tool", &format!("mcp__{server}"), json!({"message": message, "url": p["url"]})),
-                };
-                r.tool_use_id = Some(format!("elicit:{}", ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
-            "item/permissions/requestApproval" if ask.is_some() => {
-                let perms = &p["permissions"];
-                let mut r = Request::new("tool", "Permissions", json!({"reason": p["reason"], "cwd": p["cwd"], "permissions": perms,
-                    "network": perms["network"]["enabled"], "paths": asked_paths(&perms["fileSystem"])}));
-                r.suggestions = vec![json!({"scope": "session"})];
-                r.tool_use_id = Some(format!("perm:{}", ask.as_ref().unwrap()));
-                out.push(Event::Permission { request: r });
-            }
+            _ if ask.is_some() => out.extend(card("", &m).map(|request| Event::Permission { request })),
             "thread/tokenUsage/updated" => {
                 let u = &p["tokenUsage"];
                 self.total = Some(tokens(&u["total"]));
@@ -452,10 +479,52 @@ mod tests {
         assert!(matches!(ev.last(), Some(Event::TurnEnd { ok: true, .. })));
         let calls: Vec<_> = ev.iter().filter_map(|e| if let Event::ToolCall { name, input, .. } = e { Some((name.as_str(), input["description"].as_str())) } else { None }).collect();
         assert_eq!(calls, [("Agent", Some("run echo"))]);
+        let tasks: Vec<_> = ev.iter().filter(|e| matches!(e, Event::TaskEnded { .. } | Event::TaskProgress { .. })).cloned().collect();
+        assert_eq!(tasks, [Event::TaskProgress { id: id.into(), tool_uses: Some(1), tokens: None, last_tool: Some("Bash".into()), summary: None },
+            Event::TaskEnded { id: id.into(), status: "completed".into() }]);
+        // which ones are at work, from the bridge
         let task = Task { id: id.into(), kind: "local_agent".into(), description: "run echo".into(), ..Default::default() };
-        let tasks: Vec<_> = ev.iter().filter(|e| matches!(e, Event::Tasks { .. } | Event::TaskEnded { .. } | Event::TaskProgress { .. })).cloned().collect();
-        assert_eq!(tasks, [Event::Tasks { tasks: vec![task] }, Event::TaskProgress { id: id.into(), tool_uses: Some(1), tokens: None, last_tool: Some("Bash".into()), summary: None },
-            Event::TaskEnded { id: id.into(), status: "completed".into() }, Event::Tasks { tasks: vec![] }]);
+        assert_eq!(st.parse(&json!({"method": crate::bridge::TASKS, "params": {"tasks": [task]}}).to_string()), [Event::Tasks { tasks: vec![task] }]);
+        assert_eq!((tasks_of(&Value::Null), tasks_of(&json!([]))), (vec![], vec![]));
+    }
+    fn tasks_of(set: &Value) -> Vec<Task> { let Some(Event::Tasks { tasks }) = super::tasks(set) else { panic!() }; tasks }
+
+    /// The host of a conversation reads the lines one by one (relay-remote's reducer.rs): the same run as the bridge passes it on.
+    #[test]
+    fn each_line_says_where_the_conversation_stands() {
+        let lines = crate::bridge::noted(include_str!("../tests/fixtures/subagent-live.jsonl"));
+        let st: Vec<Standing> = lines.iter().map(|l| standing("c:1", l)).collect();
+        assert_eq!(st.iter().filter_map(|s| s.running).collect::<Vec<_>>(), [true, false]); // the subagent's turn is not its
+        assert_eq!(st.iter().filter_map(|s| s.said.as_deref()).collect::<Vec<_>>(), ["hello from sub"]);
+        assert_eq!(st.iter().filter_map(|s| s.title.clone()).count(), 1);
+        let could_not = json!({"id": 12, "error": {"message": "usage limit reached"}});
+        assert_eq!(standing("", &could_not).running, Some(false));
+        assert_eq!(standing("", &json!({"id": RELOAD, "error": {"message": "x"}})), Standing::default());
+        assert_eq!(standing("", &json!({"id": 1, "result": {"thread": {"id": "019a0000-aaaa-7000-8000-000000000001"}}})).session.as_deref(), Some("019a0000-aaaa-7000-8000-000000000001"));
+        // null: none, the empty set too
+        assert_eq!(standing("", &json!({"method": crate::bridge::TASKS, "params": {"tasks": []}})).tasks, Some(Value::Null));
+        assert_eq!(standing("", &json!({"method": crate::bridge::TASKS, "params": {"tasks": [{"id": "x"}]}})).tasks, Some(json!([{"id": "x"}])));
+    }
+    #[test]
+    fn a_card_is_the_same_for_everyone_and_closes_when_codex_settles_it() {
+        let ask = |id: Value, turn: &str| json!({"id": id, "method": "item/commandExecution/requestApproval", "params": {"threadId": "t", "turnId": turn, "itemId": "i", "command": "ls", "cwd": "/v"}});
+        let c = standing("c:1", &ask(json!(0), "u1")).card.unwrap();
+        assert_eq!((c.project.as_str(), c.provider.as_str()), ("c:1", "codex"));
+        assert!(agent_core::pending::valid_id(&c.id));
+        assert_eq!(standing("c:1", &ask(json!(0), "u1")).card.unwrap().id, c.id);
+        // codex counts from 0 again after a restart
+        for other in [standing("c:2", &ask(json!(0), "u1")), standing("c:1", &ask(json!(0), "u2")), standing("c:1", &ask(json!(1), "u1"))] { assert_ne!(other.card.unwrap().id, c.id); }
+        let done = |id: Value| json!({"method": "serverRequest/resolved", "params": {"threadId": "t", "requestId": id}});
+        assert!(standing("c:1", &done(json!(0))).closing && closes(&c, &done(json!(0))));
+        assert!(!closes(&c, &done(json!(1))) && !closes(&c, &done(json!("0"))) && !closes(&c, &json!({"method": "turn/completed", "params": {}})));
+    }
+    #[test]
+    fn a_file_changes_card_has_the_change_the_bridge_put_with_it() {
+        let ch = json!([{"path": "/v/a.md", "kind": {"type": "add"}, "diff": "hi"}, {"path": "/v/b.md", "kind": {"type": "add"}, "diff": "ho"}]);
+        let lines = crate::bridge::noted(&[json!({"method": "item/started", "params": {"threadId": "t", "item": {"type": "fileChange", "id": "f", "changes": ch}}}),
+            json!({"id": 3, "method": "item/fileChange/requestApproval", "params": {"threadId": "t", "itemId": "f"}})].map(|l| l.to_string()).join("\n"));
+        let r = super::card("", &lines[1]).unwrap();
+        assert_eq!((r.input["file_path"].as_str(), r.input["paths"].clone()), (Some("/v/a.md"), json!(["/v/a.md", "/v/b.md"])));
     }
     /// By this name the app knows that a conversation read mail, live and from its history.
     #[test]

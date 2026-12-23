@@ -521,7 +521,7 @@ impl Server {
                 // a stopped conversation stays in the list, with pid 0 (nothing runs): the sessions are Claude's
                 for k in sids.keys().filter_map(|k| k.strip_prefix(&pre)) {
                     if !metas.iter().any(|m| m.key == k) {
-                        metas.push(Meta { key: k.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0 });
+                        metas.push(Meta { key: k.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false });
                     }
                 }
                 let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
@@ -803,7 +803,7 @@ impl Server {
         for c in &convs {
             let k = c["key"].as_str().unwrap_or("");
             if v["metas"].as_array().is_some_and(|m| m.iter().any(|m| m["key"] == k)) { continue; }
-            let meta = Meta { key: k.into(), provider: c["provider"].as_str().unwrap_or("claude").into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0 };
+            let meta = Meta { key: k.into(), provider: c["provider"].as_str().unwrap_or("claude").into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false };
             if let (Some(m), Ok(meta)) = (v["metas"].as_array_mut(), serde_json::to_value(meta)) { m.push(meta); }
             if c["title"].as_str().is_some_and(|t| !t.is_empty()) { v["titles"][k] = c["title"].clone(); }
         }
@@ -1291,7 +1291,7 @@ impl Server {
         // the profile says whether a spent login may be passed over: then the first free one (the server's own is "")
         let switch = serde_json::from_value::<proto::Switch>(profile["switch"].clone()).unwrap_or_default();
         let account = self.first_free("", s("model"), switch);
-        let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account, turns: 0 };
+        let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account, turns: 0, hosted: false };
         self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}), agent_claude::PROVIDER.control_init(&[]), r, w)
     }
 
@@ -1667,7 +1667,7 @@ mod launch_tests {
     fn an_agent_that_exited_leaves_pid_0_and_stops_nothing() {
         fs::create_dir_all(broker::dir()).unwrap();
         let key = format!("test-gone-{}", std::process::id());
-        let meta = |pid| Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid, account: String::new(), turns: 1 };
+        let meta = |pid| Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid, account: String::new(), turns: 1, hosted: false };
         broker::save_meta(&meta(7));
         mark_gone(&key, 8); // an exit line of another process of the conversation: not this file
         assert_eq!(broker::load_meta(&broker::meta_path(&key)).unwrap().pid, 7);
@@ -1726,7 +1726,7 @@ mod launch_tests {
         fs::create_dir_all(broker::dir()).unwrap();
         let key = format!("test-epoch-{}", std::process::id());
         let sock = broker::meta_path(&key).with_extension("sock");
-        broker::save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 4242, account: String::new(), turns: 0 });
+        broker::save_meta(&Meta { key: key.clone(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 4242, account: String::new(), turns: 0, hosted: false });
         let sup = supervisor::Supervisor::default();
         // the fake host runs under epoch 7
         let h = fake_host(&key, Some(rp::Outcome::Applied));
@@ -1746,7 +1746,7 @@ mod launch_tests {
         assert_eq!(sup.stop(&key, 7, false), Ok(supervisor::Stopped::Gone));
         fs::remove_file(&sock).ok();
     }
-    fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0 } }
+    fn on(account: &str) -> Meta { Meta { key: "ns:c:k".into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 7, account: account.into(), turns: 0, hosted: false } }
     // an account switch on a work machine (by hand or auto-switch at a limit) went on attaching to the agent on the
     // old login: every turn was refused again on the account it had just left
     #[test]

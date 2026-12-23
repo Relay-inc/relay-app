@@ -142,7 +142,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     };
     // the server gets its own folder for the login ("" its own login), this Mac keeps it with the machine's id
     let there = account::machine_of(&account).map_or(account.as_str(), |(_, d)| d);
-    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn) };
+    let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn), hosted: false };
     let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
         let info = state.machines.info(&m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))))?;
@@ -214,7 +214,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
 /// stands (`AgentProvider::standing`), as a machine's need to. What happened while the app was
 /// away (a tool call on the control pipe, a limit, a turn end) comes back as the host's backlog (rp::CAP_BACKLOG), the
 /// orchestrator's conversations included.
-fn hosted_here(p: &dyn AgentProvider) -> bool { p.caps().remote }
+fn hosted_here(p: &dyn AgentProvider) -> bool { p.caps().hosted }
 
 /// A message for a conversation, as the webview's `send` command gives it.
 pub(crate) struct Msg {
@@ -608,7 +608,8 @@ pub(crate) fn reattach(app: &AppHandle) {
     for f in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
         let Some(m) = broker::load_meta(&f) else { fs::remove_file(&f).ok(); continue };
         let Ok(p) = agents::get(&m.provider) else { fs::remove_file(&f).ok(); continue };
-        let c = if hosted_here(p) { host::dial_local(&app.state::<App>(), &m.key, None) } else { Ok(broker::reattach(&m.key).map(Into::into)) };
+        // an older app followed only Claude's through the host: its brokers still run
+        let c = if hosted_here(p) && (m.hosted || m.provider == "claude") { host::dial_local(&app.state::<App>(), &m.key, None) } else { Ok(broker::reattach(&m.key).map(Into::into)) };
         let Ok(Some(host::Remote { agent, stdin, frames, backlog, host })) = c else { fs::remove_file(&f).ok(); continue };
         let pid = agent.id();
         let (key, account) = (m.key.clone(), m.account.clone());
