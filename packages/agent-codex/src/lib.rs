@@ -182,6 +182,9 @@ fn cached_models(dir: &Path) -> (Vec<Choice>, Vec<Choice>) {
     (models, efforts)
 }
 
+/// "2026-12-23T01:56:24…": it names a folder and a file, so nothing else in it.
+fn dated(t: &str) -> bool { t.len() >= 19 && t.bytes().zip(b"0000-00-00T00:00:00".iter()).all(|(c, p)| if *p == b'0' { c.is_ascii_digit() } else { c == *p }) }
+
 impl AgentProvider for Codex {
     fn id(&self) -> &'static str { "codex" }
     fn name(&self) -> &'static str { "Codex" }
@@ -345,9 +348,9 @@ impl AgentProvider for Codex {
         if !agent_core::safe_id(sid) { return Err(bad()); }
         let first: Value = serde_json::from_slice(bytes.split(|b| *b == b'\n').next().unwrap_or_default()).map_err(|_| bad())?;
         // "2026-12-23T01:56:24.123Z"
-        let began = first["payload"]["timestamp"].as_str().filter(|t| first["type"] == "session_meta" && t.len() >= 19 && t.is_ascii()).ok_or_else(bad)?;
+        let began = first["payload"]["timestamp"].as_str().filter(|t| first["type"] == "session_meta" && dated(t)).ok_or_else(bad)?;
         let (day, time) = (&began[..10], &began[11..19]);
-        if first["payload"]["id"] != sid || !day.chars().chain(time.chars()).all(|c| c.is_ascii_digit() || c == '-' || c == ':') { return Err(bad()); }
+        if first["payload"]["id"] != sid { return Err(bad()); }
         let home = account_home(env, env.opt("account"));
         let to = rollout_in(&home, sid).unwrap_or_else(|| home.join("sessions").join(day.replace('-', "/")).join(format!("rollout-{day}T{}-{sid}.jsonl", time.replace(':', "-"))));
         // written beside the file and renamed, so a resume never reads half of it
@@ -966,7 +969,7 @@ mod tests {
         put(&one, sid, &thread("more")).unwrap();
         assert!(std::fs::read_to_string(&at).unwrap().ends_with("more") && rollout_in(&two, sid).is_none());
         // no thread, another one's, a date that is a path
-        for bad in ["{}".to_string(), thread("").replace(sid, "other"), thread("").replace("2026-12-23T01:56:24", "../../../../x:x:xx")] { assert!(put(&two, sid, &bad).is_err(), "{bad}"); }
+        for bad in ["{}".to_string(), thread("").replace(sid, "other"), thread("").replace("2026-12-23T01:56:24", "../../../../x:x:xx"), thread("").replace("2026-12-23T01:56:24", "-026-12-23T01:56:24")] { assert!(put(&two, sid, &bad).is_err(), "{bad}"); }
         assert!(put(&two, "../x", &thread("")).is_err() && !two.exists());
         std::fs::remove_dir_all(d).ok();
     }

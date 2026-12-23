@@ -548,6 +548,10 @@ fn codex_runs_here_on_the_servers_login_with_sealed_sessions() {
     assert!(laptop.session_put("codex", "c:1", sid, &vault, b"{}\n").is_err() && said(&laptop).contains("And the gutter"), "what is no thread leaves the one there alone");
     laptop.session_put("codex", "c:1", sid, &vault, more.as_bytes()).unwrap();
     assert!(said(&laptop).contains("Said on the laptop"), "{}", said(&laptop));
+    laptop.session_put("codex", "c:moved", sid, &vault, more.as_bytes()).unwrap();
+    let agent_of = |key: &str| laptop.list_sessions().unwrap().0.into_iter().find(|m| m.key == key).map(|m| m.provider);
+    assert_eq!(agent_of("c:moved").as_deref(), Some("codex"), "it never ran here, and is not Claude Code's");
+    laptop.forget("c:moved").unwrap();
     let files = || walk(&PathBuf::from(laptop.info().unwrap().work)).into_iter().filter(|f| f.to_string_lossy().ends_with(&format!("{sid}.jsonl"))).map(|f| f.canonicalize().unwrap()).collect::<std::collections::BTreeSet<_>>();
     assert_eq!(files().len(), 1, "over the older copy: {:?}", files());
 

@@ -385,7 +385,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.agent_terminal", ["{v} cannot be opened in the terminal", "{v} kan niet in de terminal geopend worden", "{v} ne peut pas s'ouvrir dans le terminal", "{v} lässt sich nicht im Terminal öffnen"]),
     ("err.move_no_session", ["This conversation has not started yet: pick where it runs next to the model", "Dit gesprek is nog niet gestart: kies naast het model waar het loopt", "Cette conversation n'a pas encore commencé : choisissez où elle s'exécute à côté du modèle", "Dieses Gespräch hat noch nicht begonnen: Wähle neben dem Modell, wo es läuft"]),
     ("err.move_not", ["This agent's conversations stay on the machine they started on", "Gesprekken met deze agent blijven op de machine waar ze begonnen", "Les conversations avec cet agent restent sur la machine où elles ont commencé", "Gespräche mit diesem Agenten bleiben auf der Maschine, auf der sie begannen"]),
-    ("err.move_other_login", ["{v} and this Mac are not signed in to the same ChatGPT account, and a Codex conversation only goes on with the account it began on", "{v} en deze Mac zijn niet met hetzelfde ChatGPT-account aangemeld, en een Codex-gesprek gaat alleen verder op het account waarmee het begon", "{v} et ce Mac ne sont pas connectés au même compte ChatGPT, et une conversation Codex ne continue que sur le compte avec lequel elle a commencé", "{v} und dieser Mac sind nicht mit demselben ChatGPT-Konto angemeldet, und ein Codex-Gespräch läuft nur auf dem Konto weiter, mit dem es begann"]),
+    ("err.move_other_login", ["{v} is signed in to another ChatGPT account, and a Codex conversation only goes on with the account it began on", "{v} is met een ander ChatGPT-account aangemeld, en een Codex-gesprek gaat alleen verder op het account waarmee het begon", "{v} est connecté à un autre compte ChatGPT, et une conversation Codex ne continue que sur le compte avec lequel elle a commencé", "{v} ist mit einem anderen ChatGPT-Konto angemeldet, und ein Codex-Gespräch läuft nur auf dem Konto weiter, mit dem es begann"]),
     ("err.move_old_server", ["Update the machine first: its version cannot move this agent's conversations", "Werk de machine eerst bij: haar versie kan gesprekken met deze agent niet verhuizen", "Mettez d'abord la machine à jour : sa version ne peut pas déplacer les conversations de cet agent", "Aktualisiere zuerst die Maschine: ihre Version kann Gespräche mit diesem Agenten nicht verschieben"]),
     ("err.move_busy", ["Wait until the turn ends and no card is open, then move it", "Wacht tot de beurt klaar is en er geen kaart openstaat, verhuis het dan", "Attendez la fin du tour et qu'aucune carte ne soit ouverte, puis déplacez-la", "Warte, bis die Runde endet und keine Karte offen ist, dann verschiebe es"]),
     ("err.share_mail", ["A conversation about a mail stays on this Mac, also from the phone", "Een gesprek over een mail blijft op deze Mac, ook voor de telefoon",
@@ -2349,16 +2349,26 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
         machine_git::before_move(&state.machines.client(&m), &m, &up(&m)?, &machine_git::project_repos(&vault, a), choice)?;
     }
     // the login there and here, before anything stops: back on this Mac it is the one of the accounts here that is the same
-    if let Some(m) = from.as_ref().map(|b| b.machine.as_str()).into_iter().chain([to]).find(|m| !m.is_empty()) {
-        let m = find(m)?;
-        up(&m)?;
-        let mine = |a: &str| p.session_owner(&on(a).env());
-        let known = agents::accounts(&settings, p);
-        let same = if p.caps().switches { Some(account.clone()) } else {
-            let there = state.machines.client(&m).session_owner(p.id()).map_err(|e| if e.contains("unknown request") { trc("err.move_old_server") } else { e })?;
-            if to.is_empty() { known.into_iter().find(|a| mine(a).is_ok_and(|o| o == there)) } else { (mine(&account)? == there).then(|| account.clone()) }
+    if !p.caps().switches {
+        let there = |id: &str| {
+            let m = find(id)?;
+            up(&m)?;
+            state.machines.client(&m).session_owner(p.id()).map_err(|e| if e.contains("unknown request") { trc("err.move_old_server") } else { e })
         };
-        account = same.ok_or_else(|| trc_v("err.move_other_login", m["name"].as_str().unwrap_or("")))?;
+        let mine = |a: &str| p.session_owner(&on(a).env());
+        let left = from.as_ref().map(|b| b.machine.as_str());
+        let same = match left {
+            None => mine(&account)? == there(to)?,
+            Some(a) if to.is_empty() => {
+                let owner = there(a)?;
+                agents::accounts(&settings, p).into_iter().find(|a| mine(a).is_ok_and(|o| o == owner)).map(|a| account = a).is_some()
+            }
+            Some(a) => there(a)? == there(to)?,
+        };
+        if !same {
+            let other = find(if to.is_empty() { left.unwrap_or("") } else { to })?;
+            return Err(trc_v("err.move_other_login", other["name"].as_str().unwrap_or("")));
+        }
     }
     // the agent stops first, so the transcript is complete; a failed move leaves the conversation where it was
     let stopped = session::stop_for_move(&state, key, std::time::Duration::from_secs(3));

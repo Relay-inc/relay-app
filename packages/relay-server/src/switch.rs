@@ -43,6 +43,8 @@ pub struct Mark { pub dir: String, pub model: String, pub until: i64, pub known:
 pub struct State {
     pub launched: HashMap<String, Launched>,
     pub retries: Vec<Retry>,
+    /// the agent of a conversation that moved here and has not run here yet: nothing else says it is not Claude Code's
+    #[serde(default)] pub arrived: HashMap<String, String>,
     // in memory: marks and the limits last read are cheap to read again, a resend is not to be repeated
     #[serde(skip)] marks: Vec<Mark>,
     #[serde(skip)] fired: HashSet<String>,
@@ -132,10 +134,15 @@ impl Server {
     pub(crate) fn load_switch(data: &std::path::Path) -> State {
         std::fs::read_to_string(data.join("switch.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     }
+    /// Conversation `key` of `agent` moved here.
+    pub(crate) fn note_arrival(&self, key: &str, agent: &str) {
+        let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+        if st.arrived.insert(key.into(), agent.into()).as_deref() != Some(agent) { self.save_switch(&st); }
+    }
     /// Forget what a conversation that is forgotten left.
     pub(crate) fn forget_switch(&self, key: &str) {
         let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
-        let had = st.launched.remove(key).is_some() | st.retries.iter().any(|r| r.key == key);
+        let had = st.launched.remove(key).is_some() | st.arrived.remove(key).is_some() | st.retries.iter().any(|r| r.key == key);
         st.retries.retain(|r| r.key != key);
         st.fired.remove(key);
         if had { self.save_switch(&st); }

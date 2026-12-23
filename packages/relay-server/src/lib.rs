@@ -995,7 +995,11 @@ impl Server {
             relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
         }
         // a moved conversation: the phone finds and resumes it by its key (older clients send none)
-        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) { self.set_sid(&format!("{ns}:{k}"), Some(sid)); }
+        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) {
+            let k = format!("{ns}:{k}");
+            self.note_arrival(&k, agent.id());
+            self.set_sid(&k, Some(sid));
+        }
         Ok(json!({}))
     }
 
