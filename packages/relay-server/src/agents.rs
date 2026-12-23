@@ -19,14 +19,27 @@ fn bin(agent: &dyn AgentProvider, home: &str, path: &str) -> String {
     let named = std::env::var(format!("RELAY_{}", agent.id().to_uppercase())).ok().filter(|b| !b.is_empty());
     named.or_else(|| Some(agent.default_bin(home)).filter(|b| Path::new(b).is_file())).or_else(|| agent_core::which(agent.id(), path)).unwrap_or_default()
 }
+/// The agent a request about its login or its update names (`agent`): Claude Code without one, as an app from before asks.
+pub fn named(req: &Value) -> Result<&'static dyn AgentProvider, String> {
+    match req["agent"].as_str() { None => Ok(agent_registry::get_or_first(None)), Some(id) => agent_registry::get(id).ok_or_else(|| format!("no agent {id} here")) }
+}
+/// Whether `agent`'s own login is here: without a program to ask, what its file says.
+pub fn signed_in(agent: &dyn AgentProvider, home: &str) -> bool {
+    let env = Env { home, vault: "", path: "", bin: "", pending: Path::new(""), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
+    agent.detect(&env).logged_in == Some(true)
+}
+/// Whether `agent`'s sandbox works here. Only Linux can refuse one: a container's default seccomp profile does.
+pub fn sandboxed(agent: &dyn AgentProvider, bin: &str, path: &str) -> bool {
+    !cfg!(target_os = "linux") || agent.sandbox_check().is_empty() || upgrade::says(bin, agent.sandbox_check(), path).is_some()
+}
+/// `agent`'s program here: Claude Code's is the server's own setting.
+pub fn program(agent: &dyn AgentProvider, info: &relay_remote::proto::Info) -> String { if kept_apart(agent) { bin(agent, &info.home, &info.path) } else { info.claude.clone() } }
 /// Each of them here now: one installed or signed in since the server started counts.
 pub fn here(home: &str, path: &str) -> BTreeMap<String, AgentInfo> {
     agent_registry::PROVIDERS.iter().filter(|a| kept_apart(**a)).map(|a| {
         let bin = bin(*a, home, path);
-        // without a program to ask, only what the login's file says
-        let env = Env { home, vault: "", path, bin: "", pending: Path::new(""), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
         let version = if bin.is_empty() { String::new() } else { upgrade::version(&bin, path) };
-        (a.id().to_string(), AgentInfo { signed_in: a.detect(&env).logged_in == Some(true), version, bin })
+        (a.id().to_string(), AgentInfo { signed_in: signed_in(*a, home), sandbox: !bin.is_empty() && sandboxed(*a, &bin, path), version, bin })
     }).collect()
 }
 
@@ -69,7 +82,7 @@ impl Server {
             // on whichever login it ran on last (accounts.rs)
             json!({"accounts": self.mirror.projects().iter().filter_map(|p| p.parent()).map(|d| json!({"dir": d})).collect::<Vec<_>>()})
         };
-        let bin = if kept_apart(agent) { bin(agent, &self.info.home, &self.info.path) } else { self.info.claude.clone() };
+        let bin = program(agent, &self.info);
         let pending = self.data.join("pending");
         f(&Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &bin, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts })
     }

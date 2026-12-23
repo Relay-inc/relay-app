@@ -87,6 +87,7 @@ export type MachineStatus = {
   appUpdate?: boolean; // it is Relay on a Mac, which updates itself when asked (machine_update)
   repos?: boolean; // it clones repos and connects to GitHub, false for a relay-server from before that
   claude?: string; // Claude Code's version there, "" or missing when it does not run (or a server from before)
+  agents?: Record<string, ServerAgent>; // the others there by id; missing for a server from before
 };
 /** GitHub on a machine (`machine_github`). `state`: off, pending (a code waits to be typed), on, locked (a token, but
  *  the mirror's key is not there yet), expired, denied or error (with `error`). `since`: YYYY-MM-DD. `name` and `email`:
@@ -182,14 +183,22 @@ export type TeamServer = { host: string; port: number; fp: string; email: string
  *  connection state its hub last wrote. Never the tokens. */
 /** An organisation's server as its admin's Relay sees it: its relay-server version, and whether it takes an update
  *  from here (a Linux server, not Relay on a Mac); Claude Code's version there, and whether it updates it from here. */
-export type TeamServerInfo = { version: string; update: boolean; claude?: string; claudeUpdate?: boolean };
-/** The server's own Claude login (`server_claude_login`): signed in or not, as whom, and whether a sign-in waits for
- *  its code there. */
-export type ClaudeLoginStatus = { loggedIn: boolean; email?: string | null; pending?: boolean };
+export type TeamServerInfo = {
+  version: string;
+  update: boolean;
+  claude?: string;
+  claudeUpdate?: boolean;
+  agents?: Record<string, ServerAgent>;
+};
+/** An agent besides Claude Code on a server: its version ("" not installed), and whether its sandbox works there. */
+export type ServerAgent = { version: string; sandbox: boolean };
+/** The server's own login of an agent (`server_login`): signed in or not, as whom, whether a sign-in waits there, and
+ *  what one said that ended without a login. */
+export type ServerLoginStatus = { loggedIn: boolean; email?: string | null; pending?: boolean; error?: string | null };
 /** A server Relay talks to: a machine of your own (its id) or an organisation's server (its fingerprint). */
 export type ServerTarget = { machine: string } | { team: string };
-/** What `claude update` did on a server: Claude Code's version before and after, and its last lines. */
-export type ClaudeUpdate = { before: string; after: string; output: string };
+/** What an agent's own update did on a server: its version before ("" it was installed) and after, and its last lines. */
+export type ServerAgentUpdate = { before: string; after: string; output: string };
 export type TeamSlackBot = {
   set: boolean;
   team?: string;

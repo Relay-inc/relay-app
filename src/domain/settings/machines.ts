@@ -1,4 +1,4 @@
-import type { Machine, MachineChoice, MachineRepo, SharedVault } from "./types";
+import type { Machine, MachineChoice, MachineRepo, ServerAgent, SharedVault } from "./types";
 
 /** Where a new conversation runs, as the composer's pick shows it: "" this Mac, else a machine id. The user's pick
  *  while that machine is still paired, else the default machine, each only when its agent runs there, else this Mac;
@@ -205,3 +205,11 @@ export function repoWorkOf(error: unknown): RepoWork | null {
     return null;
   }
 }
+
+/** The agents a server has or can get, Claude Code first (only where it runs), as its status says. */
+export const serverAgents = (
+  there: { claude?: string; agents?: Record<string, ServerAgent> } | null | undefined,
+): [string, ServerAgent][] => [
+  ...(there?.claude ? ([["claude", { version: there.claude, sandbox: true }]] as [string, ServerAgent][]) : []),
+  ...Object.entries(there?.agents ?? {}),
+];

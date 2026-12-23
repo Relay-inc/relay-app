@@ -3591,6 +3591,23 @@ const VIEWS = {
     await page.getByLabel("Code from the sign-in page").fill("good-code");
     await settle(page);
   },
+  // Codex on the same machine: installed from here, without its sandbox there, then Sign in… shows the code to enter
+  "servers-machine-codex-login": async () => {
+    await machinePage("github", 1500);
+    await waitText("Codex is not installed there");
+    await button("Install Codex").click();
+    await waitText("Codex 0.179.0 installed");
+    await waitText("ChatGPT login");
+    await page.getByRole("button", { name: "Sign in…", exact: true }).locator("visible=true").last().click();
+    await waitText("HRNS-12345");
+    await settle(page, 0);
+  },
+  // and once the code was entered on ChatGPT's page
+  "servers-machine-codex-signed-in": async () => {
+    await VIEWS["servers-machine-codex-login"]();
+    await waitText("Signed in", 10000);
+    await settle(page);
+  },
   // and once the code went back: signed in as whom
   "servers-machine-claude-signed-in": async () => {
     await VIEWS["servers-machine-claude-login"]();

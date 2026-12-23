@@ -78,11 +78,31 @@ Relay shows its sign-in link, you sign in in your browser and paste the code the
 stays in the volume. The page says as whom the server is signed in, and Sign in again… switches the account. By hand
 it is still `docker compose exec -it relay-server claude`, then `/login`.
 
-**Codex** runs on a machine too, where it is installed and signed in: today that is Relay on a Mac or on Windows as the
-machine (its Codex, on its ChatGPT login), or a server you installed Codex on yourself. In a conversation's Runs on a
-machine without it says so. Each device's Codex conversations are in a folder of their own inside its working copy,
-with links to the server's login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex
-conversation stays on the machine it started on, and on that machine's login: at its limit it waits for the reset.
+**Codex** runs there too. It is not installed by itself: on the machine's page (an organisation's server: its Server
+tab), Keep it up to date › **Install Codex** runs OpenAI's own installer on the server, into the volume. Then ChatGPT
+login › **Sign in…**: the server runs `codex login --device-auth`, Relay shows its link and a code, you sign in in your
+browser and enter the code there. By hand: `docker compose exec relay-server codex login --device-auth`. On Relay on a
+Mac or Windows as the machine it is that computer's own Codex and login.
+
+Each device's Codex conversations are in a folder of their own inside its working copy, with links to the server's
+login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex conversation stays on the machine
+it started on, and on that machine's login: at its limit it waits for the reset.
+
+**Codex's sandbox in the container.** On a Mac Codex runs its commands in a sandbox and only asks to leave it. Docker's
+default seccomp profile does not let a container make one. Relay notices, and Codex then runs there without a sandbox
+and asks before every edit and every command (codex 0.179: `ls` too), whatever approval you picked, except when you
+picked no sandbox yourself (Settings › Agents › Codex). The machine's page says so. To have the sandbox, give the
+container what it needs in `compose.yml` and recreate it:
+
+```yaml
+security_opt:
+  - seccomp=unconfined
+  # on a host with AppArmor (Ubuntu, Debian), not tested:
+  # - apparmor=unconfined
+```
+
+That takes a layer of Docker's own away from everything in the container, Claude Code's commands too, so it is off by
+default. It needs an image with bubblewrap: one from this version or newer.
 
 ## A team server
 
@@ -234,7 +254,7 @@ it. The machine's page and an organisation's Server tab show its version and **U
 `claude update` on the server (for its owner, a workspace admin or an organisation admin) and says which version it
 went to, or what `claude update` printed when it failed. Conversations already running keep their version until
 they restart. Not on Relay on a Mac or the Relay app on Windows as a machine: Relay there updates Claude Code under
-Settings › Updates. By hand: `docker compose exec relay-server claude update`.
+Settings › Updates. By hand: `docker compose exec relay-server claude update`. **Update Codex** next to it does the same with `codex update`.
 
 ## What the server keeps
 
@@ -252,6 +272,7 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `data/serve.json`, `data/pairing.json`              | The port it listens on, an open pairing code                                                                                                                  |
 | `data/bin/relay-server`                             | The binary of the last update from Relay                                                                                                                      |
 | `.claude/`                                          | Claude Code's login and transcripts                                                                                                                           |
+| `.codex/`                                           | Codex's login and settings, and Codex itself                                                                                                                  |
 | `repos/`                                            | The repos conversations work in                                                                                                                               |
 
 What a personal server does not keep: the workspace keys, file names or paths, or a readable byte of a workspace. Records are sealed

@@ -405,6 +405,15 @@ pub enum Terminal<'a> { Resume(&'a str), New(&'a str), Attach(&'a str) }
 /// A stdout line to events. One per process, so it may keep state (deltas, a request in flight).
 pub type Parser = Box<dyn FnMut(&str) -> Vec<Event> + Send>;
 
+/// What a sign-in asks: the page to open, and the code to enter there (None: the page shows one, for the CLI's prompt).
+#[derive(Debug, PartialEq)]
+pub struct SignIn { pub url: String, pub code: Option<String> }
+/// The first web address in `text`.
+pub fn first_url(text: &str) -> Option<String> {
+    let url: String = text[text.find("https://")?..].chars().take_while(|c| !c.is_whitespace()).collect();
+    (url.len() > "https://".len()).then_some(url)
+}
+
 pub trait AgentProvider: Sync {
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
@@ -497,6 +506,16 @@ pub trait AgentProvider: Sync {
     /// on the login of the CLI's own folder under `home`, with its sessions in `sessions` (which the server seals) and the
     /// device's own instructions and skills for the agent from `brought`.
     fn device_home(&self, _home: &str, _dir: &Path, _sessions: &Path, _brought: &Path) -> Result<(), String> { Err("unsupported".into()) }
+    /// On a server, without a browser: the arguments that sign the CLI in there (empty: not from Relay), and what it asks
+    /// of the user in what it printed so far (without terminal escapes), None while it has not asked.
+    fn sign_in(&self) -> &'static [&'static str] { &[] }
+    fn sign_in_asks(&self, _said: &str) -> Option<SignIn> { None }
+    /// The shell line of its own installer, for a server without it.
+    fn installer(&self) -> Option<&'static str> { None }
+    /// The arguments that run something in its own sandbox, which succeed where the sandbox works (empty: it has none), and
+    /// a command line of [`AgentProvider::command`] for where it does not: without it, asking before what it runs.
+    fn sandbox_check(&self) -> &'static [&'static str] { &[] }
+    fn without_sandbox(&self, _args: &mut [String]) {}
     /// A session continued on another account (`env.opts.account`): what it needs of the old one goes along.
     fn carry(&self, _env: &Env, _sid: &str) -> Result<(), String> { Ok(()) }
     /// The session a command line of [`AgentProvider::command`] resumes, and the same line resuming another one.

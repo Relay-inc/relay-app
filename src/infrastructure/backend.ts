@@ -33,8 +33,8 @@ import type {
   ActionConfig,
   OrgConvertCheck,
   TeamServerInfo,
-  ClaudeUpdate,
-  ClaudeLoginStatus,
+  ServerAgentUpdate,
+  ServerLoginStatus,
   ServerTarget,
   VaultSync,
   ActionEntry,
@@ -592,14 +592,17 @@ export const machineUpdate = (id: string, force: boolean) =>
 /** An organisation's server (team server `fp`): its version for an organisation admin, and updated to this Relay's. */
 export const teamServerInfo = (fp: string) => invoke<TeamServerInfo>("team_server_info", { fp });
 export const teamServerUpdate = (fp: string) => invoke<{ version: string }>("team_server_update", { fp });
-/** Claude Code on a machine, or on an organisation's server, updated there with its own `claude update`. */
-export const machineClaudeUpdate = (id: string) => invoke<ClaudeUpdate>("machine_claude_update", { id });
-/** The Claude login on a server: start gives the sign-in link, code the status once signed in (relay-server claude_login.rs). */
-export const serverClaudeLoginStart = (target: ServerTarget) =>
-  invoke<{ url: string }>("server_claude_login", { ...target, step: "start" });
-export const serverClaudeLogin = (target: ServerTarget, step: "code" | "status" | "cancel", code = "") =>
-  invoke<ClaudeLoginStatus>("server_claude_login", { ...target, step, code });
-export const teamServerClaudeUpdate = (fp: string) => invoke<ClaudeUpdate>("team_server_claude_update", { fp });
+/** An agent on a machine, or on an organisation's server, updated there with its own `update`, or installed. */
+export const machineAgentUpdate = (id: string, agent: string) =>
+  invoke<ServerAgentUpdate>("machine_agent_update", { id, agent });
+/** An agent's login on a server: start gives the sign-in link, and the code to enter there when its page asks for one;
+ *  code the status once signed in (relay-server sign_in.rs). */
+export const serverLoginStart = (target: ServerTarget, agent: string) =>
+  invoke<{ url: string; code?: string | null }>("server_login", { ...target, agent, step: "start" });
+export const serverLogin = (target: ServerTarget, agent: string, step: "code" | "status" | "cancel", code = "") =>
+  invoke<ServerLoginStatus>("server_login", { ...target, agent, step, code });
+export const teamServerAgentUpdate = (fp: string, agent: string) =>
+  invoke<ServerAgentUpdate>("team_server_agent_update", { fp, agent });
 /** Where new conversations run without a pick ("" this Mac); the backend emits settings-changed. */
 export const setMachinesDefault = (id: string) => invoke("set_machines_default", { id });
 /** The vault folders that stay on this Mac, out of a machine's mirror. */

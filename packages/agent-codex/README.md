@@ -172,6 +172,12 @@ working copy: `auth.json` and `config.toml` are links to the server's own, `sess
 thread from its rollout alone (`real_codex_through_the_server` in relay-server's e2e tests, `--ignored`, with a
 made-up login and a stand-in model). `auth.json` is linked and checked for existence, never read.
 
+A server without a browser signs in with `codex login --device-auth` (`sign_in`), and installs with OpenAI's
+`install.sh` (`installer`). `sandbox_check` runs `true` in the read-only sandbox: where that fails (a container with
+Docker's default seccomp profile, codex 0.179 on Debian) `without_sandbox` makes it full access with `untrusted`
+approvals. Both ways were run with the real codex in a container: with the sandbox no card for a write in the vault,
+without it one.
+
 ## Known gaps
 
 - A conversation started while mail was off, or before Relay gave codex the mail tools, doesn't get them: codex takes tools

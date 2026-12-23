@@ -1,5 +1,5 @@
 # relay-server on a Linux box with Docker: docs/relay-server.md. Settings go in .env next to this file (.env.example).
-# Everything the server keeps (its certificate, the paired devices, the workspaces, Claude's login, the repos) lives in
+# Everything the server keeps (its certificate, the paired devices, the workspaces, the agents' logins, the repos) lives in
 # the one volume `relay`, so a backup is that volume (backup.sh) and a new image keeps it.
 name: relay-server
 services:
@@ -15,6 +15,10 @@ services:
     # the mirror's working copy (plain text while a laptop has it unlocked) in RAM, never on the volume
     tmpfs:
       - /home/relay/work:uid=1000,gid=1000,mode=0700,size=${RELAY_WORK_SIZE:-2g}
+    # for Codex's own sandbox, which Docker's default profile refuses (without it Codex asks before each command):
+    # docs/relay-server.md, Codex's sandbox in the container
+    # security_opt:
+    #   - seccomp=unconfined
     restart: unless-stopped
     healthcheck:
       # a TLS handshake with the server's own certificate and one request (relay-server health)

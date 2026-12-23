@@ -4,7 +4,7 @@
 //! and token usage are read from ~/.claude/projects/<vault-slug>/, and from the same folder in every other
 //! account's config folder (CLAUDE_CONFIG_DIR).
 
-use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Standing, Terminal, Turn};
+use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, SignIn, Standing, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -430,6 +430,9 @@ impl AgentProvider for Claude {
     fn account_env(&self) -> Option<&'static str> { Some("CLAUDE_CONFIG_DIR") }
     fn carry(&self, env: &Env, sid: &str) -> Result<(), String> { carry(env, sid) }
     fn resumes(&self, args: &[String]) -> Option<String> { args.iter().position(|a| a == "--resume").and_then(|i| args.get(i + 1)).cloned() }
+    /// It prints the link, and waits at "Paste code here if prompted >" for the code the page shows.
+    fn sign_in(&self) -> &'static [&'static str] { &["auth", "login"] }
+    fn sign_in_asks(&self, said: &str) -> Option<SignIn> { agent_core::first_url(said).map(|url| SignIn { url, code: None }) }
     fn resume_with(&self, args: &mut Vec<String>, sid: &str) {
         // the session it became: a fork is no fork any more
         args.retain(|a| a != "--fork-session");

@@ -24,7 +24,7 @@ import {
   type TeamMe,
   type TeamOverview,
   type TeamServerInfo,
-  type ClaudeLoginStatus,
+  type ServerLoginStatus,
   type TeamSlackBot,
   type VaultSync,
 } from "../../domain/settings/types";
@@ -105,7 +105,7 @@ export type SettingsState = {
     messages: Record<string, Message | null>; // per machine: why the last forget or update failed, or that it updated
     updating: string; // the machine being updated from here, "" for none
     updateBusy: Record<string, number>; // per machine (a Mac): the conversations an update would stop, until answered
-    updatingClaude: string; // the machine whose Claude Code is being updated from here, "" for none
+    updatingAgent: string; // the agent on a machine being updated from here ("<machine>:<agent>"), "" for none
     mirror: Record<string, MirrorStatus | null>; // the last mirror round per machine, polled while the page shows
     mirrorMessages: Record<string, Message | null>; // per machine: why the last mirror change failed
     mirrorProgress: Record<string, MirrorProgress | null>; // per machine: the running round, null between rounds
@@ -165,10 +165,11 @@ export type SettingsState = {
     links: Record<string, string>;
     peek: { link: string; name: string; domain: string } | null;
   };
-  // per server (claudeLoginKey), its Claude login and a sign-in under way from here: the link, busy, what went wrong
-  claudeLogin: Record<
+  // per server and agent (serverLoginKey), the login there and a sign-in under way from here: the link, the code to enter
+  // on its page ("" when the page gives one), busy, what went wrong
+  serverLogin: Record<
     string,
-    { status: ClaudeLoginStatus | null; url: string; busy: boolean; message: Message | null }
+    { status: ServerLoginStatus | null; url: string; code: string; busy: boolean; message: Message | null }
   >;
   // Organisations and servers, the page in the main window (application/settings/servers.ts): the item picked in its
   // list ("mac", "machine:<id>", "org:<fp>", "setup", "add"), the organisation's tab, the workspace open on its
@@ -253,7 +254,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     messages: {},
     updating: "",
     updateBusy: {},
-    updatingClaude: "",
+    updatingAgent: "",
     mirror: {},
     mirrorMessages: {},
     mirrorProgress: {},
@@ -285,7 +286,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     form: { mode: "", machine: "", name: "", folder: "", link: "", noHistory: false },
   },
   team: { me: {}, overview: {}, slackBot: {}, server: {}, slackManifest: {}, link: "", links: {}, peek: null },
-  claudeLogin: {},
+  serverLogin: {},
   serversPage: { item: "", tab: "people", workspace: "", inviting: false, add: "", step: 1, draft: null },
   pluginsPage: { loaded: false, secrets: {}, imports: [], messages: {}, tests: {} },
   integrations: {
