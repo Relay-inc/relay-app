@@ -29,6 +29,14 @@
     "page.restore": ["page_restore"],
     "page.pin": ["favourites", "set_favourites"],
     "page.open": ["ui:open a page"],
+    "today.queue": ["ui:Today's queue"],
+    "today.time": ["activity"],
+    "today.snooze": ["ui:snooze an item"],
+    "today.hide": ["ui:take an item off Today"],
+    "today.bring_back": ["ui:put an item back on Today"],
+    "today.plan": ["ui:plan an item"],
+    "meeting.prepare": ["ui:prepare a meeting"],
+    "meeting.wrap_up": ["ui:draft a wrap-up"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -103,15 +111,13 @@
       "capture_vault"
     ],
     "Today, meetings and recordings": [
-      "activity",
       "meeting::meeting_record_start",
       "meeting::meeting_record_stop",
       "meeting::meeting_record_retry",
       "meeting::meeting_record_cancel",
       "meeting::meeting_import",
       "meeting::meeting_kept",
-      "ui:today's queue, time proposals and wrap-up",
-      "ui:prepare a meeting"
+      "ui:accept a wrap-up: its steps, decisions and mail"
     ],
     "boards and tickets": [
       "integration_call",

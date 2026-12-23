@@ -367,8 +367,8 @@ const integration = async (name, { fixture = "default", height = 1000 } = {}) =>
   await settle(page);
 };
 /** Settings › Privacy & access scrolled to the table of what agents may do with the tools, `height` tall */
-const accessTable = async (height = 900) => {
-  await settingsPage("Privacy & access");
+const accessTable = async (height = 900, fixture = "default") => {
+  await settingsPage("Privacy & access", undefined, fixture);
   await page.setViewportSize({ width: 900, height });
   await intoView("What agents may do with your tools");
 };
@@ -5029,6 +5029,18 @@ const VIEWS = {
     await accessTable(1500);
     await page.locator("button[aria-expanded]").filter({ hasText: "Pages" }).click();
     await intoView("page.open");
+  },
+  // Privacy & access with Today unfolded: what agents may do with the user's day
+  "settings-access-today": async () => {
+    await accessTable(1500);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Today" }).click();
+    await intoView("today.plan");
+  },
+  // the same for Meetings, with a calendar set up
+  "settings-access-meetings": async () => {
+    await accessTable(1500, "today-full");
+    await page.locator("button[aria-expanded]").filter({ hasText: "Meetings" }).click();
+    await intoView("meeting.wrap_up");
   },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {

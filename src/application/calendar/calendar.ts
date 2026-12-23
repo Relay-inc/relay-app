@@ -128,9 +128,10 @@ export async function meetingNote(meeting: Meeting) {
   } | null;
   return note && typeof note.text === "string" ? note : null;
 }
-/** The same for a meeting already in hand: a recording outlives the meeting's place in the list. */
-export async function chatAbout(meeting: Meeting, how: MeetingChat) {
-  if (useAgentsStore.getState().loaded && !agentOf("claude")?.on) return toast(t("cal.needClaude"));
+/** The same for a meeting already in hand: a recording outlives the meeting's place in the list. Gives the
+ *  conversation's key; without `open` what the user looks at stays. */
+export async function chatAbout(meeting: Meeting, how: MeetingChat, open = true) {
+  if (useAgentsStore.getState().loaded && !agentOf("claude")?.on) return void toast(t("cal.needClaude"));
   // the briefing's fixed shape in the meeting's language; what the note already holds goes along, so a re-run keeps it,
   // and what of it is the user's (points, ticked steps) stays with the conversation until it is merged back (calendar/prep)
   let prep;
@@ -168,8 +169,9 @@ export async function chatAbout(meeting: Meeting, how: MeetingChat) {
     meeting: how === "prep" ? meeting.id : undefined,
     prep: keep ?? undefined,
   });
-  await select(key);
-  sendMsg(meetingPrompt(meeting, how, timeOf, undefined, prep, path));
+  if (open) await select(key);
+  void sendMsg(meetingPrompt(meeting, how, timeOf, undefined, prep, path), key);
+  return key;
 }
 
 // ---------- what the notes say, for Today's day strip, now card and wrap-ups owed. Read when Today opens and with the

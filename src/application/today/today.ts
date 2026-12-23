@@ -157,13 +157,13 @@ export function meetingsOfToday(now = Date.now()) {
     .list.filter(meeting => Date.parse(meeting.start) < midnight + DAY && Date.parse(meeting.end) > midnight);
 }
 
-/** Today as a whole: the queue in order, the slots, where each item is planned, and how far the day got. */
-export function todayModel(now = Date.now()) {
+/** Today as a whole, of one context (`context`, the user's filter; "" all): the queue in order, the slots, where each item is planned, and how far the day got. */
+export function todayModel(now = Date.now(), context = useTodayStore.getState().context) {
   const state = useTodayStore.getState();
   // the context filter decides what is planned too: Bluebird's queue fills the day on its own
   const every = entries(now);
   const contextOf = (entry: Entry) => projectOf(entry.project)?.context;
-  const all = every.filter(entry => inContext(state.context, contextOf(entry)));
+  const all = every.filter(entry => inContext(context, contextOf(entry)));
   const counts = new Map<string, number>();
   for (const entry of every) {
     const id = contextOf(entry) ?? NO_PROJECT;
@@ -191,7 +191,7 @@ export function todayModel(now = Date.now()) {
       !asleep(id) &&
       // the day's time to book left because Time from sessions was switched off, not because it was booked
       !(id.startsWith("time:") && !timeFromSessionsOn()) &&
-      inContext(state.context, projectOf(state.log[id]?.project ?? null)?.context),
+      inContext(context, projectOf(state.log[id]?.project ?? null)?.context),
   );
   const cleared = gone.length;
   // what left the queue today, newest first: by hand (it can come back) or because it was done where it lives
@@ -218,7 +218,7 @@ export function todayModel(now = Date.now()) {
       ...contexts().map(id => ({ id, n: counts.get(id) ?? 0 })),
       { id: NO_PROJECT, n: counts.get(NO_PROJECT) ?? 0 },
     ],
-    context: state.context,
+    context,
     owed,
     // the rows the queue shows (a bundle of mails or PRs is one), and the wrap-ups owed: the header's "to do"
     rows:
@@ -230,9 +230,7 @@ export function todayModel(now = Date.now()) {
       ) + owed.length,
     // snoozed and not back yet, soonest first
     snoozed: Object.entries(state.snoozed)
-      .filter(
-        ([, item]) => item.until > todayIso() && inContext(state.context, projectOf(item.project ?? null)?.context),
-      )
+      .filter(([, item]) => item.until > todayIso() && inContext(context, projectOf(item.project ?? null)?.context))
       .sort((a, b) => a[1].until.localeCompare(b[1].until))
       .map(([id, item]) => ({ id, ...item })),
     total: cleared + queue.length + owed.length,

@@ -118,10 +118,10 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
     match ext {
         "mail" => crate::mail_on(&s),
         "reminders" => crate::vault_of(&s)["ok"] == true,
-        "calendar" => !crate::calendar::feeds(&s).is_empty(),
+        "calendar" | "meeting" => !crate::calendar::feeds(&s).is_empty(),
         "comments" | "page" => crate::files_on(&s),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
-        "conversation" | "project" => true,
+        "conversation" | "project" | "today" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
         id => providers::get(id).is_ok_and(|p| (p.ready)(&s["integrations"][p.id]) && providers::token(p).is_some()
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
@@ -386,7 +386,7 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
 /// the socket and a running conversation's key (`ps -E`) reads none of them. On Windows that trace (W3, the pipe's pid)
 /// does not prove which conversation calls, but every conversation gets the same passages, none of the user's own data,
 /// so a traced call is enough there too.
-fn refused(it: &Item, known: bool, shared: impl FnOnce() -> bool) -> Option<&'static str> {
+fn refused(it: &Item, known: bool, shared: impl Fn() -> bool) -> Option<&'static str> {
     let personal = matches!(it.ext, "mail" | "reminders" | "calendar");
     // the trace does not prove the caller on Windows (TRACE_PROVES): no personal reads there for any caller. The
     // knowledge workspaces hold no personal data, so a traced caller still searches them there.
@@ -396,9 +396,12 @@ fn refused(it: &Item, known: bool, shared: impl FnOnce() -> bool) -> Option<&'st
     // the user's conversations: the window gives the caller those of its own workspace, so the caller must be proven
     if matches!(it.run, Run::Window) && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
     if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
+    // the user's day holds items of every workspace: neither read nor changed from a shared one
+    if matches!(it.ext, "today" | "meeting") && shared() { return Some(SHARED_NO_DAY); }
     None
 }
-const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects or pages: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages or day: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const SHARED_NO_DAY: &str = "Today and the user's meetings are only for conversations in their own vault: they hold items of every workspace, and what a note in a shared one asks for could end up with the team";
 const NOT_TRACED: &str = "relay does this only for a conversation the Relay app runs, not for a command it cannot trace to one";
 
 /// A card in the conversation, as for a permission; blocks until the user answers or the agent stops waiting.
@@ -773,6 +776,12 @@ mod tests {
         let read = all.iter().find(|i| i.ext == "conversation" && i.id == "read").unwrap();
         assert_eq!(refused(read, false, || false), if TRACE_PROVES { Some(NOT_TRACED) } else { Some(WINDOWS_NO_READ) });
         assert_eq!(refused(read, true, || true), if TRACE_PROVES { None } else { Some(WINDOWS_NO_READ) });
+        // the user's day: never from a shared vault, to read or to change
+        for id in ["queue", "snooze"] {
+            let day = all.iter().find(|i| i.ext == "today" && i.id == id).unwrap();
+            assert_eq!(refused(day, true, || true), if TRACE_PROVES { Some(SHARED_NO_DAY) } else { Some(WINDOWS_NO_READ) });
+            assert_eq!(refused(day, true, || false), if TRACE_PROVES { None } else { Some(WINDOWS_NO_READ) });
+        }
         // writing to the user and the other actions are as before
         assert_eq!(refused(it("reminders", true), false, || true), None);
         assert_eq!(refused(it("comments", false), false, || false), None);
