@@ -20,8 +20,9 @@ pub const WRITE_MAX: usize = 20_000;
 /// What Claude's `write` takes (on stdin): ~85k tokens, a meeting transcript of hours. Same value as in limits.ts.
 pub const CLAUDE_WRITE_MAX: usize = 300_000;
 pub mod account;
+pub mod bridge;
 pub mod discover;
-pub use discover::{discover_commands, discover_within, http_get, Probe};
+pub use discover::{asked, discover_commands, discover_within, Op, Probe};
 pub mod envelope;
 pub mod files;
 #[cfg(windows)]
@@ -102,6 +103,12 @@ pub struct Env<'a> {
 impl Env<'_> {
     /// A string option, "" when unset.
     pub fn opt(&self, key: &str) -> &str { self.opts[key].as_str().unwrap_or("") }
+    /// An option that is one of `from`, the first one when it is unset or something else.
+    pub fn pick<'b>(&self, key: &str, from: &[&'b str]) -> &'b str { from.iter().copied().find(|c| *c == self.opt(key)).unwrap_or(from[0]) }
+    /// `Err("<name> is not installed")` without the CLI, or before a vault is chosen.
+    pub fn installed(&self, name: &str) -> Result<(), String> {
+        if self.vault.is_empty() || !Path::new(self.bin).is_file() { Err(format!("{name} is not installed")) } else { Ok(()) }
+    }
 }
 
 /// What the app grants or fences for one conversation, as opposed to the provider's own settings ([`Env::opts`]):

@@ -2,6 +2,7 @@
 //! terminal, stopping a child, finding a session's file.
 
 use crate::Env;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Mutex;
@@ -43,6 +44,45 @@ impl LastBin {
     }
 }
 impl Default for LastBin { fn default() -> Self { Self::new() } }
+
+/// What a CLI's own model list says, asked of the program the last `detect` saw and kept for a few minutes.
+pub struct Models<T> { bin: LastBin, kept: Memo<T>, args: &'static [&'static str], within: Duration, parse: fn(&str) -> T }
+impl<T: Clone + Default> Models<T> {
+    /// `<bin> <args>`, given up on after `within`, its output read by `parse`.
+    pub const fn new(args: &'static [&'static str], within: Duration, parse: fn(&str) -> T) -> Self {
+        Models { bin: LastBin::new(), kept: Memo::new(), args, within, parse }
+    }
+    /// The list of `bin`, which is the program from now on. Empty when it is not there or does not answer.
+    pub fn detected(&self, bin: &str) -> T { self.bin.set(bin); self.of(bin) }
+    /// The list of the program `detect` saw, else of `default`.
+    pub fn get(&self, default: impl FnOnce() -> String) -> T { self.of(&self.bin.get_or(default)) }
+    fn of(&self, bin: &str) -> T {
+        if !Path::new(bin).is_file() { return T::default(); }
+        self.kept.get(bin, Duration::from_secs(300), || {
+            crate::run_within(bin, &std::env::var("PATH").unwrap_or_default(), self.args, self.within).map(|s| (self.parse)(&s)).unwrap_or_default()
+        })
+    }
+}
+
+/// The first of `paths` that is there, else the first: where a CLI is when the settings do not say.
+pub fn first_file(paths: &[String]) -> String { paths.iter().find(|p| Path::new(p).is_file()).unwrap_or(&paths[0]).clone() }
+
+/// The whole lines a file has from byte offset `from` on, and where to continue: a transcript only grows at its end, and
+/// a line still being written is read next time. Offset 0 when there is no file.
+pub fn lines_from(path: &Path, from: u64) -> (String, u64) {
+    let Ok(mut f) = std::fs::File::open(path) else { return (String::new(), 0) };
+    if f.seek(SeekFrom::Start(from)).is_err() { return (String::new(), from); }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok();
+    let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    (String::from_utf8_lossy(&buf[..end]).into_owned(), from + end as u64)
+}
+
+/// A conversation's title from what a model answered: its first line without quotes or full stop, at most 60 characters.
+pub fn title_of(answer: &str) -> Option<String> {
+    let t: String = answer.lines().next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'' || c == '.').chars().take(60).collect();
+    Some(t).filter(|t| !t.is_empty())
+}
 
 /// `s` as one word of a POSIX shell command line.
 pub fn quote_sh(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }

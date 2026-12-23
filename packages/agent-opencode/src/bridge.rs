@@ -17,6 +17,8 @@
 //! server is stopped. With `ask`, edits and commands ask first (permission "ask" through OPENCODE_CONFIG_CONTENT, on top
 //! of the user's own config), so they come to the app's permission cards.
 
+use agent_core::bridge::{self, text, Out};
+use agent_core::{Env, Probe};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -26,12 +28,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 /// `bridge_main(bin, config json)`: the exit code.
-pub fn main(bin: &str, cfg: &str) -> i32 {
-    let Ok(cfg) = serde_json::from_str::<Value>(cfg) else { return 1 };
-    run(bin, &cfg, std::io::stdin().lock(), std::io::stdout(), |c| std::process::exit(c))
-}
-
-fn text(v: &Value, k: &str) -> Option<String> { v[k].as_str().filter(|s| !s.is_empty()).map(String::from) }
+pub fn main(bin: &str, cfg: &str) -> i32 { bridge::main(cfg, |cfg, input, out, gone| run(bin, cfg, input, out, gone)) }
 
 fn base64(b: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -41,12 +38,42 @@ fn base64(b: &[u8]) -> String {
     }).collect()
 }
 
+/// `opencode serve` on a free local port behind a random password, and the auth header for it.
+fn serve(bin: &str) -> std::io::Result<(Command, String)> {
+    let mut raw = [0u8; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut raw)?;
+    let pw: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let mut cmd = Command::new(bin);
+    cmd.args(["serve", "--hostname", "127.0.0.1", "--port", "0"]).env("OPENCODE_SERVER_PASSWORD", &pw);
+    Ok((cmd, format!("Basic {}", base64(format!("opencode:{pw}").as_bytes()))))
+}
+/// The address in the line it starts with, "opencode server listening on http://127.0.0.1:4096".
+fn url_of(line: &str) -> Option<String> {
+    let at = line.find("http").filter(|_| line.contains("listening") && line.contains("://"))?;
+    let end = line[at..].find("://").map_or(0, |i| at + i + 3);
+    Some(line[at..end].to_string() + &line[end..].chars().take_while(|c| c.is_alphanumeric() || "_.:[]-".contains(*c)).collect::<String>())
+}
+
+/// The slash commands of the folder, from a server started only to ask.
+pub fn commands(p: &mut Probe, env: &Env) -> Result<Value, String> {
+    let (mut cmd, auth) = serve(env.bin).map_err(|e| e.to_string())?;
+    cmd.current_dir(env.vault);
+    let c = p.start(cmd)?;
+    let url = loop { if let Some(u) = url_of(&p.line(c)?) { break u; } };
+    p.drain(c);
+    let list = Http::new(url, auth).call("GET", "/command", None, 10).map_err(|f| f.msg)?;
+    Ok(Value::Array(list.as_array().ok_or("Unexpected commands")?.iter().map(|c| json!({
+        "name": c["name"], "description": c["description"].as_str().unwrap_or(""),
+        "argumentHint": c["hints"].as_array().map_or(String::new(), |h| h.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))})).collect()))
+}
+
 /// A failed request: its message, and whether the server answered with an error status.
 struct Fail { status: bool, msg: String }
 
 struct Http { agent: ureq::Agent, url: String, auth: String }
 
 impl Http {
+    fn new(url: String, auth: String) -> Self { Http { agent: ureq::Agent::config_builder().http_status_as_error(false).build().into(), url, auth } }
     fn call(&self, method: &str, path: &str, body: Option<&Value>, timeout: u64) -> Result<Value, Fail> {
         let url = format!("{}{path}", self.url);
         let fail = |e: ureq::Error| Fail { status: false, msg: e.to_string() };
@@ -69,55 +96,32 @@ fn stop_server(srv: &Mutex<Child>) { agent_core::stop(&mut srv.lock().unwrap(), 
 /// The bridge on `input`/`out`; `gone(code)` is called (from a thread) when the server ends by itself, the process
 /// exit in the app. Returns the exit code.
 pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRead, out: W, gone: fn(i32)) -> i32 {
-    let out = Arc::new(Mutex::new(out));
-    let emit = |out: &Mutex<W>, m: &Value| {
-        let mut w = out.lock().unwrap();
-        let _ = writeln!(w, "{m}");
-        let _ = w.flush();
-    };
-    let mut raw = [0u8; 16];
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut raw)).is_err() { return 1; }
-    let pw: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    let auth = format!("Basic {}", base64(format!("opencode:{pw}").as_bytes()));
-    let mut cmd = Command::new(bin);
-    cmd.args(["serve", "--hostname", "127.0.0.1", "--port", "0"]).env("OPENCODE_SERVER_PASSWORD", &pw).stdin(Stdio::null());
+    let out = Out::new(out);
+    let Ok((mut cmd, auth)) = serve(bin) else { return 1 };
+    cmd.stdin(Stdio::null());
     if let Some(cwd) = text(cfg, "cwd") { cmd.current_dir(cwd); }
     if cfg["ask"].as_bool().unwrap_or(false) || cfg["ask"].as_str().is_some_and(|s| !s.is_empty()) {
         cmd.env("OPENCODE_CONFIG_CONTENT", json!({"permission": {"edit": "ask", "bash": "ask", "webfetch": "ask"}}).to_string());
     }
     let Ok((log_r, log_w)) = std::io::pipe() else { return 1 };
     cmd.stdout(log_w.try_clone().unwrap()).stderr(log_w);
-    #[cfg(unix)]
-    let Ok(child) = cmd.spawn() else { return 1 };
-    // Windows: the server and what it runs in a Job Object, ended when this bridge goes
-    #[cfg(windows)]
-    let Some((_job, child)) = agent_core::job::Job::new().ok().and_then(|j| j.spawn(&mut cmd).ok().map(|c| (j, c))) else { return 1 };
+    let Some((_kept, child)) = bridge::spawn(&mut cmd) else { return 1 };
     drop(cmd); // the write ends: the log ends with the server
     let srv = Arc::new(Mutex::new(child));
     let mut log = BufReader::new(log_r);
-    let mut url = None;
-    loop { // "opencode server listening on http://127.0.0.1:4096"
-        let mut buf = vec![];
-        if log.read_until(b'\n', &mut buf).unwrap_or(0) == 0 { break; }
-        let line = String::from_utf8_lossy(&buf).into_owned();
-        if line.contains("listening") {
-            if let Some(at) = line.find("http") .filter(|_| line.contains("://")) {
-                let end = line[at..].find("://").map_or(0, |i| at + i + 3);
-                url = Some(line[at..end].to_string() + &line[end..].chars().take_while(|c| c.is_alphanumeric() || "_.:[]-".contains(*c)).collect::<String>());
-                break;
-            }
-        }
-        eprint!("{line}");
+    let (mut url, mut line) = (None, String::new());
+    while url.is_none() && bridge::read_line(&mut log, &mut line) {
+        url = url_of(&line);
+        if url.is_none() { eprint!("{line}"); }
     }
     let Some(url) = url else {
-        emit(&out, &json!({"type": "bridge.error", "message": "opencode serve did not start"}));
+        out.json(&json!({"type": "bridge.error", "message": "opencode serve did not start"}));
         return srv.lock().unwrap().wait().ok().and_then(|s| s.code()).filter(|c| *c != 0).unwrap_or(1);
     };
     // the rest of the server's log goes to stderr
     std::thread::spawn(move || { let _ = std::io::copy(&mut log, &mut std::io::stderr()); });
 
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let http = Arc::new(Http { agent, url, auth });
+    let http = Arc::new(Http::new(url, auth));
     let commands: HashSet<String> = http.call("GET", "/command", None, 60).ok().and_then(|v| v.as_array().map(|a| a.iter().filter_map(|c| c["name"].as_str().map(String::from)).collect())).unwrap_or_default();
     let stopping = Arc::new(AtomicBool::new(false));
     let stop = |code: i32| { stopping.store(true, SeqCst); stop_server(&srv); code };
@@ -140,7 +144,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     })();
     let sid = match made {
         Ok(s) => s,
-        Err(f) => { emit(&out, &json!({"type": "bridge.error", "message": format!("opencode session: {}", f.msg)})); return stop(1); }
+        Err(f) => { out.json(&json!({"type": "bridge.error", "message": format!("opencode session: {}", f.msg)})); return stop(1); }
     };
 
     let (ready_tx, ready) = mpsc::channel::<()>();
@@ -160,10 +164,10 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     let l = String::from_utf8_lossy(&buf);
                     let Some(data) = l.trim_end_matches(['\r', '\n']).strip_prefix("data:").map(String::from) else { continue };
                     let Ok(ev) = serde_json::from_str::<Value>(&data) else { continue };
-                    if ours(&ev["properties"]) { emit(&out, &ev); }
+                    if ours(&ev["properties"]) { out.json(&ev); }
                 }
             })();
-            if let Err(e) = res { if !stopping.load(SeqCst) { emit(&out, &json!({"type": "bridge.error", "message": format!("opencode events: {e}")})); } }
+            if let Err(e) = res { if !stopping.load(SeqCst) { out.json(&json!({"type": "bridge.error", "message": format!("opencode events: {e}")})); } }
             let _ = ready_tx.send(());
             if !stopping.swap(true, SeqCst) {
                 stop_server(&srv);
@@ -172,7 +176,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         });
     }
     let _ = ready.recv();
-    emit(&out, &json!({"type": "bridge.session", "id": sid}));
+    out.json(&json!({"type": "bridge.session", "id": sid}));
 
     for line in input.lines() {
         let Ok(line) = line else { break };
@@ -200,7 +204,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                         // /command waits for the turn: keep stdin free for permission/question replies
                         let (http, out, path) = (http.clone(), out.clone(), format!("/session/{sid}/command"));
                         std::thread::spawn(move || {
-                            if let Err(f) = http.call("POST", &path, Some(&cb), 86400) { emit(&out, &json!({"type": "bridge.error", "message": f.msg})); }
+                            if let Err(f) = http.call("POST", &path, Some(&cb), 86400) { out.json(&json!({"type": "bridge.error", "message": f.msg})); }
                         });
                     } else {
                         call("POST", &format!("/session/{sid}/prompt_async"), body)?;
@@ -218,7 +222,19 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             }
             Ok(())
         })();
-        if let Err(e) = res { emit(&out, &json!({"type": "bridge.error", "message": e})); } // a bad line or a failed request, the conversation goes on
+        if let Err(e) = res { out.json(&json!({"type": "bridge.error", "message": e})); } // a bad line or a failed request, the conversation goes on
     }
     stop(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_is_read_from_the_listening_line() {
+        assert_eq!(url_of("opencode server listening on http://127.0.0.1:4096\n").as_deref(), Some("http://127.0.0.1:4096"));
+        assert_eq!(url_of("see http://example.com"), None);
+        assert_eq!(url_of("listening"), None);
+    }
 }

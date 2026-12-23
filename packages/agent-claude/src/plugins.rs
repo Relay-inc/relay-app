@@ -4,9 +4,8 @@
 //! by running a command), both need the terminal; their refusal text is passed on as it is.
 
 use crate::{account, on_account};
-use agent_core::Env;
+use agent_core::{Env, Op};
 use serde_json::{json, Value};
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 type R<T> = Result<T, String>;
@@ -15,19 +14,18 @@ type R<T> = Result<T, String>;
 /// `{op: "marketplace_add", source}`, `{op: "marketplace_remove", name}` or `{op: "marketplace_update", name?}`.
 /// The answer is `{installed, available, marketplaces}`; `changed` says whether a conversation should reload.
 pub fn run(env: &Env, op: &Value) -> R<Value> {
-    if env.vault.is_empty() || !Path::new(env.bin).is_file() { return Err("claude is not installed".into()); }
-    let word = |k: &str| op[k].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let need = |k: &str| word(k).ok_or_else(|| format!("{k} is missing"));
-    let scope = word("scope").unwrap_or("user");
+    env.installed("claude")?;
+    let o = Op(op);
+    let scope = o.word("scope").unwrap_or("user");
     if !["user", "project", "local"].contains(&scope) { return Err(format!("unknown scope {scope}")); }
     let kind = op["op"].as_str().unwrap_or_default();
     let args: Vec<&str> = match kind {
         "list" => vec![],
-        "install" | "uninstall" | "update" => vec!["plugin", kind, need("plugin")?, "--json", "-s", scope],
-        "enable" | "disable" => vec!["plugin", kind, need("plugin")?, "--json", "-s", scope],
-        "marketplace_add" => vec!["plugin", "marketplace", "add", need("source")?, "--json"],
-        "marketplace_remove" => vec!["plugin", "marketplace", "remove", need("name")?, "--json"],
-        "marketplace_update" => { let mut a = vec!["plugin", "marketplace", "update"]; a.extend(word("name")); a }
+        "install" | "uninstall" | "update" => vec!["plugin", kind, o.need("plugin")?, "--json", "-s", scope],
+        "enable" | "disable" => vec!["plugin", kind, o.need("plugin")?, "--json", "-s", scope],
+        "marketplace_add" => vec!["plugin", "marketplace", "add", o.need("source")?, "--json"],
+        "marketplace_remove" => vec!["plugin", "marketplace", "remove", o.need("name")?, "--json"],
+        "marketplace_update" => { let mut a = vec!["plugin", "marketplace", "update"]; a.extend(o.word("name")); a }
         other => return Err(format!("unknown plugin action {other}")),
     };
     if !args.is_empty() { exec(env, &args)?; }

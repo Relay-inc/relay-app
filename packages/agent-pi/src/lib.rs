@@ -4,7 +4,7 @@
 //! history, the session list and token usage with pi's cost are read from its session files (see [`session`]). Pi
 //! reports no plan or rate limits.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, LastBin, Memo, Parser, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, Models, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
@@ -28,17 +28,7 @@ fn pi_commands(result: &Value) -> Value {
     Value::Array(commands)
 }
 
-/// The program the last `detect` saw (the settings' override), for the model list, which has no env.
-static BIN: LastBin = LastBin::new();
-/// `pi --list-models`, kept for a few minutes per program.
-static MODELS: Memo<Vec<Choice>> = Memo::new();
-fn models_of(bin: &str) -> Vec<Choice> {
-    if !Path::new(bin).is_file() { return vec![]; }
-    MODELS.get(bin, Duration::from_secs(300), || {
-        let path = std::env::var("PATH").unwrap_or_default();
-        agent_core::run(bin, &path, &["--list-models"]).map(|s| session::parse_models(&s)).unwrap_or_default()
-    })
-}
+static MODELS: Models<Vec<Choice>> = Models::new(&["--list-models"], Duration::from_secs(60), session::parse_models);
 
 static LOGS: Mutex<Option<session::Logs>> = Mutex::new(None);
 fn with_logs<T>(env: &Env, since: i64, f: impl FnOnce(&session::Logs) -> T) -> T {
@@ -58,18 +48,18 @@ impl AgentProvider for Pi {
     fn npm_package(&self) -> Option<&'static str> { Some("@earendil-works/pi-coding-agent") }
     fn default_bin(&self, home: &str) -> String {
         let c = [format!("{home}/.npm-global/bin/pi"), "/opt/homebrew/bin/pi".into(), "/usr/local/bin/pi".into(), format!("{home}/.local/bin/pi"), format!("{home}/.bun/bin/pi")];
-        c.iter().find(|p| Path::new(p).is_file()).unwrap_or(&c[0]).clone()
+        agent_core::first_file(&c)
     }
     fn detect(&self, env: &Env) -> Detect {
         let installed = Path::new(env.bin).is_file();
-        BIN.set(env.bin);
+        let models = MODELS.detected(env.bin);
         let version = if installed { agent_core::version(env.bin, env.path) } else { None };
         // pi logs in per provider (`/login` in pi, or an API key in the environment): there is no one login to check
         let note = if !installed { Some("npm install -g @earendil-works/pi-coding-agent".into()) }
-            else if models_of(env.bin).is_empty() { Some("pi, then /login".into()) } else { None };
+            else if models.is_empty() { Some("pi, then /login".into()) } else { None };
         Detect { installed, bin: env.bin.into(), version, logged_in: None, note }
     }
-    fn models(&self) -> Vec<Choice> { models_of(&self.bin()) }
+    fn models(&self) -> Vec<Choice> { MODELS.get(|| self.default_bin(&home())) }
     fn commands(&self, env: &Env) -> Value {
         agent_core::discover_commands(env, |p| {
             let mut cmd = Command::new(env.bin);
@@ -123,12 +113,6 @@ impl AgentProvider for Pi {
 
     fn limits(&self, _env: &Env) -> usage::Limits { usage::Limits::Off("none".into()) }
     fn usage(&self, env: &Env, since: i64) -> Vec<usage::Record> { with_logs(env, since, |l| l.tail.records()) }
-}
-
-impl Pi {
-    fn bin(&self) -> String {
-        BIN.get_or(|| self.default_bin(&home()))
-    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@
 //! much of it is left.
 
 use agent_core::usage::{self, Record, Tail};
-use agent_core::{AgentProvider, Caps, Choice, Detect, Env, Event, LastBin, Launch, Memo, Parser, Terminal, Turn};
+use agent_core::{AgentProvider, Caps, Choice, Detect, Env, Event, Launch, Models, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,32 +27,18 @@ fn parse_models(out: &str) -> Vec<Choice> {
     out.lines().filter_map(|l| l.split_once('\t')).map(|(id, name)| (id.trim(), name.trim()))
         .filter(|(id, _)| agent_core::safe_model(id) && !id.is_empty()).map(|(id, name)| Choice::new(id, if name.is_empty() { id } else { name })).collect()
 }
-/// The program the last `detect` saw (the settings' override), for the model list, which has no env.
-static BIN: LastBin = LastBin::new();
-/// `agy models`, kept for a few minutes per program: it asks the account.
-static MODELS: Memo<Vec<Choice>> = Memo::new();
-fn models_of(bin: &str) -> Vec<Choice> {
-    if !Path::new(bin).is_file() { return vec![]; }
-    MODELS.get(bin, Duration::from_secs(300), || {
-        let path = std::env::var("PATH").unwrap_or_default();
-        agent_core::run_within(bin, &path, &["models"], Duration::from_secs(15)).map(|s| parse_models(&s)).unwrap_or_default()
-    })
-}
+/// `agy models` asks the account.
+static MODELS: Models<Vec<Choice>> = Models::new(&["models"], Duration::from_secs(15), parse_models);
 
 /// A session log from byte offset `from`, up to its last whole line, and where to continue.
 pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return (vec![], 0) };
-    if f.seek(SeekFrom::Start(from)).is_err() { return (vec![], from); }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok();
-    let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let (text, end) = agent_core::lines_from(path, from);
     let mut st = acp::State::history();
-    let mut out: Vec<Event> = String::from_utf8_lossy(&buf[..end]).lines().flat_map(|l| st.parse(l)).collect();
+    let mut out: Vec<Event> = text.lines().flat_map(|l| st.parse(l)).collect();
     out.extend(st.finish());
     // the session line is how a live process learns its id, not a message
     out.retain(|e| !matches!(e, Event::Session { .. } | Event::Resolved { .. }));
-    (out, from + end as u64)
+    (out, end)
 }
 
 /// Whole new lines of one session log as token records: one per turn's end, as the bridge stamped it.
@@ -79,19 +65,19 @@ impl AgentProvider for Antigravity {
     }
     fn default_bin(&self, home: &str) -> String {
         let c = [format!("{home}/.local/bin/agy"), "/opt/homebrew/bin/agy".into(), "/usr/local/bin/agy".into()];
-        c.iter().find(|p| Path::new(p).is_file()).unwrap_or(&c[0]).clone()
+        agent_core::first_file(&c)
     }
     fn detect(&self, env: &Env) -> Detect {
         let installed = Path::new(env.bin).is_file();
-        BIN.set(env.bin);
+        let models = MODELS.detected(env.bin);
         let version = if installed { agent_core::version(env.bin, env.path) } else { None };
         // the login is in the system's keychain, which is agy's to read: a model list is the sign that it has one
         let note = if !installed { Some("curl -fsSL https://antigravity.google/cli/install.sh | bash".into()) }
-            else if models_of(env.bin).is_empty() { Some("agy acp --login".into()) } else { None };
+            else if models.is_empty() { Some("agy acp --login".into()) } else { None };
         Detect { installed, bin: env.bin.into(), version, logged_in: None, note }
     }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
-    fn models(&self) -> Vec<Choice> { models_of(&BIN.get_or(|| self.default_bin(&agent_core::home()))) }
+    fn models(&self) -> Vec<Choice> { MODELS.get(|| self.default_bin(&agent_core::home())) }
 
     fn command(&self, env: &Env, l: &Launch) -> Result<Command, String> {
         let model = if agent_core::safe_model(l.model) { l.model } else { "" };

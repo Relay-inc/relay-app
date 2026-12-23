@@ -254,6 +254,12 @@ pub fn parse_ts(s: &str) -> Option<i64> {
     Some(((days * 24 + h) * 60 + mi - off) * 60_000 + se * 1000 + ms)
 }
 
+/// What a session's log said before the lines read now: its id, folder, model, last change (epoch ms) and title.
+#[derive(Clone, Default)]
+pub struct Meta { pub session: String, pub cwd: String, pub model: String, pub updated: i64, pub title: String }
+/// A session's title from its first message: the first line, at most 80 characters.
+pub fn first_line(text: &str) -> String { text.lines().next().unwrap_or("").chars().take(80).collect() }
+
 /// The incremental reader of a folder of append-only logs: per file the offset read so far and its records,
 /// only whole lines, only files touched since the cutoff. `seen` is for the provider's deduplication (ids
 /// already counted); it is cleared with everything else when a file shrank (was rewritten).
@@ -276,6 +282,8 @@ impl<R: Clone> Tail<R> {
                    mut parse: impl FnMut(&Path, &str, &mut HashSet<String>) -> Vec<R>) -> bool {
         let mut files = vec![];
         files_with(root, ext, UNIX_EPOCH + Duration::from_millis(since.max(0) as u64), &mut files);
+        // by name, which starts with the time in most logs: a copied session is read after the one it repeats
+        files.sort();
         let reset = files.iter().any(|(p, len)| self.files.get(p).is_some_and(|f| *len < f.0));
         if reset { *self = Tail::default(); }
         for (p, len) in files {
