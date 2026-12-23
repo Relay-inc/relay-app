@@ -21,6 +21,9 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   so a turn never waits on something nobody can answer. Closing its stdin stops codex.
 - **Fork** (`caps.fork`): `thread/fork` of the given thread (`excludeTurns`, with the new thread's own params) instead of
   `thread/start`; when codex refuses it, a new thread.
+- **Side question** (`caps.aside`, `/btw`): the bridge's own `relay/aside`. It forks the thread (`ephemeral`, read-only,
+  never asks, effort low, every tool, MCP server and web search off), also while a turn runs, asks the question there and gives the app only the answer.
+  Before the first message there is nothing to fork and a new ephemeral thread answers. The copy leaves no rollout.
 - **Model switch** (`caps.liveModel`): `set_model` writes the bridge's own `relay/setModel`; the bridge puts that model
   on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
   without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.
