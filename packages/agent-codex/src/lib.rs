@@ -271,6 +271,8 @@ impl AgentProvider for Codex {
             (brought.join("AGENTS.md"), "AGENTS.md", false), (brought.join("skills"), "skills", true)] {
             let at = dir.join(name);
             if !to.exists() || std::fs::canonicalize(&at).ok().is_some_and(|a| std::fs::canonicalize(&to).is_ok_and(|t| a == t)) { continue; }
+            // started before the skills were brought here, codex made the folder itself: kept beside the link
+            if name == "skills" && std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir()) { std::fs::rename(&at, dir.join("skills.own")).map_err(|e| format!("{}: {e}", at.display()))?; }
             std::fs::remove_file(&at).ok();
             link(&to, &at, folder).map_err(|e| format!("{}: {e}", at.display()))?;
         }
@@ -953,6 +955,24 @@ mod tests {
         assert!(c.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()) && c.get_envs().any(|(k, v)| k == "CODEX_API_KEY" && v.is_none()));
         assert!(PROVIDER.login(&env(&p, &json!({"auth": "api-key"}))).is_none()); // the key is the environment's
         assert_eq!(PROVIDER.self_update(), &["update"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_device_home_takes_the_skills_that_arrive_later() {
+        let d = std::env::temp_dir().join(format!("vault-codex-home-{}", std::process::id()));
+        let (home, dir, brought) = (d.join("h"), d.join("dev"), d.join("brought"));
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        let ready = || PROVIDER.device_home(&home.to_string_lossy(), &dir, &d.join("sessions"), &brought);
+        ready().unwrap();
+        // codex makes its own folder before the laptop's skills are here
+        std::fs::create_dir_all(dir.join("skills/mine")).unwrap();
+        std::fs::create_dir_all(brought.join("skills/theirs")).unwrap();
+        ready().unwrap();
+        assert!(dir.join("skills/theirs").is_dir() && dir.join("skills.own/mine").is_dir());
+        ready().unwrap();
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]

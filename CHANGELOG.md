@@ -34,6 +34,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A conversation in which a subagent read your mail stays marked as one that touched mail, also after its agent stopped: it cannot move to a machine, a shared workspace or your phone (#877).
 - What a Codex subagent said no longer shows as the conversation's own answer, its end no longer ends the conversation's turn, and it is no longer in the list as a conversation of its own (#865).
 - A Codex conversation you continue as a copy shows what was said before (#865).
 - A Codex conversation no longer stays busy after a message that reached Codex while it was working: Codex answers both in one go, and Relay kept waiting for a second answer (#864).
