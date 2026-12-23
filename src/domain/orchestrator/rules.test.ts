@@ -96,6 +96,8 @@ test("the coordinator is general, without an agent of its own, never a draft and
     at: 3,
     draft: false,
   });
+  ensureCoordinator(chats, "codex");
+  assert.equal(chats[ORCH].provider, "codex", "its session's agent");
   const empty: Record<string, Chat> = {};
   ensureCoordinator(empty);
   assert.equal(empty[ORCH].at, 0);

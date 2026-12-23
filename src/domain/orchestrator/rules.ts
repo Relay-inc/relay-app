@@ -165,9 +165,9 @@ export const coordinatorAgent = (
   on: { id: string; caps: { orch: boolean } }[],
 ) => [picked, standard].find(id => on.some(agent => agent.id === id && agent.caps.orch)) ?? "claude";
 
-/** The coordinator's conversation as the sidebar and the composer need it, whatever an older entry said. Its agent is
- *  its session's (boot.ts adoptProviders), or `coordinatorAgent` before it has one. */
-export function ensureCoordinator(chats: Record<string, Chat>) {
+/** The coordinator's conversation as the sidebar and the composer need it, whatever an older entry said. `provider`: its
+ *  session's agent; without a session it has none of its own and `coordinatorAgent` says. */
+export function ensureCoordinator(chats: Record<string, Chat>, provider?: string) {
   const existing = chats[ORCH];
   chats[ORCH] = {
     ...existing,
@@ -177,7 +177,8 @@ export function ensureCoordinator(chats: Record<string, Chat>) {
     at: existing?.at ?? 0,
     draft: false,
   };
-  delete chats[ORCH].provider;
+  if (provider) chats[ORCH].provider = provider;
+  else delete chats[ORCH].provider;
   delete chats[ORCH].closed;
 }
 

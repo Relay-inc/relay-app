@@ -2,7 +2,7 @@ import { newChatKey } from "../../domain/navigation/keys";
 import type { PrepRun } from "../../domain/calendar/briefing";
 import { activeWorkspace, chatsToStore, newChatEntry, pickedVault } from "../../domain/conversations/rules";
 import { useNavigationStore } from "../navigation/store";
-import { ensureCoordinator, ensurePipeChat, ensureWorkerChat } from "../../domain/orchestrator/rules";
+import { ORCH, ensureCoordinator, ensurePipeChat, ensureWorkerChat } from "../../domain/orchestrator/rules";
 import type { Worker } from "../../domain/orchestrator/types";
 import { storage } from "../../infrastructure/storage";
 import { useConversationsStore } from "./store";
@@ -95,10 +95,10 @@ export const markUnseen = (key: string) =>
   useConversationsStore.setState(draft => {
     draft.unseen.add(key);
   });
-/** The orchestrator's coordinator as a conversation: general, Claude's, never closed (application/orchestrator). */
+/** The orchestrator's coordinator as a conversation: general, on its session's agent, never closed (application/orchestrator). */
 export function ensureCoordinatorChat() {
   useConversationsStore.setState(draft => {
-    ensureCoordinator(draft.chats);
+    ensureCoordinator(draft.chats, draft.sidOf[ORCH]?.provider);
   });
   saveChats();
 }
