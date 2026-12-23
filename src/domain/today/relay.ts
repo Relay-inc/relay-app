@@ -101,3 +101,11 @@ export const timeView = (
     conversations: line.titles.filter(mayName),
   })),
 });
+/** The audio file a call names: a whole path, of a kind Relay can read. */
+export function audioFile(args: Args, kinds: string[]) {
+  const path = textOf(args, "path");
+  if (!path.startsWith("/") || path.split("/").includes("..")) throw new Error("path is a whole path, without ..");
+  if (!kinds.includes(path.split(".").pop()!.toLowerCase()))
+    throw new Error(`an audio file is one of ${kinds.join(", ")}`);
+  return path;
+}

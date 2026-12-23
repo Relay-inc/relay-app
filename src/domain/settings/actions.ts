@@ -1,10 +1,11 @@
 import type { ActionEntry, ActionMeta, Policy } from "./types";
 
 /** What an action does for the user's choices: its own policy, the extension's `*`, else the action's default (the
- *  backend's `policy` in actions.rs). */
+ *  backend's `effective` in actions.rs). */
 export const policyOf = (action: ActionMeta, entry: ActionEntry | undefined): Policy => {
   const pick = (value: unknown) => (value === "auto" || value === "ask" || value === "deny" ? value : undefined);
-  return pick(entry?.[action.id]) ?? pick(entry?.["*"]) ?? action.default;
+  const policy = pick(entry?.[action.id]) ?? pick(entry?.["*"]) ?? action.default;
+  return policy === "auto" && action.always_asks ? "ask" : policy;
 };
 
 /** How many of an extension's actions run, ask first and never run ("3 run · 1 asks first · 1 never"). */

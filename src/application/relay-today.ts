@@ -1,13 +1,25 @@
 import { textOf, type RelayAnswer, type RelayCall } from "../domain/conversations/relay";
 import { briefingIn, meetingLanguage, meetingStage, prepChatOf } from "../domain/calendar/rules";
 import { todayIso } from "../domain/reminders/rules";
-import { dayOf, dayView, entryFor, slotFor, snoozeDays, timeView } from "../domain/today/relay";
+import { audioFile, dayOf, dayView, entryFor, slotFor, snoozeDays, timeView } from "../domain/today/relay";
 import { t } from "../shared/i18n";
 import { agentOf } from "./agents/agents";
 import { useAgentsStore } from "./agents/store";
 import { chatAbout, meetingNote, meetingProjectOf } from "./calendar/calendar";
 import { meetingById } from "./calendar/meeting-view";
-import { useRecordingStore } from "./calendar/recording";
+import {
+  AUDIO,
+  cancelRecording,
+  importRecording,
+  keptMeeting,
+  keptStart,
+  loadKept,
+  recordNow,
+  retryRecording,
+  startRecording,
+  stopRecording,
+  useRecordingStore,
+} from "./calendar/recording";
 import { generateDraft, useWrapupStore } from "./calendar/wrapup";
 import { useConversationsStore } from "./conversations/store";
 import { abs } from "./navigation/pages";
@@ -32,6 +44,23 @@ function meetingOf(call: RelayCall) {
   return meeting;
 }
 
+const recorder = () => useRecordingStore.getState();
+/** One recording at a time, a save included. */
+function free() {
+  const { phase, meeting } = recorder();
+  if (phase !== "idle")
+    throw new Error(
+      `a recording is ${phase === "saving" ? "being saved" : "running"}: ${meeting?.title ?? "meeting.recordings"}`,
+    );
+}
+/** The recording that runs. */
+function running() {
+  const { phase, meeting, secs } = recorder();
+  if (phase !== "recording") throw new Error("nothing is being recorded");
+  return { meeting: meeting?.title ?? "", minutes: Math.round(secs / 60) };
+}
+const SAVING = "started: meeting.recordings shows when it is saved, meeting.read the draft of the summary";
+
 export const TODAY_READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnswer>> = {
   "today.queue": () => ({ result: dayView(day(), mailChat, projectLabel) }),
   "today.time": async call => {
@@ -43,6 +72,24 @@ export const TODAY_READS: Record<string, (call: RelayCall) => RelayAnswer | Prom
     const mayName = (title: string) =>
       all.some(chat => chat.title === title) && !all.some(chat => chat.title === title && chat.fromMail);
     return { result: timeView(date, lines, projectLabel, mayName) };
+  },
+  "meeting.recordings": async () => {
+    await loadKept();
+    const { phase, meeting, title, secs, progress, error, kept } = recorder();
+    return {
+      result: {
+        state: phase,
+        ...(phase !== "idle" && { id: meeting?.id ?? null, meeting: meeting?.title ?? title }),
+        ...(phase === "recording" && { seconds: Math.round(secs) }),
+        ...(phase === "saving" && { saved: `${Math.round(progress * 100)}%` }),
+        ...(error && { error }),
+        not_saved: kept.map(recording => ({
+          recording,
+          meeting: keptMeeting(recording)?.title ?? null,
+          start: keptMeeting(recording)?.start ?? keptStart(recording).toISOString(),
+        })),
+      },
+    };
   },
   "meeting.read": async call => {
     const meeting = meetingOf(call);
@@ -135,6 +182,57 @@ export const TODAY_WRITES: Record<string, (call: RelayCall) => Change | Promise<
         // not waited for: a long transcript takes minutes
         void generateDraft(meeting);
         return "started: meeting.read shows the draft, the user accepts it in the meeting's Wrap-up";
+      },
+    };
+  },
+  "meeting.record": call => {
+    free();
+    // no id: what is said now, in no calendar
+    const meeting = call.args.id === undefined ? null : meetingOf(call);
+    return {
+      shown: { meeting: meeting?.title ?? "none, from now on", records: "the microphone and what this computer plays" },
+      run: async () => {
+        await (meeting ? startRecording(meeting.id, meeting) : recordNow());
+        const { phase, meeting: now, error } = recorder();
+        if (phase !== "recording") throw new Error(error || "the recording did not start");
+        return { recording: now?.id };
+      },
+    };
+  },
+  "meeting.stop_recording": () => ({
+    shown: running(),
+    run: () => {
+      // not waited for: the transcript takes minutes
+      void stopRecording();
+      return SAVING;
+    },
+  }),
+  "meeting.cancel_recording": () => ({
+    shown: { ...running(), throws_away: "the audio and the transcript, for good" },
+    run: () => cancelRecording(),
+  }),
+  "meeting.retry_recording": async call => {
+    free();
+    const folder = textOf(call.args, "recording");
+    await loadKept();
+    if (!recorder().kept.includes(folder)) throw new Error(`no recording '${folder}': meeting.recordings lists them`);
+    return {
+      shown: { meeting: keptMeeting(folder)?.title ?? keptStart(folder).toLocaleString() },
+      run: () => {
+        void retryRecording(folder);
+        return SAVING;
+      },
+    };
+  },
+  "meeting.import_recording": call => {
+    free();
+    const meeting = meetingOf(call);
+    const file = audioFile(call.args, AUDIO);
+    return {
+      shown: { meeting: meeting.title, file },
+      run: () => {
+        void importRecording(meeting, file);
+        return SAVING;
       },
     };
   },

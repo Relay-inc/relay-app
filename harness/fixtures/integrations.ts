@@ -1189,7 +1189,7 @@ actions.push(
 );
 actions.push(
   act("conversation", "send_file", "Send a file to the user: it shows in this conversation.", false, "auto"),
-  ...windowActions.map(a => act(a.ext, a.id, a.about, a.write, a.default)),
+  ...windowActions.map(a => ({ ...act(a.ext, a.id, a.about, a.write, a.default), always_asks: a.always_asks })),
 );
 export const actionConfig = (): Record<string, unknown> => ({ productive: { "*": "ask", add_time: "auto" } });
 
