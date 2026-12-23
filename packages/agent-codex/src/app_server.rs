@@ -1,7 +1,7 @@
 //! `codex app-server` (JSON-RPC 2.0 over stdio, v2 protocol of codex-cli 0.159) as the contract's events, the turns
 //! the app sends, and the answers to its approval requests. bridge.rs does the handshake and fills in the thread id.
 
-use agent_core::{pending::Request, Event, Hunk, Turn, TurnUsage, IMAGE_TYPES};
+use agent_core::{pending::Request, Event, Hunk, Task, Turn, TurnUsage, IMAGE_TYPES};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -129,6 +129,7 @@ pub fn tool_call(item: &Value) -> Option<(String, Value)> {
         }
         "mcpToolCall" => (format!("mcp__{}__{}", s("server"), s("tool")), item["arguments"].clone()),
         "webSearch" => ("WebSearch".into(), json!({"query": s("query")})),
+        "subAgentActivity" if item["kind"] == "started" => ("Agent".into(), json!({"description": crate::rollout::agent_name(&s("agentPath")), "model": item["model"]})),
         _ => return None,
     })
 }
@@ -183,6 +184,9 @@ pub struct State {
     /// the context in use at the last token update, and before the compaction that runs
     used: Option<u64>,
     pre: Option<u64>,
+    /// the subagents by their thread: what each was started for and its tool calls so far, and the ones at work
+    agents: HashMap<String, (String, u64)>,
+    running: Vec<Task>,
 }
 
 fn minus(a: &TurnUsage, b: &TurnUsage) -> TurnUsage {
@@ -201,6 +205,34 @@ impl State {
             self.session = Some(id.into());
             out.push(Event::Session { id: id.into() });
         }
+    }
+
+    /// A message of a subagent's own thread, which comes over the same pipe: its steps are not in the conversation (its
+    /// page reads them from its rollout), only that it works, and that it is done.
+    fn beside(&mut self, thread: &str, method: &str, p: &Value, out: &mut Vec<Event>) {
+        match method {
+            "turn/started" if !self.running.iter().any(|t| t.id == thread) => {
+                let description = self.agents.get(thread).map(|a| a.0.clone()).unwrap_or_default();
+                self.running.push(Task { id: thread.into(), kind: "local_agent".into(), description, ..Default::default() });
+            }
+            "turn/completed" => {
+                self.running.retain(|t| t.id != thread);
+                let status = match p["turn"]["status"].as_str() { Some("completed") => "completed", Some("interrupted") => "killed", _ => "failed" };
+                out.push(Event::TaskEnded { id: thread.into(), status: status.into() });
+            }
+            "item/started" => {
+                let Some((name, _)) = tool_call(&p["item"]) else { return };
+                // for the approval card of that change
+                if p["item"]["type"] == "fileChange" { self.changes.insert(p["item"]["id"].as_str().unwrap_or("").into(), p["item"]["changes"].clone()); }
+                let uses = &mut self.agents.entry(thread.into()).or_default().1;
+                *uses += 1;
+                out.push(Event::TaskProgress { id: thread.into(), tool_uses: Some(*uses), tokens: None, last_tool: Some(name), summary: None });
+                return;
+            }
+            "item/completed" => { self.changes.remove(p["item"]["id"].as_str().unwrap_or("")); return; }
+            _ => return,
+        }
+        out.push(Event::Tasks { tasks: self.running.clone() });
     }
 
     pub fn parse(&mut self, line: &str) -> Vec<Event> {
@@ -227,6 +259,13 @@ impl State {
             return out;
         };
         let ask = m.get("id").filter(|_| m.get("params").is_some()).cloned();
+        let item = &p["item"];
+        if item["type"] == "subAgentActivity" && item["kind"] == "started" { self.agents.entry(item["agentThreadId"].as_str().unwrap_or("").into()).or_default().0 = crate::rollout::agent_name(item["agentPath"].as_str().unwrap_or("")); }
+        // what a subagent asks is a card like any other, the rest of its thread is not this conversation
+        if let Some(t) = p["threadId"].as_str().filter(|t| ask.is_none() && self.session.as_deref().is_some_and(|s| s != *t)) {
+            self.beside(t, method, p, &mut out);
+            return out;
+        }
         match method {
             crate::bridge::ASIDE => out.push(Event::SideAnswer { id: p["id"].as_str().unwrap_or("").into(), text: p["text"].as_str().unwrap_or("").into(), error: p["error"] == true }),
             "thread/started" => self.session(p["thread"]["id"].as_str(), &mut out),
@@ -238,9 +277,10 @@ impl State {
             "item/started" => {
                 let it = &p["item"];
                 // a message sent while a turn runs joins it, and that turn's end then answers both
-                if it["type"] == "userMessage" && p["threadId"].as_str() == self.session.as_deref() {
+                if it["type"] == "userMessage" {
                     let text: Vec<&str> = it["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
-                    out.push(Event::Picked { text: text.join("\n\n") });
+                    // not the bridge's own note about a stopped subagent
+                    if !text.first().is_some_and(|t| t.starts_with(crate::bridge::NOTE)) { out.push(Event::Picked { text: text.join("\n\n") }); }
                 }
                 if it["type"] == "fileChange" { self.changes.insert(it["id"].as_str().unwrap_or("").into(), it["changes"].clone()); }
                 // the token update codex sends while it compacts is the context's size after it
@@ -382,6 +422,32 @@ mod tests {
         let item = |thread: &str| json!({"method": "item/started", "params": {"threadId": thread, "turnId": "u", "item": {"type": "userMessage", "id": "i", "content": [{"type": "text", "text": "also this"}, {"type": "image", "url": "data:x"}]}}}).to_string();
         assert_eq!(st.parse(&item("t")), [Event::Picked { text: "also this".into() }]);
         assert!(st.parse(&item("another thread")).is_empty());
+    }
+
+    /// The live run of codex-cli 0.179 where one subagent ran a command: its words, its steps and its turn end came over
+    /// the same pipe, and used to end the conversation's turn.
+    #[test]
+    fn a_subagents_thread_stays_out_of_the_conversation() {
+        let (mut st, id) = (State::default(), "019a0000-bbbb-7000-8000-00000000000b");
+        let ev: Vec<Event> = include_str!("../tests/fixtures/subagent-live.jsonl").lines().flat_map(|l| st.parse(l)).collect();
+        let said: String = ev.iter().filter_map(|e| if let Event::Text { text, .. } = e { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(said, "hello from sub"); // once: the conversation's own answer
+        assert_eq!(ev.iter().filter(|e| matches!(e, Event::TurnEnd { .. })).count(), 1);
+        assert!(matches!(ev.last(), Some(Event::TurnEnd { ok: true, .. })));
+        let calls: Vec<_> = ev.iter().filter_map(|e| if let Event::ToolCall { name, input, .. } = e { Some((name.as_str(), input["description"].as_str())) } else { None }).collect();
+        assert_eq!(calls, [("Agent", Some("run echo"))]);
+        let task = Task { id: id.into(), kind: "local_agent".into(), description: "run echo".into(), ..Default::default() };
+        let tasks: Vec<_> = ev.iter().filter(|e| matches!(e, Event::Tasks { .. } | Event::TaskEnded { .. } | Event::TaskProgress { .. })).cloned().collect();
+        assert_eq!(tasks, [Event::Tasks { tasks: vec![task] }, Event::TaskProgress { id: id.into(), tool_uses: Some(1), tokens: None, last_tool: Some("Bash".into()), summary: None },
+            Event::TaskEnded { id: id.into(), status: "completed".into() }, Event::Tasks { tasks: vec![] }]);
+    }
+    #[test]
+    fn a_subagents_approval_is_a_card() {
+        let mut st = State::default();
+        st.parse(&json!({"id": 1, "result": {"thread": {"id": "t"}}}).to_string());
+        st.parse(&json!({"method": "item/started", "params": {"threadId": "s", "item": {"type": "fileChange", "id": "f", "changes": [{"path": "/v/a.md", "kind": {"type": "update"}, "diff": ""}]}}}).to_string());
+        let ev = st.parse(&json!({"id": 4, "method": "item/fileChange/requestApproval", "params": {"threadId": "s", "itemId": "f"}}).to_string());
+        assert!(matches!(&ev[..], [Event::Permission { request }] if request.input["paths"] == json!(["/v/a.md"])), "{ev:?}");
     }
 
     #[test]

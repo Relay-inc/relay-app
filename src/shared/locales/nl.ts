@@ -1545,7 +1545,7 @@ export default {
   "agents.conversation": "Gesprek",
   "agents.running": "Bezig",
   "agents.done": "Klaar",
-  "agents.none": "Claude Code heeft in dit gesprek nog geen agents gestart.",
+  "agents.none": "In dit gesprek zijn nog geen agents gestart.",
   "agents.gone": "Deze agent hoort niet meer bij het gesprek.",
   "agents.nothing": "Nog niets geschreven.",
   "agents.unavailable": "Het transcript van deze agent is hier niet beschikbaar.",

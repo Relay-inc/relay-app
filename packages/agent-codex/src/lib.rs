@@ -94,6 +94,11 @@ fn codex_commands(skills: &Value) -> Value {
     Value::Array(commands)
 }
 
+/// The subagents of every thread as the index had them at `stamp` (its file and its log), and each one's row by its
+/// rollout, read again when that grew.
+#[derive(Default)]
+struct Subs { stamp: (Option<std::time::SystemTime>, Option<std::time::SystemTime>), rows: Option<Vec<Value>>, files: std::collections::HashMap<PathBuf, (std::time::SystemTime, u64, Value)> }
+static SUBS: Mutex<Option<Subs>> = Mutex::new(None);
 static LOGS: Mutex<Option<rollout::Logs>> = Mutex::new(None);
 fn with_logs<T>(env: &Env, since: i64, f: impl FnOnce(&rollout::Logs) -> T) -> T {
     let mut l = LOGS.lock().unwrap();
@@ -119,7 +124,7 @@ impl AgentProvider for Codex {
     fn id(&self) -> &'static str { "codex" }
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
-        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
+        Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, picked: true, mcp: true, plugins: true,
             reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
@@ -194,6 +199,8 @@ impl AgentProvider for Codex {
             .map(|p| format!("\n\nAsked before: {}\nYour answer: {}", p["question"].as_str().unwrap_or(""), p["response"].as_str().unwrap_or(""))).collect();
         Some(json!({"method": bridge::ASIDE, "params": {"id": id, "text": format!("{ASIDE}{earlier}\n\nThe question: {question}")}}).to_string())
     }
+    /// A subagent is a thread of its own: its turn is interrupted, the conversation's goes on.
+    fn stop_task(&self, id: &str) -> Option<String> { agent_core::safe_id(id).then(|| json!({"method": "turn/interrupt", "params": {"threadId": id, "turnId": ""}}).to_string()) }
     /// The bridge fills in the thread and the turn running.
     fn interrupt(&self) -> Option<String> { Some(json!({"method": "turn/interrupt", "params": {"threadId": "", "turnId": ""}}).to_string()) }
 
@@ -234,6 +241,28 @@ impl AgentProvider for Codex {
             m.iter().map(|m| state::session(&m.session, &m.title, m.updated / 1000)).collect()
         })
     }
+    /// From the thread index, read again only when it changed: the app asks every few seconds, for every conversation.
+    fn subagents(&self, env: &Env, sid: &str) -> Vec<Value> {
+        let db = codex_home(env.home).join("state_5.sqlite");
+        let at = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+        let stamp = (at(&db), at(&db.with_extension("sqlite-wal")));
+        let mut c = SUBS.lock().unwrap();
+        let c = c.get_or_insert_with(Default::default);
+        if c.rows.is_none() || c.stamp != stamp { c.stamp = stamp; c.rows = Some(state::query(&db, state::SUBAGENTS_SQL).unwrap_or_default()); }
+        state::under(c.rows.as_deref().unwrap_or_default(), sid).into_iter().filter_map(|r| {
+            let path = PathBuf::from(r["rollout_path"].as_str()?);
+            let m = path.metadata().ok()?;
+            let (mt, len) = (m.modified().ok()?, m.len());
+            let mut row = match c.files.get(&path) {
+                Some((a, b, row)) if (*a, *b) == (mt, len) => row.clone(),
+                _ => { let row = rollout::agent_row(&path, len, r); c.files.insert(path, (mt, len, row.clone())); row }
+            };
+            // silent for 15 minutes: its codex was stopped
+            row["running"] = json!(row["ended"] == false && mt.elapsed().is_ok_and(|d| d.as_secs() < 900));
+            Some(row)
+        }).collect()
+    }
+    fn agent_history(&self, env: &Env, _sid: &str, id: &str, from: u64) -> (Vec<Event>, u64) { self.history(env, id, from) }
     fn terminal(&self, env: &Env, t: Terminal) -> Option<String> {
         let (q, bin) = (agent_core::quote_sh, agent_core::command_for(env, &self.default_bin(env.home), "codex"));
         match t {
@@ -374,13 +403,17 @@ mod tests {
         let mut lines = BufReader::new(out_r).lines().map_while(Result::ok).map(|l| serde_json::from_str::<Value>(&l).unwrap());
         let first = lines.find(|m| m.get("method").is_none()).unwrap();
         assert_eq!(first["result"]["thread"]["forkedFromId"], json!(sid));
-        assert_ne!(first["result"]["thread"]["id"], json!(sid));
+        let fork = first["result"]["thread"]["id"].as_str().unwrap().to_string();
+        assert_ne!(fork, sid);
         writeln!(stdin, "{}", ask("Which one word did you answer in your first reply? Answer with that word only.")).unwrap();
         let text: String = lines.by_ref().take_while(|m| m["method"] != "turn/completed").filter(|m| m["method"] == "item/agentMessage/delta")
             .filter_map(|m| m["params"]["delta"].as_str().map(String::from)).collect();
         assert!(text.to_lowercase().contains("ok"), "{text}");
         drop(stdin);
         bridge.join().unwrap();
+        // and its page starts with them, though its own file doesn't hold them
+        let said = PROVIDER.history(&Env { home: &home, vault: "/tmp", path: "", bin: "", pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null }, &fork, 0).0;
+        assert!(said.iter().filter(|e| matches!(e, Event::User { .. })).count() >= 3, "{said:?}"); // codex may not have kept the one it was stopped on
         let path = std::env::var("PATH").unwrap();
         let bin = PROVIDER.default_bin(&home);
         let env = Env { home: &home, vault: "/tmp", path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
@@ -414,6 +447,46 @@ mod tests {
         until(&|e| matches!(e, Event::TurnEnd { .. }));
         drop(stdin);
         bridge.join().unwrap();
+    }
+    /// The real CLI: a subagent that sleeps is on the conversation's list, and stopping it leaves the conversation.
+    #[test]
+    #[ignore]
+    fn a_subagent_on_a_live_app_server() {
+        use super::*;
+        use std::io::{BufRead, BufReader, Write};
+        let (home, path) = (std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap());
+        let bin = PROVIDER.default_bin(&home);
+        let env = Env { home: &home, vault: "/tmp", path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &agent_core::NO_GRANTS, opts: &Value::Null };
+        let cfg = json!({"cwd": std::env::temp_dir(), "model": "gpt-6-luna", "effort": "low", "sandbox": "read-only", "approval": "never"});
+        let (stdin_r, mut stdin) = std::io::pipe().unwrap();
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let b = bin.clone();
+        let bridge = std::thread::spawn(move || bridge::run(&b, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+        let mut st = app_server::State::default();
+        let mut lines = BufReader::new(out_r).lines().map_while(Result::ok);
+        let mut until = |want: &dyn Fn(&Event) -> bool| loop {
+            let ev = st.parse(&lines.next().expect("bridge ended"));
+            if let Some(e) = ev.iter().find(|e| want(e)) { break e.clone(); }
+            assert!(!ev.iter().any(|e| matches!(e, Event::TurnEnd { .. })), "the turn ended first");
+        };
+        let Event::Session { id: sid, .. } = until(&|e| matches!(e, Event::Session { .. })) else { unreachable!() };
+        writeln!(stdin, "{}", PROVIDER.input(&Turn { text: "I ask you explicitly to delegate: call spawn_agent once, with the task to run `sleep 40` in the shell and then answer: slept. Do not run it yourself. Wait for the agent, whatever becomes of it, then answer with the one word: finished".into(), images: vec![], human: false }).unwrap()).unwrap();
+        let Event::TaskProgress { id, .. } = until(&|e| matches!(e, Event::TaskProgress { .. })) else { unreachable!() };
+        let row = PROVIDER.subagents(&env, &sid).into_iter().find(|r| r["id"] == json!(id)).expect("not on the list");
+        assert_eq!((&row["running"], &row["ended"]), (&json!(true), &json!(false)), "{row}");
+        let at = std::time::Instant::now();
+        writeln!(stdin, "{}", PROVIDER.stop_task(&id).unwrap()).unwrap();
+        assert!(matches!(until(&|e| matches!(e, Event::TaskEnded { .. } | Event::TurnEnd { .. })), Event::TaskEnded { status, .. } if status != "completed"));
+        assert!(matches!(until(&|e| matches!(e, Event::TurnEnd { .. })), Event::TurnEnd { ok: true, .. }));
+        assert!(at.elapsed().as_secs() < 30, "it slept on");
+        assert_eq!(PROVIDER.subagents(&env, &sid)[0]["running"], false);
+        // the note that ended the conversation's wait is not something the user said
+        let said: Vec<Event> = PROVIDER.history(&env, &sid, 0).0.into_iter().filter(|e| matches!(e, Event::User { .. })).collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(!PROVIDER.sessions(&env).iter().any(|s| s["sessionId"] == json!(id)));
+        drop(stdin);
+        bridge.join().unwrap();
+        eprintln!("threads: {sid} {id}");
     }
     #[test]
     fn skills_exclude_disabled_and_keep_built_ins_distinct() {
@@ -551,6 +624,14 @@ mod tests {
         };
         assert_eq!(turn_model("m2"), (Some("m2".into()), Some("high".into())));
         assert_eq!(turn_model(""), (Some("m0".into()), Some("high".into())));
+        // a subagent stopped: its own turn, and the turn that waits for it hears so
+        writeln!(stdin, "{}", PROVIDER.input(&Turn { text: "delegate".into(), images: vec![], human: false }).unwrap()).unwrap();
+        while !next().1.iter().any(|e| matches!(e, Event::Tasks { .. })) {}
+        writeln!(stdin, "{}", PROVIDER.stop_task("019a0000-ffff-7000-8000-00000000005b").unwrap()).unwrap();
+        let (told, _) = next();
+        assert_eq!((told["params"]["threadId"].as_str(), told["params"]["expectedTurnId"].as_str()), (Some("019a0000-ffff-7000-8000-00000000000f"), Some("t4")));
+        assert!(told["params"]["input"][0]["text"].as_str().unwrap().contains("your subagent /root/look."));
+        assert_eq!(next().0["params"], json!({"threadId": "019a0000-ffff-7000-8000-00000000005b", "turnId": "u1"})); // and not the refusal of the note
         // a side question: only its answer reaches the app, not the copy of the thread it is asked on
         writeln!(stdin, "{}", PROVIDER.side_question("btw-1", "Which colour?", &json!([{"question": "Q1", "response": "A1"}])).unwrap()).unwrap();
         let (m, ev) = loop { let x = next(); if x.0["method"] != "turn/started" { break x; } };

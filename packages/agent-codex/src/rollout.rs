@@ -28,6 +28,7 @@ fn patch_file(patch: &str) -> (Option<String>, bool) {
 }
 
 const SHELLS: [&str; 5] = ["shell", "container.exec", "exec_command", "local_shell", "shell_command"];
+const COLLAB: [&str; 9] = ["spawn_agent", "send_input", "resume_agent", "wait_agent", "close_agent", "send_message", "followup_task", "interrupt_agent", "list_agents"];
 /// A shell call's command line from its arguments.
 fn shell_command(a: &Value) -> String {
     a["command"].as_array().map(|c| {
@@ -86,6 +87,7 @@ fn v2_item(it: &Value) -> Option<Value> {
                 "diff": c["unified_diff"].as_str().or(c["content"].as_str()).unwrap_or("")})).collect();
             json!({"type": "fileChange", "id": it["id"], "changes": changes, "status": it["status"]})
         }
+        "SubAgentActivity" if it["kind"] == "started" => json!({"type": "subAgentActivity", "id": it["id"], "kind": "started", "agentPath": it["agent_path"], "model": it["model"]}),
         _ => return None,
     })
 }
@@ -141,6 +143,8 @@ fn response_item(p: &Value, ev: &mut Vec<Event>, r: &mut Replay) {
         "message" if p["role"] == "assistant" => {
             for t in text_of(&p["content"], "output_text").into_iter().filter(|t| !t.trim().is_empty()) { ev.push(Event::Text { text: t, delta: false }); }
         }
+        // starting, messaging and waiting for subagents: the start shows as its item, the task itself is encrypted
+        "function_call" if p["name"].as_str().is_some_and(|n| COLLAB.contains(&n)) => { r.hidden.insert(p["call_id"].as_str().unwrap_or("").into()); }
         "function_call" | "local_shell_call" => {
             let a = args(if p["type"] == "local_shell_call" { &p["action"] } else { &p["arguments"] });
             let id = p["call_id"].as_str().unwrap_or("").to_string();
@@ -185,13 +189,66 @@ pub fn said(e: &Value) -> Option<String> {
 }
 
 /// A rollout from byte offset `from`, up to its last whole line, and where to continue.
-pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) {
+pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, None) }
+/// [`history`], up to byte `to` when only the start of the file counts.
+fn read(path: &Path, from: u64, to: Option<u64>) -> (Vec<Event>, u64) {
     let (text, end) = agent_core::lines_from(path, from);
+    let mut text = to.and_then(|to| text.get(..to.saturating_sub(from) as usize)).unwrap_or(&text);
     let (mut out, mut replay) = (vec![], Replay::default());
+    if from == 0 {
+        let meta = &first_line_of(path)["payload"];
+        // a fork's file starts where the fork did: what came before is in the file of the thread it copies
+        if let Some((sid, len)) = meta["history_base"]["thread_id"].as_str().zip(meta["history_base"]["end_byte_offset"].as_u64()) {
+            let dir = path.ancestors().nth(4).unwrap_or(path); // sessions/YYYY/MM/DD/<file>
+            if let Some(b) = find(dir, sid).filter(|b| b != path) { out = read(&b, 0, Some(len)).0; }
+        }
+        // a subagent's starts with a copy of the conversation it was started from
+        if let Some(n) = meta["subagent_history_start_ordinal"].as_u64() {
+            let copied = |l: &&str| serde_json::from_str::<Value>(l).is_ok_and(|v| v["ordinal"].as_u64().is_some_and(|o| o < n));
+            text = &text[text.split_inclusive('\n').take_while(copied).map(str::len).sum()..];
+        }
+    }
     // ponytail: a send_file call whose result is in the next chunk is missed until a full reload; the live event shows it
     for l in text.lines() { if let Ok(v) = serde_json::from_str::<Value>(l) { history_line(&v, &mut out, &mut replay); } }
     (out, end)
 }
+
+fn first_line_of(path: &Path) -> Value {
+    let mut line = String::new();
+    std::fs::File::open(path).and_then(|f| std::io::BufRead::read_line(&mut std::io::BufReader::new(f), &mut line)).ok();
+    serde_json::from_str(&line).unwrap_or_default()
+}
+/// A subagent's row for the conversation's list, from the last part of its rollout: what it did last, its context and
+/// whether it is done. `r`: its row of `state::SUBAGENTS_SQL`.
+pub fn agent_row(path: &Path, len: u64, r: &Value) -> Value {
+    let started = first_line_of(path)["timestamp"].clone();
+    let mut row = json!({"id": r["id"], "description": agent_name(r["agent_path"].as_str().unwrap_or("")), "agentType": r["agent_role"].as_str().or(r["agent_nickname"].as_str()),
+        "model": r["model"], "started_at": started, "last_at": started, "ended": false});
+    let (mut events, mut replay) = (vec![], Replay::default());
+    // shortcut: a last step more than 256 KB back (a long command output after it) shows no step until the next one
+    for l in agent_core::lines_from(path, len.saturating_sub(256 << 10)).0.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+        if v["timestamp"].is_string() { row["last_at"] = v["timestamp"].clone(); }
+        match v["payload"]["type"].as_str().filter(|_| v["type"] == "event_msg") {
+            Some("task_started") => row["ended"] = json!(false),
+            Some("task_complete" | "turn_aborted") => row["ended"] = json!(true),
+            _ => history_line(&v, &mut events, &mut replay),
+        }
+    }
+    if let Some(n) = replay.used { row["ctx"] = json!(n); }
+    match events.iter().rev().find(|e| matches!(e, Event::ToolCall { .. } | Event::Text { .. })) {
+        Some(Event::ToolCall { name, input, .. }) => {
+            row["tool"] = json!(name);
+            // only the small fields the tool line needs, never a file's content
+            row["input"] = ["file_path", "command", "query", "description"].iter().filter_map(|k| Some((k.to_string(), json!(input[*k].as_str()?.chars().take(120).collect::<String>())))).collect::<serde_json::Map<_, _>>().into();
+        }
+        Some(Event::Text { text, .. }) => row["text"] = json!(text.trim().chars().take(80).collect::<String>()),
+        _ => {}
+    }
+    row
+}
+/// What a subagent was started for, from its path: "/root/run_tests" is "run tests".
+pub fn agent_name(path: &str) -> String { path.rsplit('/').next().unwrap_or("").replace('_', " ") }
 
 /// The thread id at the end of a rollout's file name.
 pub fn sid_of(path: &Path) -> String {
@@ -221,8 +278,10 @@ pub fn parse_chunk(path: &Path, text: &str, seen: &mut HashSet<String>, meta: &m
         let at = e["timestamp"].as_str().and_then(parse_ts).unwrap_or(0);
         meta.updated = meta.updated.max(at);
         match (e["type"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or("")) {
-            ("session_meta", _) => {
-                if let Some(id) = p["id"].as_str() { meta.session = id.into(); }
+            // the first is the file's own, a copied conversation can bring its own after it. A subagent's tokens are
+            // those of the conversation it works for (session_id)
+            ("session_meta", _) if meta.cwd.is_empty() => {
+                if let Some(id) = p["session_id"].as_str().or(p["id"].as_str()) { meta.session = id.into(); }
                 if let Some(c) = p["cwd"].as_str() { meta.cwd = c.into(); }
             }
             ("turn_context", _) => {
@@ -530,6 +589,38 @@ mod tests {
         std::fs::remove_dir_all(d).ok();
     }
 
+    #[test]
+    fn a_subagents_rollout_is_its_row_and_its_page() {
+        let d = tmp("sub");
+        let p = d.join("2026/09/30/rollout-2026-12-23T00-46-41-019a0000-bbbb-7000-8000-00000000000b.jsonl");
+        std::fs::write(&p, include_str!("../tests/fixtures/rollout-subagent-live.jsonl")).unwrap();
+        let row = agent_row(&p, p.metadata().unwrap().len(), &json!({"id": "b", "agent_path": "/root/run_echo", "agent_nickname": "Boyle", "agent_role": null, "model": "m"}));
+        assert_eq!((row["description"].as_str(), row["agentType"].as_str(), row["ended"].as_bool(), row["text"].as_str()), (Some("run echo"), Some("Boyle"), Some(true), Some("hello from sub")));
+        assert!(row["ctx"].as_u64().unwrap() > 0 && row["started_at"].as_str() < row["last_at"].as_str());
+        // not the conversation it was given a copy of, only its own work
+        let (ev, end) = history(&p, 0);
+        let own: Vec<_> = ev.iter().filter(|e| !matches!(e, Event::Time { .. } | Event::Context { .. })).collect();
+        assert!(matches!(&own[..], [Event::ToolCall { name, .. }, Event::ToolResult { error: false, .. }, Event::ToolOutput { .. }, Event::Text { .. }] if name == "Bash"), "{own:?}");
+        assert!(history(&p, end).0.is_empty());
+        // its tokens are those of the conversation it works for
+        let mut meta = Meta::default();
+        let r = parse_chunk(&p, &std::fs::read_to_string(&p).unwrap(), &mut HashSet::new(), &mut meta, "/v", &mut None);
+        assert!(!r.is_empty() && r.iter().all(|r| r.session == "019a0000-aaaa-7000-8000-00000000000a"));
+        std::fs::remove_dir_all(d).ok();
+    }
+    #[test]
+    fn a_fork_shows_what_it_was_forked_from() {
+        let d = tmp("fork");
+        let (a, b) = ("019a0000-aaaa-7000-8000-00000000000a", "019a0000-bbbb-7000-8000-00000000000b");
+        let file = |id: &str| d.join(format!("2026/09/30/rollout-2026-12-23T00-46-41-{id}.jsonl"));
+        let said = |t: &str| json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": t}]}}).to_string() + "\n";
+        let first = json!({"type": "session_meta", "payload": {"id": a, "cwd": "/v"}}).to_string() + "\n" + &said("één");
+        std::fs::write(file(a), format!("{first}{}", said("after the fork"))).unwrap();
+        std::fs::write(file(b), json!({"type": "session_meta", "payload": {"id": b, "cwd": "/v", "history_base": {"thread_id": a, "end_byte_offset": first.len()}}}).to_string() + "\n" + &said("two")).unwrap();
+        let texts: Vec<String> = history(&file(b), 0).0.into_iter().filter_map(|e| if let Event::User { text, .. } = e { Some(text) } else { None }).collect();
+        assert_eq!(texts, ["één", "two"]);
+        std::fs::remove_dir_all(d).ok();
+    }
     #[test]
     fn a_live_rollout_shows_what_the_live_conversation_showed() {
         // the rollout of the run in app-server-live-tools.jsonl (codex-cli 0.179, code mode)

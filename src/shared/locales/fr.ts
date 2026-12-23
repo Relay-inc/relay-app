@@ -1558,7 +1558,7 @@ export default {
   "agents.conversation": "Conversation",
   "agents.running": "En cours",
   "agents.done": "Terminés",
-  "agents.none": "Claude Code n’a lancé aucun agent dans cette conversation.",
+  "agents.none": "Aucun agent n’a été lancé dans cette conversation.",
   "agents.gone": "Cet agent ne fait plus partie de la conversation.",
   "agents.nothing": "Rien d’écrit pour l’instant.",
   "agents.unavailable": "La transcription de cet agent n’est pas disponible ici.",

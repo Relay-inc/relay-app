@@ -1555,7 +1555,7 @@ export default {
   "agents.conversation": "Gespräch",
   "agents.running": "Läuft",
   "agents.done": "Fertig",
-  "agents.none": "Claude Code hat in diesem Gespräch noch keine Agenten gestartet.",
+  "agents.none": "In diesem Gespräch wurden noch keine Agenten gestartet.",
   "agents.gone": "Dieser Agent gehört nicht mehr zum Gespräch.",
   "agents.nothing": "Noch nichts geschrieben.",
   "agents.unavailable": "Das Transkript dieses Agenten ist hier nicht verfügbar.",

@@ -19,10 +19,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Update a Mac that runs as a machine from your phone or another Mac, as you can a Linux server: Relay there installs the newest version and restarts. When conversations are working on that Mac it says how many would stop and asks first. That Mac needs this version once, updated at the Mac itself (#858).
 - Codex conversations do more of what Claude Code's do: they move along with their project to another workspace, deleting one puts its session file in the Trash, the notes they read and wrote show in Recent and the Pages graph, they count for Time from sessions, and Cmd-K has Reload skills and plugins for them (#860).
 - Codex does Relay's own jobs too: page actions, filing the Inbox, fixing properties from the vault check, finding project icons and writing a closed Codex conversation's decisions to the vault. They used to need Claude Code. The agent that does them is your default one, and the buttons name it (#862).
+- The subagents of a Codex conversation show next to it, as Claude Code's do: what each is doing, its own page with every step, and Stop. A stopped one is no longer waited for (#865).
 - `/btw` works in a Codex conversation: ask something on the side, also while it works, without it becoming part of the conversation (#863).
 
 ### Fixed
 
+- What a Codex subagent said no longer shows as the conversation's own answer, its end no longer ends the conversation's turn, and it is no longer in the list as a conversation of its own (#865).
+- A Codex conversation you continue as a copy shows what was said before (#865).
 - A Codex conversation no longer stays busy after a message that reached Codex while it was working: Codex answers both in one go, and Relay kept waiting for a second answer (#864).
 - In a workspace, a Codex command that writes a file with a here-document no longer fails with "operation not permitted" (#862).
 - A Pi session you continue as a copy can no longer take over the token usage of the session it was copied from (#859).

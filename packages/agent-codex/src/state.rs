@@ -5,14 +5,24 @@ use serde_json::{json, Value};
 
 pub use agent_core::sqlite::{query, quote, SQLITE};
 
-/// The vault's threads, the newest first: in the folder or below it, as given or as its real path.
+/// The vault's threads, the newest first: in the folder or below it, as given or as its real path. Not the threads of
+/// subagents: those belong to the conversation that started them.
 pub fn threads_sql(vault: &str, real: &str) -> String {
     let like = |d: &str| quote(&format!("{}/%", d.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
     let mut w: Vec<String> = vec![];
     for d in [vault, real].into_iter().filter(|d| !d.is_empty()) { w.push(format!("cwd = {}", quote(d))); w.push(format!("cwd like {} escape '\\'", like(d))); }
-    format!("select id, rollout_path, title, preview, first_user_message, updated_at from threads where archived = 0 and ({}) order by updated_at desc limit 100", w.join(" or "))
+    format!("select id, rollout_path, title, preview, first_user_message, updated_at from threads where archived = 0 and source not like '%\"subagent\"%' and ({}) order by updated_at desc limit 100", w.join(" or "))
 }
 pub fn rollout_sql(sid: &str) -> String { format!("select rollout_path from threads where id = {}", quote(sid)) }
+
+/// Every subagent's thread and the thread that started it, the oldest first.
+pub const SUBAGENTS_SQL: &str = "select e.parent_thread_id as parent, t.id, t.rollout_path, t.agent_nickname, t.agent_role, t.agent_path, t.model from thread_spawn_edges e join threads t on t.id = e.child_thread_id order by t.created_at, t.id";
+/// The rows of [`SUBAGENTS_SQL`] that `sid` started, or one of its subagents did.
+pub fn under<'a>(rows: &'a [Value], sid: &str) -> Vec<&'a Value> {
+    let mut ids = std::collections::HashSet::from([sid]);
+    // a subagent is made after the one that starts it
+    rows.iter().filter(|r| ids.contains(r["parent"].as_str().unwrap_or("")) && r["id"].as_str().is_some_and(|id| ids.insert(id))).collect()
+}
 
 /// A thread row as a session of the contract: idle, interactive (a terminal session).
 pub fn session(sid: &str, name: &str, updated_s: i64) -> Value {
@@ -45,15 +55,22 @@ mod tests {
         // the real thing when sqlite3 is there: a database with the columns this version has
         let d = std::env::temp_dir().join(format!("vault-codex-state-{}.sqlite", std::process::id()));
         std::fs::remove_file(&d).ok();
-        let made = Command::new(SQLITE).arg(&d).arg("create table threads (id text primary key, rollout_path text not null, created_at integer, updated_at integer, cwd text, title text, archived integer default 0, preview text default '', first_user_message text default '');
-            insert into threads values ('019a0000-bbbb-7000-8000-000000000002', '/r/b.jsonl', 1, 20, '/v', 'Twee', 0, '', '');
-            insert into threads values ('019a0000-cccc-7000-8000-000000000003', '/r/c.jsonl', 1, 30, '/v/sub', '', 0, 'Drie', '');
-            insert into threads values ('019a0000-dddd-7000-8000-000000000004', '/r/d.jsonl', 1, 40, '/vx', 'Elders', 0, '', '');
-            insert into threads values ('019a0000-eeee-7000-8000-000000000005', '/r/e.jsonl', 1, 50, '/v', 'Weg', 1, '', '');").status();
+        let made = Command::new(SQLITE).arg(&d).arg("create table threads (id text primary key, rollout_path text not null, created_at integer, updated_at integer, cwd text, title text, archived integer default 0, preview text default '', first_user_message text default '', source text not null default 'vscode', agent_nickname text, agent_role text, agent_path text, model text);
+            create table thread_spawn_edges (parent_thread_id text not null, child_thread_id text not null primary key, status text not null);
+            insert into thread_spawn_edges values ('019a0000-bbbb-7000-8000-000000000002', 'sub-1', 'open'), ('sub-1', 'sub-2', 'open'), ('other', 'sub-3', 'open');
+            insert into threads (id, rollout_path, created_at, updated_at, cwd, title, source, agent_path) select child_thread_id, '/r/s.jsonl', rowid, 60, '/v', 'Sub', '{\"subagent\":{\"thread_spawn\":{}}}', '/root/run_tests' from thread_spawn_edges;
+            insert into threads (id, rollout_path, created_at, updated_at, cwd, title, archived, preview, first_user_message) values ('019a0000-bbbb-7000-8000-000000000002', '/r/b.jsonl', 1, 20, '/v', 'Twee', 0, '', '');
+            insert into threads (id, rollout_path, created_at, updated_at, cwd, title, archived, preview, first_user_message) values ('019a0000-cccc-7000-8000-000000000003', '/r/c.jsonl', 1, 30, '/v/sub', '', 0, 'Drie', '');
+            insert into threads (id, rollout_path, created_at, updated_at, cwd, title, archived, preview, first_user_message) values ('019a0000-dddd-7000-8000-000000000004', '/r/d.jsonl', 1, 40, '/vx', 'Elders', 0, '', '');
+            insert into threads (id, rollout_path, created_at, updated_at, cwd, title, archived, preview, first_user_message) values ('019a0000-eeee-7000-8000-000000000005', '/r/e.jsonl', 1, 50, '/v', 'Weg', 1, '', '');").status();
         if made.is_ok_and(|s| s.success()) {
             let s = sessions_of(&query(&d, &threads_sql("/v", "")).unwrap());
             assert_eq!(s.iter().map(|x| x["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Drie", "Twee"]);
             assert_eq!(query(&d, &rollout_sql("019a0000-bbbb-7000-8000-000000000002")).unwrap()[0]["rollout_path"], "/r/b.jsonl");
+            // a subagent's thread is its conversation's, not one of the list; its own subagents come along
+            let subs = query(&d, SUBAGENTS_SQL).unwrap();
+            assert_eq!(under(&subs, "019a0000-bbbb-7000-8000-000000000002").iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["sub-1", "sub-2"]);
+            assert!(under(&subs, "019a0000-cccc-7000-8000-000000000003").is_empty());
             assert_eq!(query(&d, &rollout_sql("nope")).unwrap().len(), 0);
         }
         std::fs::remove_file(&d).ok();

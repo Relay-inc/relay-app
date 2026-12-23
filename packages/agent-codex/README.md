@@ -27,6 +27,13 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
 - **Side question** (`caps.aside`, `/btw`): the bridge's own `relay/aside`. It forks the thread (`ephemeral`, read-only,
   never asks, effort low, every tool, MCP server and web search off), also while a turn runs, asks the question there and gives the app only the answer.
   Before the first message there is nothing to fork and a new ephemeral thread answers. The copy leaves no rollout.
+- **Subagents** (`caps.subagents`): each is a thread of its own, whose events come over the same pipe with its own
+  `threadId`. Those become the running tasks (`subAgentActivity` names it), never the conversation's text or turn end; only
+  its approval requests and questions are cards. The list and each one's page come from `thread_spawn_edges` in
+  `state_5.sqlite` and the subagent's rollout, without the parent's turns it starts with
+  (`subagent_history_start_ordinal`). Its task is encrypted, so the row shows the name the model gave it.
+  `stop_task` interrupts its turn. Codex doesn't tell the turn that waits for it, so the bridge does
+  (`turn/steer`, `prompts/conversation/agent-stopped.md`).
 - **Model switch** (`caps.liveModel`): `set_model` writes the bridge's own `relay/setModel`; the bridge puts that model
   on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
   without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.
@@ -90,7 +97,8 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   calls as Bash, `apply_patch` as Edit/Write, their outputs as results (`exit_code` ≠ 0 is an error), each with its time.
   The `event_msg` `item_completed` copies of commands and file changes (codex-cli 0.179) give them as live, with output
   and patch, in place of code mode's `exec` that ran them; `token_count` gives the context, `compacted` and the
-  `ContextCompaction` item a compaction.
+  `ContextCompaction` item a compaction. A fork's rollout holds only what came after (`history_base`): the turns before
+  it are read from the thread it was forked from.
 - **Sessions** (the conversation list, `caps.background`): the vault's threads in `state_5.sqlite` (`archived = 0`, cwd the
   vault or below, as given or as its real path), newest first, as idle interactive sessions; without the database, the
   rollouts' `session_meta` stand in. Terminal: `codex resume <id>` in the vault, or `codex` for a new one.
@@ -123,6 +131,9 @@ Ran against the installed codex-cli 0.159.2 on its ChatGPT login, each bounded t
    ended `interrupted`, the next turn on a model switched over the pipe ran on it (the rollout's `turn_context`), a
    `thread/fork` of that thread answered from its history, and `title()` named a conversation.
 
+4. codex-cli 0.179 (`a_subagent_on_a_live_app_server`, `--ignored`): a subagent running `sleep 40` was on the list as
+   running, `stop_task` ended it, and the conversation's turn went on at once.
+
 Not run live: the app itself (spawning through Tauri, the permission card, the Usage view, Settings), accepting an
 approval, `item/fileChange/requestApproval` (codex asked for a shell command in the live run), images, effort and
 model picks on a live turn, a resume that fails (only in the stand-in test), the v1 approval names, the terminal
@@ -135,7 +146,7 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
 
 ## Known gaps
 
-- No subagents.
+- Subagents of a codex that still starts them with `spawnAgent` (before 0.179) are not listed.
 - "Accept for the session" and exec-policy amendments are not offered: a card is allow or deny once.
 - Sessions from the thread index are all reported idle, so the app does not follow a Codex turn running in a terminal.
 - Tokens are unpriced (no public per-token prices for the ChatGPT plan's models); the Usage view counts them as such.

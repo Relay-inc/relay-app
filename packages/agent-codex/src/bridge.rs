@@ -27,6 +27,11 @@ pub fn main(bin: &str, cfg: &str) -> i32 { bridge::main(cfg, |cfg, input, out, g
 /// The app's model switch (lib.rs `set_model`), kept here: codex takes a model per `turn/start`, not between turns.
 pub const SET_MODEL: &str = "relay/setModel";
 
+/// What a turn is told, as a message into it, when the user stops a subagent it started; and that request's id.
+const STOPPED: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/agent-stopped.md"));
+pub const NOTE: &str = "<agent_stopped>";
+const TOLD: &str = "agent-stopped";
+
 /// A side question ({id, text}) and, back to the app, its answer ({id, text, error}).
 pub const ASIDE: &str = "relay/aside";
 /// The asides under way: `asked` until their copy of the thread is there, by the request that makes it, then `open` by
@@ -326,11 +331,13 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let (thread, skills, default, mcp) = match hs { Ok(h) => h, Err(EOF) => return exit_code(&mut codex), Err(c) => return c };
     let skills = Arc::new(Mutex::new(skills));
 
-    // the turn running, for turn/interrupt
-    let turn: Arc<Mutex<Option<String>>> = Arc::default();
+    // the turn running in each thread (the conversation's, its subagents'), for turn/interrupt
+    let turns: Arc<Mutex<HashMap<String, String>>> = Arc::default();
+    // each subagent's thread: the one that started it, and its name there
+    let agents: Arc<Mutex<HashMap<String, (String, String)>>> = Arc::default();
     let asides: Arc<Mutex<Asides>> = Arc::default();
     let pump = {
-        let (cin, out, turn, skills, asides) = (cin.clone(), out.clone(), turn.clone(), skills.clone(), asides.clone());
+        let (cin, out, turns, agents, skills, asides, main) = (cin.clone(), out.clone(), turns.clone(), agents.clone(), skills.clone(), asides.clone(), thread.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
             while read_line(&mut cout, &mut line) {
@@ -340,11 +347,16 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     if let Some(t) = tell { out.json(&t); }
                     continue;
                 }
+                if m.as_ref().is_ok_and(|m| m["id"] == TOLD) { continue; } // the turn may have ended just before: nobody to tell
                 out.line(&line);
                 let Ok(m) = m else { continue };
                 match m["method"].as_str() {
-                    Some("turn/started") => *turn.lock().unwrap() = text(&m["params"]["turn"], "id"),
-                    Some("turn/completed") => *turn.lock().unwrap() = None,
+                    Some("turn/started") => { turns.lock().unwrap().insert(text(&m["params"], "threadId").unwrap_or(main.clone()), text(&m["params"]["turn"], "id").unwrap_or_default()); }
+                    Some("turn/completed") => { turns.lock().unwrap().remove(&text(&m["params"], "threadId").unwrap_or(main.clone())); }
+                    Some("item/started") if m["params"]["item"]["type"] == "subAgentActivity" => {
+                        let it = &m["params"]["item"];
+                        if let (Some(id), Some(name), Some(by)) = (text(it, "agentThreadId"), text(it, "agentPath"), text(&m["params"], "threadId")) { agents.lock().unwrap().entry(id).or_insert((by, name)); }
+                    }
                     _ => {}
                 }
                 if m["id"] == crate::app_server::RELOAD && m["result"].is_object() { *skills.lock().unwrap() = skill_map(&m["result"]); }
@@ -374,8 +386,16 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             continue;
         }
         if m["method"] == "turn/interrupt" {
-            let Some(t) = turn.lock().unwrap().clone() else { continue }; // no turn runs: nothing to stop
+            let of = text(&m["params"], "threadId").unwrap_or(thread.clone());
+            let Some(t) = turns.lock().unwrap().get(&of).cloned() else { continue }; // no turn runs: nothing to stop
             m["params"]["turnId"] = t.into();
+            // codex doesn't tell the turn that started a subagent, which then waits for it until its wait times out
+            if let Some((by, name)) = agents.lock().unwrap().get(&of) {
+                if let Some(t) = turns.lock().unwrap().get(by) {
+                    let note = format!("{NOTE}{}</agent_stopped>", agent_core::prompt::fill(STOPPED, &[("agent", name)]));
+                    let _ = cin.send(&json!({"id": TOLD, "method": "turn/steer", "params": {"threadId": by, "expectedTurnId": t, "input": [{"type": "text", "text": note}]}}));
+                }
+            }
         }
         if m["method"].is_string() && m["params"].is_object() {
             if m["params"]["threadId"] == "" { m["params"]["threadId"] = thread.clone().into(); }
