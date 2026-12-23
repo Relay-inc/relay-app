@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- An agent can look at your other conversations: with `relay` it lists those of its workspace, reads one, follows it while it works and sees what waits for you. It cannot answer a card for you. Settings › Privacy & access › Conversations switches it off. Not on Windows yet (#PR).
+- An agent can look at your other conversations: with `relay` it lists those of its workspace, reads one, follows it while it works and sees what waits for you. It cannot answer a card for you. Settings › Privacy & access › Conversations switches it off. Not on Windows yet (#880).
 
 ## [0.0.105] - 2026-12-23
 
