@@ -1853,6 +1853,7 @@ export default {
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch neemt iTerm, WezTerm, dan Terminal.",
   "act.conversations": "Gesprekken",
+  "act.projects": "Projecten",
   "act.reminders": "Herinneringen",
   "act.knowledge": "Kennisworkspaces",
   "vs.title": "Git-backup",

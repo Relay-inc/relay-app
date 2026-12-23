@@ -25,7 +25,9 @@ type S = Pick<ConversationsState, "chats" | "messages" | "status" | "pendingList
 type Snap = Pick<Snapshot, "projects" | "vault">;
 
 const iso = (ms: number) => new Date(ms).toISOString();
-const said = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+/** An argument as text, "" when it is left out. */
+export const said = (value: unknown) =>
+  typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
 /** A number argument in its range; `fallback` when it is left out. */
 export function limitOf(value: unknown, max: number, fallback: number) {
   if (!said(value)) return fallback;
@@ -41,14 +43,16 @@ export function stateOf(s: S, key: string): RelayState {
   return needsYou(s, key) ? "needs_you" : "idle";
 }
 
-const folder = (vault: string, snap: Snap) => vault || (snap.vault?.vault ?? "");
+/** The folder of the workspace a call comes from: "" is the main one. */
+export const workspaceFolder = (vault: string, snap: Pick<Snap, "vault">) => vault || (snap.vault?.vault ?? "");
 /** Whether a conversation in `vault` may see this one: it runs in the same workspace and is no coordinator's. */
 const visible = (chat: Chat, vault: string, snap: Snap) =>
-  !isCoordKey(chat.key) && chatVault(chat, snap) === folder(vault, snap);
+  !isCoordKey(chat.key) && chatVault(chat, snap) === workspaceFolder(vault, snap);
 /** The workspace's project by its key or the name it shows by. */
 const projectNamed = (name: string, vault: string, snap: Snap) =>
   snap.projects.find(
-    p => (p.name === name || p.label === name) && (p.vault || folder("", snap)) === folder(vault, snap),
+    p =>
+      (p.name === name || p.label === name) && (p.vault || workspaceFolder("", snap)) === workspaceFolder(vault, snap),
   );
 
 const row = (s: S, snap: Snap, chat: Chat, t: Translate) => ({
