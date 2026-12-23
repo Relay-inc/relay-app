@@ -321,8 +321,8 @@ the socket the app listens on and the CLI side.
   `waiting`, `start`, `send`, `stop`, `rename`, `move`, `archive`, `reopen`) and projects (`project.list`, `read`,
   `create`, `create_context`, `set_state`, `set_repos`) and, with Files on, pages (`page.search`, `list`, `links`,
   `history`, `templates`, `create`, `daily`, `duplicate`, `move`, `restore`, `pin`, `open`), the user's day (`today.queue`,
-  `time`, `snooze`, `hide`, `bring_back`, `plan`) and, with a calendar set up, its meetings (`meeting.read`, `prepare`,
-  `wrap_up`). Only set-up extensions are listed.
+  `time`, `snooze`, `hide`, `bring_back`, `plan`) and its meetings (`meeting.read`, `prepare`,
+  `wrap_up`, `recordings`, `record`, `stop_recording`, `retry_recording`, `import_recording`, `cancel_recording`). Only set-up extensions are listed.
 - What the app's window does (its conversations, projects and pages, and what follows) is defined in `commands/window.json`: name,
   arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
   policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
@@ -343,6 +343,8 @@ the socket the app listens on and the CLI side.
 - `today.*` and `meeting.*` are for conversations in the user's own vault only, to read and to change: the day holds
   items of every workspace. An item about a mail comes without its title. An agent cannot put away an item an agent
   waits on, nor mark one done (that can archive a mail or close a ticket). It drafts a wrap-up; the user accepts it.
+- `always_asks` in `commands/window.json` marks an action that shows a card each time, also when the user lets the
+  extension's actions run: turning on the microphone, throwing a recording away. Settings offers no Runs for it.
 - `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
   one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
   people). `pnpm test` fails for a new command that is in none of them.

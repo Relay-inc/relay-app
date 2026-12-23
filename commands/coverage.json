@@ -37,6 +37,12 @@
     "today.plan": ["ui:plan an item"],
     "meeting.prepare": ["ui:prepare a meeting"],
     "meeting.wrap_up": ["ui:draft a wrap-up"],
+    "meeting.recordings": ["meeting::meeting_kept"],
+    "meeting.record": ["meeting::meeting_record_start"],
+    "meeting.stop_recording": ["meeting::meeting_record_stop"],
+    "meeting.retry_recording": ["meeting::meeting_record_retry"],
+    "meeting.import_recording": ["meeting::meeting_import"],
+    "meeting.cancel_recording": ["meeting::meeting_record_cancel"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -110,15 +116,7 @@
       "change_resolve",
       "capture_vault"
     ],
-    "Today, meetings and recordings": [
-      "meeting::meeting_record_start",
-      "meeting::meeting_record_stop",
-      "meeting::meeting_record_retry",
-      "meeting::meeting_record_cancel",
-      "meeting::meeting_import",
-      "meeting::meeting_kept",
-      "ui:accept a wrap-up: its steps, decisions and mail"
-    ],
+    "Today, meetings and recordings": ["ui:accept a wrap-up: its steps, decisions and mail"],
     "boards and tickets": [
       "integration_call",
       "integration_status",

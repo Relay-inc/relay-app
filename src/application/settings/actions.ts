@@ -67,7 +67,7 @@ export function showAccess(ext: string) {
 
 /** A tool that has actions for the agent: Conversations, Projects, Pages, Today, Meetings, Reminders, Knowledge workspaces, Mail, Calendar and
  *  each board provider.
- *  `connected`: in use (Conversations, Projects, Today, Reminders and Knowledge always are), so its policies can be set. */
+ *  `connected`: in use (Conversations, Projects, Today, Meetings, Reminders and Knowledge always are), so its policies can be set. */
 export type AccessTool = { ext: string; name: string; connected: boolean };
 export function accessTools(): AccessTool[] {
   const { actions, settings } = useSettingsStore.getState();
@@ -77,7 +77,7 @@ export function accessTools(): AccessTool[] {
     { ext: "project", name: t("act.projects"), connected: true },
     { ext: "page", name: t("act.pages"), connected: filesOn(settings) },
     { ext: "today", name: t("act.today"), connected: true },
-    { ext: "meeting", name: t("act.meetings"), connected: !!settings.calendar?.on },
+    { ext: "meeting", name: t("act.meetings"), connected: true },
     { ext: "reminders", name: t("act.reminders"), connected: true },
     { ext: "knowledge", name: t("act.knowledge"), connected: true },
     { ext: "mail", name: "Mail", connected: !!settings.mail?.on },

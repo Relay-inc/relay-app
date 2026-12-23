@@ -50,7 +50,7 @@ const REMINDERS: &[(&str, &str, &[(&str, &str)])] = &[
 /// What the app's window does, with the same use cases as its buttons (src/application/relay-commands.ts): named in
 /// commands/window.json, which the window's side and its tests read too.
 #[derive(serde::Deserialize)]
-struct InWindow { ext: &'static str, id: &'static str, about: &'static str, args: Vec<(&'static str, &'static str)>, write: bool, default: &'static str }
+struct InWindow { ext: &'static str, id: &'static str, about: &'static str, args: Vec<(&'static str, &'static str)>, write: bool, default: &'static str, #[serde(default)] always_asks: bool }
 static IN_WINDOW: std::sync::LazyLock<Vec<InWindow>> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../commands/window.json")).expect("commands/window.json"));
 
 fn items() -> Vec<Item> {
@@ -102,8 +102,10 @@ fn mail_allowed(provider: &str) -> bool { crate::agents::get(provider).is_ok_and
 /// What applies in this conversation: mail only where `mail_allowed`.
 fn effective(acts: &Value, it: &Item, provider: &str) -> Policy {
     if it.ext == "mail" && !mail_allowed(provider) { return Policy::Deny; }
-    chosen(acts, it)
+    match chosen(acts, it) { Policy::Auto if always_asks(it) => Policy::Ask, p => p }
 }
+/// What needs the user each time, also when they let the extension's actions run: the microphone, throwing something away.
+fn always_asks(it: &Item) -> bool { IN_WINDOW.iter().any(|w| w.always_asks && w.ext == it.ext && w.id == it.id) }
 
 /// Text of strangers (a mail, a ticket) steers no other conversation on its own: a caller that holds it (`tainted`) asks
 /// for each change the window does (conversations, projects, pages), also when the user lets those run.
@@ -118,10 +120,10 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
     match ext {
         "mail" => crate::mail_on(&s),
         "reminders" => crate::vault_of(&s)["ok"] == true,
-        "calendar" | "meeting" => !crate::calendar::feeds(&s).is_empty(),
+        "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" | "page" => crate::files_on(&s),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
-        "conversation" | "project" | "today" => true,
+        "conversation" | "project" | "today" | "meeting" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
         id => providers::get(id).is_ok_and(|p| (p.ready)(&s["integrations"][p.id]) && providers::token(p).is_some()
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
@@ -208,7 +210,7 @@ fn acts(app: &AppHandle) -> Value { crate::relay_config::actions(&crate::vault(&
 /// Every action and the vault's `actions`, for the Agent access sections in Settings.
 #[tauri::command]
 pub fn action_config(app: AppHandle) -> Value {
-    json!({ "actions": items().iter().map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str() })).collect::<Vec<_>>(),
+    json!({ "actions": items().iter().map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str(), "always_asks": always_asks(it) })).collect::<Vec<_>>(),
             "config": acts(&app) })
 }
 /// One extension's access and policies into the vault's .relay/config.json; the vault's `actions` back.
@@ -696,6 +698,12 @@ mod tests {
         let it = |id: &str| all.iter().find(|i| i.ext == "conversation" && i.id == id).unwrap();
         assert_eq!(effective(&json!({}), it("send"), "claude"), Policy::Ask);
         assert_eq!(guarded(Policy::Auto, it("send"), || true), Policy::Ask);
+        // the microphone and throwing a recording away: a card each time, whatever the user's policy
+        let (meeting, runs) = (|id: &str| all.iter().find(|i| i.ext == "meeting" && i.id == id).unwrap(), json!({"meeting": {"*": "auto", "record": "auto"}}));
+        assert_eq!(effective(&runs, meeting("record"), "claude"), Policy::Ask);
+        assert_eq!(effective(&runs, meeting("cancel_recording"), "claude"), Policy::Ask);
+        assert_eq!(effective(&runs, meeting("stop_recording"), "claude"), Policy::Auto);
+        assert_eq!(effective(&json!({"meeting": "deny"}), meeting("record"), "claude"), Policy::Deny);
         assert_eq!(guarded(Policy::Auto, it("send"), || false), Policy::Auto);
         assert_eq!(guarded(Policy::Deny, it("send"), || true), Policy::Deny);
         assert_eq!(guarded(Policy::Auto, it("list"), || true), Policy::Auto);
@@ -706,7 +714,7 @@ mod tests {
         for name in v["has"].as_object().unwrap().keys() {
             assert!(items().iter().any(|i| format!("{}.{}", i.ext, i.id) == *name), "{name}");
         }
-        assert!(IN_WINDOW.iter().all(|w| Policy::parse(w.default).is_some() && (!w.write || w.default == "ask")));
+        assert!(IN_WINDOW.iter().all(|w| Policy::parse(w.default).is_some() && (!w.write || w.default == "ask") && (!w.always_asks || w.write)));
     }
     #[test]
     fn every_action_has_a_unique_name() {

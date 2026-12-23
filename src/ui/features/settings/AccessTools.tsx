@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { Key } from "../../../shared/i18n";
 import type { Policy } from "../../../domain/settings/types";
+import { policyOf } from "../../../domain/settings/actions";
 import {
   accessSummary,
   accessTools,
@@ -91,7 +92,7 @@ function ToolRow({ tool }: { tool: AccessTool }) {
             .filter(action => action.ext === tool.ext)
             .map(action => {
               const id = `act-${action.id}`;
-              const policy = inherited || action.default;
+              const policy = policyOf(action, inherited && { "*": inherited });
               return (
                 <div
                   key={action.id}
@@ -107,7 +108,10 @@ function ToolRow({ tool }: { tool: AccessTool }) {
                     className={SELECT}
                     id={id}
                     empty={t("act.default", { p: t(`act.${policy}` as Key) })}
-                    options={POLICIES.map(value => ({ id: value, name: t(`act.${value}` as Key) }))}
+                    options={POLICIES.filter(value => value !== "auto" || !action.always_asks).map(value => ({
+                      id: value,
+                      name: t(`act.${value}` as Key),
+                    }))}
                     value={String(entry?.[action.id] ?? "")}
                     onChange={value => setAction(tool.ext, action.id, value)}
                   />

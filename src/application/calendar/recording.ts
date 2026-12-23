@@ -127,15 +127,15 @@ export async function startRecording(id: string, fallback?: Meeting) {
 }
 
 // what afconvert reads on the Mac (the audio of mp4 and mov too); Windows has no converter but for WAV
-const AUDIO = /Windows/i.test(navigator.userAgent)
+export const AUDIO = /Windows/i.test(navigator.userAgent)
   ? ["wav"]
   : ["m4a", "mp3", "wav", "aac", "caf", "aif", "aiff", "mp4", "mov"];
 
-/** Attaches an audio file recorded elsewhere to the meeting: picked here, then transcribed and summarised as a recording
+/** Attaches an audio file recorded elsewhere to the meeting: `file`, else one picked here, then transcribed and summarised as a recording
  *  of Relay's own, its lines all one neutral speaker (it is no microphone). Nothing while a recording or save runs. */
-export async function importRecording(meeting: Meeting) {
+export async function importRecording(meeting: Meeting, file = "") {
   if (rec().phase !== "idle") return;
-  const path = await pickPath(false, "", AUDIO).catch(() => null);
+  const path = file || (await pickPath(false, "", AUDIO).catch(() => null));
   if (!path || rec().phase !== "idle") return;
   set({ meeting });
   await save(async (title, note, _me, _others, _speaker, onProgress) => {
@@ -250,6 +250,8 @@ export async function loadKept() {
 }
 // the meetings of the kept recordings (their meeting.json), so a retry starts the summary like a normal save
 let keptMeetings: Record<string, Meeting> = {};
+/** What a kept recording is of, by its folder; none for one made before Relay noted that. */
+export const keptMeeting = (folder: string): Meeting | undefined => keptMeetings[folder];
 
 /** Throws a kept recording away for good (the bar's Discard): only hiding it would bring it back with the next
  *  `loadKept`. */

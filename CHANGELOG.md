@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An agent can work with your projects: with `relay` it lists the projects of its workspace and reads one, and it makes a project or a context, sets a project's state and links its GitHub repos. Reading runs, each change asks you first; change that under Settings › Privacy & access › Projects. Not on Windows yet (#882).
 - An agent can work with your pages: with `relay` it searches and lists the pages of its workspace, sees what links to one and reads its versions, and it makes a page (also from a template, or today's note), copies, moves with its links, restores, pins and opens one. Looking runs, each change asks you first; change that under Settings › Privacy & access › Pages. Needs Files (Settings › Labs), not on Windows yet (#883).
 - An agent can work with your day: with `relay` it reads what is on Today and when, your time per project and how far a meeting is, and it snoozes, hides or plans an item, prepares a meeting and drafts its wrap-up for you to accept. Only from a conversation in your own vault. Looking runs, each change asks you first; change that under Settings › Privacy & access › Today and Meetings. Not on Windows yet (#884).
+- An agent can record a meeting for you: with `relay` it starts and stops a recording, saves one again that failed and attaches an audio file from elsewhere. Turning on the microphone and throwing a recording away ask you each time, whatever you chose under Settings › Privacy & access › Meetings (#885).
 
 ## [0.0.105] - 2026-12-23
 

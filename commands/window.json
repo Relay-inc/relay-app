@@ -363,5 +363,58 @@
     "args": [["id", "the meeting's id from calendar.meetings"]],
     "write": true,
     "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "recordings",
+    "about": "What is being recorded or saved now, and the recordings Relay kept because saving them failed.",
+    "args": [],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "meeting",
+    "id": "record",
+    "about": "Record a meeting, or from now on without one: turns on the microphone and records what this computer plays. Asks the user each time.",
+    "args": [["id?", "the meeting's id from calendar.meetings, default none"]],
+    "write": true,
+    "default": "ask",
+    "always_asks": true
+  },
+  {
+    "ext": "meeting",
+    "id": "stop_recording",
+    "about": "Stop the recording and save it: the audio and the transcript go in the vault, with a draft summary unless the user switched that off.",
+    "args": [],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "retry_recording",
+    "about": "Save a recording again that Relay kept because saving it failed.",
+    "args": [["recording", "its name from meeting.recordings"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "import_recording",
+    "about": "Attach an audio file recorded elsewhere to a meeting: Relay makes the transcript and the draft summary as for its own.",
+    "args": [
+      ["id", "the meeting's id from calendar.meetings"],
+      ["path", "the file's whole path"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "meeting",
+    "id": "cancel_recording",
+    "about": "Stop the recording and throw it away, for good. Asks the user each time.",
+    "args": [],
+    "write": true,
+    "default": "ask",
+    "always_asks": true
   }
 ]

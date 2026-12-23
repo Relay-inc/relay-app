@@ -22,6 +22,12 @@ test("an action's own policy wins over the extension's *, which wins over the de
   assert.equal(policyOf(actions[2], entry), "ask");
   assert.deepEqual(policyCounts(actions, entry), { auto: 1, ask: 2, deny: 1 });
 });
+test("an action that always asks never runs on its own", () => {
+  const mic = { ...act("record", "ask"), always_asks: true };
+  assert.equal(policyOf(mic, { "*": "auto" }), "ask");
+  assert.equal(policyOf(mic, { record: "auto" }), "ask");
+  assert.equal(policyOf(mic, { record: "deny" }), "deny");
+});
 test("a value that is no policy falls through to the default", () => {
   assert.equal(policyOf(actions[2], { save_draft: "" }), "ask");
 });

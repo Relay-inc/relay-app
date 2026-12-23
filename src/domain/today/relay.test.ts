@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayOf, dayView, entryFor, fromMail, slotFor, snoozeDays, timeView, type Day } from "./relay.ts";
+import { audioFile, dayOf, dayView, entryFor, fromMail, slotFor, snoozeDays, timeView, type Day } from "./relay.ts";
 
 const at = Date.parse("2026-10-05T09:00:00Z");
 const entry = (id: string, subject: object, title = id) =>
@@ -65,4 +65,11 @@ test("the day's time keeps the minutes of a conversation it may not name", () =>
     minutes: 45,
     projects: [{ project: "Harbor", minutes: 45, conversations: ["Export"] }],
   });
+});
+
+test("an audio file is a whole path of a kind Relay reads", () => {
+  const file = (path: string) => audioFile({ path }, ["m4a", "wav"]);
+  assert.equal(file("/Users/demo/Call with Tom.M4A"), "/Users/demo/Call with Tom.M4A");
+  for (const bad of ["call.m4a", "~/call.m4a", "/Users/demo/../x/call.m4a", "/Users/demo/notes.txt", "/Users/demo/m4a"])
+    assert.throws(() => file(bad), undefined, bad);
 });

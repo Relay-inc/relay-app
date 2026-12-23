@@ -338,7 +338,15 @@ export const NO_MAIL_DRAFT: MailNew = {
 };
 /** How an agent may run an extension's action through `relay`: on its own, after asking, or never. */
 export type Policy = "auto" | "ask" | "deny";
-export type ActionMeta = { ext: string; id: string; about: string; write: boolean; default: Policy };
+/** `always_asks`: a card each time, also when the user lets the extension's actions run. */
+export type ActionMeta = {
+  ext: string;
+  id: string;
+  about: string;
+  write: boolean;
+  default: Policy;
+  always_asks?: boolean;
+};
 /** An extension's entry in the vault's .relay/config.json `actions`: `access` and a policy per action or `*`. */
 export type ActionEntry = Record<string, string | boolean>;
 export type ActionConfig = { actions: ActionMeta[]; config: Record<string, ActionEntry | string> };
