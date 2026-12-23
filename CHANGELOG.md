@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Codex conversations do more of what Claude Code's do: they move along with their project to another workspace, deleting one puts its session file in the Trash, the notes they read and wrote show in Recent and the Pages graph, they count for Time from sessions, and Cmd-K has Reload skills and plugins for them (#860).
 - Codex does Relay's own jobs too: page actions, filing the Inbox, fixing properties from the vault check, finding project icons and writing a closed Codex conversation's decisions to the vault. They used to need Claude Code. The agent that does them is your default one, and the buttons name it (#862).
 - Codex reads your mail in a conversation and writes drafts, as Claude Code does, with the same limits: nothing is sent, and a workspace's conversation reads none. New conversations only (#866).
+- Settings › Agents › Codex has a Skills page: what Codex can use in this vault and where each skill comes from (#867).
 - The subagents of a Codex conversation show next to it, as Claude Code's do: what each is doing, its own page with every step, and Stop. A stopped one is no longer waited for (#865).
 - `/btw` works in a Codex conversation: ask something on the side, also while it works, without it becoming part of the conversation (#863).
 

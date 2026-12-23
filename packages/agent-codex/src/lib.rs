@@ -94,6 +94,28 @@ fn codex_commands(skills: &Value) -> Value {
     Value::Array(commands)
 }
 
+/// The rows of Settings › Skills: each skill once, codex lists one it finds twice twice.
+fn skill_rows(skills: &Value) -> Value {
+    let mut rows: Vec<Value> = vec![];
+    for s in skills["data"].as_array().into_iter().flatten().flat_map(|g| g["skills"].as_array().into_iter().flatten()) {
+        let source = match s["scope"].as_str() { _ if s["pluginId"].is_string() => "plugin", Some("repo") => "project", Some("system") => "Codex", Some(x) => x, None => "user" };
+        let row = json!({"name": s["name"], "description": s["description"], "source": source, "state": if s["enabled"] == false { "off" } else { "on" }});
+        if !rows.contains(&row) { rows.push(row); }
+    }
+    rows.into()
+}
+/// codex's `skills/list` for this vault, from a short-lived app-server.
+fn list_skills(env: &Env, read: fn(&Value) -> Value) -> Value {
+    agent_core::discover_commands(env, |p| {
+        let mut cmd = Command::new(env.bin);
+        cmd.arg("app-server").current_dir(env.vault);
+        let c = p.start(cmd)?;
+        p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
+        p.send(c, json!({"method": "initialized"}))?;
+        Ok(read(&p.rpc(c, 1, "skills/list", json!({"cwds": [env.vault], "forceReload": true}))?))
+    })
+}
+
 /// The subagents of every thread as the index had them at `stamp` (its file and its log), and each one's row by its
 /// rollout, read again when that grew.
 #[derive(Default)]
@@ -125,7 +147,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, control: true, picked: true, mcp: true, plugins: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, control: true, picked: true, mcp: true, plugins: true, skills: true,
             reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
@@ -151,17 +173,8 @@ impl AgentProvider for Codex {
         Detect { installed, bin: env.bin.into(), version, logged_in: Some(logged_in), note }
     }
     fn models(&self) -> Vec<Choice> { cached_models(&codex_home(&home())).0 }
-    fn commands(&self, env: &Env) -> Value {
-        agent_core::discover_commands(env, |p| {
-            let mut cmd = Command::new(env.bin);
-            cmd.arg("app-server").current_dir(env.vault);
-            let c = p.start(cmd)?;
-            p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
-            p.send(c, json!({"method": "initialized"}))?;
-            let skills = p.rpc(c, 1, "skills/list", json!({"cwds": [env.vault], "forceReload": true}))?;
-            Ok(codex_commands(&skills))
-        })
-    }
+    fn commands(&self, env: &Env) -> Value { list_skills(env, codex_commands) }
+    fn skills(&self, env: &Env) -> Value { list_skills(env, skill_rows) }
     fn efforts(&self) -> Vec<Choice> { cached_models(&codex_home(&home())).1 }
     fn mcp(&self, env: &Env, op: &Value, open: &dyn Fn(&str)) -> Result<Value, String> { mcp::run(env, op, open) }
     fn plugins(&self, env: &Env, op: &Value) -> Result<Value, String> { plugins::run(env, op) }
@@ -538,6 +551,13 @@ mod tests {
         let skills = json!({"data": [{"skills": [{"name": "review", "description": "Review skill"}, {"name": "hidden", "enabled": false}, {"name": "review"}]}]});
         let names: Vec<_> = super::codex_commands(&skills).as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["compact", "review", "skill:review"]);
+    }
+    #[test]
+    fn skills_say_where_they_come_from() {
+        let s = |name: &str, scope: &str, on: bool, plugin: Value| json!({"name": name, "description": "d", "path": "/x", "scope": scope, "enabled": on, "pluginId": plugin});
+        let rows = super::skill_rows(&json!({"data": [{"cwd": "/v", "errors": [], "skills": [s("a", "user", true, Value::Null), s("b", "repo", false, Value::Null), s("c", "user", true, json!("p@m")), s("d", "system", true, Value::Null), s("a", "user", true, Value::Null)]}]}));
+        let row = |n: &str, from: &str, state: &str| json!({"name": n, "description": "d", "source": from, "state": state});
+        assert_eq!(rows, json!([row("a", "user", "on"), row("b", "project", "off"), row("c", "plugin", "on"), row("d", "Codex", "on")]));
     }
     use super::*;
     use std::io::{BufRead, BufReader, Write};

@@ -89,7 +89,7 @@ export function AgentSettings({
         </nav>
       </header>
       {tab === "skills" ? (
-        <SkillsSection agent={id} />
+        <SkillsSection agent={id} name={status.name} />
       ) : tab === "plugins" ? (
         <ClaudePluginsSection key={id} provider={id} name={status.name} />
       ) : (

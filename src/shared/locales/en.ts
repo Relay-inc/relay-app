@@ -337,7 +337,7 @@ const en = {
   "ag.checking": "Checking…",
   "ag.recheck": "Check again",
   "ag.skills": "Skills",
-  "ag.skillsHelp": "What Claude Code can use in this vault: your own skills, the project's and those of plugins.",
+  "ag.skillsHelp": "What {agent} can use in this vault: your own skills, the project's and those of plugins.",
   "ag.skillsReload": "Reload",
   "ag.skillsLoading": "Loading skills…",
   "ag.skillsEmpty": "No skills found.",

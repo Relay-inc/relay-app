@@ -830,7 +830,20 @@ export const agentsStatus = {
       id: "codex",
       name: "Codex",
       on: true,
-      caps: { ...caps(false), picked: true, mcp: true, plugins: true, reload: true, aside: true, jobs: true, files: true, fence: "app" },
+      caps: {
+        ...caps(false),
+        subagents: true,
+        control: true,
+        skills: true,
+        picked: true,
+        mcp: true,
+        plugins: true,
+        reload: true,
+        aside: true,
+        jobs: true,
+        files: true,
+        fence: "app",
+      },
       textOnly: ["compact", "review"],
       detect: { installed: true, bin: "/opt/homebrew/bin/codex", version: "0.61.0", loggedIn: true, note: null },
       models: choices([["gpt-5.3-codex", "GPT-5.3 Codex"]]),
@@ -1020,7 +1033,7 @@ export const codexPlugins = () => ({
   marketplaces: [{ name: "acme-curated", from: "/Users/demo/.codex/.tmp/plugins" }],
   can: ["install", "uninstall", "marketplace_add", "marketplace_remove", "marketplace_update"],
 });
-/** agent_skills: Claude's skills in the vault, where each comes from. */
+/** agent_skills: an agent's skills in the vault, where each comes from. */
 export const agentSkills = (provider: string) =>
   provider === "claude"
     ? [
@@ -1049,7 +1062,23 @@ export const agentSkills = (provider: string) =>
           state: "user-invocable-only",
         },
       ]
-    : [];
+    : provider === "codex"
+      ? [
+          {
+            name: "release-notes",
+            description: "Draft release notes from the merged pull requests of a sprint",
+            source: "project",
+            state: "on",
+          },
+          { name: "imagegen", description: "Make or edit an image", source: "Codex", state: "on" },
+          {
+            name: "northwind:triage",
+            description: "Sort incoming tickets for Northwind Portal by urgency and owner",
+            source: "plugin",
+            state: "off",
+          },
+        ]
+      : [];
 /** agent_commands: per provider, what the composer completes after a slash. */
 export const agentCommands = (provider: string) =>
   provider === "claude"

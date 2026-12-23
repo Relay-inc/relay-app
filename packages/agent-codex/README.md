@@ -39,6 +39,8 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   comes back as `item/tool/call` and becomes `Event::Control`, answered by the app as for Claude Code: a workspace's
   conversation reads no mail, one that read mail stays marked. Codex keeps the tools with the thread, so a resumed one still
   names them, and the bridge refuses a server the conversation is not given now (mail switched off).
+- **Skills** (`caps.skills`, Settings › Agents › Codex › Skills): `skills/list` for the vault, from a short-lived
+  app-server: the user's, the project's (`repo`), a plugin's and codex's own.
 - **Model switch** (`caps.liveModel`): `set_model` writes the bridge's own `relay/setModel`; the bridge puts that model
   on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
   without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.

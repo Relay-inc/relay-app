@@ -342,7 +342,7 @@ export default {
   "ag.recheck": "Vérifier à nouveau",
   "ag.skills": "Skills",
   "ag.skillsHelp":
-    "Ce que Claude Code peut utiliser dans ce coffre : vos propres skills, ceux du projet et ceux des plugins.",
+    "Ce que {agent} peut utiliser dans ce coffre : vos propres skills, ceux du projet et ceux des plugins.",
   "ag.skillsReload": "Recharger",
   "ag.skillsLoading": "Chargement des skills…",
   "ag.skillsEmpty": "Aucun skill trouvé.",

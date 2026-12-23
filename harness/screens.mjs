@@ -2219,6 +2219,12 @@ const VIEWS = {
     await waitText("northwind:triage");
     await intoView("northwind:deploy-check");
   },
+  // the same page for Codex (PR codex-skills)
+  "settings-skills-codex": async () => {
+    await settingsPage("Agents");
+    await pickAgent("Codex", "Skills");
+    await waitText("northwind:triage");
+  },
   // Settings › Agents › Claude Code › Plugins: installed (one off, one project, one managed), the catalogue to install
   // from with its filter and scope, the marketplaces and the add field (PR claude-plugins); acme-tools shows its MCP
   // server connected, orchard-docs one that needs a sign-in (PR plugin-mcp-status)
