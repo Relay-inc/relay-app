@@ -1,0 +1,13 @@
+[package]
+name = "agent-registry"
+version = "0.1.0"
+edition = "2021"
+description = "Every agent provider, in one list: for the app, the broker, relay-server and the phone"
+
+[dependencies]
+agent-core.workspace = true
+agent-claude = { path = "../agent-claude" }
+agent-codex = { path = "../agent-codex" }
+agent-opencode = { path = "../agent-opencode" }
+agent-pi = { path = "../agent-pi" }
+agent-antigravity = { path = "../agent-antigravity" }

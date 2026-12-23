@@ -4,7 +4,7 @@
 //! and token usage are read from ~/.claude/projects/<vault-slug>/, and from the same folder in every other
 //! account's config folder (CLAUDE_CONFIG_DIR).
 
-use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Terminal, Turn};
+use agent_core::{usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Standing, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -423,6 +423,20 @@ impl AgentProvider for Claude {
             let c = &e["message"]["content"];
             c.as_str().or_else(|| c.as_array()?.iter().find_map(|b| b["text"].as_str())).map(String::from)
         })
+    }
+    fn standing(&self, project: &str, ev: &Value) -> Standing { stream::standing(project, ev) }
+    fn closes(&self, card: &agent_core::pending::Request, ev: &Value, replay: bool) -> bool { permission::closes(card, ev, replay) }
+    fn tasks_event(&self, set: &Value) -> Option<Event> { Some(stream::tasks(set)) }
+    fn account_env(&self) -> Option<&'static str> { Some("CLAUDE_CONFIG_DIR") }
+    fn carry(&self, env: &Env, sid: &str) -> Result<(), String> { carry(env, sid) }
+    fn resumes(&self, args: &[String]) -> Option<String> { args.iter().position(|a| a == "--resume").and_then(|i| args.get(i + 1)).cloned() }
+    fn resume_with(&self, args: &mut Vec<String>, sid: &str) {
+        // the session it became: a fork is no fork any more
+        args.retain(|a| a != "--fork-session");
+        match args.iter().position(|a| a == "--resume") {
+            Some(i) if i + 1 < args.len() => args[i + 1] = sid.into(),
+            _ => args.extend(["--resume".into(), sid.into()]),
+        }
     }
     /// Read past the lines without a tool call: these transcripts get large.
     fn session_touches(&self, env: &Env, sid: &str, since: i64) -> Vec<usage::Touch> {

@@ -24,6 +24,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::OnceLock;
 use crate::reducer::Reducer;
+use agent_core::AgentProvider;
 use crate::sock::{UnixListener, UnixStream};
 use relay_protocol as rp;
 use serde_json::{json, Value};
@@ -122,6 +123,8 @@ pub struct Conn { pub agent: Agent, pub stdin: Box<dyn Write + Send>, pub frames
 // The project a broker's host derives card ids with, from its launcher: the Mac's own conversations "" (what its parser
 // derives, agent-claude's stream.rs), a relay-server's the app's key (what the server and a phone derive). Not the agent's.
 const PROJECT_ENV: &str = "RELAY_BROKER_PROJECT";
+// the agent it runs (its provider's id), whose output the host reads
+const AGENT_ENV: &str = "RELAY_BROKER_AGENT";
 /// The id this Mac's app connects to its own brokers with.
 pub const APP: &str = "app";
 /// Start a broker for `cmd` and connect to it, as the app.
@@ -142,7 +145,7 @@ fn spawn_broker(meta: &Meta, spec: &Spec, project: &str) -> Result<PathBuf, Stri
     let spec = serde_json::to_string(spec).unwrap();
     // its own process group, so a Ctrl-C on `tauri dev` does not reach it; waited for, so it leaves no zombie
     let mut b = Command::new(exe);
-    b.arg("--broker").arg(&sock).arg(spec).env(PROJECT_ENV, project).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    b.arg("--broker").arg(&sock).arg(spec).env(PROJECT_ENV, project).env(AGENT_ENV, &meta.provider).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     b.process_group(0);
     #[cfg(unix)]
@@ -296,14 +299,14 @@ const QUEUE: usize = RING + 256; // a resume replays up to RING events at once
 // a subscriber: frames queued for its own writer thread, so no socket write happens under the hub's lock
 struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::JoinHandle<()> }
 // host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
-struct Hub { host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant }
+struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant }
 // a thread that panicked under the lock must not take the agent's output threads, and so the line protocol, with it
 fn held(m: &Mutex<Hub>) -> std::sync::MutexGuard<'_, Hub> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl Hub {
-    fn new(project: &str) -> Hub {
-        let red = Reducer::new(project);
+    fn new(agent: &'static dyn AgentProvider, project: &str) -> Hub {
+        let red = Reducer::new(agent, project);
         let epoch = u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1);
-        Hub { host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now() }
+        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now() }
     }
     fn now(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
     // a full or gone queue drops the subscriber
@@ -364,12 +367,12 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
             let mut h = held(&hub);
             if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
             let now = h.now();
-            let Hub { host, red, .. } = &mut *h;
+            let Hub { agent, host, red, .. } = &mut *h;
             let replies = host.receive(&device, frame, now, |kind, body| match kind {
                 "input" => match body["line"].as_str() { Some(l) => { writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
                 "answer" => match body["id"].as_str().and_then(|id| red.answer(id)) {
                     None => rp::Outcome::Rejected("answered already".into()),
-                    Some(card) => match agent_claude::permission::respond(&card, &body["decision"]) {
+                    Some(card) => match agent.respond(&card, &body["decision"]) {
                         Some(line) => { writes.push(line); closed = Some(card.id); rp::Outcome::Applied }
                         None => rp::Outcome::Rejected("no request id".into()),
                     },
@@ -417,7 +420,7 @@ pub fn main(sock: &str, spec: &str) {
     let child = serde_json::from_str::<Spec>(spec).map_err(|e| e.to_string())
         .and_then(|s| {
             let mut c = s.command();
-            c.env_remove(PROJECT_ENV).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            c.env_remove(PROJECT_ENV).env_remove(AGENT_ENV).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
             #[cfg(unix)]
             let child = c.spawn();
             #[cfg(windows)]
@@ -432,7 +435,7 @@ pub fn main(sock: &str, spec: &str) {
         }
     };
     let pid = child.id();
-    let hub = Arc::new(Mutex::new(Hub::new(&std::env::var(PROJECT_ENV).unwrap_or_default())));
+    let hub = Arc::new(Mutex::new(Hub::new(agent_registry::get_or_first(std::env::var(AGENT_ENV).ok().as_deref()), &std::env::var(PROJECT_ENV).unwrap_or_default())));
     let st = Arc::new(Mutex::new(State { clients: Vec::new(), seen: HashMap::new(), ring: VecDeque::new(), first: 0, bytes: 0, gen: 0, away: Some(Instant::now()), winding: false }));
     // its own lock: a write that blocks on a full pipe must not hold up the output threads
     let stdin = Arc::new(Mutex::new(child.stdin.take()));

@@ -74,7 +74,7 @@ account; Windows and Linux; `agy` older than 1.5.
 
 ## Known gaps
 
-- Main vault only: no fence for a workspace or another vault folder (`policy::FENCED_AGENTS`).
+- Main vault only: no fence for a workspace or another vault folder (`caps.fence` is none).
 - No "always allow" on a card (the agent offers once only), no questions, fork, subagents or AI titles.
 - No session list: a conversation started in the terminal is not shown, and has no history in Relay.
 - The plan's name without what is left of it, and only after a conversation has run.

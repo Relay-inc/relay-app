@@ -1,7 +1,7 @@
 //! Claude Code's stream-json, in and out, and its transcripts, as the contract's events.
 
 use agent_core::envelope::strip;
-use agent_core::{Artifact, Event, Hunk, Image, Task, Turn, TurnUsage, IMAGE_TYPES};
+use agent_core::{Artifact, Event, Hunk, Image, Standing, Task, Turn, TurnUsage, IMAGE_TYPES};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -290,13 +290,7 @@ fn parse(ev: &Value) -> Vec<Event> {
             if (r["request_id"] == "init" || reload) && r["response"]["commands"].is_array() { out.push(Event::Commands { commands: r["response"]["commands"].clone() }); }
         }
         // background tasks: the set after each change, how far one is, how it ended; the live phrase of the turn
-        "system" if ev["subtype"] == "background_tasks_changed" => {
-            let tasks = ev["tasks"].as_array().into_iter().flatten().filter(|t| t["ambient"] != true).map(|t| Task {
-                id: t["task_id"].as_str().unwrap_or("").into(), kind: t["task_type"].as_str().unwrap_or("").into(),
-                agent: t["subagent_type"].as_str().map(String::from), description: t["description"].as_str().unwrap_or("").into(),
-                run: t["run_id"].as_str().map(String::from) }).collect();
-            out.push(Event::Tasks { tasks });
-        }
+        "system" if ev["subtype"] == "background_tasks_changed" => out.push(tasks(&ev["tasks"])),
         "system" if ev["subtype"] == "task_progress" => {
             let u = &ev["usage"];
             out.push(Event::TaskProgress { id: ev["task_id"].as_str().unwrap_or("").into(), tool_uses: u["tool_uses"].as_u64(), tokens: u["total_tokens"].as_u64(),
@@ -343,6 +337,39 @@ fn parse(ev: &Value) -> Vec<Event> {
         _ => {}
     }
     out
+}
+
+/// The set of background tasks; an ambient one (a socket Claude keeps open) never ends and is none.
+pub fn tasks(set: &Value) -> Event {
+    Event::Tasks { tasks: set.as_array().into_iter().flatten().filter(|t| t["ambient"] != true).map(|t| Task {
+        id: t["task_id"].as_str().unwrap_or("").into(), kind: t["task_type"].as_str().unwrap_or("").into(),
+        agent: t["subagent_type"].as_str().map(String::from), description: t["description"].as_str().unwrap_or("").into(),
+        run: t["run_id"].as_str().map(String::from) }).collect() }
+}
+
+/// What a line says about where the conversation stands. A turn runs from its first output to its `result` (whoever
+/// follows never sees what is written to the agent).
+pub fn standing(project: &str, ev: &Value) -> Standing {
+    let kind = ev["type"].as_str().unwrap_or("");
+    let tasks = (kind == "system" && ev["subtype"] == "background_tasks_changed")
+        .then(|| if ev["tasks"].as_array().is_some_and(|t| t.iter().any(|t| t["ambient"] != true)) { ev["tasks"].clone() } else { Value::Null });
+    Standing {
+        session: ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)).map(String::from),
+        title: title_of(ev),
+        running: match kind { "assistant" | "stream_event" => Some(true), "result" => Some(false), _ => None },
+        said: if kind == "result" { ev["result"].as_str().map(String::from) } else { None },
+        tasks,
+        card: crate::permission::card(project, ev),
+        closing: matches!(kind, "control_cancel_request" | "user" | "result"),
+    }
+}
+/// A user message as a title. A tool result (also a user message) has no text block and names nothing.
+pub fn title_of(ev: &Value) -> Option<String> {
+    if ev["type"] != "user" { return None; }
+    let c = &ev["message"]["content"];
+    let text = c.as_str().or_else(|| c.as_array()?.iter().find(|b| b["type"] == "text")?["text"].as_str())?;
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one.is_empty()).then(|| one.chars().take(80).collect())
 }
 
 /// The context a message fills: everything it read plus what it wrote, which the next message reads as well.

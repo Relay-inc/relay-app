@@ -1,6 +1,6 @@
 //! The agent contract: what the app needs from a coding-agent CLI (Claude Code, Codex, OpenCode, …), and
 //! nothing specific to one of them. A provider is one package (`packages/agent-<id>`) with a `pub static
-//! PROVIDER` implementing [`AgentProvider`], registered in `src-tauri/src/agents.rs`.
+//! PROVIDER` implementing [`AgentProvider`], registered in `packages/agent-registry`.
 //!
 //! The app owns the process table, sessions.json, the pending folder, the settings and the Tauri commands.
 //! A provider builds the command line, turns its output into [`Event`]s, reads its own transcripts and logs,
@@ -226,6 +226,25 @@ pub enum JobTools {
     Write,
 }
 
+/// What one line of an agent's output says about where its conversation stands: for the broker's host, relay-server and
+/// the phone, which follow a conversation without drawing it ([`AgentProvider::standing`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Standing {
+    pub session: Option<String>,
+    /// A message of the user, as a title: one line, at most 80 characters. The first one names the conversation.
+    pub title: Option<String>,
+    /// A turn runs, or ended.
+    pub running: Option<bool>,
+    /// What the turn that ended came to, for its notification.
+    pub said: Option<String>,
+    /// The background tasks that run, the whole set as the CLI lists it; null when none does.
+    pub tasks: Option<Value>,
+    /// The permission card or question it opens.
+    pub card: Option<pending::Request>,
+    /// It may close open cards: [`AgentProvider::closes`] says which.
+    pub closing: bool,
+}
+
 /// What the webview draws, normalised. Emitted as the Tauri event `agent` with `{project, provider, event}`,
 /// serialised with `type` in snake_case. The app adds `{"type":"stderr","text"}` and `{"type":"exit"}`.
 /// History ([`AgentProvider::history`]) is the same events: `user` for the user's messages, tool calls as done.
@@ -446,6 +465,21 @@ pub trait AgentProvider: Sync {
     fn user_times(&self, env: &Env, sid: &str) -> Vec<i64> { user_times(&self.history(env, sid, 0).0) }
     /// The files a session's tool calls read and wrote since `since` (epoch ms).
     fn session_touches(&self, env: &Env, sid: &str, since: i64) -> Vec<usage::Touch> { touches(&self.history(env, sid, 0).0, env.vault, since) }
+    /// What a line of the agent's output says about where the conversation stands. `project` is the conversation's key:
+    /// a card's id is made of it and the CLI's own id, so everyone who reads the line has the same card.
+    fn standing(&self, _project: &str, _line: &Value) -> Standing { Standing::default() }
+    /// Whether that line closes this card, as it was answered elsewhere or its turn ended. `replay`: the line is from
+    /// before the reader was there, it may be older than a card still waiting.
+    fn closes(&self, _card: &pending::Request, _line: &Value, _replay: bool) -> bool { false }
+    /// The event for a set of background tasks kept from [`Standing::tasks`] (null: none).
+    fn tasks_event(&self, _set: &Value) -> Option<Event> { None }
+    /// The environment variable that names an account's config folder.
+    fn account_env(&self) -> Option<&'static str> { None }
+    /// A session continued on another account (`env.opts.account`): what it needs of the old one goes along.
+    fn carry(&self, _env: &Env, _sid: &str) -> Result<(), String> { Ok(()) }
+    /// The session a command line of [`AgentProvider::command`] resumes, and the same line resuming another one.
+    fn resumes(&self, _args: &[String]) -> Option<String> { None }
+    fn resume_with(&self, _args: &mut Vec<String>, _sid: &str) {}
     /// The address of an account's login ("" the CLI's own), as the CLI keeps it: how two machines tell they hold the same one.
     fn login_email(&self, _home: &str, _account: &str) -> Option<String> { None }
     /// `caps.jobs`: the process for a job, without stdio (the caller sets it).

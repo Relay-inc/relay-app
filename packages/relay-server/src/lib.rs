@@ -34,9 +34,9 @@ pub mod team;
 pub mod upgrade;
 pub mod vaults;
 
+use agent_core::AgentProvider;
 use relay_remote::broker::{self, Meta, Spec};
 use relay_remote::mux;
-use relay_remote::reducer::title_of;
 use relay_protocol as rp;
 use relay_remote::proto::{self, Info, MAX_LINE, MAX_SESSION, PROTO};
 use relay_remote::tls::{self, Acceptor, Identity};
@@ -871,7 +871,7 @@ impl Server {
 
     /// A transcript: a session's, or one of its subagents' (`agent`). `linked`: a phone's namespace, see linked_session.
     fn history(&self, req: &Value, linked: Option<&str>) -> Result<Value, String> {
-        use agent_core::AgentProvider;
+        let p = agent_registry::get_or_first(req["provider"].as_str());
         let (sid, cwd) = match linked {
             Some(ns) => self.linked_session(ns, req)?,
             None => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
@@ -886,8 +886,8 @@ impl Server {
         let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
         let (mut items, next) = match req["agent"].as_str() {
-            Some(id) => agent_claude::PROVIDER.agent_history(&env, sid, id, from),
-            None => agent_claude::PROVIDER.history(&env, sid, from),
+            Some(id) => p.agent_history(&env, sid, id, from),
+            None => p.history(&env, sid, from),
         };
         agent_core::keep_recent_images(&mut items, agent_core::SENT_IMAGES);
         Ok(json!({"items": items, "next": next}))
@@ -1038,10 +1038,11 @@ impl Server {
         // conversation no device opened for GRACE_SECS wind down, which is the plan but a change to decide on its own.
         let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
-        let mut tracker = switch::Tracker::new();
+        let agent = agent_of(key);
+        let mut tracker = switch::Tracker::new(agent);
         let exited = loop {
             let Some(s) = conn.take().or_else(|| { thread::sleep(Duration::from_millis(200 << fails.min(4))); broker::dial(key) }) else { break None };
-            match self.host_session(key, &mut sub, &mut tracker, s, &mut pid, &ready) {
+            match self.host_session(key, agent, &mut sub, &mut tracker, s, &mut pid, &ready) {
                 HostEnd::Old => return false,
                 HostEnd::Exited(code) => break Some(code),
                 HostEnd::Dropped(progressed) => fails = if progressed { 0 } else { fails + 1 },
@@ -1055,7 +1056,7 @@ impl Server {
         true
     }
     /// One connection to the host, until it ends.
-    fn host_session(self: &Arc<Self>, key: &str, sub: &mut rp::Subscriber, tracker: &mut switch::Tracker, s: UnixStream, pid: &mut u32, ready: &std::sync::mpsc::Sender<()>) -> HostEnd {
+    fn host_session(self: &Arc<Self>, key: &str, agent: &dyn AgentProvider, sub: &mut rp::Subscriber, tracker: &mut switch::Tracker, s: UnixStream, pid: &mut u32, ready: &std::sync::mpsc::Sender<()>) -> HostEnd {
         // the host pings every heartbeat: silence for two is a dead connection
         s.set_read_timeout(Some(Duration::from_millis(2 * rp::HEARTBEAT_MS))).ok();
         s.set_write_timeout(Some(HANDSHAKE)).ok();
@@ -1079,7 +1080,7 @@ impl Server {
                 Some(rp::Update::Event(n, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
                     if e["state"].is_object() { self.apply_state(key, sub.epoch(), &e["state"]); }
-                    if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) { self.on_line(key, &ev); }
+                    if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) { self.on_line(key, agent, &ev); }
                     // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
                     if let Some(end) = e["out"].as_str().and_then(|o| tracker.line(o)).filter(|_| n > backlog) { self.turn_ended(key, end); }
                     if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
@@ -1143,33 +1144,31 @@ impl Server {
     /// has the numbered one.
     fn watch(&self, key: &str, c: broker::Conn) {
         let _stdin = c.stdin;
-        let pid = c.agent.id();
+        let (pid, agent) = (c.agent.id(), agent_of(key));
         let mut exited = false;
         for l in c.frames.lines().map_while(Result::ok) {
             let broker::Frame::Out(o) = broker::frame(&l) else {
                 if let Some(code) = l.strip_prefix("x ") { eprintln!("relay-server: {} agent of {key} exited, code {code} (128+n: killed by signal n)", stamp()); exited = true; break } else { continue }
             };
             let Ok(ev) = serde_json::from_str::<Value>(&o) else { continue };
-            self.track_state(key, &ev);
-            self.on_line(key, &ev);
+            self.track_state(key, agent, &ev);
+            self.on_line(key, agent, &ev);
         }
         if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); } else { mark_gone(key, pid); }
         self.forget_state(key);
     }
-    /// What a line of a conversation's output does here: its Claude session (for `list`), its title, and, when the device's
+    /// What a line of a conversation's output does here: its session (for `list`), its title, and, when the device's
     /// laptop gave an ntfy topic (in its profile), a permission card or a turn that ended while no device follows it goes
     /// there. Nothing of the conversation goes along (ntfy.sh is a public server), only that something waits.
-    fn on_line(&self, key: &str, ev: &Value) {
-        if let Some(sid) = ev["session_id"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
+    fn on_line(&self, key: &str, agent: &dyn AgentProvider, ev: &Value) {
+        let s = agent.standing(plain(key), ev);
+        if s.session.is_some() { self.set_sid(key, s.session.as_deref()); }
         // the first thing said in it names it in a phone's list
-        if !self.titles.lock().unwrap().contains_key(key) {
-            if let Some(t) = title_of(ev) { self.titles.lock().unwrap().insert(key.into(), t); }
-        }
-        let what = if ev["type"] == "control_request" && ev["request"]["subtype"] == "can_use_tool" { "Claude is waiting for your answer" }
+        if let Some(t) = s.title { self.titles.lock().unwrap().entry(key.into()).or_insert(t); }
+        let what = if s.card.is_some() { "Claude is waiting for your answer" }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
-            else if ev["type"] == "result" && !self.tasks.lock().unwrap().contains_key(key) { "Claude finished" } else { return };
-        let card = agent_claude::permission::card(key.split_once(':').map_or(key, |x| x.1), ev);
-        self.push_card(key, what, card.as_ref(), ev["result"].as_str());
+            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { "Claude finished" } else { return };
+        self.push_card(key, what, s.card.as_ref(), s.said.as_deref());
     }
     /// The push for a card that waits or a turn that ended, and the record of it (a card is pushed once).
     fn push_card(&self, key: &str, what: &str, card: Option<&agent_core::pending::Request>, said: Option<&str>) {
@@ -1180,38 +1179,34 @@ impl Server {
         let following = self.attached.lock().unwrap().get(key).cloned().unwrap_or_default();
         let url = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|p| p["notify"].as_str().map(String::from));
         // tapped on the phone: relay://conversation/<key>, the key without the device's namespace (no content)
-        let click = format!("relay://conversation/{}", percent(key.split_once(':').map_or(key, |x| x.1)));
+        let click = format!("relay://conversation/{}", percent(plain(key)));
         let text = format!("{what} on {}", self.info.host);
-        let plain = key.split_once(':').map_or(key, |x| x.1);
         let title = self.titles.lock().unwrap().get(key).cloned();
-        push::notify(&self.data, ns, &text, plain, card, title.as_deref(), said, &following);
+        push::notify(&self.data, ns, &text, plain(key), card, title.as_deref(), said, &following);
         // the laptop's ntfy topic is no one device's: only while no device follows
         if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
     }
-    /// The permission cards a conversation has open, from the lines it passes: a `can_use_tool` request opens one (its
-    /// id the one the app derives, so a device that follows the conversation later sees the same card), a cancel, the
-    /// tool's result or the end of the turn closes it. This is what `pending` answers for conversations no device
+    /// The permission cards a conversation has open, from the lines it passes: a request opens one (its id the one the
+    /// app derives, so a device that follows the conversation later sees the same card), its answer or the end of the
+    /// turn closes it. This is what `pending` answers for conversations no device
     /// follows now (a phone lists them as waiting before it opens any).
-    fn track_state(&self, key: &str, ev: &Value) {
-        // a turn runs from its first output to its `result` (the server never sees what a device writes)
-        match ev["type"].as_str() {
-            Some("assistant" | "stream_event") => { self.busy.lock().unwrap().insert(key.into()); }
-            Some("result") => { self.busy.lock().unwrap().remove(key); }
-            // the set after each change; an ambient one (a socket Claude keeps open) never ends
-            Some("system") if ev["subtype"] == "background_tasks_changed" => {
-                let running = ev["tasks"].as_array().is_some_and(|t| t.iter().any(|t| t["ambient"] != true));
-                let mut tasks = self.tasks.lock().unwrap();
-                if running { tasks.insert(key.into(), ev["tasks"].clone()); } else { tasks.remove(key); }
-            }
-            _ => {}
+    fn track_state(&self, key: &str, agent: &dyn AgentProvider, ev: &Value) {
+        let s = agent.standing(plain(key), ev);
+        match s.running {
+            Some(true) => { self.busy.lock().unwrap().insert(key.into()); }
+            Some(false) => { self.busy.lock().unwrap().remove(key); }
+            None => {}
         }
-        let plain = key.split_once(':').map_or(key, |x| x.1);
+        if let Some(set) = s.tasks {
+            let mut tasks = self.tasks.lock().unwrap();
+            if set.is_null() { tasks.remove(key); } else { tasks.insert(key.into(), set); }
+        }
         let mut cards = self.cards.lock().unwrap();
-        if let Some(card) = agent_claude::permission::card(plain, ev) {
+        if let Some(card) = s.card {
             let open = cards.entry(key.into()).or_default();
             if !open.iter().any(|c| c.id == card.id) { open.push(card); }
-        } else if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) {
-            if let Some(open) = cards.get_mut(key) { open.retain(|c| !agent_claude::permission::closes(c, ev, false)); }
+        } else if s.closing {
+            if let Some(open) = cards.get_mut(key) { open.retain(|c| !agent.closes(c, ev, false)); }
         }
     }
     /// The device's conversations whose turn runs, by the app's names.
@@ -1267,7 +1262,6 @@ impl Server {
     /// here with the provider's own code, the way the laptop builds it, from the laptop's last profile. `resume` goes on
     /// with a session. No mail tools: those are answered by the laptop.
     fn start<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: R, mut w: W) -> io::Result<()> {
-        use agent_core::AgentProvider;
         let Some(profile) = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
             return bang(&mut w, "no way to start Claude here yet: open Relay on the laptop once while this machine is online");
         };
@@ -1311,7 +1305,8 @@ impl Server {
         let switch = serde_json::from_value::<proto::Switch>(req["switch"].clone()).unwrap_or_default();
         // the server's own Claude config folder wins: the laptop's (a path there, or removed for ~/.claude) would send
         // Claude here to ~/.claude.json, outside the volume, gone with every new container
-        spec.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
+        let agent = agent_registry::get_or_first(Some(&meta.provider));
+        spec.env.retain(|(k, _)| Some(k.as_str()) != agent.account_env());
         // the login the laptop picked here (accounts.rs; "" the own one), and the transcript of a resumed conversation
         // that ran on another login carried to it, as on the laptop
         let logins = self.logins();
@@ -1321,14 +1316,14 @@ impl Server {
         let Some(login) = logins.iter().find(|a| a.dir == meta.account) else {
             return bang(&mut w, &format!("no claude.ai login in {} on {}", meta.account, self.info.host));
         };
-        if !login.dir.is_empty() { spec.env.push(("CLAUDE_CONFIG_DIR".into(), Some(login.dir.clone()))); }
-        if let (Some(sid), Some(cwd)) = (spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)), spec.cwd.as_deref()) {
+        if let Some(k) = agent.account_env().filter(|_| !login.dir.is_empty()) { spec.env.push((k.into(), Some(login.dir.clone()))); }
+        if let (Some(sid), Some(cwd)) = (agent.resumes(&spec.args), spec.cwd.as_deref()) {
             let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
             let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
             let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
             let pending = self.data.join("pending");
             let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
-            if let Err(e) = agent_claude::carry(&env, sid) { return bang(&mut w, &e); }
+            if let Err(e) = agent.carry(&env, &sid) { return bang(&mut w, &e); }
         }
         // git with this device's GitHub token: the credential helper and the commit identity, never the token itself
         for (k, v) in self.github.agent_env(ns) { spec.env.retain(|(x, _)| *x != k); spec.env.push((k, Some(v))); }
@@ -1369,13 +1364,18 @@ impl Server {
     }
 }
 
+/// A conversation's key as the app has it, without its device's namespace.
+fn plain(key: &str) -> &str { key.split_once(':').map_or(key, |x| x.1) }
+/// The agent a conversation runs on here, as its launch named it.
+fn agent_of(key: &str) -> &'static dyn AgentProvider { agent_registry::get_or_first(broker::load_meta(&broker::meta_path(key)).as_ref().map(|m| m.provider.as_str())) }
+
 /// Now, for a log line: the server's stderr has no timestamps of its own.
 pub(crate) fn stamp() -> String { agent_core::usage::rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64, false) }
 
 /// The title in a Claude transcript: its first user message with text.
 fn transcript_title(path: &Path) -> Option<String> {
     let f = fs::File::open(path).ok()?;
-    BufReader::new(f).lines().map_while(Result::ok).take(2000).filter_map(|l| serde_json::from_str::<Value>(&l).ok()).find_map(|ev| title_of(&ev))
+    BufReader::new(f).lines().map_while(Result::ok).take(2000).filter_map(|l| serde_json::from_str::<Value>(&l).ok()).find_map(|ev| agent_claude::stream::title_of(&ev))
 }
 
 struct Attached<'a> { s: &'a Server, key: String, fp: String }
@@ -1807,7 +1807,7 @@ mod title_tests {
         ];
         fs::write(&p, lines.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
         assert_eq!(transcript_title(&p).as_deref(), Some("Check the portal redirect"));
-        assert_eq!(title_of(&json!({"type": "user", "message": {"content": "x".repeat(100)}})).unwrap().len(), 80);
+        assert_eq!(agent_claude::stream::title_of(&json!({"type": "user", "message": {"content": "x".repeat(100)}})).unwrap().len(), 80);
         fs::remove_file(p).ok();
     }
 }
@@ -1820,13 +1820,13 @@ mod task_tests {
         let d = std::env::temp_dir().join(format!("relay-tasks-{}", std::process::id()));
         let s = Server::new(&d).unwrap();
         let tasks = |t: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": t});
-        s.track_state("ns:c", &tasks(json!([{"task_id": "b1", "task_type": "local_bash"}])));
+        s.track_state("ns:c", &agent_claude::PROVIDER, &tasks(json!([{"task_id": "b1", "task_type": "local_bash"}])));
         assert!(s.tasks.lock().unwrap().contains_key("ns:c"));
         // kept for a phone that opens the conversation later, under the app's name
         assert_eq!(s.running_tasks("ns")["c"][0]["task_id"], "b1");
         assert!(s.running_tasks("other").is_empty());
         // only an ambient one left (a socket Claude keeps open): nothing that wakes the turn again
-        s.track_state("ns:c", &tasks(json!([{"task_id": "w1", "ambient": true}])));
+        s.track_state("ns:c", &agent_claude::PROVIDER, &tasks(json!([{"task_id": "w1", "ambient": true}])));
         assert!(!s.tasks.lock().unwrap().contains_key("ns:c"));
         fs::remove_dir_all(d).ok();
     }
@@ -1836,14 +1836,14 @@ mod task_tests {
         let s = Server::new(&d).unwrap();
         let ask = json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {}, "tool_use_id": "t1"}});
         let result = |id: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id}]}});
-        s.track_state("ns:c", &ask);
+        s.track_state("ns:c", &agent_claude::PROVIDER, &ask);
         // a subagent's tool result is a `user` line too
-        s.track_state("ns:c", &result("t2"));
+        s.track_state("ns:c", &agent_claude::PROVIDER, &result("t2"));
         assert_eq!(s.open_cards("ns").len(), 1);
-        s.track_state("ns:c", &result("t1"));
+        s.track_state("ns:c", &agent_claude::PROVIDER, &result("t1"));
         assert!(s.open_cards("ns").is_empty());
-        s.track_state("ns:c", &ask);
-        s.track_state("ns:c", &json!({"type": "result"}));
+        s.track_state("ns:c", &agent_claude::PROVIDER, &ask);
+        s.track_state("ns:c", &agent_claude::PROVIDER, &json!({"type": "result"}));
         assert!(s.open_cards("ns").is_empty());
         fs::remove_dir_all(d).ok();
     }

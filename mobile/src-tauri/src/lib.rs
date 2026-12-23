@@ -97,12 +97,10 @@ fn find_card(local: &[pending::Request], remote: &[pending::Request], id: &str) 
     local.iter().chain(remote.iter().filter(|r| r.relay)).find(|r| r.id == id).cloned()
 }
 
-/// What a conversation's next line says about its open cards (`agent_claude::permission::closes`, the rule the Mac and
+/// What a conversation's next line says about its open cards (`AgentProvider::closes`, the rule the Mac and
 /// relay-server use too). This is how a card answered on another device (the laptop) goes away here.
 fn close_cards(cards: &mut Vec<pending::Request>, key: &str, ev: &Value, replay: bool) {
-    if matches!(ev["type"].as_str(), Some("control_cancel_request" | "user" | "result")) {
-        cards.retain(|c| c.project != key || !agent_claude::permission::closes(c, ev, replay));
-    }
+    if PROVIDER.standing(key, ev).closing { cards.retain(|c| c.project != key || !PROVIDER.closes(c, ev, replay)); }
 }
 
 /// The app's data folder: the sealed secrets (sealed.rs) and where the paired server is (`server.json`, no secret).
@@ -558,7 +556,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     // before this phone followed (a replayed list is older, so the replay below still skips it)
     let tasks = server(app).and_then(|c| c.tasks()).map(|mut t| t[key].take()).unwrap_or_default();
     if tasks.is_array() {
-        for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+        if let Some(ev) = PROVIDER.tasks_event(&tasks) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
     }
     let mut exited = false;
     // the webview reads what the replayed frames said from the transcript: told once the backlog is through
@@ -580,7 +578,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
         let raw = serde_json::from_str::<Value>(&line).ok();
-        if let Some(r) = raw.as_ref().and_then(|v| agent_claude::permission::card(key, v)) {
+        if let Some(r) = raw.as_ref().and_then(|v| PROVIDER.standing(key, v).card) {
             // a replay after `follow` brings the cards the server listed already
             let mut cards = st.cards.lock().unwrap();
             if !cards.iter().any(|c| c.id == r.id) { cards.push(r.clone()); }
@@ -647,7 +645,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
                 if !busy { st.turns.lock().unwrap().remove(key); }
                 // Claude lists its background tasks only when the set changes: the state has the ones from before
                 if s["tasks"].is_array() {
-                    for ev in parse(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": s["tasks"]}).to_string()) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+                    if let Some(ev) = PROVIDER.tasks_event(&s["tasks"]) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
                 }
                 progress::state(app, key, busy);
                 emit(json!({"type": "resync", "busy": busy}));
@@ -656,7 +654,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
                 if e["state"].is_object() { cards(&e["state"], true); }
                 if let Some(line) = e["out"].as_str() {
                     // the line that opens a card is not read: the state announces it
-                    if serde_json::from_str::<Value>(line).ok().is_some_and(|v| agent_claude::permission::card(key, &v).is_some()) { continue; }
+                    if serde_json::from_str::<Value>(line).ok().is_some_and(|v| PROVIDER.standing(key, &v).card.is_some()) { continue; }
                     for ev in parse(line) {
                         match &ev {
                             Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited | Event::Permission { .. } => continue,
