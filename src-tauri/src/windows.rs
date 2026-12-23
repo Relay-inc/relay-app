@@ -2,7 +2,10 @@
 // the whole app. The one the user worked in last is the active one: the menu, a banner's click, dictation and the
 // Artifact drawer's live page go there, and only it writes the UI state (src/infrastructure/storage.ts).
 
-use std::sync::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{atomic::{AtomicU64, Ordering}, mpsc, Mutex};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Window, WindowEvent};
 
 static ACTIVE: Mutex<String> = Mutex::new(String::new());
@@ -66,6 +69,29 @@ pub fn open_main(app: &AppHandle, picture: bool) -> tauri::Result<()> {
 /// Ctrl-N on Windows, where the webview takes the key (macOS has it in the menu bar).
 #[tauri::command]
 pub fn new_window(app: AppHandle) -> Result<(), String> { open_new(&app).map_err(|e| e.to_string()) }
+
+static ASKED: AtomicU64 = AtomicU64::new(1);
+/// Calls waiting for a window's answer, by id.
+static WAITING: Mutex<Option<HashMap<u64, mpsc::Sender<Result<String, String>>>>> = Mutex::new(None);
+/// Have a window do something (`event`, with an `id` added to `payload`) and wait for its answer (`window_answer`): a
+/// pipeline conversation's tool (orch.rs), an agent's `relay` command (actions.rs). Not on the main thread.
+pub fn ask(app: &AppHandle, label: &str, event: &str, mut payload: Value, timeout: Duration) -> Result<String, String> {
+    let (tx, rx) = mpsc::channel();
+    let id = ASKED.fetch_add(1, Ordering::Relaxed);
+    payload["id"] = json!(id);
+    WAITING.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, tx);
+    let answer = match app.emit_to(label, event, payload) {
+        Ok(()) => rx.recv_timeout(timeout).unwrap_or_else(|_| Err("Relay's window did not answer: is it open?".into())),
+        Err(e) => Err(e.to_string()),
+    };
+    if let Some(m) = WAITING.lock().unwrap().as_mut() { m.remove(&id); }
+    answer
+}
+/// The window's answer to `ask`.
+#[tauri::command]
+pub fn window_answer(id: u64, ok: bool, text: String) {
+    if let Some(tx) = WAITING.lock().unwrap().as_mut().and_then(|m| m.remove(&id)) { tx.send(if ok { Ok(text) } else { Err(text) }).ok(); }
+}
 
 /// Bring the active window up (the main one may be hidden), its label.
 pub fn show_active(app: &AppHandle) -> String {

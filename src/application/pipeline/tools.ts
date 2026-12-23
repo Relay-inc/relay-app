@@ -105,5 +105,5 @@ export async function onPipeTool(call: PipeToolCall) {
     text => ({ ok: true, text }),
     e => ({ ok: false, text: String((e as Error)?.message ?? e) }),
   );
-  await backend.orchPipeDone(call.id, answer.ok, answer.text).catch(() => {});
+  await backend.windowAnswer(call.id, answer.ok, answer.text).catch(() => {});
 }

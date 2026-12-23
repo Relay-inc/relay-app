@@ -509,24 +509,11 @@ fn named(said: &str, number: &str, title: &str) -> bool {
     by_number || (title.chars().count() >= 4 && said.to_lowercase().contains(&title))
 }
 
-static PIPE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Tool calls waiting for the webview's answer, by id.
-static PIPE_WAIT: std::sync::Mutex<Option<HashMap<u64, std::sync::mpsc::Sender<Result<String, String>>>>> = std::sync::Mutex::new(None);
 /// Long enough for a runner pass that holds the board (the panel's actions wait for it too).
 const PIPE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-/// Have the main window's pipeline runner do a tool call (`pipe-tool`) and wait for its answer (orch_pipe_done).
+/// Have the main window's pipeline runner do a tool call (`pipe-tool`) and wait for its answer.
 pub fn pipe_webview(app: &AppHandle, project: &str, tool: &str, args: &Value) -> Result<String, String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let id = PIPE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    PIPE_WAIT.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, tx);
-    let gone = || { PIPE_WAIT.lock().unwrap().as_mut().map(|m| m.remove(&id)); };
-    if let Err(e) = app.emit_to("main", "pipe-tool", json!({"id": id, "project": project, "tool": tool, "args": args})) { gone(); return Err(e.to_string()); }
-    rx.recv_timeout(PIPE_TIMEOUT).unwrap_or_else(|_| { gone(); Err("Relay's main window did not answer: is it open?".into()) })
-}
-/// The webview's answer to a pipeline coordinator's tool call.
-#[tauri::command]
-pub fn orch_pipe_done(id: u64, ok: bool, text: String) {
-    if let Some(tx) = PIPE_WAIT.lock().unwrap().as_mut().and_then(|m| m.remove(&id)) { tx.send(if ok { Ok(text) } else { Err(text) }).ok(); }
+    crate::windows::ask(app, "main", "pipe-tool", json!({"project": project, "tool": tool, "args": args}), PIPE_TIMEOUT)
 }
 /// Relay writes a turn into a pipeline's coordinator (the runner's digest), starting it when it does not run. Always
 /// as a stranger's text: the digest carries ticket text.

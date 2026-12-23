@@ -49,6 +49,7 @@ import { loadWorkers, onOrchEvent } from "./orchestrator/orchestrator";
 import { loadAutomations, watchAutomations } from "./automations/automations";
 import { onPipelineWorker, runPipelines } from "./pipeline/runner";
 import { onPipeTool } from "./pipeline/tools";
+import { onRelayCommand } from "./relay-commands";
 import { startPhoneWork } from "./pipeline/phone-work";
 import { loadRetries, onRetryEvent } from "./conversations/retry";
 import { loadRecent, sidebarTab } from "./navigation/pages";
@@ -141,6 +142,7 @@ function listenToBackend() {
   watchUpdate();
   startPhoneWork(); // the pipelines for the phone's Work tab
   void backend.onPipeTool(onPipeTool); // a pipeline conversation's tools, done by the runner like the panel's buttons
+  void backend.onRelayCommand(onRelayCommand); // what an agent asks of the app with `relay`
   backend.onOrch(event => {
     onOrchEvent(event);
     if (event.type === "worker") onPipelineWorker(event.worker);

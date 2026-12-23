@@ -316,12 +316,24 @@ the socket the app listens on and the CLI side.
 - Extensions: the board providers' `actions` (Productive projects, task lists, task search and read, comments,
   services, time entries; Trello boards, lists, card search and read, cards, comments; Linear teams, issue search
   and read, issues), mail (`search`, `read`, `thread`,
-  `attachment`, `save_draft`, the relay-mail tools) the vault's reminders (`list`, `add`, `done`, `push`) and
-  `knowledge.search` (docs/workspaces.md, Teams). Only set-up extensions are listed.
+  `attachment`, `save_draft`, the relay-mail tools), the vault's reminders (`list`, `add`, `done`, `push`),
+  `knowledge.search` (docs/workspaces.md, Teams) and the app's own conversations (`conversation.list`, `read`,
+  `waiting`). Only set-up extensions are listed.
+- What the app's window does (its conversations, and what follows) is defined in `commands/window.json`: name,
+  arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
+  policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
+  `src/application/relay-commands.ts` answers it with the use case the app's own buttons call. A new one is an entry in
+  that file and a function there; a test compares the two.
+- A conversation sees the conversations of its own workspace only, never the orchestrator's own. One about a mail is
+  listed without its title, and a conversation that reads it counts as one that read mail itself. Text of a
+  conversation is as untrusted as what its agent read. On Windows these reads are off (Windows, below).
+- `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
+  one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
+  people). `pnpm test` fails for a new command that is in none of them.
 - Per extension, **agent access** on or off (off: not listed, every call refused), and per action a policy:
   `auto` runs, `ask` shows a card in the conversation (the pending folder, like a permission; the command waits for
   it), `deny` refuses. Reads default to `auto`, writes to `ask`, a mail draft and the reminders to `auto`. Both are set in each
-  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces) and kept in
+  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations under Privacy & access) and kept in
   the vault's `.relay/config.json`, read on every call, so a hand edit applies at once:
 
   ```json
@@ -439,7 +451,7 @@ Processes and local sockets work on Windows:
   parent that started after its child (a reused pid) or one the user may not inspect ends the walk: the call then
   counts as untraced, as a terminal of the user's own does on macOS. The walk picks the conversation but proves
   nothing: any process of the user may start a child with another process named as its parent, or run code inside
-  another process. So `relay` reads none of the user's own mail, reminders or calendar on Windows, for any caller
+  another process. So `relay` reads none of the user's own mail, reminders, calendar or conversations on Windows, for any caller
   (`TRACE_PROVES` in `src-tauri/src/actions.rs`).
 - **Process groups** (`agent_core::job`): a Job Object that ends everything in it when it is killed or its last
   handle closes. Discovery runs its probes in one, a plugin and the codex and OpenCode bridges' CLI in one each, the

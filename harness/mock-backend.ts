@@ -2187,8 +2187,8 @@ function handle(cmd: string, a: Args): unknown {
       setTimeout(() => emit("orch", { type: "worker", worker: structuredClone(worker) }), 0);
       return structuredClone(worker);
     }
-    // a pipeline conversation's tool call, answered by the runner (orch.rs pipe_webview): kept in pipelineCalls
-    case "orch_pipe_done":
+    // the answer to a pipeline conversation's tool call or an agent's `relay` command (windows.rs ask)
+    case "window_answer":
       return null;
     // a push tried once more (orch.rs republish): it fails again here
     case "orch_republish":

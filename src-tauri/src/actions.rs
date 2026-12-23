@@ -31,7 +31,7 @@ pub fn sock() -> PathBuf { crate::broker::dir().join("relay.sock") }
 
 /// One command: where it runs and what the user decides about it.
 struct Item { ext: &'static str, id: &'static str, about: &'static str, args: &'static [(&'static str, &'static str)], write: bool, default: Policy, run: Run }
-enum Run { Board(&'static Provider, &'static Action), Aikido, Notion, Mail, Reminders, Calendar, Comments, Knowledge, SendFile }
+enum Run { Board(&'static Provider, &'static Action), Aikido, Notion, Mail, Reminders, Calendar, Comments, Knowledge, SendFile, Window }
 
 const MAIL: &[(&str, &str, &[(&str, &str)], bool)] = &[
     ("search", "Search Gmail (All Mail) with Gmail search syntax, newest first: ids, senders, subjects, dates.", &[("query", "Gmail search"), ("account?", "account email"), ("limit?", "1 to 50, default 20")], false),
@@ -46,6 +46,12 @@ const REMINDERS: &[(&str, &str, &[(&str, &str)])] = &[
     ("done", "Mark a reminder done (a repeating one moves on).", &[("id", "reminder id from list")]),
     ("push", "Move a reminder to another date.", &[("id", "reminder id from list"), ("date", "YYYY-MM-DD, or morgen / +1w")]),
 ];
+
+/// What the app's window does, with the same use cases as its buttons (src/application/relay-commands.ts): named in
+/// commands/window.json, which the window's side and its tests read too.
+#[derive(serde::Deserialize)]
+struct InWindow { ext: &'static str, id: &'static str, about: &'static str, args: Vec<(&'static str, &'static str)>, write: bool, default: &'static str }
+static IN_WINDOW: std::sync::LazyLock<Vec<InWindow>> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../commands/window.json")).expect("commands/window.json"));
 
 fn items() -> Vec<Item> {
     let mut out: Vec<Item> = providers::PROVIDERS.iter().flat_map(|p| p.actions.iter().map(move |a|
@@ -68,6 +74,7 @@ fn items() -> Vec<Item> {
     // shows a file of this Mac in the conversation, on every device, as Claude Code's SendUserFile does: the app only emits the event
     out.push(Item { ext: "conversation", id: "send_file", about: "Send a file to the user: it shows in this conversation, on the Mac and the phone. Call it once per file.", args: &[("path", "absolute path of the file")], write: false, default: Policy::Auto, run: Run::SendFile });
     out.push(Item { ext: "calendar", id: "meetings", about: "Meetings on the user's calendars from an hour ago to 12 hours ahead, or of one whole day, with errors per calendar.", args: &[("date?", "YYYY-MM-DD, a whole local day")], write: false, default: Policy::Auto, run: Run::Calendar });
+    out.extend(IN_WINDOW.iter().map(|w| Item { ext: w.ext, id: w.id, about: w.about, args: &w.args, write: w.write, default: Policy::parse(w.default).unwrap_or(Policy::Ask), run: Run::Window }));
     out
 }
 
@@ -334,6 +341,7 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::Reminders => reminder(app, it.id, args),
         Run::Comments => comments(app, key, it.id, args),
         Run::SendFile => send_file(app, key, &provider, args),
+        Run::Window => in_window(app, key, &provider, action, args),
         Run::Knowledge => {
             let spaces = crate::shared_vaults::knowledge(&app.state::<crate::App>().settings.lock().unwrap());
             knowledge(&crate::index_dir(app), &spaces, args)
@@ -361,10 +369,13 @@ fn refused(it: &Item, known: bool, shared: impl FnOnce() -> bool) -> Option<&'st
     if personal && !it.write && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
     if personal && !it.write && (!known || shared()) { return Some(crate::SHARED_NO_READ); }
     if it.ext == "knowledge" && !known { return Some(NOT_TRACED); }
+    // the user's conversations: the window gives the caller those of its own workspace, so the caller must be proven
+    if matches!(it.run, Run::Window) && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
+    if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
     None
 }
-const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders or calendar: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
-const NOT_TRACED: &str = "relay searches the knowledge workspaces only for a conversation the Relay app runs, not for a command it cannot trace to one";
+const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar or conversations: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const NOT_TRACED: &str = "relay does this only for a conversation the Relay app runs, not for a command it cannot trace to one";
 
 /// A card in the conversation, as for a permission; blocks until the user answers or the agent stops waiting.
 fn ask(app: &AppHandle, stopped: &dyn Fn() -> bool, key: &str, provider: &str, action: &str, args: &Value) -> Result<(), String> {
@@ -388,6 +399,25 @@ fn ask(app: &AppHandle, stopped: &dyn Fn() -> bool, key: &str, provider: &str, a
         std::thread::sleep(Duration::from_millis(250));
     }
 }
+/// An action of commands/window.json, done by the window used last. It gets the conversation that asks and the vault that
+/// one runs in ("" the main one), which bounds what it may see. Its answer is `{result, mail}`: `mail` when `result` holds
+/// a conversation that read mail.
+fn in_window(app: &AppHandle, key: &str, provider: &str, action: &str, args: &Value) -> Result<Value, String> {
+    let st = app.state::<crate::App>();
+    // no record yet: refused, not taken for one of the main vault
+    let vault = st.sids.lock().unwrap().get(key).map(|s| s.vault.clone()).ok_or("this conversation is still starting, try again")?;
+    let answer = crate::windows::ask(app, &crate::windows::active(), "relay-command",
+        json!({ "from": key, "vault": vault, "action": action, "args": args }), Duration::from_secs(30))?;
+    let mut answer: Value = serde_json::from_str(&answer).map_err(|e| e.to_string())?;
+    // that text is about to enter this session, as for a mail it reads itself
+    if answer["mail"] == true || args["key"].as_str().is_some_and(|k| crate::orch::tainted(app, k)) {
+        if !mail_allowed(provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
+        if let Some(p) = st.procs.lock().unwrap().get_mut(key).filter(|p| !p.tainted) { p.mark_tainted(); }
+        app.emit("agent", json!({"project": key, "provider": provider, "event": {"type": "mail_read"}})).ok();
+    }
+    Ok(answer["result"].take())
+}
+
 /// The CLI closed its end (the agent's command was stopped).
 fn gone(c: &UnixStream) -> bool {
     if c.set_nonblocking(true).is_err() { return true; }
@@ -573,7 +603,7 @@ mod tests {
         assert!(sendable(ws, None).is_err(), "a folder");
         assert!(sendable(&format!("{ws}/missing.pdf"), None).is_err());
         assert!(sendable("a.pdf", None).is_err(), "relative");
-        let item = items().into_iter().find(|i| i.ext == "conversation").unwrap();
+        let item = items().into_iter().find(|i| i.ext == "conversation" && i.id == "send_file").unwrap();
         assert_eq!((item.default, item.write), (Policy::Auto, false));
         std::fs::remove_dir_all(d).ok();
     }
@@ -631,6 +661,14 @@ mod tests {
         // other extensions' arguments pass untouched
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));
         assert_eq!(linked(&s, "buddy", &json!({ "workspace": "acme", "buddy_project": "x" })).unwrap(), json!({ "workspace": "acme", "buddy_project": "x" }));
+    }
+    #[test]
+    fn the_inventory_names_actions_that_exist() {
+        let v: Value = serde_json::from_str(include_str!("../../commands/coverage.json")).unwrap();
+        for name in v["has"].as_object().unwrap().keys() {
+            assert!(items().iter().any(|i| format!("{}.{}", i.ext, i.id) == *name), "{name}");
+        }
+        assert!(IN_WINDOW.iter().all(|w| Policy::parse(w.default).is_some() && (!w.write || w.default == "ask")));
     }
     #[test]
     fn every_action_has_a_unique_name() {
@@ -696,6 +734,10 @@ mod tests {
         assert_eq!(refused(it("knowledge", false), true, || true), None);
         assert_eq!(refused(it("reminders", false), true, || true), own(Some(crate::SHARED_NO_READ)));
         assert_eq!(refused(it("reminders", false), true, || false), own(None));
+        // the user's conversations: only for a proven caller, the window keeps them to its own workspace
+        let read = all.iter().find(|i| i.ext == "conversation" && i.id == "read").unwrap();
+        assert_eq!(refused(read, false, || false), if TRACE_PROVES { Some(NOT_TRACED) } else { Some(WINDOWS_NO_READ) });
+        assert_eq!(refused(read, true, || true), if TRACE_PROVES { None } else { Some(WINDOWS_NO_READ) });
         // writing to the user and the other actions are as before
         assert_eq!(refused(it("reminders", true), false, || true), None);
         assert_eq!(refused(it("comments", false), false, || false), None);

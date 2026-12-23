@@ -78,6 +78,7 @@ import type { RailData } from "../domain/workspace/rail";
 import type { AllTokens, ProvLimits } from "../domain/usage/types";
 import type { OrchEvent, Worker } from "../domain/orchestrator/types";
 import type { PipelineRepo, PipeToolCall, PrStatus, Ticket } from "../domain/pipeline/types";
+import type { RelayCall } from "../domain/conversations/relay";
 import type { SpeechModelInfo } from "../domain/settings/voice";
 import type { Recording } from "../domain/calendar/rules";
 import type { Plugin, PluginTest, PluginViewInfo, ToolResult } from "../domain/plugins/types";
@@ -539,10 +540,14 @@ export const orchPipeSay = (project: string, text: string) => invoke<void>("orch
 export const orchReset = () => invoke<void>("orch_reset");
 /** A pipeline's conversation starts over, `text` its first turn (orch.rs pipe_reset). */
 export const orchPipeReset = (project: string, text: string) => invoke<void>("orch_pipe_reset", { project, text });
-/** A pipeline conversation's tool call, done by the runner (orch.rs pipe_webview): what it answers the model. */
-export const orchPipeDone = (id: number, ok: boolean, text: string) => invoke<void>("orch_pipe_done", { id, ok, text });
+/** The answer to what the backend asked this window (windows.rs `ask`): `onPipeTool`, `onRelayCommand`. */
+export const windowAnswer = (id: number, ok: boolean, text: string) => invoke<void>("window_answer", { id, ok, text });
+/** A pipeline conversation's tool call, for the runner (orch.rs pipe_webview). */
 export const onPipeTool = (handler: (call: PipeToolCall) => void) =>
   listenHere<PipeToolCall>("pipe-tool", e => handler(e.payload));
+/** An agent's `relay` command this window does (actions.rs in_window). */
+export const onRelayCommand = (handler: (call: RelayCall) => void) =>
+  listenHere<RelayCall>("relay-command", e => handler(e.payload));
 
 // ---------- work machines (relay-server in the LAN)
 /** The machine each conversation runs on, by conversation key. */

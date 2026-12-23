@@ -1851,6 +1851,7 @@ export default {
   "set.terminal": "Openen in Terminal gebruikt",
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch neemt iTerm, WezTerm, dan Terminal.",
+  "act.conversations": "Gesprekken",
   "act.reminders": "Herinneringen",
   "act.knowledge": "Kennisworkspaces",
   "vs.title": "Git-backup",
