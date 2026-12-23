@@ -1,3 +1,5 @@
+import type { Choice } from "@relay/agent-core";
+
 /** A conversation of the laptop on the paired machine, as the phone lists it. `sid`: its Claude session there, null
  *  until the machine saw it. */
 export type PhoneConversation = {
@@ -17,5 +19,11 @@ export type PhoneMachine = { hosts: string[]; port: number; via: string | null; 
 /** UnifiedPush on this phone: `distributor` whether an app that delivers it (ntfy) is installed, `endpoint` the URL it
  *  gave Relay (null until it did). */
 export type PhonePush = { distributor: boolean; endpoint: string | null };
-/** The machine the phone is paired with, as it says. `mirror_open`: the laptop's vault there is unlocked. */
-export type PhoneServer = { host: string; version: string; mirror_open: boolean };
+/** The machine the phone is paired with, as it says. `mirror_open`: the laptop's vault there is unlocked. `agents`: the
+ *  ones besides Claude Code by id, `starts` when a conversation can start on it there (absent on an older server). */
+export type PhoneServer = {
+  host: string;
+  version: string;
+  mirror_open: boolean;
+  agents?: Record<string, { starts?: boolean; models?: Choice[]; efforts?: Choice[] }>;
+};

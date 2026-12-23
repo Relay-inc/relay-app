@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(ms.bind_for(&g, "claude", "c:9", false, None).unwrap().1.machine, "0123456789ab");
         assert!(ms.bind_for(&g, "claude", "c:2", true, None).is_none());
         // Codex goes there only once it is installed and signed in there
-        let codex = |version: &str, signed_in| Seen { info: Some(Info { agents: [("codex".to_string(), relay_remote::proto::AgentInfo { bin: "/b/codex".into(), version: version.into(), signed_in, sandbox: true })].into(), ..Default::default() }), ..Default::default() };
+        let codex = |version: &str, signed_in| Seen { info: Some(Info { agents: [("codex".to_string(), relay_remote::proto::AgentInfo { bin: "/b/codex".into(), version: version.into(), signed_in, sandbox: true, ..Default::default() })].into(), ..Default::default() }), ..Default::default() };
         let there = |s: Seen| { let i = s.info.clone().unwrap(); ms.seen.lock().unwrap().insert("0123456789ab".into(), s); (ms.bind_for(&g, "codex", "c:12", false, None).is_some(), bin_on(&i, crate::agents::get("codex").unwrap(), "LServer")) };
         assert!(ms.bind_for(&g, "codex", "c:12", false, None).is_none(), "not heard yet");
         assert!(matches!(there(Seen { info: Some(Info::default()), ..Default::default() }), (false, Err(e)) if e.contains("LServer") && e.contains("Codex")));

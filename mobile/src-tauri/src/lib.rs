@@ -2,11 +2,10 @@
 //! (Settings › Machines › Add phone). The commands and the `agent` events have the desktop app's names and shapes
 //! (src-tauri/src/lib.rs), so the webview's conversation code runs on both; only what a phone does is here. Every
 //! conversation runs on the server: the phone follows it (several devices at once, see relay-remote's broker), sends
-//! messages and answers its cards. Claude's lines are read with the same parser as on the laptop (agent-claude).
+//! messages and answers its cards. An agent's lines are read with the same parser as on the laptop (agent-registry).
 //! A conversation the laptop shares from its own Mac (`/share-phone`) is listed and followed the same way; the server
 //! passes it through to the Mac, and relay-remote signs every line this phone sends to it (relay_remote::share).
 
-use agent_claude::PROVIDER;
 use agent_core::{pending, AgentProvider, Event, Image, Turn};
 use relay_remote::broker::{frame, Frame};
 use relay_remote::client::{self, Client};
@@ -57,6 +56,8 @@ struct App {
     turns: Mutex<HashMap<String, u32>>,
     /// open permission cards, raised from the conversations' own lines
     cards: Mutex<Vec<pending::Request>>,
+    /// the agent of each conversation the server listed or this phone started (`agent`)
+    agents: Mutex<HashMap<String, &'static dyn AgentProvider>>,
     /// the conversations the last list said run on the laptop's Mac: never started on the server
     shared: Mutex<HashSet<String>>,
     /// what the server saw at the last list: the cards open in ALL conversations (also those this phone does not
@@ -72,6 +73,8 @@ struct App {
 
 impl App {
     fn link(&self, key: &str) -> Option<Arc<Link>> { held(&self.links).get(key).cloned() }
+    /// The agent conversation `key` runs on: Claude Code until the server or a start said another.
+    fn agent(&self, key: &str) -> &'static dyn AgentProvider { self.agents.lock().unwrap().get(key).copied().unwrap_or(agent_registry::PROVIDERS[0]) }
 }
 
 /// The server's cards of the conversations this phone does not follow through their host: for those the host's state is
@@ -97,10 +100,23 @@ fn find_card(local: &[pending::Request], remote: &[pending::Request], id: &str) 
     local.iter().chain(remote.iter().filter(|r| r.relay)).find(|r| r.id == id).cloned()
 }
 
+/// The server's conversations (`Client::listing`), the agent of each kept: a line is written and read by its own agent's rules.
+type Listing = (Vec<relay_remote::broker::Meta>, HashMap<String, String>, HashMap<String, String>, Vec<String>);
+fn listing(app: &AppHandle, c: &Client) -> Result<Listing, String> {
+    let l = c.listing()?;
+    l.0.iter().for_each(|m| knows(app, &m.key, &m.provider));
+    Ok(l)
+}
+fn knows(app: &AppHandle, key: &str, provider: &str) {
+    let agent = agent_registry::get_or_first(Some(provider));
+    app.state::<App>().agents.lock().unwrap().insert(key.into(), agent);
+    progress::agent(app, key, agent);
+}
+
 /// What a conversation's next line says about its open cards (`AgentProvider::closes`, the rule the Mac and
 /// relay-server use too). This is how a card answered on another device (the laptop) goes away here.
-fn close_cards(cards: &mut Vec<pending::Request>, key: &str, ev: &Value, replay: bool) {
-    if PROVIDER.standing(key, ev).closing { cards.retain(|c| c.project != key || !PROVIDER.closes(c, ev, replay)); }
+fn close_cards(agent: &dyn AgentProvider, cards: &mut Vec<pending::Request>, key: &str, ev: &Value, replay: bool) {
+    if agent.standing(key, ev).closing { cards.retain(|c| c.project != key || !agent.closes(c, ev, replay)); }
 }
 
 /// The app's data folder: the sealed secrets (sealed.rs) and where the paired server is (`server.json`, no secret).
@@ -211,7 +227,7 @@ fn newer(a: &str, b: &str) -> bool {
 #[tauri::command(async)]
 fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
     let c = server(&app)?;
-    let (metas, sids, titles, shared) = c.listing()?;
+    let (metas, sids, titles, shared) = listing(&app, &c)?;
     *state.shared.lock().unwrap() = shared.iter().cloned().collect();
     progress::titles(&app, titles.clone());
     // a server that does not track them yet (older) answers without: the list still shows
@@ -226,20 +242,21 @@ fn conversations(app: AppHandle, state: State<App>) -> Result<Value, String> {
 /// The conversations whose agent runs, with the turns each has in flight as this phone saw them (desktop: `running`).
 #[tauri::command(async)]
 fn running(app: AppHandle, state: State<App>) -> Result<HashMap<String, u32>, String> {
-    let (metas, _, _, shared) = server(&app)?.listing()?;
+    let (metas, _, _, shared) = listing(&app, &server(&app)?)?;
     let turns = state.turns.lock().unwrap();
     // a stopped conversation is listed too, with pid 0; one shared from the Mac has none here either
     Ok(metas.into_iter().filter(|m| m.pid > 0 || shared.contains(&m.key)).map(|m| { let n = turns.get(&m.key).copied().unwrap_or(0); (m.key, n) }).collect())
 }
 
 /// A message to a conversation: followed first (taken up again, or started on the server from the laptop's profile,
-/// resuming its session when there is one), then written to its agent.
+/// resuming its session when there is one), then written to its agent. `provider`: the agent a new one starts on.
 #[tauri::command(async)]
-fn send(app: AppHandle, state: State<App>, project: String, text: String, images: Option<Vec<Value>>, model: Option<String>, effort: Option<String>) -> Result<(), String> {
+fn send(app: AppHandle, state: State<App>, project: String, text: String, images: Option<Vec<Value>>, model: Option<String>, effort: Option<String>, provider: Option<String>) -> Result<(), String> {
+    if let Some(p) = provider.filter(|_| !state.agents.lock().unwrap().contains_key(&project)) { knows(&app, &project, &p); }
     follow(&app, &state, &project, model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""), false)?;
     progress::title_if_new(&app, &project, &text);
     let images: Vec<Image> = images.unwrap_or_default().into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect();
-    let line = PROVIDER.input(&Turn { text, images, human: true }).ok_or("no input")?;
+    let line = state.agent(&project).input(&Turn { text, images, human: true }).ok_or("no input")?;
     if let Some(link) = state.link(&project) {
         told(link.run(WAIT, "input", json!({"line": line}), true), NO_MESSAGE)?;
         *state.turns.lock().unwrap().entry(project).or_default() += 1;
@@ -317,13 +334,13 @@ fn pending(state: State<App>) -> Vec<Value> {
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
 }
 
-/// Answer a card: Claude's answer line goes to its conversation, which is followed first when it is not (a card only
+/// Answer a card: its agent's answer line goes to its conversation, which is followed first when it is not (a card only
 /// the server listed). The other device's copy of the card closes when the conversation's next line says so (`read`).
 #[tauri::command(async)]
 fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
     let remote = unhosted(&state.remote.lock().unwrap().0, &held(&state.links));
     let r = find_card(&state.cards.lock().unwrap(), &remote, &id).ok_or("no such card")?;
-    let line = PROVIDER.respond(&r, &decision).ok_or("no answer for this card")?;
+    let line = agent_registry::get_or_first(Some(&r.provider)).respond(&r, &decision).ok_or("no answer for this card")?;
     let followed = follow(&app, &state, &r.project, "", "", false);
     // through its host the card goes away with the host's state, not here. Without a connection the answer is still kept
     // for the next one (`reconnect` is on its way), with no wait for a result that cannot come
@@ -371,11 +388,11 @@ fn agent_history(app: AppHandle, key: String, id: String, from: Option<u64>) -> 
     Ok(json!({"items": items, "next": next}))
 }
 
-/// Stop one of a followed conversation's background tasks (a subagent, a command), as on the laptop: Claude's control
-/// line to its agent, which also passes through to a conversation shared from the Mac (signed like every line).
+/// Stop one of a followed conversation's background tasks (a subagent, a command), as on the laptop: the control
+/// line of its agent, which also passes through to a conversation shared from the Mac (signed like every line).
 #[tauri::command(async)]
 fn task_stop(state: State<App>, project: String, task: String) -> Result<(), String> {
-    let line = PROVIDER.stop_task(&task).ok_or("this agent cannot stop a task")?;
+    let line = state.agent(&project).stop_task(&task).ok_or("this agent cannot stop a task")?;
     if let Some(link) = state.link(&project) { return told(link.run(WAIT, "input", json!({"line": line}), true), "There is no connection to the server right now."); }
     let mut live = state.live.lock().unwrap();
     let x = live.get_mut(&project).ok_or("not running")?;
@@ -452,12 +469,14 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
     if key.trim().is_empty() { return Err("no conversation".into()); }
     if !again && state.live.lock().unwrap().contains_key(key) { return Ok(()); }
     let c = server(app)?;
+    // opened from a notification before the list came: whose lines these are is asked first
+    if !state.agents.lock().unwrap().contains_key(key) { listing(app, &c).ok(); }
     let shared = state.shared.lock().unwrap().contains(key);
     // a conversation shared from the Mac is followed through its host there, signed (share.rs), when the Mac and its broker
     // speak the protocol; one that is not on the Mac is never started on the Mac's behalf, here or on the server
     let host = if shared { c.attach_shared_host(key)? } else {
         match c.attach_host(key)? {
-            client::Host::Gone => { let sid = c.list_sessions()?.1.remove(key); c.start_host(key, key, model, effort, sid.as_deref())? }
+            client::Host::Gone => { let sid = c.list_sessions()?.1.remove(key); c.start_host(key, key, state.agent(key).id(), model, effort, sid.as_deref())? }
             h => h,
         }
     };
@@ -480,7 +499,7 @@ fn follow(app: &AppHandle, state: &App, key: &str, model: &str, effort: &str, ag
         None if state.shared.lock().unwrap().contains(key) => return Err("the Mac does not answer: is Relay open on it?".into()),
         None => {
             let sid = c.list_sessions()?.1.remove(key);
-            c.start(key, key, model, effort, sid.as_deref())?
+            c.start(key, key, state.agent(key).id(), model, effort, sid.as_deref())?
         }
     };
     state.wanted.lock().unwrap().insert(key.into());
@@ -550,13 +569,14 @@ fn release(live: &mut HashMap<String, Live>, key: &str, gen: u64) -> bool {
 /// their cards still count, the webview only hears their turn ends and reads the rest from the transcript.
 fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: usize, gen: u64, again: bool) {
     let st = app.state::<App>();
-    let mut parse = PROVIDER.parser();
-    let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
+    let agent = st.agent(key);
+    let mut parse = agent.parser();
+    let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": agent.id(), "event": ev})).ok(); };
     // Claude lists its background tasks only when the set changes: the server's last set brings the ones that started
     // before this phone followed (a replayed list is older, so the replay below still skips it)
     let tasks = server(app).and_then(|c| c.tasks()).map(|mut t| t[key].take()).unwrap_or_default();
     if tasks.is_array() {
-        if let Some(ev) = PROVIDER.tasks_event(&tasks) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+        if let Some(ev) = agent.tasks_event(&tasks) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
     }
     let mut exited = false;
     // the webview reads what the replayed frames said from the transcript: told once the backlog is through
@@ -578,7 +598,7 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
         let replay = n < backlog;
         // Claude asks for a tool on its pipe (`can_use_tool`): a card, answered with `answer`
         let raw = serde_json::from_str::<Value>(&line).ok();
-        if let Some(r) = raw.as_ref().and_then(|v| PROVIDER.standing(key, v).card) {
+        if let Some(r) = raw.as_ref().and_then(|v| agent.standing(key, v).card) {
             // a replay after `follow` brings the cards the server listed already
             let mut cards = st.cards.lock().unwrap();
             if !cards.iter().any(|c| c.id == r.id) { cards.push(r.clone()); }
@@ -588,13 +608,13 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
             continue;
         }
         // the server's copy of a followed conversation's cards is as old as its last list: it closes by the same lines
-        if let Some(v) = &raw { close_cards(&mut st.cards.lock().unwrap(), key, v, replay); close_cards(&mut st.remote.lock().unwrap().0, key, v, replay); }
+        if let Some(v) = &raw { close_cards(agent, &mut st.cards.lock().unwrap(), key, v, replay); close_cards(agent, &mut st.remote.lock().unwrap().0, key, v, replay); }
         for ev in parse(&line) {
             match &ev {
                 Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited => continue,
                 Event::Permission { request } => {
                     let mut r = request.clone();
-                    (r.project, r.provider, r.relay) = (key.to_string(), PROVIDER.id().into(), true);
+                    (r.project, r.provider, r.relay) = (key.to_string(), agent.id().into(), true);
                     st.cards.lock().unwrap().push(r);
                 }
                 Event::TurnEnd { .. } => { if let Some(n) = st.turns.lock().unwrap().get_mut(key) { *n = n.saturating_sub(1); } }
@@ -625,11 +645,12 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
 /// whole state arrives (the first, or after a reset): on a resumed connection nothing was lost. Cards are the state's.
 fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostReader>, first: Option<String>, mut w: client::HostWriter, gen: u64) {
     let st = app.state::<App>();
-    let mut parse = PROVIDER.parser();
-    let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": PROVIDER.id(), "event": ev})).ok(); };
+    let agent = st.agent(key);
+    let mut parse = agent.parser();
+    let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": agent.id(), "event": ev})).ok(); };
     // `live`: raised now, not one that waited already when this phone came (back) to the conversation
     let cards = |state: &Value, live: bool| {
-        let new = host_cards(&mut st.cards.lock().unwrap(), key, PROVIDER.id(), state);
+        let new = host_cards(&mut st.cards.lock().unwrap(), key, agent.id(), state);
         for r in new {
             if live { progress::card(app, key, &r); }
             emit(json!({"type": "permission", "request": r}));
@@ -645,7 +666,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
                 if !busy { st.turns.lock().unwrap().remove(key); }
                 // Claude lists its background tasks only when the set changes: the state has the ones from before
                 if s["tasks"].is_array() {
-                    if let Some(ev) = PROVIDER.tasks_event(&s["tasks"]) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
+                    if let Some(ev) = agent.tasks_event(&s["tasks"]) { emit(serde_json::to_value(&ev).unwrap_or_default()); }
                 }
                 progress::state(app, key, busy);
                 emit(json!({"type": "resync", "busy": busy}));
@@ -654,7 +675,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
                 if e["state"].is_object() { cards(&e["state"], true); }
                 if let Some(line) = e["out"].as_str() {
                     // the line that opens a card is not read: the state announces it
-                    if serde_json::from_str::<Value>(line).ok().is_some_and(|v| PROVIDER.standing(key, &v).card.is_some()) { continue; }
+                    if serde_json::from_str::<Value>(line).ok().is_some_and(|v| agent.standing(key, &v).card.is_some()) { continue; }
                     for ev in parse(line) {
                         match &ev {
                             Event::Synthetic | Event::Control { .. } | Event::Limited { .. } | Event::TurnLimited | Event::Permission { .. } => continue,
@@ -765,23 +786,23 @@ mod tests {
         let open = || vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("c", "c:2", 3.0, true)];
         let ids = |v: &[pending::Request]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         let mut cards = open();
-        close_cards(&mut cards, "c:1", &json!({"type": "assistant"}), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:1", &json!({"type": "assistant"}), false);
         assert_eq!(ids(&cards), ["a", "b", "c"]);
         // card() has no request id: only the cancel of that request closes its own
-        close_cards(&mut cards, "c:1", &json!({"type": "control_cancel_request", "request_id": "r9"}), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:1", &json!({"type": "control_cancel_request", "request_id": "r9"}), false);
         assert_eq!(ids(&cards), ["a", "b", "c"]);
         // a tool result closes the card of its own call only: a subagent's (another id) leaves it open
         let mut cards = vec![card("a", "c:1", 1.0, true), card("b", "c:1", 2.0, true), card("c", "c:2", 3.0, true)];
         (cards[0].tool_use_id, cards[1].tool_use_id) = (Some("t1".into()), Some("t3".into()));
         let result = |id: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id}]}});
-        close_cards(&mut cards, "c:1", &result("t2"), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:1", &result("t2"), false);
         assert_eq!(ids(&cards), ["a", "b", "c"]);
-        close_cards(&mut cards, "c:1", &result("t1"), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:1", &result("t1"), false);
         assert_eq!(ids(&cards), ["b", "c"]);
         // the end of the turn closes the conversation's cards, not another conversation's
-        close_cards(&mut cards, "c:1", &json!({"type": "result"}), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:1", &json!({"type": "result"}), false);
         assert_eq!(ids(&cards), ["c"]);
-        close_cards(&mut cards, "c:2", &json!({"type": "result"}), false);
+        close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:2", &json!({"type": "result"}), false);
         assert!(cards.is_empty());
     }
 

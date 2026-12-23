@@ -3690,8 +3690,8 @@ async fn machine_pair_phone(app: AppHandle, state: State<'_, App>, id: String) -
 }
 /// How this Mac starts Claude on a machine, for a conversation its phone starts there: Claude's settings here without
 /// the mail tools (answered by this app) or this Mac's accounts (the machine has its own login), and the mirror's flags
-/// for the vault there, as `spawn` (session/mod.rs) adds them.
-fn machine_profile(mut opts: Value, mut grants: agent_core::Grants, info: &relay_remote::proto::Info, notify: &str, switch: relay_remote::proto::Switch) -> Value {
+/// for the vault there, as `spawn` (session/mod.rs) adds them. `agents`: the others' settings (`agent_profile`), by id.
+fn machine_profile(mut opts: Value, mut grants: agent_core::Grants, agents: Value, info: &relay_remote::proto::Info, notify: &str, switch: relay_remote::proto::Switch) -> Value {
     grants.mail = false;
     if let Some(o) = opts.as_object_mut() { for k in ["account", "accounts", "active"] { o.remove(k); } }
     // ponytail: the grants also go in `opts` under their old keys, for a relay-server from before `grants` (it reads
@@ -3700,7 +3700,13 @@ fn machine_profile(mut opts: Value, mut grants: agent_core::Grants, info: &relay
     if let (Some(o), Value::Object(g)) = (opts.as_object_mut(), json!(grants)) { o.extend(g); }
     let (args, env) = mirror::session_args(info, &format!("{}/vault", info.work));
     // for a conversation the phone starts there: whether the server may move it to another login at a usage limit
-    json!({"opts": opts, "grants": grants, "args": args, "env": env, "notify": notify, "switch": switch})
+    json!({"opts": opts, "grants": grants, "args": args, "env": env, "notify": notify, "switch": switch, "agents": agents})
+}
+/// An agent's part of the profile: its settings here without this Mac's accounts, and what the phone picks from.
+fn agent_profile(p: &dyn AgentProvider, mut opts: Value, mut grants: agent_core::Grants, switch: relay_remote::proto::Switch) -> Value {
+    grants.mail = false;
+    if let Some(o) = opts.as_object_mut() { for k in ["account", "accounts", "active"] { o.remove(k); } }
+    json!({"opts": opts, "grants": grants, "models": p.models(), "efforts": p.efforts(), "switch": switch})
 }
 fn ntfy_url(mirror_key: &str) -> String { relay_remote::sync::ntfy_url(mirror_key) }
 /// This Mac's name, for the server's list of paired devices.
@@ -4098,7 +4104,7 @@ pub fn run() {
             // each machine that has one (not one for shared vaults only: nothing of
             // this Mac's goes there, not even the profile) and answers, on a thread of their own so a
             // first big copy never holds up the cards
-            // With each round, how this Mac starts Claude there (when it changed), so its phone can start conversations
+            // With each round, how this Mac starts its agents there (when it changed), so its phone can start conversations
             // there while this Mac is closed (relay-server's `start`)
             let h = app.handle().clone();
             let mut profiles: HashMap<String, String> = HashMap::new();
@@ -4115,7 +4121,9 @@ pub fn run() {
                     let Ok(p) = agents::get("claude") else { continue };
                     let notify = mirror::key(&data_dir(&h), id).map(|k| ntfy_url(&k)).unwrap_or_default();
                     let eb = env_of(&h, &st, p);
-                    let profile = machine_profile(eb.opts, eb.grants, &info, &notify, session::switch_of(&s, p, &Value::Null));
+                    let others: serde_json::Map<String, Value> = agents::enabled(&s).into_iter().filter(|a| a.id() != p.id() && a.caps().remote)
+                        .map(|a| { let e = env_of(&h, &st, a); (a.id().to_string(), agent_profile(a, e.opts, e.grants, session::switch_of(&s, a, &Value::Null))) }).collect();
+                    let profile = machine_profile(eb.opts, eb.grants, json!(others), &info, &notify, session::switch_of(&s, p, &Value::Null));
                     let text = profile.to_string();
                     if profiles.get(id) != Some(&text) && client.profile_put(&profile).is_ok() { profiles.insert(id.into(), text); }
                 }
@@ -4277,7 +4285,7 @@ mod machine_tests {
     #[test]
     fn a_machine_profile_keeps_mail_and_accounts_here() {
         let info = relay_remote::proto::Info { work: "/w/abc".into(), ..Default::default() };
-        let p = machine_profile(json!({"account": "/a", "accounts": [{"dir": "/a"}], "active": "/a", "permission": "plan"}), agent_core::Grants { mail: true, ..Default::default() }, &info, "https://ntfy.sh/t", relay_remote::proto::Switch { auto: true, retry: false });
+        let p = machine_profile(json!({"account": "/a", "accounts": [{"dir": "/a"}], "active": "/a", "permission": "plan"}), agent_core::Grants { mail: true, ..Default::default() }, json!({"codex": {}}), &info, "https://ntfy.sh/t", relay_remote::proto::Switch { auto: true, retry: false });
         assert_eq!(p["notify"], "https://ntfy.sh/t");
         assert_eq!(p["switch"], json!({"auto": true, "retry": false}));
         let url = ntfy_url(&"a".repeat(64));
@@ -4291,6 +4299,10 @@ mod machine_tests {
         assert_eq!(args[..2], ["--add-dir", "/w/abc/context"]);
         assert!(args.iter().any(|a| a.contains("/w/abc/memory"))); // the vault's memory: it runs in the vault there
         assert_eq!(p["env"], json!([["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"]]));
+        assert_eq!(p["agents"], json!({"codex": {}}));
+        let c = agent_profile(agents::get("codex").unwrap(), json!({"active": "/c", "accounts": [{"dir": "/c"}], "sandbox": "read-only"}), agent_core::Grants { mail: true, ..Default::default() }, Default::default());
+        assert_eq!((&c["opts"], &c["grants"]["mail"]), (&json!({"sandbox": "read-only"}), &json!(false)));
+        assert!(c["models"].is_array() && !c["efforts"].as_array().unwrap().is_empty());
     }
     #[test]
     fn an_agent_under_a_broker_or_the_app_is_the_apps_own() {

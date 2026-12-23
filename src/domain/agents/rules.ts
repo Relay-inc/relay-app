@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentsStatus, Caps, PickKind, Seen } from "./types";
+import type { AgentEvent, AgentStatus, AgentsStatus, Caps, Choice, PickKind, Seen } from "./types";
 
 /** The last pick per provider; Claude's under the keys from before the providers. */
 export const pickKey = (kind: PickKind, id: string) => (id === "claude" ? kind : `${kind}.${id}`);
@@ -24,6 +24,26 @@ export const FENCED_AGENTS = ["claude", "codex"];
 /** The agent a conversation runs on: the one it asks for, Claude Code where that one may not run. */
 export const fencedAgent = (id: string, otherVault: boolean) =>
   otherVault && !FENCED_AGENTS.includes(id) ? "claude" : id;
+/** The agents a phone's server says it can start (`PhoneServer.agents`), as `agents_status` reports one: not switched on
+ *  (that is the laptop's), with their models and efforts. */
+export const startable = (
+  agents: Record<string, { starts?: boolean; models?: Choice[]; efforts?: Choice[] }> = {},
+  nameOf: (id: string) => string = id => id,
+): AgentStatus[] =>
+  Object.entries(agents)
+    .filter(([id, a]) => a.starts && KNOWN[id])
+    .map(([id, a]) => ({
+      id,
+      name: nameOf(id),
+      on: false,
+      bin: "",
+      defaultBin: "",
+      detect: { installed: true, bin: "" },
+      caps: KNOWN[id].caps as Caps,
+      models: a.models ?? [],
+      efforts: a.efforts ?? [],
+      textOnly: KNOWN[id].textOnly,
+    }));
 export const knownTextOnly = (id: string) => KNOWN[id]?.textOnly ?? [];
 // before the providers have answered, the composer offers Claude's models
 const FALLBACK: Record<PickKind, { id: string; label: string }[]> = {

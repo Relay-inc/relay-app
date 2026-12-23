@@ -8,9 +8,11 @@ use serde_json::{json, Value};
 /// What a phone's push endpoint receives. `key` is the conversation's key without the device's namespace. A card the phone can
 /// answer from the notification adds `kind` ("tool": Allow/Deny, "question": Reply or its options) and `card` (its id),
 /// see [`answerable`]. A permission card's text is its [`summary`] (tool and a short command); a question's text never
-/// has the question: this goes through the distributor (ntfy), on a private topic.
+/// has the question: this goes through the distributor (ntfy), on a private topic. `text` opens with the agent's name, which
+/// a card's text no longer has: `agent` says it when it is not Claude's (a phone from before reads it as Claude's).
 pub fn body(text: &str, key: &str, card: Option<&Request>) -> String {
     let mut v = json!({"text": text, "key": key});
+    if let Some(who) = text.split(' ').next().filter(|w| *w != "Claude") { v["agent"] = json!(who); }
     if let Some(c) = card.filter(|c| c.kind == "tool") { v["text"] = json!(summary(c)); }
     if let Some((c, kind, options)) = card.and_then(|c| answerable(c).map(|(k, o)| (c, k, o))) {
         v["kind"] = json!(kind);
@@ -85,6 +87,8 @@ mod tests {
     fn the_body_has_text_and_key_only() {
         let v: Value = serde_json::from_str(&body("Claude finished on box", "c:1", None)).unwrap();
         assert_eq!(v, json!({"text": "Claude finished on box", "key": "c:1"}));
+        let v: Value = serde_json::from_str(&body("Codex is waiting for your answer on box", "c:1", Some(&card("tool", json!({"command": "ls"}))))).unwrap();
+        assert_eq!((v["text"].as_str(), v["agent"].as_str()), (Some("Bash: ls"), Some("Codex")));
     }
 
     fn card(kind: &str, input: Value) -> Request {
@@ -92,7 +96,7 @@ mod tests {
         r.id = "abc123abc123".into();
         r
     }
-    fn pushed(c: &Request) -> Value { serde_json::from_str(&body("t", "c:1", Some(c))).unwrap() }
+    fn pushed(c: &Request) -> Value { serde_json::from_str(&body("Claude waits", "c:1", Some(c))).unwrap() }
     fn ask(options: Value, multi: bool) -> Value { json!({"questions": [{"question": "Which?", "multiSelect": multi, "options": options}]}) }
 
     #[test]
@@ -116,7 +120,7 @@ mod tests {
     fn a_question_adds_short_options_only_when_they_fit_buttons() {
         let opt = |l: &str| json!({"label": l, "description": "long text that stays home"});
         let v = pushed(&card("question", ask(json!([opt("Red"), opt("Blue")]), false)));
-        assert_eq!(v, json!({"text": "t", "key": "c:1", "kind": "question", "card": "abc123abc123", "options": ["Red", "Blue"]}));
+        assert_eq!(v, json!({"text": "Claude waits", "key": "c:1", "kind": "question", "card": "abc123abc123", "options": ["Red", "Blue"]}));
         // one, four, a long label or a multi-select: a reply instead of buttons
         for o in [ask(json!([opt("Red")]), false), ask(json!([opt("a"), opt("b"), opt("c"), opt("d")]), false),
                   ask(json!([opt("Red"), opt("a label far too long for a button")]), false), ask(json!([opt("Red"), opt("Blue")]), true)] {
@@ -128,7 +132,7 @@ mod tests {
     #[test]
     fn a_card_with_several_questions_is_left_to_the_app() {
         let two = json!({"questions": [{"question": "A?", "options": []}, {"question": "B?", "options": []}]});
-        assert_eq!(pushed(&card("question", two)), json!({"text": "t", "key": "c:1"}));
+        assert_eq!(pushed(&card("question", two)), json!({"text": "Claude waits", "key": "c:1"}));
     }
 
     #[test]

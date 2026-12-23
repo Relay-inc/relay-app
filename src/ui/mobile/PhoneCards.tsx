@@ -6,6 +6,7 @@ import { answerCard, type CardDraft, keepAnswer, usePhoneStore } from "../../app
 import { fileName, picturesAsked } from "../../domain/conversations/files";
 import { useConversationsStore } from "../../application/conversations/store";
 import { zoom } from "../../application/navigation/navigation";
+import { nameOf } from "../../shared/plugins";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { describe } from "../components/PermissionCard";
@@ -48,7 +49,7 @@ function FoldTitle(props: { title: string; line?: string; folded: boolean; onFol
   );
 }
 
-/** Claude asks to leave plan mode: its plan as a numbered list (as a document when it has no list), Change… to send it
+/** The agent asks to leave plan mode: its plan as a numbered list (as a document when it has no list), Change… to send it
  *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. Its title folds it. */
 function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   const { t } = useT();
@@ -63,7 +64,11 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   return (
     <div data-card className={`${dock} max-h-3/4 p-3.5`}>
       <div className="flex flex-none">
-        <FoldTitle title={t("phone.planTitle")} folded={folded} onFold={setFolded} />
+        <FoldTitle
+          title={t("phone.planTitle", { agent: nameOf(request.provider) })}
+          folded={folded}
+          onFold={setFolded}
+        />
       </div>
       <div className={`${folded ? "hidden" : ""} min-h-0 flex-1 overflow-y-auto`}>
         {steps.length ? (
@@ -113,7 +118,9 @@ function PermissionCard({ request }: { request: Pending }) {
   return (
     <div className={`${dock} p-3.5`}>
       <span className="text-sm font-semibold text-label">
-        {bash ? t("phone.wantsToRun") : t("phone.wantsToUse", { tool: request.tool_name })}
+        {bash
+          ? t("phone.wantsToRun", { agent: nameOf(request.provider) })
+          : t("phone.wantsToUse", { agent: nameOf(request.provider), tool: request.tool_name })}
       </span>
       <div className="max-h-48 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
         {describe(request)}
@@ -241,8 +248,8 @@ function QuestionCard({ request }: { request: Pending }) {
         <FoldTitle
           title={
             questions.length > 1
-              ? t("phone.claudeAsks", { n: at + 1, total: questions.length })
-              : t("phone.claudeAsksOne")
+              ? t("phone.agentAsks", { agent: nameOf(request.provider), n: at + 1, total: questions.length })
+              : t("phone.agentAsksOne", { agent: nameOf(request.provider) })
           }
           line={question.question}
           folded={folded}

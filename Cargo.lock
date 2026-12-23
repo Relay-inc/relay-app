@@ -4236,8 +4236,8 @@ dependencies = [
 name = "relay-mobile"
 version = "0.0.104"
 dependencies = [
- "agent-claude",
  "agent-core",
+ "agent-registry",
  "base64 0.23.1",
  "jni 0.21.1",
  "relay-protocol",

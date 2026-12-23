@@ -255,7 +255,7 @@ const SCREENS = {
   today: async () => {
     await go();
     await tap("Today");
-    await page.getByText("Prep with Claude").waitFor();
+    await page.getByText("Prepare").waitFor();
   },
   "today-offline": async () => {
     await go();
@@ -342,7 +342,7 @@ const SCREENS = {
     await page.getByRole("button", { name: /^Work/ }).click();
     await page.getByText("No pipeline yet").waitFor();
   },
-  // PR review: the summary, the checks, one file's diff, Claude's notes, the two buttons
+  // PR review: the summary, the checks, one file's diff, the review notes, the two buttons
   review: async () => {
     await go();
     await page.getByRole("button", { name: /^Work/ }).click();

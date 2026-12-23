@@ -1,11 +1,11 @@
 //! Answering a card from its notification (PushServiceImpl.kt, AnswerReceiver.kt) without the app's UI or Tauri: the
 //! receiver opens the sealed secrets with the Keystore and calls `answer` through JNI. It is `answer` in lib.rs done
 //! once and by hand: the same connection (mTLS, the shared conversation's signed lines), the same answer line
-//! (`PROVIDER.respond`), but the card is read fresh from the server instead of from what the app saw, and a
+//! (its agent's `respond`), but the card is read fresh from the server instead of from what the app saw, and a
 //! conversation that is not running is never started (that would fork a Mac's shared conversation onto the server).
 
-use agent_claude::PROVIDER;
 use agent_core::{pending::Request, AgentProvider, Turn};
+use agent_registry::get_or_first;
 use serde_json::{json, Value};
 use std::io::Write;
 
@@ -41,23 +41,25 @@ pub fn answer(server: &Value, secrets: crate::sealed::Secrets, key: &str, id: &s
     let other = |e: String| Failed::Other(e);
     let c = crate::client_of(server, secrets);
     let card = find(c.pending_state().map_err(other)?.0, key, id).ok_or(Failed::Gone)?;
-    let line = PROVIDER.respond(&card, &decision(&card, action, text).map_err(other)?).ok_or_else(|| Failed::Other("no answer for this card".into()))?;
+    let line = get_or_first(Some(&card.provider)).respond(&card, &decision(&card, action, text).map_err(other)?).ok_or_else(|| Failed::Other("no answer for this card".into()))?;
     let mut conn = c.attach(key).map_err(other)?.ok_or(Failed::Gone)?;
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
 }
 
 /// The line a reply to a finished turn writes: the user's message, as the app's `send` writes it. Empty: nothing.
-pub fn message_line(text: &str) -> Option<String> {
+pub fn message_line(agent: &dyn AgentProvider, text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() { return None; }
-    PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true })
+    agent.input(&Turn { text: text.into(), images: vec![], human: true })
 }
 
 /// A reply to a finished turn (the car's spoken answer): a new message in conversation `key`, only while it runs
 /// (`Gone` when it does not: the app starts it, never a notification).
 pub fn message(server: &Value, secrets: crate::sealed::Secrets, key: &str, text: &str) -> Result<(), Failed> {
-    let line = message_line(text).ok_or_else(|| Failed::Other("empty reply".into()))?;
-    let mut conn = crate::client_of(server, secrets).attach(key).map_err(Failed::Other)?.ok_or(Failed::Gone)?;
+    let c = crate::client_of(server, secrets);
+    let provider = c.list().map_err(Failed::Other)?.into_iter().find(|m| m.key == key).map(|m| m.provider);
+    let line = message_line(get_or_first(provider.as_deref()), text).ok_or_else(|| Failed::Other("empty reply".into()))?;
+    let mut conn = c.attach(key).map_err(Failed::Other)?.ok_or(Failed::Gone)?;
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
 }
 
@@ -119,7 +121,7 @@ mod tests {
         assert_eq!(decision(&c, "allow", "").unwrap(), json!({"behavior": "allow", "updatedInput": {"command": "ls"}}));
         assert_eq!(decision(&c, "deny", "").unwrap()["behavior"], "deny");
         // the line Claude gets is the app's: a control response to the CLI's request id
-        let line: Value = serde_json::from_str(&PROVIDER.respond(&c, &decision(&c, "allow", "").unwrap()).unwrap()).unwrap();
+        let line: Value = serde_json::from_str(&get_or_first(None).respond(&c, &decision(&c, "allow", "").unwrap()).unwrap()).unwrap();
         assert_eq!((line["type"].as_str(), line["response"]["request_id"].as_str(), line["response"]["response"]["behavior"].as_str()), (Some("control_response"), Some("r1"), Some("allow")));
     }
 
@@ -157,9 +159,12 @@ mod tests {
 
     #[test]
     fn a_reply_to_a_finished_turn_is_the_users_message() {
-        let line: Value = serde_json::from_str(&message_line("  check the totals  ").unwrap()).unwrap();
+        let line: Value = serde_json::from_str(&message_line(get_or_first(None), "  check the totals  ").unwrap()).unwrap();
         assert_eq!(line["type"], "user");
         assert!(line.to_string().contains("check the totals"), "{line}");
-        assert!(message_line("   ").is_none());
+        assert!(message_line(get_or_first(None), "   ").is_none());
+        // in the words of the agent the conversation runs on
+        let codex: Value = serde_json::from_str(&message_line(get_or_first(Some("codex")), "check the totals").unwrap()).unwrap();
+        assert_eq!(codex["method"], "turn/start", "{codex}");
     }
 }

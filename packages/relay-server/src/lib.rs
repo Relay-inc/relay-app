@@ -431,7 +431,7 @@ impl Server {
             "pair_device" => reply(&mut w, open_pairing_for(&self.data, Some(&fp)).map(|code| json!({"code": code, "fp": self.fp})).map_err(|e| e.to_string())),
             "pair" => { let res = self.pair(&fp, &req); if res.is_ok() { eprintln!("relay-server: paired {} ({peer})", req["name"]); } reply(&mut w, res) }
             "info" => reply(&mut w, Ok(json!({"info": Info { pending: pending.to_string_lossy().into(), work: self.mirror.work_of(ns).to_string_lossy().into(),
-                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::version(&self.info.claude, &self.info.path), agents: agents::here(&self.info.home, &self.info.path), ..self.info.clone() }}))),
+                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::version(&self.info.claude, &self.info.path), agents: self.agents_here(ns), ..self.info.clone() }}))),
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); json!({"in_ram": self.mirror.in_ram}) })),
             // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
@@ -1174,7 +1174,7 @@ impl Server {
         if let Some(t) = s.title { self.titles.lock().unwrap().entry(key.into()).or_insert(t); }
         let what = if s.card.is_some() { waits(agent) }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
-            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", short(agent)) } else { return };
+            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", agent.short_name()) } else { return };
         self.push_card(key, &what, s.card.as_ref(), s.said.as_deref());
     }
     /// The push for a card that waits or a turn that ended, and the record of it (a card is pushed once).
@@ -1262,14 +1262,16 @@ impl Server {
         let now = saved["rev"].as_u64().unwrap_or(0);
         if now != 0 && now == rev { json!({"rev": now}) } else { json!({"rev": now, "work": saved["work"]}) }
     }
-    /// What the laptop sends about how it starts Claude here (profile_put): its Claude settings and the mirror's flags.
+    /// What the laptop sends about how it starts its agents here (profile_put): Claude's settings with the mirror's flags,
+    /// and those of the others under `agents`.
     fn profile_path(&self, ns: &str) -> PathBuf { self.data.join("profiles").join(format!("{ns}.json")) }
+    pub(crate) fn profile(&self, ns: &str) -> Option<Value> { fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str(&s).ok()) }
 
-    /// Start a Claude conversation in the device's mirrored vault without the laptop (a phone): the command is built
-    /// here with the provider's own code, the way the laptop builds it, from the laptop's last profile. `resume` goes on
-    /// with a session. No mail tools: those are answered by the laptop.
+    /// Start a conversation in the device's mirrored vault without the laptop (a phone): the command is built here with the
+    /// provider's own code, the way the laptop builds it, from the laptop's last profile. `resume` goes on with a session.
+    /// It runs on the agent it ran on before, a new one on `provider` (Claude Code without). No mail tools: those are answered by the laptop.
     fn start<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, r: R, mut w: W) -> io::Result<()> {
-        let Some(profile) = fs::read_to_string(self.profile_path(ns)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
+        let Some(profile) = self.profile(ns) else {
             return bang(&mut w, "no way to start Claude here yet: open Relay on the laptop once while this machine is online");
         };
         let s = |k: &str| req[k].as_str().unwrap_or("");
@@ -1277,6 +1279,9 @@ impl Server {
         // each question, so it runs in a folder of its own (none of the vault's CLAUDE.md to read first), with no tools,
         // none of the user's MCP servers or settings, and not the laptop's extra arguments, whatever its profile allows
         let desk = s("key").starts_with(DESK_PREFIX);
+        let known = self.known_agent(&format!("{ns}:{}", s("key")));
+        let agent = agent_registry::get_or_first(if desk { None } else { known.as_deref().or(req["provider"].as_str()) });
+        if agents::kept_apart(agent) { return self.start_other(ns, fp, req, agent, &profile["agents"][agent.id()], r, w); }
         let cwd = if desk { self.data.join("desk") } else { self.mirror.work_of(ns).join("vault") };
         if desk { fs::create_dir_all(&cwd)?; }
         let cwd = cwd.to_string_lossy().into_owned();
@@ -1300,6 +1305,24 @@ impl Server {
         let account = self.first_free("", s("model"), switch);
         let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account, turns: 0, hosted: false };
         self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}), agent_claude::PROVIDER.control_init(&[]), r, w)
+    }
+
+    /// `start` for an agent besides Claude Code, from its part of the profile: `launch` gives it this device's folder and login.
+    #[allow(clippy::too_many_arguments)]
+    fn start_other<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, agent: &dyn AgentProvider, profile: &Value, r: R, mut w: W) -> io::Result<()> {
+        let s = |k: &str| req[k].as_str().unwrap_or("");
+        let bin = agents::program(agent, &self.info);
+        if bin.is_empty() { return bang(&mut w, &format!("{} is not installed on {}", agent.name(), self.info.host)); }
+        if !profile.is_object() { return bang(&mut w, &format!("no way to start {} here yet: switch it on in Relay on the laptop, and keep that open once while this machine is online", agent.name())); }
+        let cwd = self.mirror.work_of(ns).join("vault").to_string_lossy().into_owned();
+        let pending = self.data.join("pending").join(ns);
+        let grants = agent_core::Grants { mail: false, machine: true, ..serde_json::from_value(profile["grants"].clone()).unwrap_or_default() };
+        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &bin, pending: &pending, grants: &grants, opts: &profile["opts"] };
+        let launch = agent_core::Launch { key: s("key"), name: s("name"), model: s("model"), effort: s("effort"), resume: Some(s("resume")).filter(|x| !x.is_empty()), fork: None, turn: None };
+        let mut cmd = match agent.command(&env, &launch) { Ok(c) => c, Err(e) => return bang(&mut w, &e) };
+        cmd.current_dir(&cwd).env("PATH", &self.info.path);
+        let meta = Meta { key: s("key").into(), provider: agent.id().into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false };
+        self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": profile["switch"]}), agent.control_init(&[]), r, w)
     }
 
     /// The login the laptop picked here for a launch (accounts.rs; "" the own one) in its environment, and the transcript of a
@@ -1391,9 +1414,7 @@ impl Server {
 
 /// A conversation's key as the app has it, without its device's namespace.
 fn plain(key: &str) -> &str { key.split_once(':').map_or(key, |x| x.1) }
-/// An agent in a notification: "Claude", "Codex".
-fn short(agent: &dyn AgentProvider) -> &str { agent.name().split(' ').next().unwrap_or("") }
-fn waits(agent: &dyn AgentProvider) -> String { format!("{} is waiting for your answer", short(agent)) }
+fn waits(agent: &dyn AgentProvider) -> String { format!("{} is waiting for your answer", agent.short_name()) }
 /// The agent a conversation runs on here, as its launch named it.
 fn agent_of(key: &str) -> &'static dyn AgentProvider { agent_registry::get_or_first(broker::load_meta(&broker::meta_path(key)).as_ref().map(|m| m.provider.as_str())) }
 

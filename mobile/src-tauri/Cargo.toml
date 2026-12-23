@@ -19,7 +19,7 @@ serde_json.workspace = true
 relay-remote = { path = "../../packages/relay-remote" }
 relay-protocol = { path = "../../packages/relay-protocol" }
 agent-core.workspace = true
-agent-claude = { path = "../../packages/agent-claude" }
+agent-registry = { path = "../../packages/agent-registry" }
 base64 = "0.23"
 serde = { version = "1.0.229", features = ["derive"] }
 tauri-plugin-deep-link = "2"

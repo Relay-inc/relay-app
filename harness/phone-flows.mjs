@@ -394,6 +394,24 @@ const flows = {
     await settled();
     assert.equal(await page.locator(".phone-dim").count(), 0, "nothing of it stays behind");
   },
+  "a new conversation starts on the agent picked, with its models": async () => {
+    await open(page, server.url, { path: "/mobile.html", phone: "codex" });
+    await button("New").click();
+    await page.getByRole("radio", { name: "Codex" }).click();
+    await page.getByText("What should Codex do?").waitFor();
+    await button("Default model").click();
+    await page.getByRole("option", { name: "GPT-6 Luna" }).click();
+    await page.locator("textarea").fill("Check the export");
+    await button("Start").click();
+    await page.getByPlaceholder("Message Codex").waitFor();
+    await page.waitForFunction(() => window.__harness.lastSend());
+    const sent = await page.evaluate(() => window.__harness.lastSend());
+    assert.deepEqual([sent.provider, sent.model, sent.text], ["codex", "gpt-6-luna", "Check the export"]);
+    // the others keep theirs
+    await back();
+    await openChart();
+    await page.getByPlaceholder("Message Claude Code").waitFor();
+  },
   "moving: an archived row leaves, undo and the hold menu too": async () => {
     await moving();
     await start();

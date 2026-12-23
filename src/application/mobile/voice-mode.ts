@@ -43,6 +43,7 @@ import { useNavigationStore } from "../navigation/store";
 import { makeStore } from "../make-store";
 import { cancelVoice } from "./voice";
 import { t, tn } from "../../shared/i18n";
+import { nameOf } from "../../shared/plugins";
 
 const BETA_KEY = "relay.phone.voiceMode";
 const LAST_KEY = "relay.phone.voiceModeLast"; // the conversation voice mode last talked to, for the Quick Settings tile
@@ -310,7 +311,7 @@ async function stepWorking(key: string) {
   if (card) {
     if (announced !== card.id) {
       announced = card.id;
-      await say(t("phone.voiceMode.card"), false);
+      await say(t("phone.voiceMode.card", { agent: nameOf(card.provider) }), false);
     }
     return;
   }

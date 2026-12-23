@@ -190,7 +190,7 @@ pub struct Detect {
 }
 
 /// A model or effort option for the composer: `id` goes to the CLI, `label` is shown.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Choice { pub id: String, pub label: String }
 impl Choice { pub fn new(id: &str, label: &str) -> Self { Choice { id: id.into(), label: label.into() } } }
 
@@ -417,6 +417,8 @@ pub fn first_url(text: &str) -> Option<String> {
 pub trait AgentProvider: Sync {
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
+    /// The name in a sentence or a notification: "Claude", "Codex".
+    fn short_name(&self) -> &'static str { self.name().split(' ').next().unwrap_or("") }
     fn caps(&self) -> Caps;
     /// Where the CLI is when the settings do not say.
     fn default_bin(&self, home: &str) -> String;

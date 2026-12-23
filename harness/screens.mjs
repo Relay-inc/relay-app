@@ -714,6 +714,24 @@ const VIEWS = {
     await button("New").click();
     await page.locator("textarea").fill("Check why the export skips archived orders");
   },
+  // the same on a machine where Codex starts too: its agent, and that one's models
+  "phone-new-codex": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html", phone: "codex" });
+    await button("New").click();
+    await page.getByRole("radio", { name: "Codex" }).click();
+    await page.locator("textarea").fill("Check why the export skips archived orders");
+    await page.getByRole("button", { name: "Default model" }).click();
+  },
+  // a conversation on Codex with its permission card
+  "phone-conversation-codex": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html", phone: "codex" });
+    await page.getByText(titles.permission).first().click();
+    await waitText("Codex wants to run");
+  },
   // a conversation in the phone's list halfway a swipe: what it will do shows behind it
   "phone-swipe-archive": async () => {
     await page.setViewportSize({ width: 390, height: 844 });

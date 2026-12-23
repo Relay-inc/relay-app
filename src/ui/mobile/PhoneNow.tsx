@@ -8,6 +8,7 @@ import { answerCard, closeFromList, openConversation, titleOf, usePhoneStore } f
 import { openReview, useWorkStore } from "../../application/mobile/work";
 import { canMerge, shortPr } from "../../domain/mobile/work";
 import { describe } from "../components/PermissionCard";
+import { nameOf } from "../../shared/plugins";
 import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
@@ -245,7 +246,7 @@ function NeedsCard({ card }: { card: Pending }) {
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {head}
-          <span className="text-sm text-label">{t("phone.planTitle")}</span>
+          <span className="text-sm text-label">{t("phone.planTitle", { agent: nameOf(card.provider) })}</span>
         </div>
         <span className="text-sm font-semibold text-accent-text">{t("phone.planReview")}</span>
       </button>

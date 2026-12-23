@@ -19,3 +19,5 @@ export const provider = (id: string) => PROVIDERS.find(x => x.id === id);
  * here and one in packages/agent-registry. */
 export const AGENTS: AgentProvider[] = [claude, codex, opencode, pi, antigravity];
 export const agent = (id: string | undefined) => AGENTS.find(x => x.id === id);
+/** An agent's name in a sentence: "Claude", "Codex". */
+export const nameOf = (id: string | undefined) => agent(id || "claude")?.name.replace("Claude Code", "Claude") ?? "";

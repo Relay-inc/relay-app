@@ -401,8 +401,8 @@ impl Client {
     pub fn launch_switch(&self, meta: &Meta, spec: &Spec, switch: Switch) -> Result<Conn, String> {
         self.stream(json!({"op": "launch", "meta": meta, "spec": spec, "switch": switch}), &meta.key)?.ok_or_else(|| "relay-server: no broker".into())
     }
-    /// How this Mac starts Claude there, for a phone that starts conversations while this Mac is closed: its Claude
-    /// settings (`opts`) and the mirror's flags (`args`, `env`).
+    /// How this Mac starts its agents there, for a phone that starts conversations while this Mac is closed: its Claude
+    /// settings (`opts`), the mirror's flags (`args`, `env`), and the other agents' settings (`agents`, by id).
     pub fn profile_put(&self, profile: &Value) -> Result<(), String> { self.call(json!({"op": "profile_put", "profile": profile})).map(|_| ()) }
     /// What the Mac's board pipelines look like now (`snapshot`, one JSON text), kept there for the phone (`work_get`).
     pub fn work_put(&self, snapshot: &str) -> Result<(), String> {
@@ -414,9 +414,10 @@ impl Client {
     /// A command for the Mac's pipeline, signed like a shared conversation's lines (the server only passes it on):
     /// `{op: "pause" | "ignore" | "unignore" | "answer" | "change" | "merge", ...}`. The Mac's answer, or why not.
     pub fn work_cmd(&self, cmd: &Value) -> Result<Value, String> { self.call(json!({"op": "work_cmd", "key": share::WORK_KEY, "cmd": cmd})) }
-    /// Start a Claude conversation there, built by the server from the laptop's profile, in the mirrored vault.
-    pub fn start(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Conn, String> {
-        self.stream(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}), key)?.ok_or_else(|| "relay-server: no broker".into())
+    /// Start a conversation there, built by the server from the laptop's profile, in the mirrored vault. `agent`: the one a
+    /// new conversation runs on ("" Claude Code); one the server knows goes on with its own.
+    pub fn start(&self, key: &str, name: &str, agent: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Conn, String> {
+        self.stream(json!({"op": "start", "key": key, "name": name, "provider": agent, "model": model, "effort": effort, "resume": resume}), key)?.ok_or_else(|| "relay-server: no broker".into())
     }
     /// Offer this laptop's shared conversations to its phone there (`convs`: [{key, title, provider}]). The connection
     /// stays open: the server writes `{"open": token}` on it for each request of the phone, answered with share_open.
@@ -499,8 +500,8 @@ impl Client {
     /// `launch` the same way.
     pub fn launch_host(&self, meta: &Meta, spec: &Spec, switch: Switch) -> Result<Host, String> { self.stream_host(json!({"op": "launch", "meta": meta, "spec": spec, "switch": switch})) }
     /// `start` the same way.
-    pub fn start_host(&self, key: &str, name: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
-        self.stream_host(json!({"op": "start", "key": key, "name": name, "model": model, "effort": effort, "resume": resume}))
+    pub fn start_host(&self, key: &str, name: &str, agent: &str, model: &str, effort: &str, resume: Option<&str>) -> Result<Host, String> {
+        self.stream_host(json!({"op": "start", "key": key, "name": name, "provider": agent, "model": model, "effort": effort, "resume": resume}))
     }
     /// The numbered stream of a conversation: on the device's session to this server when it has one (mux.rs), else on a
     /// connection of its own, as an older server takes it. The shared path (`numbered`) signs every line it sends and
