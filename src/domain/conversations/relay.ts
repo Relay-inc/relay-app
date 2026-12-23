@@ -1,5 +1,5 @@
 import type { Snapshot } from "../workspace/types";
-import { isCoordKey } from "../orchestrator/rules.ts";
+import { isCoordKey, isOrchKey } from "../orchestrator/rules.ts";
 import { chatVault, isWaiting, label, needsYou } from "./rules.ts";
 import type { ConversationsState, Translate } from "./state";
 import type { Chat, Item } from "./types";
@@ -9,7 +9,15 @@ import type { Chat, Item } from "./types";
 
 /** A `relay` command the backend passes to this window: the conversation that asks, the vault that one runs in ("" the
  *  main one, from the backend's own record) and the arguments, strings from the command line. */
-export type RelayCall = { id: number; from: string; vault: string; action: string; args: Record<string, unknown> };
+export type RelayCall = {
+  id: number;
+  from: string;
+  vault: string;
+  action: string;
+  args: Record<string, unknown>;
+  mail: boolean; // the one that asks holds mail text: what it starts or writes to does too, then
+  check: boolean; // nothing is done yet: the answer is what the user's card shows
+};
 /** `mail`: the result holds text of a conversation that read mail, so the one that asked counts as one too. */
 export type RelayAnswer = { result: unknown; mail?: boolean };
 
@@ -59,8 +67,7 @@ export function listChats(s: S, snap: Snap, call: Pick<RelayCall, "from" | "vaul
   const [project, query] = [said(args.project), said(args.query).toLowerCase()];
   const archived = ["yes", "true", "1"].includes(said(args.archived).toLowerCase()) || args.archived === true;
   const limit = limitOf(args.limit, 100, 30);
-  const wanted = project && project !== "-" ? projectNamed(project, call.vault, snap)?.name : null;
-  if (wanted === undefined) throw new Error(`no project '${project}' in this workspace`);
+  const wanted = projectFor(snap, call);
   return Object.values(s.chats)
     .filter(chat => !chat.draft && !!chat.closed === archived && visible(chat, call.vault, snap))
     .filter(chat => !project || chat.project === wanted)
@@ -79,6 +86,38 @@ export function chatFor(s: Pick<S, "chats">, snap: Snap, call: Pick<RelayCall, "
     throw new Error(`no conversation '${key}' in this workspace: conversation.list has them`);
   return chat;
 }
+
+/** A text argument that must say something. */
+export function textOf(args: RelayCall["args"], name: string) {
+  const text = said(args[name]);
+  if (!text) throw new Error(`${name} is empty`);
+  return text;
+}
+/** The project a call names, by its key: null for "-" or, when it may be left out, none. */
+export function projectFor(snap: Snap, call: Pick<RelayCall, "vault" | "args">): string | null {
+  const name = said(call.args.project);
+  if (!name || name === "-") return null;
+  const project = projectNamed(name, call.vault, snap);
+  if (!project) throw new Error(`no project '${name}' in this workspace`);
+  return project.name;
+}
+/** The conversation a call changes. Never the orchestrator's workers: it runs them itself. `self`: it may be the one
+ *  that asks, which can not send to, stop or archive itself. */
+export function changing(s: S, snap: Snap, call: Pick<RelayCall, "from" | "vault" | "args">, self = false): Chat {
+  const chat = chatFor(s, snap, call);
+  if (isOrchKey(chat.key)) throw new Error("that is a worker of the orchestrator, which runs it itself");
+  if (chat.key === call.from && !self) throw new Error("that is this conversation itself");
+  return chat;
+}
+/** Why a message cannot go to a conversation now, null when it can. `mail`: the one that sends holds mail text. */
+export const cannotSend = (s: S & Pick<ConversationsState, "machines">, chat: Chat, mail: boolean) =>
+  chat.closed
+    ? "it is archived: conversation.reopen first"
+    : s.outside[chat.key] !== undefined
+      ? "its turn still runs outside Relay, try again when it is idle"
+      : mail && s.machines[chat.key]
+        ? "this conversation read mail, which stays on this Mac, and that one runs on another machine"
+        : null;
 
 const LONG = 8000;
 const cut = (text: string) => (text.length > LONG ? `${text.slice(0, LONG)}… (${text.length} characters)` : text);

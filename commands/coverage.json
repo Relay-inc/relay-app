@@ -4,6 +4,13 @@
     "conversation.list": ["chats", "chat_providers", "app_sessions", "running"],
     "conversation.read": ["history"],
     "conversation.waiting": ["pending"],
+    "conversation.send": ["send"],
+    "conversation.stop": ["stop"],
+    "conversation.start": ["ai_title"],
+    "conversation.move": ["chat_projects", "ui:drag a conversation to a project"],
+    "conversation.rename": ["ui:rename a conversation"],
+    "conversation.archive": ["drop_worktrees", "ui:archive a conversation"],
+    "conversation.reopen": ["ui:reopen a conversation"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -13,15 +20,10 @@
     "knowledge.search": ["related_notes"]
   },
   "needs": {
-    "conversations: start, send, stop, rename, move, archive, reopen": [
-      "send",
-      "stop",
-      "ai_title",
+    "conversations: their account, machine, folder, subagents, tasks, side questions and files": [
       "move_chat_workspace",
       "move_conversation",
-      "chat_projects",
       "chat_machines",
-      "drop_worktrees",
       "side_question",
       "retry::retries",
       "retry::retry_cancel",
@@ -35,8 +37,6 @@
       "conversation_account",
       "agent_commands",
       "agent_reload",
-      "ui:rename a conversation",
-      "ui:archive and reopen a conversation",
       "ui:sidebar folders"
     ],
     "terminal sessions": ["agents", "app_sids", "history_sid", "bg", "open_terminal"],

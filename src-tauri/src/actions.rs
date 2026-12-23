@@ -105,6 +105,12 @@ fn effective(acts: &Value, it: &Item, provider: &str) -> Policy {
     chosen(acts, it)
 }
 
+/// Text of strangers (a mail, a ticket) steers no other conversation on its own: a caller that holds it (`tainted`) asks
+/// for each change to the app's conversations, also when the user lets those run.
+fn guarded(policy: Policy, it: &Item, tainted: impl FnOnce() -> bool) -> Policy {
+    if policy == Policy::Auto && it.write && matches!(it.run, Run::Window) && tainted() { Policy::Ask } else { policy }
+}
+
 /// Whether an extension is set up: a board provider with its config and secrets, mail with an account, a calendar, a vault.
 fn ready(app: &AppHandle, ext: &str) -> bool {
     let st = app.state::<crate::App>();
@@ -315,9 +321,14 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
     let s = acts(app);
     if !access(&s, it.ext) { return Err(format!("the user switched off agent access to {}", it.ext)); }
     if !always(it) && !ready(app, it.ext) { return Err(not_set_up(it.ext)); }
-    match effective(&s, it, &provider) {
+    match guarded(effective(&s, it, &provider), it, || crate::orch::tainted(app, key)) {
         Policy::Deny if it.ext == "mail" && !mail_allowed(&provider) => return Err("mail is only available to Claude Code conversations".into()),
         Policy::Deny => return Err(format!("the user does not allow {action}")),
+        // checked before the user is asked, and shown by title instead of key
+        Policy::Ask if matches!(it.run, Run::Window) => {
+            let shown = in_window(app, key, action, args, true)?["result"].take();
+            ask(app, &|| gone(c), key, &provider, action, &shown)?
+        }
         Policy::Ask => ask(app, &|| gone(c), key, &provider, action, args)?,
         Policy::Auto => {}
     }
@@ -341,7 +352,20 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::Reminders => reminder(app, it.id, args),
         Run::Comments => comments(app, key, it.id, args),
         Run::SendFile => send_file(app, key, &provider, args),
-        Run::Window => in_window(app, key, &provider, action, args),
+        Run::Window if it.write => {
+            // what a tainted conversation starts or writes to holds that text too (the window marks the conversation)
+            if let (true, Some(to)) = (crate::orch::tainted(app, key), args["key"].as_str().filter(|_| it.id == "send")) { taint(app, to); }
+            Ok(in_window(app, key, action, args, false)?["result"].take())
+        }
+        Run::Window => {
+            let mut answer = in_window(app, key, action, args, false)?;
+            // that text is about to enter this session, as for a mail it reads itself
+            if answer["mail"] == true || args["key"].as_str().is_some_and(|k| crate::orch::tainted(app, k)) {
+                if !mail_allowed(&provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
+                taint(app, key);
+            }
+            Ok(answer["result"].take())
+        }
         Run::Knowledge => {
             let spaces = crate::shared_vaults::knowledge(&app.state::<crate::App>().settings.lock().unwrap());
             knowledge(&crate::index_dir(app), &spaces, args)
@@ -399,23 +423,24 @@ fn ask(app: &AppHandle, stopped: &dyn Fn() -> bool, key: &str, provider: &str, a
         std::thread::sleep(Duration::from_millis(250));
     }
 }
-/// An action of commands/window.json, done by the window used last. It gets the conversation that asks and the vault that
-/// one runs in ("" the main one), which bounds what it may see. Its answer is `{result, mail}`: `mail` when `result` holds
-/// a conversation that read mail.
-fn in_window(app: &AppHandle, key: &str, provider: &str, action: &str, args: &Value) -> Result<Value, String> {
-    let st = app.state::<crate::App>();
+/// An action of commands/window.json, done by the window used last. It gets the conversation that asks, the vault that
+/// one runs in ("" the main one), which bounds what it may see, and whether it holds mail text (`mail`). `check`: nothing
+/// is done, the answer is what a card shows. Its answer is `{result, mail}`: `mail` when `result` holds a conversation
+/// that read mail.
+fn in_window(app: &AppHandle, key: &str, action: &str, args: &Value, check: bool) -> Result<Value, String> {
     // no record yet: refused, not taken for one of the main vault
-    let vault = st.sids.lock().unwrap().get(key).map(|s| s.vault.clone()).ok_or("this conversation is still starting, try again")?;
-    let answer = crate::windows::ask(app, &crate::windows::active(), "relay-command",
-        json!({ "from": key, "vault": vault, "action": action, "args": args }), Duration::from_secs(30))?;
-    let mut answer: Value = serde_json::from_str(&answer).map_err(|e| e.to_string())?;
-    // that text is about to enter this session, as for a mail it reads itself
-    if answer["mail"] == true || args["key"].as_str().is_some_and(|k| crate::orch::tainted(app, k)) {
-        if !mail_allowed(provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
-        if let Some(p) = st.procs.lock().unwrap().get_mut(key).filter(|p| !p.tainted) { p.mark_tainted(); }
-        app.emit("agent", json!({"project": key, "provider": provider, "event": {"type": "mail_read"}})).ok();
-    }
-    Ok(answer["result"].take())
+    let vault = app.state::<crate::App>().sids.lock().unwrap().get(key).map(|s| s.vault.clone()).ok_or("this conversation is still starting, try again")?;
+    let call = json!({ "from": key, "vault": vault, "action": action, "args": args, "mail": crate::orch::tainted(app, key), "check": check });
+    // archiving stops an agent and clears its worktrees first
+    let answer = crate::windows::ask(app, &crate::windows::active(), "relay-command", call, Duration::from_secs(120))?;
+    serde_json::from_str(&answer).map_err(|e| e.to_string())
+}
+/// A conversation that gets mail text: its running session, and its record in the window.
+fn taint(app: &AppHandle, key: &str) {
+    let st = app.state::<crate::App>();
+    if let Some(p) = st.procs.lock().unwrap().get_mut(key).filter(|p| !p.tainted) { p.mark_tainted(); }
+    let provider = conversation(app, key).unwrap_or_default();
+    app.emit("agent", json!({"project": key, "provider": provider, "event": {"type": "mail_read"}})).ok();
 }
 
 /// The CLI closed its end (the agent's command was stopped).
@@ -661,6 +686,16 @@ mod tests {
         // other extensions' arguments pass untouched
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));
         assert_eq!(linked(&s, "buddy", &json!({ "workspace": "acme", "buddy_project": "x" })).unwrap(), json!({ "workspace": "acme", "buddy_project": "x" }));
+    }
+    #[test]
+    fn a_conversation_with_mail_text_asks_before_it_changes_another() {
+        let all = items();
+        let it = |id: &str| all.iter().find(|i| i.ext == "conversation" && i.id == id).unwrap();
+        assert_eq!(effective(&json!({}), it("send"), "claude"), Policy::Ask);
+        assert_eq!(guarded(Policy::Auto, it("send"), || true), Policy::Ask);
+        assert_eq!(guarded(Policy::Auto, it("send"), || false), Policy::Auto);
+        assert_eq!(guarded(Policy::Deny, it("send"), || true), Policy::Deny);
+        assert_eq!(guarded(Policy::Auto, it("list"), || true), Policy::Auto);
     }
     #[test]
     fn the_inventory_names_actions_that_exist() {

@@ -1587,6 +1587,7 @@ export default {
   "due.today": "aujourd'hui",
   "note.forked": "Suite dans l'app. Le terminal reste tel quel.",
   "note.moved": "Rangée sous {name}",
+  "note.startedBy": "Démarrée par l'agent de « {title} »",
   "note.movedTo": "Déplacée vers {name}. Le prochain message continue là-bas.",
   "note.stopped": "Arrêté.",
   "note.phoneShared":

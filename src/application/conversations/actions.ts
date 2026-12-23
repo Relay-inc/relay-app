@@ -443,9 +443,8 @@ export const closeBtw = (key: string) =>
   set(draft => {
     delete draft.btw[key];
   });
-/** Stop the open conversation's running turn. What is held stays held, until the user sends or clears it. */
-export const stopChat = () => {
-  const key = selected();
+/** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or clears it. */
+export const stopChat = (key = selected()) => {
   backend.stop(key);
   flush();
   set(draft => {
@@ -599,9 +598,8 @@ export function setMachine(id: string) {
     draft.machine[key] = id;
   });
 }
-/** The open conversation's title, edited in place. Empty keeps the old one. */
-export function rename(title: string) {
-  const key = selected();
+/** A conversation's title, the open one's (edited in place) without `key`. Empty keeps the old one. */
+export function rename(title: string, key = selected()) {
   if (!cs().chats[key] || !title.trim()) return;
   set(draft => {
     draft.chats[key].title = title.trim();

@@ -1573,6 +1573,7 @@ export default {
   "due.today": "vandaag",
   "note.forked": "Verder in de app. De terminal blijft zoals hij is.",
   "note.moved": "Onder {name} gezet",
+  "note.startedBy": "Gestart door de agent van “{title}”",
   "note.movedTo": "Verhuisd naar {name}. Het volgende bericht gaat daar verder.",
   "note.stopped": "Gestopt.",
   "note.phoneShared":
