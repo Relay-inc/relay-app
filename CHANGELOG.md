@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.105] - 2026-12-23
+
 ### Added
 
 - Update a Mac that runs as a machine from your phone or another Mac, as you can a Linux server: Relay there installs the newest version and restarts. When conversations are working on that Mac it says how many would stop and asks first. That Mac needs this version once, updated at the Mac itself (#858).
