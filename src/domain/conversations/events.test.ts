@@ -118,6 +118,8 @@ test("a mail tool marks the conversation as touching mail, once", () => {
   assert.equal(next.chats["c:1"].fromMail, true);
   assert.deepEqual(effects, [{ kind: "save-chats" }]);
   assert.deepEqual(run(next, { type: "tool_call", id: "n", name: "mcp__relay-mail__read", input: {} }).effects, []);
+  // read by a subagent: no tool call in the conversation, the app says it
+  assert.equal(run(fresh(), { type: "mail_read" }).next.chats["c:1"].fromMail, true);
 });
 
 test("an Artifact open asks to show the page; any other Artifact call does not", () => {

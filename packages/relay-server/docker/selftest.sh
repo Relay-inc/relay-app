@@ -31,7 +31,7 @@ TARGET=test "${COMPOSE[@]}" up -d --build --quiet-pull 2>&1 | tail -1
 LINE=$("${COMPOSE[@]}" exec -T relay-server relay-server pair --host 127.0.0.1 | grep '^relay://')
 
 echo "== Relay selftest build"
-pnpm -s build >/dev/null
+pnpm build >/dev/null
 TAURI_CONFIG="{\"identifier\":\"$ID\",\"productName\":\"Relay Selftest\"}" CARGO_TARGET_DIR=target/selftest \
   cargo build -q -p relay --features "selftest tauri/custom-protocol"
 APP=target/selftest/debug/relay

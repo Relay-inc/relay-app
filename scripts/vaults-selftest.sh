@@ -29,7 +29,7 @@ printf 'SECRET-ALPHA-7731\n' > "$DIR/vault/Contexts/Personal/Projects/Alpha/secr
 printf '{"vault": "%s", "language": "en"}' "$DIR/vault" > "$DATA/settings.json"
 
 echo "== builds"
-pnpm -s build >/dev/null
+pnpm build >/dev/null
 CARGO_TARGET_DIR=target/selftest cargo build -q -p relay-server
 TAURI_CONFIG="{\"identifier\":\"$ID\",\"productName\":\"Relay Vaultstest\"}" CARGO_TARGET_DIR=target/selftest \
   cargo build -q -p relay --features "selftest tauri/custom-protocol"

@@ -57,7 +57,8 @@ pub fn message_line(agent: &dyn AgentProvider, text: &str) -> Option<String> {
 /// (`Gone` when it does not: the app starts it, never a notification).
 pub fn message(server: &Value, secrets: crate::sealed::Secrets, key: &str, text: &str) -> Result<(), Failed> {
     let c = crate::client_of(server, secrets);
-    let provider = c.list().map_err(Failed::Other)?.into_iter().find(|m| m.key == key).map(|m| m.provider);
+    // with the ones shared from the Mac, which have no pid here
+    let provider = c.listing().map_err(Failed::Other)?.0.into_iter().find(|m| m.key == key).map(|m| m.provider);
     let line = message_line(get_or_first(provider.as_deref()), text).ok_or_else(|| Failed::Other("empty reply".into()))?;
     let mut conn = c.attach(key).map_err(Failed::Other)?.ok_or(Failed::Gone)?;
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))

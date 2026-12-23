@@ -1,10 +1,12 @@
 #!/bin/bash
-# The orchestrator end to end against the real claude CLI (Claude Code on the subscription, a few minutes of work):
+# The orchestrator end to end against the real agent CLI (Claude Code on the subscription, a few minutes of work):
 # a separate build of Relay with the selftest feature (src-tauri/src/selftest.rs, phase "orch"), its own bundle id,
 # data folder and broker folder, a throwaway vault with projects Alpha and Beta and a git repo for Beta, so the
-# Relay in use is not touched. Exits non-zero on a failed step. scripts/orch-check.py covers the CLI flags alone.
+# Relay in use is not touched. `scripts/orch-selftest.sh codex` runs it on Codex. Exits non-zero on a failed step.
+# scripts/orch-check.py covers the CLI flags alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+AGENT=${1:-claude}
 DIR=/tmp/relay-orchtest
 ID=be.laurentmeersman.relay-orchtest
 DATA="$HOME/Library/Application Support/$ID"
@@ -29,10 +31,10 @@ printf -- '---\ntype: Initiative\nstatus: Active\n---\n# Alpha\n\n## Stand van z
 printf -- '---\ntype: Initiative\nstatus: Active\n---\n# Beta\n\n## Stand van zaken\n\nBeta is a repo with only a README.\n' > "$DIR/vault/Contexts/Personal/Projects/Beta/Beta.md"
 printf '{"%s": "Contexts/Personal/Projects/Beta/Beta.md"}' "$REPO" > "$DIR/vault/System/index/repos.json"
 git -C "$REPO" init -q -b main && echo "# Beta" > "$REPO/README.md" && git -C "$REPO" add README.md && git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
-printf '{"vault": "%s", "language": "en"}' "$DIR/vault" > "$DATA/settings.json"
+printf '{"vault": "%s", "language": "en", "agents": {"default": "%s", "providers": {"%s": {"on": true}}}}' "$DIR/vault" "$AGENT" "$AGENT" > "$DATA/settings.json"
 
 echo "== Relay selftest build"
-pnpm -s build >/dev/null
+pnpm build >/dev/null
 TAURI_CONFIG="{\"identifier\":\"$ID\",\"productName\":\"Relay Orchtest\"}" CARGO_TARGET_DIR=target/selftest \
   cargo build -q -p relay --features "selftest tauri/custom-protocol"
 

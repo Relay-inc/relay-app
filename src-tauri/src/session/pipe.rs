@@ -26,6 +26,9 @@ pub(crate) fn control(app: &AppHandle, p: &'static dyn AgentProvider, key: &str,
                 let st = app.state::<App>();
                 let mut procs = st.procs.lock().unwrap();
                 if let Some(p) = procs.get_mut(key).filter(|p| p.child.id() == pid && !p.tainted) { Proc::mark_tainted(p); }
+                drop(procs);
+                // the conversation keeps the mark after this process: a subagent's call is no tool call of the conversation's own
+                app.emit("agent", json!({"project": key, "provider": p.id(), "event": {"type": "mail_read"}})).ok();
             }
             let (app, key, rid) = (app.clone(), key.to_string(), rid.clone());
             tauri::async_runtime::spawn(async move {

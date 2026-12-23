@@ -179,6 +179,8 @@ export function applyAgentEvent(
       if (pair) Object.assign(pair, { answer: event.text, error: event.error });
       return [];
     }
+    case "mail_read":
+      return touchedMail(state, key);
     case "draft_saved":
       push(state, key, { kind: "note", text: draftNote(event, env.t) });
       return [];
@@ -305,13 +307,15 @@ function onToolCall(state: ConversationsState, key: string, call: EventOf<"tool_
   const input = call.input as { action?: unknown; url?: unknown } | null;
   if (call.name === "Artifact" && input?.action === "open" && typeof input.url === "string")
     return [{ kind: "artifact", key, url: input.url }];
-  // a chat that touched mail stays marked: every later spawn of it stays on this Mac
+  return call.name.startsWith("mcp__relay-mail__") ? touchedMail(state, key) : [];
+}
+
+/** A chat that touched mail stays marked: every later spawn of it stays on this Mac. */
+function touchedMail(state: ConversationsState, key: string): Effect[] {
   const conversation = state.chats[key];
-  if (call.name.startsWith("mcp__relay-mail__") && conversation && !conversation.fromMail) {
-    conversation.fromMail = true;
-    return [{ kind: "save-chats" }];
-  }
-  return [];
+  if (!conversation || conversation.fromMail) return [];
+  conversation.fromMail = true;
+  return [{ kind: "save-chats" }];
 }
 
 /**
