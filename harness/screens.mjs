@@ -1254,6 +1254,27 @@ const VIEWS = {
     await open(page, server.url, { sel: keys.action });
     await waitText("relay productive.create_task", 10000).catch(() => waitText("Depot import script"));
   },
+  // an agent that wants to message another conversation (`relay conversation.send`): the card names it by its title
+  "conversation-action-send": async () => {
+    await open(page, server.url, { sel: keys.long });
+    await waitText(markers.longEnd);
+    await page.evaluate(project => {
+      window.__harness.addPending({
+        id: "act-0002",
+        project,
+        provider: "claude",
+        kind: "tool",
+        tool_name: "relay conversation.send",
+        input: {
+          conversation: "Contact sync strategy",
+          text: "The balances are recomputed on staging. Can the contact import run against it tonight?",
+        },
+        relay: false,
+        at: Date.now() / 1000,
+      });
+    }, keys.long);
+    await waitText("relay conversation.send", 10000);
+  },
   // the Git drawer (switched on in Settings › General): the project's two checkouts with staged, unstaged and untracked
   // files and a suggested commit message, a file's diff in a window over the app with a comment on a line, the
   // comments sent to the composer, commit blocked while the conversation works in a repo, and a refused push

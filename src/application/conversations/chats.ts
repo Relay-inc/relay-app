@@ -46,7 +46,7 @@ export function newChatHere(project: string | null, folder = ""): string {
 }
 /** A new conversation that starts from something (a mail, a PR review): its title and a first note, which also keeps
  *  the title (no generated one). `fromMail` gives it the mail restrictions, `mail` goes in front of the first message
- *  the user sends, `provider` fixes its agent, `meeting` makes it that meeting's briefing. Its key. */
+ *  the user sends, `provider` fixes its agent, `vault` is the vault folder a general one runs in when not the main one, `meeting` makes it that meeting's briefing. Its key. */
 export function startChat(
   project: string | null,
   start: {
@@ -55,6 +55,7 @@ export function startChat(
     fromMail?: boolean;
     mail?: string;
     provider?: string;
+    vault?: string;
     meeting?: string;
     prep?: PrepRun;
     pr?: string;
@@ -68,6 +69,7 @@ export function startChat(
     if (start.fromMail) conversation.fromMail = true;
     if (start.mail) conversation.mail = start.mail;
     if (start.provider) conversation.provider = start.provider;
+    if (start.vault) conversation.vault = start.vault;
     if (start.meeting) conversation.meeting = start.meeting;
     if (start.prep) conversation.prep = start.prep;
     if (start.pr) conversation.pr = start.pr;

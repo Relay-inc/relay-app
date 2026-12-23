@@ -318,7 +318,7 @@ the socket the app listens on and the CLI side.
   and read, issues), mail (`search`, `read`, `thread`,
   `attachment`, `save_draft`, the relay-mail tools), the vault's reminders (`list`, `add`, `done`, `push`),
   `knowledge.search` (docs/workspaces.md, Teams) and the app's own conversations (`conversation.list`, `read`,
-  `waiting`). Only set-up extensions are listed.
+  `waiting`, `start`, `send`, `stop`, `rename`, `move`, `archive`, `reopen`). Only set-up extensions are listed.
 - What the app's window does (its conversations, and what follows) is defined in `commands/window.json`: name,
   arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
   policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
@@ -326,7 +326,12 @@ the socket the app listens on and the CLI side.
   that file and a function there; a test compares the two.
 - A conversation sees the conversations of its own workspace only, never the orchestrator's own. One about a mail is
   listed without its title, and a conversation that reads it counts as one that read mail itself. Text of a
-  conversation is as untrusted as what its agent read. On Windows these reads are off (Windows, below).
+  conversation is as untrusted as what its agent read. On Windows these actions are off (Windows, below).
+- Changing a conversation asks first by default. The window checks such a call before the card shows (`check`), so the
+  card names the conversation by its title and a call that cannot work never reaches the user. A message starts with
+  the conversation it came from (`prompts/conversation/from-conversation.md`): its agent must not take it for the user's
+  word. An agent whose conversation holds mail text is asked for each change whatever the policy, and what it starts or
+  writes to counts as holding it too. The orchestrator's workers are left alone.
 - `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
   one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
   people). `pnpm test` fails for a new command that is in none of them.

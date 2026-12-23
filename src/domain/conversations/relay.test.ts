@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chatFor, limitOf, listChats, readChat, waitingFor } from "./relay.ts";
+import {
+  cannotSend,
+  changing,
+  chatFor,
+  limitOf,
+  listChats,
+  projectFor,
+  readChat,
+  textOf,
+  waitingFor,
+} from "./relay.ts";
 import { initialConversations } from "./state.ts";
 import type { Chat, Pending } from "./types";
 import type { Project, Snapshot } from "../workspace/types";
@@ -93,6 +103,33 @@ test("reading gives the last messages without the steps, and what runs now", () 
   );
   assert.ok(now.messages[0].text.length < 8100 && now.messages[0].text.endsWith("(9000 characters)"));
   assert.deepEqual(idle.messages[0], { from: "user", text: "Fix it", at: "1970-01-01T00:00:01.000Z" });
+});
+
+test("a change is to another conversation of the workspace, never to an orchestrator's worker", () => {
+  const s = state();
+  s.chats["c:orch-w-1"] = chat("c:orch-w-1", { project: "Orchard", orch: true });
+  const change = (key: string, self = false, vault = "") => changing(s, snap, call(vault, { key }), self).key;
+  assert.equal(change("c:orchard"), "c:orchard");
+  assert.throws(() => change("c:me"), /this conversation itself/);
+  assert.equal(change("c:me", true), "c:me");
+  assert.throws(() => change("c:orch-w-1", true), /orchestrator/);
+  assert.throws(() => change("c:team", true), /no conversation/);
+  assert.equal(projectFor(snap, call("", { project: "Orchard" })), "Orchard");
+  assert.equal(projectFor(snap, call("/Northwind", { project: "Beacon" })), "Beacon#1a");
+  assert.equal(projectFor(snap, call("", { project: "-" })), null);
+  assert.throws(() => projectFor(snap, call("/Northwind", { project: "Orchard" })), /no project/);
+  assert.throws(() => textOf({ text: "  " }, "text"), /text is empty/);
+});
+
+test("a message goes to an open conversation, and mail text never to one on another machine", () => {
+  const s = state();
+  assert.equal(cannotSend(s, s.chats["c:orchard"], true), null);
+  s.machines["c:orchard"] = { machine: "Server", id: "m1", cwd: "/w" };
+  assert.equal(cannotSend(s, s.chats["c:orchard"], false), null);
+  assert.match(cannotSend(s, s.chats["c:orchard"], true)!, /stays on this Mac/);
+  assert.match(cannotSend(s, s.chats["c:old"], false)!, /archived/);
+  s.outside["c:me"] = 0;
+  assert.match(cannotSend(s, s.chats["c:me"], false)!, /outside Relay/);
 });
 
 test("what waits: cards, questions and turns that need the user, of this workspace only", () => {

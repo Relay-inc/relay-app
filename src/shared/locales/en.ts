@@ -1564,6 +1564,7 @@ const en = {
   "due.today": "today",
   "note.forked": "Carried on in the app. The terminal stays as it is.",
   "note.moved": "Moved under {name}",
+  "note.startedBy": "Started by the agent of “{title}”",
   "note.movedTo": "Moved to {name}. The next message goes on there.",
   "note.stopped": "Stopped.",
   "note.phoneShared":

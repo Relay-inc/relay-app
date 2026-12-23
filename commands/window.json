@@ -30,5 +30,75 @@
     "args": [],
     "write": false,
     "default": "auto"
+  },
+  {
+    "ext": "conversation",
+    "id": "start",
+    "about": "Start a conversation of its own in this workspace: its agent gets the text and works on its own, beside this one. Gives its key; follow it with conversation.read.",
+    "args": [
+      ["text", "the first message, with everything that agent needs: it does not see this conversation"],
+      ["project?", "vault project name; without one it is a general conversation"],
+      ["title?", "its title, else the start of the text"],
+      ["agent?", "claude, codex, … an agent that is switched on; else the user's default"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "send",
+    "about": "Send a message to another conversation. One that is working gets it when its turn ends.",
+    "args": [
+      ["key", "the conversation's key from conversation.list"],
+      ["text", "the message; its agent hears that this conversation's agent wrote it"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "stop",
+    "about": "Stop another conversation's running turn.",
+    "args": [["key", "the conversation's key from conversation.list"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "rename",
+    "about": "Give another conversation, or this one, a title.",
+    "args": [
+      ["key", "the conversation's key from conversation.list"],
+      ["title", "the new title"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "move",
+    "about": "Put a conversation under another project of this workspace.",
+    "args": [
+      ["key", "the conversation's key from conversation.list"],
+      ["project", "vault project name, or - for none"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "archive",
+    "about": "Archive another conversation: its turn stops, it leaves the sidebar, and the git worktrees it made go when nothing in them would be lost. conversation.reopen brings it back.",
+    "args": [["key", "the conversation's key from conversation.list"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "conversation",
+    "id": "reopen",
+    "about": "Bring an archived conversation back in the sidebar.",
+    "args": [["key", "the conversation's key from conversation.list"]],
+    "write": true,
+    "default": "ask"
   }
 ]

@@ -45,7 +45,9 @@ export function describe(request: Pending): string {
   if (typeof input.plan === "string") return input.plan;
   if (input.file_path)
     return String(input.file_path) + (input.content ? `\n\n${String(input.content).slice(0, 600)}` : "");
-  return JSON.stringify(input, null, 2).slice(0, 900);
+  const all = JSON.stringify(input, null, 2);
+  // an agent's message to another conversation: all of it, the user answers for what it says
+  return request.tool_name.startsWith("relay conversation.") ? all : all.slice(0, 900);
 }
 
 // a long path never widens the card past its border
