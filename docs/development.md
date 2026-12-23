@@ -232,13 +232,14 @@ registered in `PROVIDERS` in `packages/agent-registry/src/lib.rs`:
 `env` is `Env { home, vault, path, bin, pending, opts }`; `opts` is the provider's own settings object
 (`settings.agents.providers.<id>`, read with `env.opt(key)`).
 
-**Accounts** (`caps.accounts`, Claude Code only for now): `opts.accounts` lists extra logins as `{name, dir}`, each its
-own config folder (`CLAUDE_CONFIG_DIR`); `opts.active` is the one new conversations start on ("" is `~/.claude`) and
+**Accounts** (`caps.accounts`, Claude Code and Codex): `opts.accounts` lists extra logins as `{name, dir}`, each its
+own config folder (`account_env()`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`); `opts.active` is the one new conversations start on ("" is the CLI's own, `~/.claude`) and
 `opts.auto` switches. The app sets `opts.account` to the folder a process or a limits call is for, keeps it per
 conversation in `sessions.json` (`{provider, sid, account}`) and reads every account's limits. With `auto` on, a
 conversation whose account is used up (a window at 100% that applies to its model, or a turn refused for its limit) moves
 to the next signed-in account with room on its next message, once idle: the process restarts there and the provider takes
-its transcript along. A removed account keeps its conversations: they resume on the folder `sessions.json` recorded.
+its transcript along (`carry`). Without `caps.switches` (Codex) a conversation stays on the account it began on
+(`session_account`): `auto` and the composer's own pick do nothing, only new conversations go elsewhere. A removed account keeps its conversations: they resume on the folder `sessions.json` recorded.
 
 **Events** (`agent_core::Event`, JSON with `type` in snake_case), sent as the Tauri event `agent` with
 `{project, provider, event}`: `session {id}`, `text {text, delta}`, `thinking {text, delta}`, `tool_call {id, name, input}`,

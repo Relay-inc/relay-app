@@ -3,6 +3,7 @@ import type { AgentCfg } from "../../../domain/settings/types";
 import { accountsOf, MOST_ROOM, removeAccount, renameAccount } from "../../../domain/settings/accounts";
 import { accountRoom, addAgentAccount, saveAgentAccounts } from "../../../application/settings/agents-page";
 import { Select } from "../../components/Select";
+import { agent } from "../../../shared/plugins";
 import { useT } from "../../hooks/useT";
 import { buttonClass, FIELD_CHIP, PILL, SELECT } from "./blocks";
 import { ChangeInput } from "./ChangeInput";
@@ -12,8 +13,9 @@ import { Switch } from "./Switch";
 
 /** The agent's logins as a card of rows: the extra config folders (each with what is left of its plan when the
  *  provider says), which one new conversations use, and whether to move on when one's limits run out. */
-export function AgentAccounts({ id, config }: { id: string; config: AgentCfg }) {
+export function AgentAccounts({ id, config, switches }: { id: string; config: AgentCfg; switches: boolean }) {
   const { t } = useT();
+  const { name, login } = agent(id)!;
   const now = accountsOf(config);
   const last = now.accounts[now.accounts.length - 1];
   // per account folder, the percent of its plan left; empty while unknown
@@ -26,7 +28,12 @@ export function AgentAccounts({ id, config }: { id: string; config: AgentCfg }) 
       title={t("ag.accounts")}
       desc={
         <>
-          {t("ag.accountsHelp")} {last && <code>CLAUDE_CONFIG_DIR={last.dir} claude /login</code>}
+          {t("ag.accountsHelp")}{" "}
+          {login && last && (
+            <code>
+              {login.env}={last.dir} {login.command}
+            </code>
+          )}
         </>
       }
       rows
@@ -63,22 +70,32 @@ export function AgentAccounts({ id, config }: { id: string; config: AgentCfg }) 
           <Field
             label={t("ag.accountActive")}
             id={`agact-${id}`}
-            hint={now.active === MOST_ROOM ? t("ag.accountMostRoomHelp") : undefined}
+            hint={
+              now.active === MOST_ROOM
+                ? t("ag.accountMostRoomHelp")
+                : switches
+                  ? undefined
+                  : t("ag.accountStays", { agent: name })
+            }
           >
             <Select
               className={SELECT}
               id={`agact-${id}`}
               options={[
-                ...[{ name: t("ag.accountOwn"), dir: "" }, ...now.accounts].map(a => ({ id: a.dir, name: a.name })),
+                ...[{ name: t("ag.accountOwn", { agent: name, dir: login?.own ?? "" }), dir: "" }, ...now.accounts].map(
+                  a => ({ id: a.dir, name: a.name }),
+                ),
                 { id: MOST_ROOM, name: t("ag.accountMostRoom") },
               ]}
               value={now.active}
               onChange={active => saveAgentAccounts(id, { ...now, active })}
             />
           </Field>
-          <Field label={t("ag.accountAuto")} id={`agauto-${id}`} hint={t("ag.accountAutoHelp")}>
-            <Switch id={`agauto-${id}`} on={now.auto} onToggle={auto => saveAgentAccounts(id, { ...now, auto })} />
-          </Field>
+          {switches && (
+            <Field label={t("ag.accountAuto")} id={`agauto-${id}`} hint={t("ag.accountAutoHelp")}>
+              <Switch id={`agauto-${id}`} on={now.auto} onToggle={auto => saveAgentAccounts(id, { ...now, auto })} />
+            </Field>
+          )}
         </>
       )}
       <div>

@@ -355,11 +355,14 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let pump = {
         // the thread may know tools it was given earlier and is not now (mail switched off)
         let mine: Vec<String> = cfg["servers"].as_array().into_iter().flatten().filter_map(|s| text(s, "name")).collect();
+        let home = crate::codex_home(cfg["home"].as_str().unwrap_or("")).to_string_lossy().into_owned();
         let (cin, out, turns, agents, skills, asides, main) = (cin.clone(), out.clone(), turns.clone(), agents.clone(), skills.clone(), asides.clone(), thread.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
             while read_line(&mut cout, &mut line) {
-                let m = serde_json::from_str::<Value>(&line);
+                let mut m = serde_json::from_str::<Value>(&line);
+                // which login the limits are of
+                if let Some(m) = m.as_mut().ok().filter(|m| m["method"] == "account/rateLimits/updated") { m["params"]["home"] = home.clone().into(); line = m.to_string(); }
                 if let Some((send, tell)) = m.as_ref().ok().and_then(|m| asides.lock().unwrap().take(m)) {
                     if let Some(s) = send { let _ = cin.send(&s); }
                     if let Some(t) = tell { out.json(&t); }

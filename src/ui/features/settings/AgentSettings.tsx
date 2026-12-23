@@ -164,7 +164,7 @@ function General({ status, config }: { status: AgentStatus; config: AgentCfg }) 
           );
         })}
       </Section>
-      {status.caps.accounts && <AgentAccounts id={id} config={config} />}
+      {status.caps.accounts && <AgentAccounts id={id} config={config} switches={status.caps.switches} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-0.5 text-xs text-s-muted">{t("ag.supports")}</span>
         {CAPS.filter(name => status.caps[name]).map(name => (

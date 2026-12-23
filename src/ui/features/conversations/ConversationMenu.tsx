@@ -75,7 +75,9 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       e => setLoaded({ key: chatKey, pin, error: String(e) }),
     );
   const named = (dir: string) =>
-    dir === "" ? t("ag.accountOwn") : (accounts.find(a => a.dir === dir)?.name ?? dir.split("/").pop()!);
+    dir === ""
+      ? t("ag.accountOwn", { agent: "Claude Code", dir: "~/.claude" })
+      : (accounts.find(a => a.dir === dir)?.name ?? dir.split("/").pop()!);
   const accountRows: Row[] = [
     { id: DEFAULT, name: t("cm.default"), sub: t("cm.defaultHelp") },
     ...["", ...accounts.map(a => a.dir)].map(dir => ({

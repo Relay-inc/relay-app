@@ -398,7 +398,8 @@ const en = {
   "mcp.reconnect": "Reconnect",
   "mcp.on": "Switch on",
   "mcp.off": "Switch off",
-  "ag.accountOwn": "Claude Code’s own (~/.claude)",
+  "ag.accountOwn": "{agent}’s own ({dir})",
+  "ag.accountStays": "A conversation stays on the account it began on: {agent} ties it to that login.",
   "ag.accountActive": "New conversations use",
   "ag.accountMostRoom": "The account with the most room",
   "ag.accountMostRoomHelp":

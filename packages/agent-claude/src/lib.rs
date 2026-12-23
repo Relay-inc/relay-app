@@ -214,7 +214,7 @@ impl AgentProvider for Claude {
     fn name(&self) -> &'static str { "Claude Code" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, switches: true,
             live_model: true, control: true, orch: true, picked: true, remote: true, mcp: true, bridge: true, plugins: true,
             skills: true, reload: true, aside: true, jobs: true, files: true, fence: Fence::Own }
     }

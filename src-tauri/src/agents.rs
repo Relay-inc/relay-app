@@ -54,8 +54,8 @@ pub fn check(v: &Value) -> Result<(), String> {
     for p in PROVIDERS {
         let b = v["agents"]["providers"][p.id()]["bin"].as_str().unwrap_or("");
         if !b.is_empty() && (!b.starts_with('/') || b.len() > 500 || b.contains(['\n', '\0'])) { return Err(super::trc_v("err.agent_bin", p.name())); }
-        // each account its own folder, never ~/.claude (the CLI's own, always there as "")
-        let mut dirs = vec![format!("{}/.claude", super::home())];
+        // each account its own folder, never ~/.claude or ~/.codex (the CLI's own, always there as "")
+        let mut dirs = vec![format!("{}/.{}", super::home(), p.id())];
         for a in v["agents"]["providers"][p.id()]["accounts"].as_array().into_iter().flatten() {
             let (d, n) = (a["dir"].as_str().unwrap_or(""), a["name"].as_str().unwrap_or("").trim());
             if !d.starts_with('/') || d.len() > 500 || d.contains(['\n', '\0']) || n.is_empty() || n.chars().count() > 40 { return Err(super::trc_v("err.agent_account", p.name())); }
@@ -169,13 +169,17 @@ mod tests {
     fn settings_fill_in_claude() {
         let mut v = json!({});
         migrate(&mut v);
-        assert_eq!(v["agents"], json!({"default": "claude", "providers": {"claude": {"on": true, "bin": "", "accounts": [], "active": "", "auto": false}, "codex": {"on": false, "bin": ""}, "opencode": {"on": false, "bin": ""}, "pi": {"on": false, "bin": ""}, "antigravity": {"on": false, "bin": ""}}}));
+        assert_eq!(v["agents"], json!({"default": "claude", "providers": {"claude": {"on": true, "bin": "", "accounts": [], "active": "", "auto": false}, "codex": {"on": false, "bin": "", "accounts": [], "active": "", "auto": false}, "opencode": {"on": false, "bin": ""}, "pi": {"on": false, "bin": ""}, "antigravity": {"on": false, "bin": ""}}}));
         assert!(check(&v).is_ok());
         for bad in [json!([{"name": "Work", "dir": "relative"}]), json!([{"name": "  ", "dir": "/h/.claude-work"}]),
                     json!([{"name": "A", "dir": "/h/w"}, {"name": "B", "dir": "/h/w/"}]), json!([{"name": "Own", "dir": format!("{}/.claude/", crate::home())}])] {
             v["agents"]["providers"]["claude"]["accounts"] = bad;
             assert!(check(&v).is_err());
         }
+        v["agents"]["providers"]["claude"]["accounts"] = json!([]);
+        v["agents"]["providers"]["codex"]["accounts"] = json!([{"name": "Own", "dir": format!("{}/.codex", crate::home())}]);
+        assert!(check(&v).is_err());
+        v["agents"]["providers"]["codex"]["accounts"] = json!([]);
         v["agents"]["providers"]["claude"]["accounts"] = json!([{"name": " ", "dir": "/h/.claude-work"}, {"dir": ""}]);
         v["agents"]["providers"]["claude"]["active"] = json!("/gone");
         migrate(&mut v);

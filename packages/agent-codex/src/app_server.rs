@@ -3,7 +3,7 @@
 
 use agent_core::{pending::Request, Event, Hunk, Task, Turn, TurnUsage, IMAGE_TYPES};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 /// The id of [`reload`]'s request, whose answer is [`Event::Reload`] and the commands.
@@ -12,7 +12,7 @@ pub const RELOAD: &str = "reload";
 pub fn reload() -> String { json!({"id": RELOAD, "method": "skills/list", "params": {"cwds": [], "forceReload": true}}).to_string() }
 
 /// The newest rate limits an app-server pushed (`account/rateLimits/updated`): epoch ms and the snapshot.
-pub static LIVE_LIMITS: Mutex<Option<(i64, Value)>> = Mutex::new(None);
+pub static LIVE_LIMITS: Mutex<BTreeMap<String, (i64, Value)>> = Mutex::new(BTreeMap::new());
 
 /// A turn as `turn/start`; bridge.rs fills in `threadId` (and the model and effort it was started with).
 /// Images go inline as data URLs.
@@ -396,7 +396,7 @@ impl State {
                 self.used = u["last"]["totalTokens"].as_u64().filter(|&n| n > 0);
                 out.push(Event::Context { used: self.used, window: u["modelContextWindow"].as_u64() });
             }
-            "account/rateLimits/updated" => { *LIVE_LIMITS.lock().unwrap() = Some((agent_core::usage::now_ms(), p["rateLimits"].clone())); }
+            "account/rateLimits/updated" => { LIVE_LIMITS.lock().unwrap().insert(p["home"].as_str().unwrap_or("").into(), (agent_core::usage::now_ms(), p["rateLimits"].clone())); }
             "error" if p["willRetry"] != true => out.push(Event::Error { text: p["error"]["message"].as_str().unwrap_or("codex error").into() }),
             "turn/completed" => {
                 let t = &p["turn"];
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(it.next(), Some(&Event::Error { text: "unknown thread".into() }));
         assert!(matches!(it.next(), Some(Event::TurnEnd { ok: false, .. })));
         assert_eq!(it.next(), None); // deltas of other kinds, retried errors, unknown methods give nothing
-        let live = LIVE_LIMITS.lock().unwrap().clone().unwrap();
+        let live = LIVE_LIMITS.lock().unwrap()[""].clone();
         assert_eq!(live.1["primary"]["usedPercent"], 12.0);
 
         // what codex-cli 0.159.2 wrote in the one live run (README: What ran live)
@@ -532,7 +532,7 @@ mod tests {
         let Some(Event::TurnEnd { ok: true, error: None, usage: Some(u), .. }) = ev.last() else { panic!("{ev:?}") };
         assert_eq!((u.input, u.cache_read, u.output), (14903 - 12288, 12288, 5));
         assert!(!ev.iter().any(|e| matches!(e, Event::Error { .. } | Event::Permission { .. })));
-        assert_eq!(LIVE_LIMITS.lock().unwrap().clone().unwrap().1["primary"]["windowDurationMins"], 10080);
+        assert_eq!(LIVE_LIMITS.lock().unwrap()[""].clone().1["primary"]["windowDurationMins"], 10080);
 
         // the second live run: that thread resumed, a command asked for and declined
         let mut st = State::default();

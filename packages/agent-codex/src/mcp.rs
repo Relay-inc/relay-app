@@ -24,7 +24,7 @@ pub fn run(env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
 
 fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
     let mut cmd = Command::new(env.bin);
-    cmd.arg("app-server").current_dir(env.vault);
+    crate::on_login(cmd.arg("app-server").current_dir(env.vault), env);
     let c = p.start(cmd)?;
     ask(p, c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
     p.send(c, json!({"method": "initialized"}))?;

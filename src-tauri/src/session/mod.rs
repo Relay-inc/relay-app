@@ -134,15 +134,14 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     // a shared vault's conversation stays on this Mac: a machine has the main vault's mirror only
     let remote = if caps.remote && fork.is_none() && !shared { state.machines.bind_for(&settings, project, resume.is_some(), machine) } else { None };
     // a work machine has logins of its own: the account is one of them (account.rs account_there), never this Mac's
-    let account = match &remote {
+    let mut account = match &remote {
         Some((_, b)) if account::machine_of(account).is_some_and(|(id, _)| id == b.machine) => account.to_string(),
         Some((_, b)) => account::account_there(state, p, project, &opts.0, &b.machine),
         None if account::machine_of(account).is_some() => account::account_here(state, p, project, &opts.0),
         None => account.to_string(),
     };
-    let account = account.as_str();
     // the server gets its own folder for the login ("" its own login), this Mac keeps it with the machine's id
-    let there = account::machine_of(account).map_or(account, |(_, d)| d);
+    let there = account::machine_of(&account).map_or(account.as_str(), |(_, d)| d);
     let meta = broker::Meta { key: project.into(), provider: p.id().into(), model: opts.0.clone(), effort: opts.1.clone(), tainted: false, pid: 0, account: there.into(), turns: start_turns(turn) };
     let (c, mail_on, remote) = if let Some((m, mut bind)) = remote {
         if from_mail { return Err(trc("err.machine_mail")); }
@@ -172,7 +171,10 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     } else {
         let mut eb = env_of(app, state, p);
         eb.vault = dir.clone();
-        if p.caps().accounts { eb.opts["account"] = json!(account); }
+        if caps.accounts { eb.opts["account"] = json!(account); }
+        // a session that has to run on the login it began on, whatever a new conversation gets now
+        let own = resume.as_deref().or(fork).and_then(|s| p.session_account(&eb.env(), s));
+        if let Some(own) = own { eb.opts["account"] = json!(own); account = own; }
         if caps.orch && orch::is_orch(project) { // the orchestrator's coordinator and workers (orch.rs)
             orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref());
             eb.grants.mode = crate::automations::mode_of(app, project); // an automation's run: its permissions
@@ -201,8 +203,8 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let fresh = resume.is_none() && fork.is_none();
     let inherit = (fresh && opts.0.is_empty(), fresh && opts.1.is_empty());
     let pid = agent.id();
-    let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.into(), remote, tasks: Background::default() };
-    tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit, host }, account, extra);
+    let mut proc = Proc { child: agent, stdin, opts, provider: p.id(), tainted: false, key: project.into(), turns: Turns::new(start_turns(turn)), account: account.clone(), remote, tasks: Background::default() };
+    tauri_sink::read_agent(app, project, p, pid, Feed { frames, backlog, inherit, host }, &account, extra);
     // a chat about a mail, or one that read mail before a restart, starts restricted
     if from_mail { proc.mark_tainted(); }
     Ok(proc)

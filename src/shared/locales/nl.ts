@@ -401,7 +401,8 @@ export default {
   "mcp.reconnect": "Opnieuw verbinden",
   "mcp.on": "Aanzetten",
   "mcp.off": "Uitzetten",
-  "ag.accountOwn": "Dat van Claude Code zelf (~/.claude)",
+  "ag.accountOwn": "Dat van {agent} zelf ({dir})",
+  "ag.accountStays": "Een gesprek blijft op het account waarop het begon: {agent} koppelt het aan die login.",
   "ag.accountActive": "Nieuwe gesprekken gebruiken",
   "ag.accountMostRoom": "Het account met de meeste ruimte",
   "ag.accountMostRoomHelp":
