@@ -60,7 +60,7 @@ impl Server {
     /// The same by id, None for a conversation that never ran here.
     pub(crate) fn known_agent(&self, key: &str) -> Option<String> {
         broker::load_meta(&broker::meta_path(key)).map(|m| m.provider)
-            .or_else(|| self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).map(|l| l.meta.provider.clone()))
+            .or_else(|| { let st = self.sw.lock().unwrap_or_else(|e| e.into_inner()); st.launched.get(key).map(|l| &l.meta.provider).or(st.arrived.get(key)).cloned() })
     }
     /// The agent whose session a request of device `ns` names: by `provider`, else its conversation (`key`, or the one with `sid`).
     pub(crate) fn agent_asked(&self, ns: &str, req: &Value) -> &'static dyn AgentProvider {

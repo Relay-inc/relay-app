@@ -127,9 +127,13 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
 - **Accounts** (`caps.accounts`, not `caps.switches`): each extra login is a `CODEX_HOME` of its own, signed in with
   `CODEX_HOME=<folder> codex login`, with its own `config.toml`, MCP servers, skills and plugins. Threads, usage and
   subagents are read from all of them. A thread is resumed, copied and opened in the terminal in the folder its rollout is
-  in (`session_account`) and never moves: codex marks a thread with the ChatGPT account that made it (`account_scoped`,
+  in (`session_account`) and never changes login: codex marks a thread with the ChatGPT account that made it (`account_scoped`,
   `creator_account_id`), and its own terminal is getting a check that refuses to resume it on another. Limits are kept per
   folder; with more than one login, codex is asked (`account/rateLimits/read`) when they are older than 15 minutes.
+- **To another machine and back** (`read_session`, `write_session`): the rollout is copied with its folders rewritten;
+  `thread/resume` goes on from a rollout its index does not know, and from a newer one over an older copy (0.179). Only between
+  two logins of the same ChatGPT account (`session_owner`: `account/read`'s `workspaceRouting.chatgptAccountId`). The pages
+  of subagents from before the move stay behind.
 - The system's `/usr/bin/sqlite3 -readonly -json` reads the thread index; nothing under `~/.codex` is written.
 
 Tests: `cargo test -p agent-codex` (fixtures in `tests/fixtures/`: an app-server stream and a rollout written from the

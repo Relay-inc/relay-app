@@ -384,7 +384,9 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.no_terminal", ["{v} is not installed: pick another terminal in Settings › General", "{v} is niet geïnstalleerd: kies een andere terminal in Instellingen › Algemeen", "{v} n'est pas installé : choisissez un autre terminal dans Réglages › Général", "{v} ist nicht installiert: wähle ein anderes Terminal unter Einstellungen › Allgemein"]),
     ("err.agent_terminal", ["{v} cannot be opened in the terminal", "{v} kan niet in de terminal geopend worden", "{v} ne peut pas s'ouvrir dans le terminal", "{v} lässt sich nicht im Terminal öffnen"]),
     ("err.move_no_session", ["This conversation has not started yet: pick where it runs next to the model", "Dit gesprek is nog niet gestart: kies naast het model waar het loopt", "Cette conversation n'a pas encore commencé : choisissez où elle s'exécute à côté du modèle", "Dieses Gespräch hat noch nicht begonnen: Wähle neben dem Modell, wo es läuft"]),
-    ("err.move_only_claude", ["Only a Claude Code conversation can move to another machine", "Enkel een gesprek met Claude Code kan naar een andere machine", "Seule une conversation Claude Code peut changer de machine", "Nur ein Claude-Code-Gespräch kann auf eine andere Maschine wechseln"]),
+    ("err.move_not", ["This agent's conversations stay on the machine they started on", "Gesprekken met deze agent blijven op de machine waar ze begonnen", "Les conversations avec cet agent restent sur la machine où elles ont commencé", "Gespräche mit diesem Agenten bleiben auf der Maschine, auf der sie begannen"]),
+    ("err.move_other_login", ["{v} is signed in to another ChatGPT account, and a Codex conversation only goes on with the account it began on", "{v} is met een ander ChatGPT-account aangemeld, en een Codex-gesprek gaat alleen verder op het account waarmee het begon", "{v} est connecté à un autre compte ChatGPT, et une conversation Codex ne continue que sur le compte avec lequel elle a commencé", "{v} ist mit einem anderen ChatGPT-Konto angemeldet, und ein Codex-Gespräch läuft nur auf dem Konto weiter, mit dem es begann"]),
+    ("err.move_old_server", ["Update the machine first: its version cannot move this agent's conversations", "Werk de machine eerst bij: haar versie kan gesprekken met deze agent niet verhuizen", "Mettez d'abord la machine à jour : sa version ne peut pas déplacer les conversations de cet agent", "Aktualisiere zuerst die Maschine: ihre Version kann Gespräche mit diesem Agenten nicht verschieben"]),
     ("err.move_busy", ["Wait until the turn ends and no card is open, then move it", "Wacht tot de beurt klaar is en er geen kaart openstaat, verhuis het dan", "Attendez la fin du tour et qu'aucune carte ne soit ouverte, puis déplacez-la", "Warte, bis die Runde endet und keine Karte offen ist, dann verschiebe es"]),
     ("err.share_mail", ["A conversation about a mail stays on this Mac, also from the phone", "Een gesprek over een mail blijft op deze Mac, ook voor de telefoon",
         "Une conversation sur un mail reste sur ce Mac, aussi pour le téléphone", "Ein Gespräch über eine Mail bleibt auf diesem Mac, auch für das Telefon"]),
@@ -2303,7 +2305,8 @@ async fn history(app: AppHandle, state: State<'_, App>, project: String) -> Resu
 
 /// Moves a conversation between this Mac and a work machine (`to`: "" this Mac, else a machine id), between two turns:
 /// its agent stops, its transcript goes along with the vault's paths rewritten (machines::rewrite), and the next
-/// message resumes the session there. A conversation that read mail stays on this Mac. What is only on one side (work
+/// message resumes the session there. One whose agent ties sessions to an account (Codex) only moves where that same account is
+/// signed in. A conversation that read mail stays on this Mac. What is only on one side (work
 /// not committed in a repo there) does not move: back to this Mac, a repo there of the project it is `about` with work
 /// not pushed is refused first (machine_git::before_move), until `choice` says to push it or to move anyway. Background
 /// tasks still running refuse it too (session::tasks_in_the_way), until `stop_tasks`: they are stopped, and the agent
@@ -2316,7 +2319,7 @@ async fn move_conversation(app: AppHandle, key: String, to: String, mail: bool, 
 fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>, choice: Option<&str>, stop_tasks: bool) -> Result<(), String> {
     let state = app.state::<App>();
     let sess = state.sids.lock().unwrap().get(key).cloned().ok_or_else(|| trc("err.move_no_session"))?;
-    let p = agents::get(&sess.provider).ok().filter(|p| p.id() == agents::FIRST).ok_or_else(|| trc("err.move_only_claude"))?;
+    let p = agents::get(&sess.provider).ok().filter(|p| p.caps().remote).ok_or_else(|| trc("err.move_not"))?;
     let from = state.machines.bind_of(key);
     if from.as_ref().map_or("", |b| b.machine.as_str()) == to { return Ok(()); }
     if machines::Machines::find(&state.settings.lock().unwrap(), to).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
@@ -2334,31 +2337,59 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
     let find = |id: &str| machines::Machines::find(&settings, id).ok_or_else(|| trc("err.no_machine"));
     let up = |m: &Value| state.machines.info(m).map_err(|e| trc_v("err.machine_down", &format!("{}: {e}", m["name"].as_str().unwrap_or(""))));
     // this Mac's transcript folder for the session, on the account it was recorded on
-    let here = || { let mut eb = in_vault(env_of(app, &state, p), sess.vault.clone()); eb.opts["account"] = json!(session::here(&sess.account)); eb };
-    let mac = [vault.clone(), p.memory_dir(&env_of(app, &state, p).env()).ok_or_else(|| trc("err.move_only_claude"))?];
+    let on = |account: &str| { let mut eb = in_vault(env_of(app, &state, p), sess.vault.clone()); eb.opts["account"] = json!(account); eb };
+    let mut account = session::here(&sess.account).to_string();
+    // no memory of its own: nothing to rewrite on either side
+    let memory = p.memory_dir(&env_of(app, &state, p).env());
+    let roots_there = |i: &relay_remote::proto::Info| { let mut r = machines::roots_on(i); if memory.is_none() { r[1].clear(); } r };
+    let mac = [vault.clone(), memory.clone().unwrap_or_default()];
     // work in a repo there stays there: asked about (or pushed) while the agent still runs, so nothing changed yet
     if let (Some(b), true, Some(a)) = (&from, to.is_empty(), about) {
         let m = find(&b.machine)?;
         machine_git::before_move(&state.machines.client(&m), &m, &up(&m)?, &machine_git::project_repos(&vault, a), choice)?;
     }
+    // the login there and here, before anything stops: back on this Mac it is the one of the accounts here that is the same
+    if !p.caps().switches {
+        let there = |id: &str| {
+            let m = find(id)?;
+            up(&m)?;
+            state.machines.client(&m).session_owner(p.id()).map_err(|e| if e.contains("unknown request") { trc("err.move_old_server") } else { e })
+        };
+        let mine = |a: &str| p.session_owner(&on(a).env());
+        let left = from.as_ref().map(|b| b.machine.as_str());
+        let same = match left {
+            None => mine(&account)? == there(to)?,
+            Some(a) if to.is_empty() => {
+                let owner = there(a)?;
+                agents::accounts(&settings, p).into_iter().find(|a| mine(a).is_ok_and(|o| o == owner)).map(|a| account = a).is_some()
+            }
+            Some(a) => there(a)? == there(to)?,
+        };
+        if !same {
+            let other = find(if to.is_empty() { left.unwrap_or("") } else { to })?;
+            return Err(trc_v("err.move_other_login", other["name"].as_str().unwrap_or("")));
+        }
+    }
     // the agent stops first, so the transcript is complete; a failed move leaves the conversation where it was
     let stopped = session::stop_for_move(&state, key, std::time::Duration::from_secs(3));
     let mut there = "the user's Mac".to_string();
     let (data, roots) = match &from {
-        None => (p.read_session(&here().env(), &sess.sid)?, mac.clone()),
-        Some(b) => { let m = find(&b.machine)?; let info = up(&m)?; (state.machines.client(&m).session_get(&sess.sid)?, machines::roots_on(&info)) }
+        None => (p.read_session(&on(&account).env(), &sess.sid)?, mac.clone()),
+        Some(b) => { let m = find(&b.machine)?; let info = up(&m)?; (state.machines.client(&m).session_get(p.id(), &sess.sid)?, roots_there(&info)) }
     };
     let text = String::from_utf8(data).map_err(|_| "transcript: not UTF-8".to_string())?;
     if to.is_empty() {
         let text = machines::rewrite(&text, &roots, &mac);
-        p.write_session(&here().env(), &sess.sid, text.as_bytes())?;
+        p.write_session(&on(&account).env(), &sess.sid, text.as_bytes())?;
         state.machines.unbind(key);
+        // it stays with that login here
+        if !p.caps().switches { let mut all = state.sids.lock().unwrap(); if let Some(s) = all.get_mut(key) { s.account = account.clone(); save_sids(app, &all); } }
     } else {
         let m = find(to)?;
         let info = up(&m)?;
         let cwd = machines::cwd_or_vault(String::new(), &info);
-        let text = machines::rewrite(&text, &roots, &machines::roots_on(&info));
-        state.machines.client(&m).session_put(key, &sess.sid, &cwd, text.as_bytes())?;
+        let text = machines::rewrite(&text, &roots, &roots_there(&info));
+        state.machines.client(&m).session_put(p.id(), key, &sess.sid, &cwd, text.as_bytes())?;
         state.machines.set_bind(key, machines::Bind { machine: to.into(), cwd });
         there = m["name"].as_str().unwrap_or(to).to_string();
     }

@@ -2910,7 +2910,6 @@ export default {
   "composer.available": "beschikbaar",
   "composer.unavailable": "niet bereikbaar",
   "composer.machineAgents": "Enkel Claude Code en Codex lopen op een werkmachine.",
-  "composer.machineStays": "Een gesprek met deze agent blijft op de machine waar het begon.",
   "composer.machineNoAgent": "{agent} is daar niet geïnstalleerd of niet aangemeld.",
   "composer.machineNoMail": "Een gesprek over een mail blijft op deze Mac, want de mailtools draaien hier.",
   "composer.machineSharedVault":

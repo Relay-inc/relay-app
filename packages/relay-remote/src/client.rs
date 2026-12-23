@@ -184,13 +184,15 @@ impl Client {
         let (v, _) = self.call_bin(json!({"op": "attach_put", "name": name, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO)?;
         Ok(v["path"].as_str().unwrap_or_default().to_string())
     }
-    /// A Claude session's transcript there, to move its conversation to another place.
-    pub fn session_get(&self, sid: &str) -> Result<Vec<u8>, String> {
-        self.call_bin(json!({"op": "session_get", "sid": sid}), None, Some(MAX_SESSION), Duration::ZERO).map(|(_, b)| b)
+    /// `agent`'s [`agent_core::AgentProvider::session_owner`] there.
+    pub fn session_owner(&self, agent: &str) -> Result<Option<String>, String> { Ok(self.call(json!({"op": "session_owner", "provider": agent}))?["owner"].as_str().map(String::from)) }
+    /// A session's transcript of `agent` there, to move its conversation to another place.
+    pub fn session_get(&self, agent: &str, sid: &str) -> Result<Vec<u8>, String> {
+        self.call_bin(json!({"op": "session_get", "provider": agent, "sid": sid}), None, Some(MAX_SESSION), Duration::ZERO).map(|(_, b)| b)
     }
     /// Put a session's transcript there, for a conversation that moves there and goes on in `cwd`.
-    pub fn session_put(&self, key: &str, sid: &str, cwd: &str, data: &[u8]) -> Result<(), String> {
-        self.call_bin(json!({"op": "session_put", "key": key, "sid": sid, "cwd": cwd, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO).map(|_| ())
+    pub fn session_put(&self, agent: &str, key: &str, sid: &str, cwd: &str, data: &[u8]) -> Result<(), String> {
+        self.call_bin(json!({"op": "session_put", "provider": agent, "key": key, "sid": sid, "cwd": cwd, "len": data.len()}), Some(data.to_vec()), None, Duration::ZERO).map(|_| ())
     }
     /// Send relay-server's binary of `version` there, with the release's `.sig` of it when there is one (a vault admin's
     /// update needs it): it checks it and goes on in it once it has answered.

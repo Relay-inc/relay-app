@@ -456,9 +456,10 @@ impl Server {
             }
             "sync_delete" => reply(&mut w, self.mirror.delete(ns, req["root"].as_str().unwrap_or(""), req["path"].as_str().unwrap_or(""), req["hash"].as_str().unwrap_or("")).map(|_| json!({}))),
             "wipe" => { self.mirror.wipe(ns); reply(&mut w, Ok(json!({}))) }
-            "session_get" => match self.session_find(req["sid"].as_str().unwrap_or("")).ok_or("no such session here").and_then(|p| fs::read(p).map_err(|_| "no such session here")) {
+            "session_owner" => reply(&mut w, self.session_owner(ns, &req).map(|o| json!({"owner": o}))),
+            "session_get" => match self.session_get(ns, &req) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
-                Err(e) => reply(&mut w, Err(e.into())),
+                Err(e) => reply(&mut w, Err(e)),
             },
             // a file the conversation names (agent_core::files), for a device that does not run its agent; only one of
             // this device's conversations, as `history`
@@ -965,8 +966,20 @@ impl Server {
         Ok(json!({"path": self.mirror.work_of(ns).join("vault").join(&rel).to_string_lossy()}))
     }
 
-    /// A conversation moves here: its transcript goes where Claude Code looks for a session started in `cwd`, and any
-    /// older copy of it here goes, so `--resume` finds this one.
+    /// Whose sessions the login here can go on with (AgentProvider::session_owner).
+    fn session_owner(&self, ns: &str, req: &Value) -> Result<Option<String>, String> {
+        let agent = self.agent_asked(ns, req);
+        self.agent_home(ns, agent)?;
+        self.reading(ns, agent, &self.info.home, |e| agent.session_owner(e))
+    }
+    /// The transcript of a session here, for a conversation that moves away.
+    fn session_get(&self, ns: &str, req: &Value) -> Result<Vec<u8>, String> {
+        let (agent, sid) = (self.agent_asked(ns, req), req["sid"].as_str().unwrap_or(""));
+        if agents::kept_apart(agent) { return self.reading(ns, agent, "", |e| agent.read_session(e, sid)); }
+        self.session_find(sid).and_then(|p| fs::read(p).ok()).ok_or_else(|| "no such session here".into())
+    }
+    /// A conversation moves here: its transcript goes where its agent looks for a session started in `cwd`, and any
+    /// older copy of it here goes, so a resume finds this one.
     fn session_put(&self, ns: &str, req: &Value, body: &[u8]) -> Result<Value, String> {
         let (sid, cwd) = (req["sid"].as_str().unwrap_or(""), req["cwd"].as_str().unwrap_or(""));
         if !sid_ok(sid) { return Err("bad session id".into()); }
@@ -974,11 +987,19 @@ impl Server {
         if Path::new(cwd).starts_with(self.mirror.work_of(ns)) && !self.mirror.is_open(ns) {
             return Err(self.locked());
         }
-        while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
-        let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
-        relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
+        let agent = self.agent_asked(ns, req);
+        if self.agent_home(ns, agent)?.is_some() { self.reading(ns, agent, cwd, |e| agent.write_session(e, sid, body))?; }
+        else {
+            while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
+            let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
+            relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
+        }
         // a moved conversation: the phone finds and resumes it by its key (older clients send none)
-        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) { self.set_sid(&format!("{ns}:{k}"), Some(sid)); }
+        if let Some(k) = req["key"].as_str().filter(|k| !k.is_empty()) {
+            let k = format!("{ns}:{k}");
+            self.note_arrival(&k, agent.id());
+            self.set_sid(&k, Some(sid));
+        }
         Ok(json!({}))
     }
 

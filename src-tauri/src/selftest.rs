@@ -364,7 +364,7 @@ fn one(app: &AppHandle, ev: &Events, ui: &mpsc::Receiver<String>, proxy: &Proxy,
     }));
     r.step("moved back to the machine", move_to(app, MIRROR_KEY, &id, false, None, None, false).and_then(|_| {
         let m = machines::Machines::find(&st.settings.lock().unwrap(), &id).ok_or("no machine")?;
-        let t = String::from_utf8(st.machines.client(&m).session_get(&msid)?).map_err(|e| e.to_string())?;
+        let t = String::from_utf8(st.machines.client(&m).session_get("claude", &msid)?).map_err(|e| e.to_string())?;
         if t.contains(&format!("{work}/vault\"")) && !t.contains(&format!("{v}\"")) { Ok(format!("{} bytes, the machine's paths", t.len())) } else { Err(t) }
     }));
     // the agent the move stopped said "exit": not a turn of what follows

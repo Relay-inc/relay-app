@@ -2937,7 +2937,6 @@ export default {
   "composer.available": "verfügbar",
   "composer.unavailable": "nicht erreichbar",
   "composer.machineAgents": "Nur Claude Code und Codex laufen auf einer Arbeitsmaschine.",
-  "composer.machineStays": "Ein Gespräch mit diesem Agenten bleibt auf der Maschine, auf der es begann.",
   "composer.machineNoAgent": "{agent} ist dort nicht installiert oder nicht angemeldet.",
   "composer.machineNoMail": "Ein Gespräch über eine Mail bleibt auf diesem Mac: Die Mail-Werkzeuge laufen hier.",
   "composer.machineSharedVault":

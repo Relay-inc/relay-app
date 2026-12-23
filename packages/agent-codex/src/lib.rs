@@ -182,6 +182,9 @@ fn cached_models(dir: &Path) -> (Vec<Choice>, Vec<Choice>) {
     (models, efforts)
 }
 
+/// "2026-12-23T01:56:24…": it names a folder and a file, so nothing else in it.
+fn dated(t: &str) -> bool { t.len() >= 19 && t.bytes().zip(b"0000-00-00T00:00:00".iter()).all(|(c, p)| if *p == b'0' { c.is_ascii_digit() } else { c == *p }) }
+
 impl AgentProvider for Codex {
     fn id(&self) -> &'static str { "codex" }
     fn name(&self) -> &'static str { "Codex" }
@@ -333,6 +336,39 @@ impl AgentProvider for Codex {
     fn session_files(&self, env: &Env, sid: &str) -> Vec<PathBuf> {
         if !agent_core::safe_id(sid) { return vec![]; }
         accounts(env).iter().find_map(|a| rollout_in(&account_home(env, a), sid)).into_iter().collect()
+    }
+    fn read_session(&self, env: &Env, sid: &str) -> Result<Vec<u8>, String> {
+        let f = self.session_files(env, sid).into_iter().next().ok_or("transcript: codex has no such thread")?;
+        std::fs::read(f).map_err(|e| format!("transcript: {e}"))
+    }
+    /// Over the thread's rollout when this account has an older one (its index points there), else where codex files it: by
+    /// the moment it began (in local time there, but the name is only a name). Codex 0.179 continues a rollout its index does not know.
+    fn write_session(&self, env: &Env, sid: &str, bytes: &[u8]) -> Result<(), String> {
+        let bad = || "transcript: not a codex thread".to_string();
+        if !agent_core::safe_id(sid) { return Err(bad()); }
+        let first: Value = serde_json::from_slice(bytes.split(|b| *b == b'\n').next().unwrap_or_default()).map_err(|_| bad())?;
+        // "2026-12-23T01:56:24.123Z"
+        let began = first["payload"]["timestamp"].as_str().filter(|t| first["type"] == "session_meta" && dated(t)).ok_or_else(bad)?;
+        let (day, time) = (&began[..10], &began[11..19]);
+        if first["payload"]["id"] != sid { return Err(bad()); }
+        let home = account_home(env, env.opt("account"));
+        let to = rollout_in(&home, sid).unwrap_or_else(|| home.join("sessions").join(day.replace('-', "/")).join(format!("rollout-{day}T{}-{sid}.jsonl", time.replace(':', "-"))));
+        // written beside the file and renamed, so a resume never reads half of it
+        let tmp = to.with_extension("tmp");
+        std::fs::create_dir_all(to.parent().ok_or_else(bad)?).and_then(|_| std::fs::write(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, &to))
+            .map_err(|e| { std::fs::remove_file(&tmp).ok(); format!("transcript: {e}") })
+    }
+    /// A thread is of a ChatGPT workspace: its reasoning is sealed for that one.
+    fn session_owner(&self, env: &Env) -> Result<Option<String>, String> {
+        let v = agent_core::asked(env, "codex", std::time::Duration::from_secs(15), |p| {
+            let mut cmd = Command::new(env.bin);
+            on_login(cmd.arg("app-server").current_dir(std::env::temp_dir()), env);
+            let c = p.start(cmd)?;
+            p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
+            p.send(c, json!({"method": "initialized"}))?;
+            p.rpc(c, 1, "account/read", json!({}))
+        })?;
+        v["workspaceRouting"]["chatgptAccountId"].as_str().filter(|a| !a.is_empty()).map(|a| Some(a.into())).ok_or_else(|| "Codex does not say which ChatGPT account it is signed in to: update Codex, or sign in with ChatGPT".into())
     }
     /// Every vault's threads are in one folder, and a resume says which folder the thread runs in: nothing to copy.
     fn move_session(&self, _env: &Env, _sid: &str, _to: &str) -> Option<Vec<(PathBuf, PathBuf)>> { Some(vec![]) }
@@ -917,6 +953,25 @@ mod tests {
         assert!(c.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()) && c.get_envs().any(|(k, v)| k == "CODEX_API_KEY" && v.is_none()));
         assert!(PROVIDER.login(&env(&p, &json!({"auth": "api-key"}))).is_none()); // the key is the environment's
         assert_eq!(PROVIDER.self_update(), &["update"]);
+    }
+
+    #[test]
+    fn a_moved_thread_is_filed_where_codex_looks() {
+        let d = std::env::temp_dir().join(format!("vault-codex-move-{}", std::process::id()));
+        let (one, two, sid) = (d.join("one"), d.join("two"), "019a0000-aaaa-7000-8000-000000000002");
+        let opts = |dir: &Path| json!({"account": dir, "accounts": [{"dir": one}, {"dir": two}]});
+        let put = |dir: &Path, sid: &str, text: &str| { let o = opts(dir); PROVIDER.write_session(&Env { home: "/h", vault: "/v", path: "", bin: "", pending: Path::new(""), grants: &agent_core::NO_GRANTS, opts: &o }, sid, text.as_bytes()) };
+        let thread = |more: &str| format!("{}\n{more}", json!({"timestamp": "2026-12-23T01:56:25.000Z", "type": "session_meta", "payload": {"id": sid, "timestamp": "2026-12-23T01:56:24.123Z", "cwd": "/v"}}));
+        put(&one, sid, &thread("")).unwrap();
+        let at = one.join(format!("sessions/2026/12/23/rollout-2026-12-23T01-56-24-{sid}.jsonl"));
+        assert_eq!(rollout_in(&one, sid), Some(at.clone()));
+        // it comes back over the copy it left, on the account asked for
+        put(&one, sid, &thread("more")).unwrap();
+        assert!(std::fs::read_to_string(&at).unwrap().ends_with("more") && rollout_in(&two, sid).is_none());
+        // no thread, another one's, a date that is a path
+        for bad in ["{}".to_string(), thread("").replace(sid, "other"), thread("").replace("2026-12-23T01:56:24", "../../../../x:x:xx"), thread("").replace("2026-12-23T01:56:24", "-026-12-23T01:56:24")] { assert!(put(&two, sid, &bad).is_err(), "{bad}"); }
+        assert!(put(&two, "../x", &thread("")).is_err() && !two.exists());
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]

@@ -279,10 +279,7 @@ export function machineChoice(key: string) {
   // the orchestrator's conversations run on this Mac in this version: nothing to pick
   if (isOrchKey(key)) return { list, value: null, why: null, started, agent: "" };
   const agent = chatAgent(key);
-  const why =
-    rules.machineBlock(chatCaps(key), !!conversation?.fromMail, !!sharedVault(key)) ??
-    // its transcript goes along with a move, which only Claude Code's does
-    (started && agent !== "claude" ? "composer.machineStays" : null);
+  const why = rules.machineBlock(chatCaps(key), !!conversation?.fromMail, !!sharedVault(key));
   if (started) return { list, value: list.length ? (cs().machines[key]?.id ?? "") : null, why, started, agent };
   return {
     list,
