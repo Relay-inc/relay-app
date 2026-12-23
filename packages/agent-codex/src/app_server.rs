@@ -128,6 +128,8 @@ pub fn tool_call(item: &Value) -> Option<(String, Value)> {
             (if add { "Write" } else { "Edit" }.into(), json!({"file_path": path, "files": ch.len(), "diff": diff.join("\n")}))
         }
         "mcpToolCall" => (format!("mcp__{}__{}", s("server"), s("tool")), item["arguments"].clone()),
+        // the app's own servers (mail), named as every agent's MCP tools are
+        "dynamicToolCall" => (format!("mcp__{}__{}", s("namespace"), s("tool")), item["arguments"].clone()),
         "webSearch" => ("WebSearch".into(), json!({"query": s("query")})),
         "subAgentActivity" if item["kind"] == "started" => ("Agent".into(), json!({"description": crate::rollout::agent_name(&s("agentPath")), "model": item["model"]})),
         _ => return None,
@@ -167,6 +169,17 @@ pub fn finished(it: &Value) -> Vec<Event> {
 }
 fn failed(item: &Value) -> bool {
     matches!(item["status"].as_str(), Some("failed" | "declined")) || item["exitCode"].as_i64().is_some_and(|c| c != 0) || !item["error"].is_null()
+}
+
+/// The answer to an `item/tool/call`, from the MCP server's JSON-RPC reply to that call.
+pub fn tool_reply(id: &Value, reply: Result<Value, String>) -> Value {
+    let (content, ok) = match &reply {
+        Ok(r) if r["result"]["content"].is_array() => (r["result"]["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str()).collect(), r["result"]["isError"] != true),
+        Ok(r) => (vec![r["error"]["message"].as_str().unwrap_or("no answer")], false),
+        Err(e) => (vec![e.as_str()], false),
+    };
+    let items: Vec<Value> = content.iter().map(|t: &&str| json!({"type": "inputText", "text": t})).collect();
+    json!({"id": id, "result": {"contentItems": items, "success": ok}})
 }
 
 /// The parser of one process: streamed items become one block each (the first piece starts it, the rest are deltas).
@@ -314,6 +327,9 @@ impl State {
                     _ => {}
                 }
             }
+            // the bridge passes on only calls of the servers this conversation was given
+            "item/tool/call" if ask.is_some() => out.push(Event::Control { id: m["id"].clone(), server: p["namespace"].as_str().map(Into::into),
+                message: json!({"jsonrpc": "2.0", "id": p["callId"], "method": "tools/call", "params": {"name": p["tool"], "arguments": p["arguments"]}}) }),
             "item/commandExecution/requestApproval" if ask.is_some() => {
                 let input = json!({"command": p["command"], "cwd": p["cwd"], "reason": p["reason"]});
                 let mut r = Request::new("tool", "Bash", input);
@@ -440,6 +456,13 @@ mod tests {
         let tasks: Vec<_> = ev.iter().filter(|e| matches!(e, Event::Tasks { .. } | Event::TaskEnded { .. } | Event::TaskProgress { .. })).cloned().collect();
         assert_eq!(tasks, [Event::Tasks { tasks: vec![task] }, Event::TaskProgress { id: id.into(), tool_uses: Some(1), tokens: None, last_tool: Some("Bash".into()), summary: None },
             Event::TaskEnded { id: id.into(), status: "completed".into() }, Event::Tasks { tasks: vec![] }]);
+    }
+    /// By this name the app knows that a conversation read mail, live and from its history.
+    #[test]
+    fn a_mail_tool_has_the_name_it_has_for_every_agent() {
+        let it = json!({"type": "dynamicToolCall", "id": "x", "namespace": "relay-mail", "tool": "read", "arguments": {"id": "7"}, "status": "completed", "success": true});
+        assert_eq!(tool_call(&it), Some(("mcp__relay-mail__read".into(), json!({"id": "7"}))));
+        assert_eq!(finished(&it), [Event::ToolResult { id: "x".into(), error: false }]);
     }
     #[test]
     fn a_subagents_approval_is_a_card() {

@@ -71,6 +71,9 @@ pub struct Caps {
     /// Has a control pipe on stdin/stdout where the app answers the in-process MCP servers it offers (mail, the
     /// orchestrator): [`AgentProvider::control_init`], [`Event::Control`], [`AgentProvider::control_reply`].
     pub control: bool,
+    /// Can be the orchestrator's coordinator, a worker or an automation's run: honours [`Grants::orch`], `system`,
+    /// `mode` and `guest`. Needs `control`.
+    pub orch: bool,
     /// Echoes a message when it takes it up ([`Event::Picked`]): one sent during a turn waits below the conversation
     /// until then, and often joins that turn.
     pub picked: bool,
@@ -147,6 +150,9 @@ pub struct Grants {
     pub fenced: bool,
     /// The relay-mail tools, answered by the app over the control pipe.
     pub mail: bool,
+    /// The app's in-process MCP servers for this conversation, each `{name, instructions, tools}` (`tools` as MCP lists
+    /// them), for a provider that must name their tools when it starts rather than ask over the pipe.
+    pub servers: Vec<Value>,
     /// Runs on a work machine: the mode comes with the machine's mirrored settings.
     pub machine: bool,
     /// The orchestrator's role, "coordinator", "pipeline" (a board pipeline's coordinator) or "worker": the relay-orch tools.
@@ -161,7 +167,7 @@ pub struct Grants {
     pub guest: bool,
 }
 /// No grants, for a call that is not a conversation (and for tests).
-pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, machine: false, orch: None, system: None, mode: None, guest: false };
+pub static NO_GRANTS: Grants = Grants { deny: Vec::new(), fenced: false, mail: false, servers: Vec::new(), machine: false, orch: None, system: None, mode: None, guest: false };
 
 /// Installed, which version, logged in. `None` where the provider cannot tell.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

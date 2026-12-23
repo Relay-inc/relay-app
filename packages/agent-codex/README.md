@@ -34,6 +34,11 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   (`subagent_history_start_ordinal`). Its task is encrypted, so the row shows the name the model gave it.
   `stop_task` interrupts its turn. Codex doesn't tell the turn that waits for it, so the bridge does
   (`turn/steer`, `prompts/conversation/agent-stopped.md`).
+- **Mail** (`caps.control`): the app's relay-mail tools are codex's `dynamicTools`, a namespace per server, named at
+  `thread/start` (`Grants.servers`, an experimental part of the protocol, so `initialize` asks for it only then). A call
+  comes back as `item/tool/call` and becomes `Event::Control`, answered by the app as for Claude Code: a workspace's
+  conversation reads no mail, one that read mail stays marked. Codex keeps the tools with the thread, so a resumed one still
+  names them, and the bridge refuses a server the conversation is not given now (mail switched off).
 - **Model switch** (`caps.liveModel`): `set_model` writes the bridge's own `relay/setModel`; the bridge puts that model
   on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
   without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.
@@ -61,7 +66,7 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   outside the fence before it is a card (`docs/workspaces.md` › Trust). The fileChange approval carries every changed
   path (`input.paths`) for that check. Fenced, `workspace-write` becomes the permission profile `relay-workspace`
   (`default_permissions` and `permissions` in the thread's `config`, no `sandbox`: codex takes one or the other): it
-  extends `:workspace` and keeps `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `.codex`, `.agents` and `.git`
+  extends `:workspace` and keeps `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `.relay`, `.codex`, `.agents` and `.git`
   read-only. Outside the workspace it reads only `:minimal`, `/opt/homebrew` (not `var`), git's global config and
   `$TMPDIR` (`bridge::readable`, `:root` and `/tmp` are `none`; `TMPPREFIX` points zsh's here-documents at `$TMPDIR`), and the `read-only` sandbox gets the same as a profile
   that extends `:read-only`. The bridge reads `config/read` for the folder first and sets each MCP server in it `enabled = false`,
@@ -146,6 +151,8 @@ commands. The two live runs left one thread (cwd a temp folder) in `~/.codex`.
 
 ## Known gaps
 
+- A conversation started while mail was off, or before Relay gave codex the mail tools, doesn't get them: codex takes tools
+  only when a thread starts.
 - Subagents of a codex that still starts them with `spawnAgent` (before 0.179) are not listed.
 - "Accept for the session" and exec-policy amendments are not offered: a card is allow or deny once.
 - Sessions from the thread index are all reported idle, so the app does not follow a Codex turn running in a terminal.

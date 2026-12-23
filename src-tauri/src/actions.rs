@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(effective(&auto, w, "claude"), Policy::Auto);
         let draft = items().into_iter().find(|i| i.ext == "mail" && i.id == "save_draft").unwrap();
         assert_eq!(effective(&json!({}), &draft, "claude"), Policy::Auto);
-        assert_eq!(effective(&json!({"mail": "auto"}), &draft, "codex"), Policy::Deny);
+        assert_eq!(effective(&json!({"mail": "auto"}), &draft, "pi"), Policy::Deny);
     }
     #[test]
     fn only_a_file_of_the_workspace_is_sent() {

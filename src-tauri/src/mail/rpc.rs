@@ -43,6 +43,9 @@ pub fn rpc(m: &Value) -> Rpc {
     }
 }
 
+/// The server as `agent_core::Grants::servers` takes it.
+pub fn server() -> Value { json!({ "name": "relay-mail", "instructions": INSTRUCTIONS, "tools": tool_list()["tools"] }) }
+
 pub fn tool_list() -> Value {
     let account = json!({ "type": "string", "description": "Account email, default the app's mail account" });
     let id = json!({ "type": "string", "pattern": "^[0-9]{1,10}$", "description": "Mail id from search" });

@@ -99,7 +99,10 @@ const EOF: i32 = i32::MIN; // codex ended during the handshake
 // `.claude` covers the folder it links to (codex resolves the link). `.codex`, `.agents` and `.git` are what
 // `:workspace` itself keeps, which a profile's own `:project_roots` table replaces, so they are listed again.
 // Nested instruction files are not listed: they are notes that sync, which any member can write anyway.
-const READ_ONLY: [&str; 8] = [".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", ".codex", ".agents", ".git"];
+const READ_ONLY: [&str; 9] = [".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", ".relay", ".codex", ".agents", ".git"];
+// and a main vault's: what `:workspace` keeps, and `.relay`, which holds what agents may do (`actions` in config.json)
+const KEPT: [&str; 4] = [".relay", ".codex", ".agents", ".git"];
+fn read_only(names: &[&str]) -> Value { names.iter().map(|p| (p.to_string(), json!("read"))).collect::<Map<_, _>>().into() }
 const PROFILE: &str = "relay-workspace";
 /// What a fenced conversation's commands may still read outside the workspace: everything else is `none` (`:root`),
 /// so a note cannot have Codex read a file of yours and write it into a note that syncs. Measured with codex-cli 0.163
@@ -136,7 +139,7 @@ fn readable(home: &str, windows: bool) -> Map<String, Value> {
 /// (READ_ONLY aside) when `write`.
 pub fn profile(home: &str, write: bool) -> Map<String, Value> {
     let mut fs = readable(home, cfg!(windows));
-    let (base, roots) = if write { (":workspace", READ_ONLY.iter().map(|p| (p.to_string(), json!("read"))).collect::<Map<_, _>>().into()) } else { (":read-only", json!("read")) };
+    let (base, roots) = if write { (":workspace", read_only(&READ_ONLY)) } else { (":read-only", json!("read")) };
     fs.insert(":project_roots".into(), roots);
     Map::from_iter([("default_permissions".into(), PROFILE.into()), ("permissions".into(), json!({PROFILE: {"extends": base, "filesystem": fs}}))])
 }
@@ -147,7 +150,7 @@ const MIN_FENCED: (u32, u32) = (0, 163);
 
 /// The app's socket (`sock`, for `relay` actions) in a main-vault conversation's `workspace-write` sandbox, which
 /// otherwise refuses it ("Operation not permitted"), so every action needed an approval. The profile is `:workspace`
-/// plus that one Unix socket. Measured with codex-cli 0.177 on macOS (`codex sandbox`, then app-server threads):
+/// plus that one Unix socket, less `.relay` (KEPT). Measured with codex-cli 0.177 on macOS (`codex sandbox`, then app-server threads):
 /// `network.enabled` with the `network_proxy` feature lets a command reach the listed socket and Codex's own proxy,
 /// which refuses every host since none is listed; another socket, loopback and the internet stay closed. Without the
 /// feature `network.enabled` is the whole network, so both go in the thread's config and an older codex keeps the
@@ -203,11 +206,21 @@ fn thread_params(cfg: &Value, mcp: &[String], open_socket: bool) -> Value {
         opts.as_object_mut().unwrap().remove("sandbox");
         config.insert("features".into(), json!({"network_proxy": true}));
         config.insert("default_permissions".into(), SOCKET_PROFILE.into());
-        config.insert("permissions".into(), json!({SOCKET_PROFILE: {"extends": ":workspace", "network": {"enabled": true, "unix_sockets": {sock: "allow"}}}}));
+        config.insert("permissions".into(), json!({SOCKET_PROFILE: {"extends": ":workspace", "filesystem": {":project_roots": read_only(&KEPT)}, "network": {"enabled": true, "unix_sockets": {sock: "allow"}}}}));
         opts["developerInstructions"] = match text(cfg, "instructions") { Some(i) => format!("{i}\n\n{SOCKET_NOTE}"), None => SOCKET_NOTE.into() }.into();
     }
     if !config.is_empty() { opts["config"] = config.into(); }
     opts
+}
+
+/// The app's MCP servers (`Grants::servers`) as codex's dynamic tools, a namespace each. Codex takes them only when a
+/// thread starts and keeps them with it, so a resume or a fork has the ones it started with.
+fn dynamic_tools(servers: &Value) -> Value {
+    servers.as_array().into_iter().flatten().map(|s| {
+        let tools: Vec<Value> = s["tools"].as_array().into_iter().flatten()
+            .map(|t| json!({"type": "function", "name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]})).collect();
+        json!({"type": "namespace", "name": s["name"], "description": s["instructions"], "tools": tools})
+    }).collect()
 }
 
 /// Slash UI commands become protocol operations, skills become explicit skill input items.
@@ -269,7 +282,8 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let until = |cout: &mut BufReader<_>, rid: i64| bridge::answer(cout, rid, &out).ok_or(EOF);
     let hs = (|| -> Result<(String, HashMap<String, Value>, Option<String>, Vec<String>), i32> {
         let io = |_| 0;
-        cin.send(&json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"}, "capabilities": null}})).map_err(io)?;
+        cin.send(&json!({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "relay", "title": "Relay", "version": "0.1.0"},
+            "capabilities": cfg["servers"].is_array().then(|| json!({"experimentalApi": true}))}})).map_err(io)?;
         let init = until(&mut cout, 0)?;
         cin.send(&json!({"method": "initialized"})).map_err(io)?;
         let ua = init["result"]["userAgent"].as_str().unwrap_or("");
@@ -305,7 +319,9 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
             r = Some(until(&mut cout, 5)?);
         }
         if r.as_ref().is_none_or(|r| r.get("error").is_some()) { // nothing to resume or fork, or codex no longer has it: a new thread
-            cin.send(&json!({"id": 2, "method": "thread/start", "params": opts})).map_err(io)?;
+            let mut p = opts;
+            if cfg["servers"].is_array() { p["dynamicTools"] = dynamic_tools(&cfg["servers"]); }
+            cin.send(&json!({"id": 2, "method": "thread/start", "params": p})).map_err(io)?;
             r = Some(until(&mut cout, 2)?);
         }
         let r = r.unwrap();
@@ -337,6 +353,8 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
     let agents: Arc<Mutex<HashMap<String, (String, String)>>> = Arc::default();
     let asides: Arc<Mutex<Asides>> = Arc::default();
     let pump = {
+        // the thread may know tools it was given earlier and is not now (mail switched off)
+        let mine: Vec<String> = cfg["servers"].as_array().into_iter().flatten().filter_map(|s| text(s, "name")).collect();
         let (cin, out, turns, agents, skills, asides, main) = (cin.clone(), out.clone(), turns.clone(), agents.clone(), skills.clone(), asides.clone(), thread.clone());
         std::thread::spawn(move || {
             let mut line = String::new();
@@ -346,6 +364,12 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     if let Some(s) = send { let _ = cin.send(&s); }
                     if let Some(t) = tell { out.json(&t); }
                     continue;
+                }
+                if let Some(m) = m.as_ref().ok().filter(|m| m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x))) {
+                    if m["method"] != "item/tool/call" || !mine.iter().any(|s| m["params"]["namespace"] == **s) {
+                        let _ = cin.send(&json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by Relay"}}));
+                        continue;
+                    }
                 }
                 if m.as_ref().is_ok_and(|m| m["id"] == TOLD) { continue; } // the turn may have ended just before: nobody to tell
                 out.line(&line);
@@ -360,9 +384,6 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     _ => {}
                 }
                 if m["id"] == crate::app_server::RELOAD && m["result"].is_object() { *skills.lock().unwrap() = skill_map(&m["result"]); }
-                if m.get("id").is_some() && m["method"].as_str().is_some_and(|x| !ASKS.contains(&x)) {
-                    let _ = cin.send(&json!({"id": m["id"], "error": {"code": -32601, "message": "not supported by Relay"}}));
-                }
             }
             let code = exit_code(&mut codex);
             gone(code); // codex is gone: so is the conversation's process
@@ -471,7 +492,7 @@ mod tests {
         let outside = json!({":root": "none", ":slash_tmp": "none", ":minimal": "read", "/opt/homebrew": "read", "/opt/homebrew/var": "none",
             "/me/.gitconfig": "read", "/me/.config/git/config": "read", "/me/.config/git/ignore": "read", "/me/.config/git/attributes": "read"});
         let mut fs = outside.clone();
-        fs[":project_roots"] = json!({".claude": "read", "CLAUDE.md": "read", "CLAUDE.local.md": "read", "AGENTS.md": "read", "AGENTS.override.md": "read", ".codex": "read", ".agents": "read", ".git": "read"});
+        fs[":project_roots"] = json!({".claude": "read", "CLAUDE.md": "read", "CLAUDE.local.md": "read", "AGENTS.md": "read", "AGENTS.override.md": "read", ".relay": "read", ".codex": "read", ".agents": "read", ".git": "read"});
         assert_eq!(p["config"]["permissions"], json!({"relay-workspace": {"extends": ":workspace", "filesystem": fs}}));
         assert_eq!(p["config"]["mcp_servers"], json!({"node_repl": {"enabled": false}, "fake": {"enabled": false}}));
         assert_eq!(p["config"]["features"], json!({"plugins": false, "apps": false}));
@@ -513,7 +534,7 @@ mod tests {
         let p = thread_params(&cfg, &[], true);
         assert!(p.get("sandbox").is_none()); // a profile, not a sandbox mode
         assert_eq!(p["config"], json!({"features": {"network_proxy": true}, "default_permissions": SOCKET_PROFILE,
-            "permissions": {"relay-socket": {"extends": ":workspace", "network": {"enabled": true, "unix_sockets": {"/t/relay-agents/relay.sock": "allow"}}}}}));
+            "permissions": {"relay-socket": {"extends": ":workspace", "filesystem": {":project_roots": {".relay": "read", ".codex": "read", ".agents": "read", ".git": "read"}}, "network": {"enabled": true, "unix_sockets": {"/t/relay-agents/relay.sock": "allow"}}}}}));
         assert_eq!(p["developerInstructions"], format!("i\n\n{SOCKET_NOTE}"));
         // not checked or not wanted, another sandbox, a workspace or no socket: as before
         assert_eq!(thread_params(&cfg, &[], false)["sandbox"], "workspace-write");

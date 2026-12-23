@@ -88,6 +88,7 @@ fn v2_item(it: &Value) -> Option<Value> {
             json!({"type": "fileChange", "id": it["id"], "changes": changes, "status": it["status"]})
         }
         "SubAgentActivity" if it["kind"] == "started" => json!({"type": "subAgentActivity", "id": it["id"], "kind": "started", "agentPath": it["agent_path"], "model": it["model"]}),
+        "DynamicToolCall" => json!({"type": "dynamicToolCall", "id": it["id"], "namespace": it["namespace"], "tool": it["tool"], "arguments": it["arguments"], "status": it["status"]}),
         _ => return None,
     })
 }

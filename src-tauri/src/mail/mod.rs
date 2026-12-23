@@ -8,7 +8,7 @@
 mod render;
 mod rpc;
 
-pub use rpc::{rpc, rpc_result, Rpc};
+pub use rpc::{rpc, rpc_result, server, Rpc};
 
 use async_imap::types::{Fetch, Flag, Name, NameAttribute};
 use futures::TryStreamExt;
