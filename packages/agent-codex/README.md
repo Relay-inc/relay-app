@@ -117,6 +117,12 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   `resets_at` (or the older `resets_in_seconds`), the plan type. 300 minutes is "Current window, 5 hours", 10080 "This
   week", anything else "Window of {n}". A window whose reset has passed shows 0 %. No snapshot yet: `off.no-data`
   (no login: `off.no-login`).
+- **Accounts** (`caps.accounts`, not `caps.switches`): each extra login is a `CODEX_HOME` of its own, signed in with
+  `CODEX_HOME=<folder> codex login`, with its own `config.toml`, MCP servers, skills and plugins. Threads, usage and
+  subagents are read from all of them. A thread is resumed, copied and opened in the terminal in the folder its rollout is
+  in (`session_account`) and never moves: codex marks a thread with the ChatGPT account that made it (`account_scoped`,
+  `creator_account_id`), and its own terminal is getting a check that refuses to resume it on another. Limits are kept per
+  folder; with more than one login, codex is asked (`account/rateLimits/read`) when they are older than 15 minutes.
 - The system's `/usr/bin/sqlite3 -readonly -json` reads the thread index; nothing under `~/.codex` is written.
 
 Tests: `cargo test -p agent-codex` (fixtures in `tests/fixtures/`: an app-server stream and a rollout written from the

@@ -66,6 +66,9 @@ pub struct Caps {
     /// Runs on more than one login: `opts.accounts` lists the extra config folders, the app sets `opts.account`
     /// to the one a process or a limits call is for ("" for the CLI's own folder).
     pub accounts: bool,
+    /// A conversation moves on to another of those logins, picked for it or when a limit is reached; false: it stays on
+    /// the one it began on ([`AgentProvider::session_account`]) and only a new conversation gets another.
+    pub switches: bool,
     /// Switches a running process to another model ([`AgentProvider::set_model`]); false: a new model restarts the process.
     pub live_model: bool,
     /// Has a control pipe on stdin/stdout where the app answers the in-process MCP servers it offers (mail, the
@@ -481,6 +484,9 @@ pub trait AgentProvider: Sync {
     fn tasks_event(&self, _set: &Value) -> Option<Event> { None }
     /// The environment variable that names an account's config folder.
     fn account_env(&self) -> Option<&'static str> { None }
+    /// The account a session has to run on, for an agent whose conversations stay with their login (`!caps.switches`).
+    /// None: the one the app picks.
+    fn session_account(&self, _env: &Env, _sid: &str) -> Option<String> { None }
     /// A session continued on another account (`env.opts.account`): what it needs of the old one goes along.
     fn carry(&self, _env: &Env, _sid: &str) -> Result<(), String> { Ok(()) }
     /// The session a command line of [`AgentProvider::command`] resumes, and the same line resuming another one.

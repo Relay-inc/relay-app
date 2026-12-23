@@ -4826,6 +4826,12 @@ const VIEWS = {
     await pickAgent("Claude Code");
     await intoView("Switch accounts automatically");
   },
+  // Codex's: a conversation stays on its login, so no auto-switch (PR codex-logins)
+  "settings-agent-accounts-codex": async () => {
+    await settingsPage("Agents", undefined, "accounts");
+    await pickAgent("Codex");
+    await intoView("A conversation stays on the account");
+  },
   // the same, new conversations on the account with the most room: the choice and its hint
   "settings-agent-most-room": async () => {
     await settingsPage("Agents", undefined, "accounts");

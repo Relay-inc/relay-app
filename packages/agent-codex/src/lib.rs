@@ -6,6 +6,7 @@
 
 use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Terminal, Turn};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -34,11 +35,15 @@ fn instructions(guest: bool) -> String {
     const SEND_FILE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-file-action.md"));
     if guest { agent_core::envelope::HINT.into() } else { format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT) }
 }
+/// How old an account's limits get before codex is asked for them.
+const ASK_LIMITS_MS: i64 = 15 * 60_000;
 const ASIDE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/side-question.md"));
 const TITLE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title.md"));
 const TITLE_SYSTEM: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/title-system.md"));
-/// `cmd` on the login the settings say: without the environment's API keys unless they are what to use.
-fn on_login<'c>(cmd: &'c mut Command, env: &Env) -> &'c mut Command {
+/// `cmd` on the env's account and the login the settings say: without the environment's API keys unless they are what to use.
+fn on_login<'c>(cmd: &'c mut Command, env: &Env) -> &'c mut Command { on_account(cmd, env, env.opt("account")) }
+fn on_account<'c>(cmd: &'c mut Command, env: &Env, account: &str) -> &'c mut Command {
+    if !account.is_empty() { cmd.env("CODEX_HOME", account); }
     if env.pick("auth", &AUTH) == "chatgpt" { cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY"); }
     cmd
 }
@@ -60,7 +65,9 @@ fn exec_cmd(env: &Env, dir: &Path, fork: Option<&str>, off: &[&str], config: ser
     cmd.arg("exec").args(fork.map(|_| "fork")).args(["--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"]);
     for (k, v) in config.iter().chain([(&"approval_policy".to_string(), &json!("never"))]) { cmd.arg("-c").arg(format!("{k}={}", toml(v))); }
     for f in off { cmd.args(["--disable", f]); }
-    on_login(&mut cmd, env).current_dir(dir).env("PATH", env.path);
+    // a copy is made where the thread is
+    let account = fork.and_then(|s| PROVIDER.session_account(env, s));
+    on_account(&mut cmd, env, account.as_deref().unwrap_or(env.opt("account"))).current_dir(dir).env("PATH", env.path);
     cmd.args(fork).arg("-");
     cmd
 }
@@ -79,6 +86,19 @@ fn exec(env: &Env, dir: &Path, off: &[&str], prompt: &str) -> Result<String, Str
 }
 
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
+/// An account's folder: its own CODEX_HOME, "" codex's own.
+fn account_home(env: &Env, account: &str) -> PathBuf { if account.is_empty() { codex_home(env.home) } else { account.into() } }
+/// Every account, codex's own ("") first.
+fn accounts(env: &Env) -> Vec<String> {
+    let extra = env.opts["accounts"].as_array().into_iter().flatten().filter_map(|a| a["dir"].as_str()).filter(|d| !d.is_empty()).map(String::from);
+    std::iter::once(String::new()).chain(extra).collect()
+}
+/// A thread's rollout in one CODEX_HOME, where its thread index says it is, else by its name.
+fn rollout_in(dir: &Path, sid: &str) -> Option<PathBuf> {
+    state::query(&dir.join("state_5.sqlite"), &state::rollout_sql(sid))
+        .and_then(|r| r.first().and_then(|r| r["rollout_path"].as_str()).map(PathBuf::from))
+        .filter(|p| p.is_file()).or_else(|| rollout::find(&dir.join("sessions"), sid))
+}
 /// Relay's own /compact and /review, then one `skill:<name>` per enabled skill (never shadowing a built-in).
 fn codex_commands(skills: &Value) -> Value {
     let mut commands = vec![json!({"name": "compact", "description": "Compact the conversation context"}),
@@ -108,7 +128,7 @@ fn skill_rows(skills: &Value) -> Value {
 fn list_skills(env: &Env, read: fn(&Value) -> Value) -> Value {
     agent_core::discover_commands(env, |p| {
         let mut cmd = Command::new(env.bin);
-        cmd.arg("app-server").current_dir(env.vault);
+        on_login(cmd.arg("app-server").current_dir(env.vault), env);
         let c = p.start(cmd)?;
         p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
         p.send(c, json!({"method": "initialized"}))?;
@@ -116,16 +136,30 @@ fn list_skills(env: &Env, read: fn(&Value) -> Value) -> Value {
     })
 }
 
-/// The subagents of every thread as the index had them at `stamp` (its file and its log), and each one's row by its
+/// The rate limits asked of codex itself, from a short-lived app-server.
+fn ask_limits(env: &Env) -> Option<(i64, Value)> {
+    let v = agent_core::asked(env, "codex", std::time::Duration::from_secs(15), |p| {
+        let mut cmd = Command::new(env.bin);
+        on_login(cmd.arg("app-server").current_dir(std::env::temp_dir()), env);
+        let c = p.start(cmd)?;
+        p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
+        p.send(c, json!({"method": "initialized"}))?;
+        Ok(p.rpc(c, 1, "account/rateLimits/read", Value::Null)?["rateLimits"].clone())
+    }).ok()?;
+    v.is_object().then(|| (usage::now_ms(), v))
+}
+
+/// The subagents of every thread as an account's index had them at `stamp` (its file and its log), and each one's row by its
 /// rollout, read again when that grew.
 #[derive(Default)]
 struct Subs { stamp: (Option<std::time::SystemTime>, Option<std::time::SystemTime>), rows: Option<Vec<Value>>, files: std::collections::HashMap<PathBuf, (std::time::SystemTime, u64, Value)> }
-static SUBS: Mutex<Option<Subs>> = Mutex::new(None);
-static LOGS: Mutex<Option<rollout::Logs>> = Mutex::new(None);
-fn with_logs<T>(env: &Env, since: i64, f: impl FnOnce(&rollout::Logs) -> T) -> T {
-    let mut l = LOGS.lock().unwrap();
-    let logs = l.get_or_insert_with(Default::default);
-    logs.refresh(&codex_home(env.home).join("sessions"), env.vault, since);
+// both per account's folder
+static SUBS: Mutex<BTreeMap<PathBuf, Subs>> = Mutex::new(BTreeMap::new());
+static LOGS: Mutex<BTreeMap<PathBuf, rollout::Logs>> = Mutex::new(BTreeMap::new());
+fn with_logs<T>(env: &Env, account: &str, since: i64, f: impl FnOnce(&rollout::Logs) -> T) -> T {
+    let (dir, mut l) = (account_home(env, account), LOGS.lock().unwrap());
+    let logs = l.entry(dir.clone()).or_default();
+    logs.refresh(&dir.join("sessions"), env.vault, since);
     f(logs)
 }
 
@@ -147,7 +181,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, control: true, picked: true, mcp: true, plugins: true, skills: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, live_model: true, control: true, picked: true, mcp: true, plugins: true, skills: true,
             reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
@@ -157,7 +191,7 @@ impl AgentProvider for Codex {
     fn login(&self, env: &Env) -> Option<Command> {
         if env.pick("auth", &AUTH) == "api-key" { return None; }
         let mut cmd = Command::new(env.bin);
-        cmd.arg("login").env("PATH", env.path).env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
+        on_login(cmd.arg("login").env("PATH", env.path), env);
         Some(cmd)
     }
     fn default_bin(&self, home: &str) -> String {
@@ -168,7 +202,7 @@ impl AgentProvider for Codex {
         let installed = Path::new(env.bin).is_file();
         let version = if installed { agent_core::version(env.bin, env.path) } else { None };
         // only whether the login file is there: its contents are credentials
-        let logged_in = codex_home(env.home).join("auth.json").is_file() || (env.pick("auth", &AUTH) == "api-key" && std::env::var_os("OPENAI_API_KEY").is_some());
+        let logged_in = account_home(env, env.opt("account")).join("auth.json").is_file() || (env.pick("auth", &AUTH) == "api-key" && std::env::var_os("OPENAI_API_KEY").is_some());
         let note = if !installed { Some("npm install -g @openai/codex".into()) } else if !logged_in { Some("codex login".into()) } else { None };
         Detect { installed, bin: env.bin.into(), version, logged_in: Some(logged_in), note }
     }
@@ -194,8 +228,17 @@ impl AgentProvider for Codex {
         if !env.grants.servers.is_empty() { cfg["servers"] = env.grants.servers.clone().into(); }
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
-        on_login(&mut cmd, env);
+        // a thread is continued and copied where it is: elsewhere codex does not know it and would start a new one
+        let account = l.resume.or(l.fork).and_then(|s| self.session_account(env, s));
+        on_account(&mut cmd, env, account.as_deref().unwrap_or(env.opt("account")));
         Ok(cmd)
+    }
+    fn account_env(&self) -> Option<&'static str> { Some("CODEX_HOME") }
+    /// A thread is of the ChatGPT account that started it: codex's own terminal refuses to resume it on another.
+    fn session_account(&self, env: &Env, sid: &str) -> Option<String> {
+        let all = accounts(env);
+        if all.len() < 2 || !agent_core::safe_id(sid) { return None; }
+        all.into_iter().find(|a| rollout_in(&account_home(env, a), sid).is_some())
     }
     /// The app's MCP servers are codex's dynamic tools, which the bridge names when the thread starts (`servers` above).
     fn control_reply(&self, id: &Value, reply: Result<Value, String>) -> Option<String> { Some(app_server::tool_reply(id, reply).to_string()) }
@@ -223,13 +266,10 @@ impl AgentProvider for Codex {
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
         self.session_files(env, sid).first().map_or((vec![], 0), |p| rollout::history(p, from))
     }
-    /// The thread's rollout, where the thread index says it is, else by its name.
+    /// The thread's rollout, on whichever account it is.
     fn session_files(&self, env: &Env, sid: &str) -> Vec<PathBuf> {
         if !agent_core::safe_id(sid) { return vec![]; }
-        let dir = codex_home(env.home);
-        state::query(&dir.join("state_5.sqlite"), &state::rollout_sql(sid))
-            .and_then(|r| r.first().and_then(|r| r["rollout_path"].as_str()).map(PathBuf::from))
-            .filter(|p| p.is_file()).or_else(|| rollout::find(&dir.join("sessions"), sid)).into_iter().collect()
+        accounts(env).iter().find_map(|a| rollout_in(&account_home(env, a), sid)).into_iter().collect()
     }
     /// Every vault's threads are in one folder, and a resume says which folder the thread runs in: nothing to copy.
     fn move_session(&self, _env: &Env, _sid: &str, _to: &str) -> Option<Vec<(PathBuf, PathBuf)>> { Some(vec![]) }
@@ -241,29 +281,32 @@ impl AgentProvider for Codex {
         let text = self.session_files(env, sid).first().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
         rollout::parse_touches(&text, &mut String::new(), since, &mut Default::default())
     }
-    /// The vault's Codex threads, from the thread index, else from the rollouts read for the usage.
+    /// The vault's Codex threads on every account, from the thread index, else from the rollouts read for the usage.
     fn sessions(&self, env: &Env) -> Vec<Value> {
         if env.vault.is_empty() { return vec![]; }
         // the index keeps the folder's real path
         let real = std::fs::canonicalize(env.vault).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        if let Some(mut rows) = state::query(&codex_home(env.home).join("state_5.sqlite"), &state::threads_sql(env.vault, &real)) {
-            // a rollout in the Trash leaves its row behind
-            rows.retain(|r| r["rollout_path"].as_str().is_none_or(|p| Path::new(p).is_file()));
-            return state::sessions_of(&rows);
-        }
-        with_logs(env, usage::now_ms() - usage::KEEP_MS, |l| {
-            let mut m: Vec<&rollout::Meta> = l.meta.values().filter(|m| rollout::in_vault(&m.cwd, env.vault) && agent_core::safe_id(&m.session)).collect();
-            m.sort_by_key(|m| -m.updated);
-            m.iter().map(|m| state::session(&m.session, &m.title, m.updated / 1000)).collect()
-        })
+        let mut all: Vec<Value> = accounts(env).iter().flat_map(|a| {
+            if let Some(mut rows) = state::query(&account_home(env, a).join("state_5.sqlite"), &state::threads_sql(env.vault, &real)) {
+                // a rollout in the Trash leaves its row behind
+                rows.retain(|r| r["rollout_path"].as_str().is_none_or(|p| Path::new(p).is_file()));
+                return state::sessions_of(&rows);
+            }
+            with_logs(env, a, usage::now_ms() - usage::KEEP_MS, |l| l.meta.values().filter(|m| rollout::in_vault(&m.cwd, env.vault) && agent_core::safe_id(&m.session))
+                .map(|m| state::session(&m.session, &m.title, m.updated / 1000)).collect())
+        }).collect();
+        all.sort_by_key(|s| -s["updatedAt"].as_i64().unwrap_or(0));
+        all
     }
     /// From the thread index, read again only when it changed: the app asks every few seconds, for every conversation.
     fn subagents(&self, env: &Env, sid: &str) -> Vec<Value> {
-        let db = codex_home(env.home).join("state_5.sqlite");
+        let mut c = SUBS.lock().unwrap();
+        accounts(env).iter().flat_map(|a| {
+        let dir = account_home(env, a);
+        let db = dir.join("state_5.sqlite");
         let at = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
         let stamp = (at(&db), at(&db.with_extension("sqlite-wal")));
-        let mut c = SUBS.lock().unwrap();
-        let c = c.get_or_insert_with(Default::default);
+        let c = c.entry(dir).or_default();
         if c.rows.is_none() || c.stamp != stamp { c.stamp = stamp; c.rows = Some(state::query(&db, state::SUBAGENTS_SQL).unwrap_or_default()); }
         state::under(c.rows.as_deref().unwrap_or_default(), sid).into_iter().filter_map(|r| {
             let path = PathBuf::from(r["rollout_path"].as_str()?);
@@ -276,14 +319,16 @@ impl AgentProvider for Codex {
             // silent for 15 minutes: its codex was stopped
             row["running"] = json!(row["ended"] == false && mt.elapsed().is_ok_and(|d| d.as_secs() < 900));
             Some(row)
+        }).collect::<Vec<_>>()
         }).collect()
     }
     fn agent_history(&self, env: &Env, _sid: &str, id: &str, from: u64) -> (Vec<Event>, u64) { self.history(env, id, from) }
     fn terminal(&self, env: &Env, t: Terminal) -> Option<String> {
         let (q, bin) = (agent_core::quote_sh, agent_core::command_for(env, &self.default_bin(env.home), "codex"));
+        let on = |account: &str| if account.is_empty() { bin.clone() } else { format!("CODEX_HOME={} {bin}", q(account)) };
         match t {
-            Terminal::Resume(s) if agent_core::safe_id(s) => Some(format!("cd {} && {bin} resume {s}", q(env.vault))),
-            Terminal::New(_) => Some(format!("cd {} && {bin}", q(env.vault))),
+            Terminal::Resume(s) if agent_core::safe_id(s) => Some(format!("cd {} && {} resume {s}", q(env.vault), on(self.session_account(env, s).as_deref().unwrap_or(env.opt("account"))))),
+            Terminal::New(_) => Some(format!("cd {} && {}", q(env.vault), on(env.opt("account")))),
             _ => None,
         }
     }
@@ -321,20 +366,29 @@ impl AgentProvider for Codex {
         bridge::here_docs(&mut cmd);
         Ok(cmd)
     }
-    /// The newest rate limits: pushed by a running app-server, else the last token_count of the rollouts.
+    /// The account's newest rate limits: pushed by a running app-server, else the last token_count of its rollouts. With more
+    /// than one login codex is asked when those are old, or the one not in use would never be known to have room.
     fn limits(&self, env: &Env) -> usage::Limits {
         let now = usage::now_ms();
-        let from_logs = with_logs(env, now - usage::KEEP_MS, |l| l.limits.clone());
-        let live = app_server::LIVE_LIMITS.lock().unwrap().clone();
-        let newest = [live, from_logs].into_iter().flatten().max_by_key(|(at, _)| *at);
+        let account = env.opt("account");
+        let home = account_home(env, account);
+        let signed_in = home.join("auth.json").is_file();
+        let from_logs = with_logs(env, account, now - usage::KEEP_MS, |l| l.limits.clone());
+        let live = |l: Option<(i64, Value)>| {
+            let mut all = app_server::LIVE_LIMITS.lock().unwrap();
+            if let Some(l) = l { all.insert(home.to_string_lossy().into_owned(), l); }
+            all.get(&*home.to_string_lossy()).cloned()
+        };
+        let mut newest = [live(None), from_logs].into_iter().flatten().max_by_key(|(at, _)| *at);
+        if signed_in && accounts(env).len() > 1 && newest.as_ref().is_none_or(|(at, _)| now - at > ASK_LIMITS_MS) { newest = ask_limits(env).and_then(|l| live(Some(l))).or(newest); }
         match newest {
             Some((at, snap)) => rollout::limits_of(&snap, at, now),
-            None if !codex_home(env.home).join("auth.json").is_file() && env.pick("auth", &AUTH) == "chatgpt" => usage::Limits::Off("no-login".into()),
+            None if !signed_in && env.pick("auth", &AUTH) == "chatgpt" => usage::Limits::Off("no-login".into()),
             None => usage::Limits::Off("no-data".into()),
         }
     }
-    fn usage(&self, env: &Env, since: i64) -> Vec<usage::Record> { with_logs(env, since, |l| l.tail.records()) }
-    fn vault_touches(&self, env: &Env, since: i64) -> Vec<usage::Touch> { with_logs(env, since, |l| l.touches.records()) }
+    fn usage(&self, env: &Env, since: i64) -> Vec<usage::Record> { accounts(env).iter().flat_map(|a| with_logs(env, a, since, |l| l.tail.records())).collect() }
+    fn vault_touches(&self, env: &Env, since: i64) -> Vec<usage::Touch> { accounts(env).iter().flat_map(|a| with_logs(env, a, since, |l| l.touches.records())).collect() }
 }
 
 #[cfg(test)]
@@ -566,6 +620,70 @@ mod tests {
     #[test]
     fn only_the_users_own_codex_is_told_to_send_files() {
         assert!(instructions(false).contains("relay conversation.send_file") && !instructions(true).contains("send_file"));
+    }
+
+    #[test]
+    fn a_thread_stays_on_the_login_it_began_on() {
+        let d = std::env::temp_dir().join(format!("relay-codex-logins-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        let (home, work) = (d.join("home"), d.join("work"));
+        let write = |dir: &Path, sid: &str, at: &str, pct: u32| {
+            let day = dir.join("sessions/2026/12/22");
+            std::fs::create_dir_all(&day).unwrap();
+            let lines = [json!({"timestamp": at, "type": "session_meta", "payload": {"id": sid, "cwd": "/v"}}), json!({"timestamp": at, "type": "event_msg", "payload": {"type": "user_message", "message": sid}}),
+                json!({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"total_tokens": 10}, "last_token_usage": {"input_tokens": 9, "output_tokens": 1}}, "rate_limits": {"primary": {"used_percent": pct, "window_minutes": 300, "resets_at": 4_000_000_000u64}}}})];
+            std::fs::write(day.join(format!("rollout-2026-12-22T10-00-00-{sid}.jsonl")), lines.map(|l| l.to_string() + "\n").concat()).unwrap();
+        };
+        let (a, b) = ("019a0000-aaaa-7000-8000-000000000001", "019a0000-bbbb-7000-8000-000000000002");
+        let now = usage::now_ms();
+        write(&home.join(".codex"), a, &usage::rfc3339(now - 60_000, false), 90);
+        write(&work, b, &usage::rfc3339(now - 30_000, false), 10);
+        let (home, dir, pending) = (home.to_string_lossy().into_owned(), work.to_string_lossy().into_owned(), PathBuf::from("/tmp"));
+        let logins = |account: &str| json!({"account": account, "accounts": [{"name": "Work", "dir": dir}]});
+        let (own, other) = (logins(""), logins(&dir));
+        let on = |opts| Env { home: &home, vault: "/v", ..env(&pending, opts) };
+        // both logins' threads are listed and read, whichever is in use
+        let ids: Vec<Value> = PROVIDER.sessions(&on(&own)).into_iter().map(|s| s["id"].clone()).collect();
+        assert_eq!(ids, [b, a]);
+        assert_eq!(PROVIDER.usage(&on(&own), 0).len(), 2);
+        assert_eq!(PROVIDER.history(&on(&own), b, 0).0.len(), PROVIDER.history(&on(&other), b, 0).0.len());
+        assert_eq!((PROVIDER.session_account(&on(&other), a), PROVIDER.session_account(&on(&own), b), PROVIDER.session_account(&on(&own), "019a0000-cccc")), (Some(String::new()), Some(dir.clone()), None));
+        // resumed and copied where it is, a new one where the app says
+        let of = |opts, resume, fork| {
+            let cmd = PROVIDER.command(&on(opts), &Launch { key: "c:1", name: "x", model: "", effort: "", resume, fork, turn: None }).unwrap();
+            let v = cmd.get_envs().find(|(k, _)| *k == "CODEX_HOME").and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+            v
+        };
+        assert_eq!((of(&own, Some(b), None), of(&own, None, Some(b)), of(&other, Some(a), None), of(&own, None, None), of(&other, None, None)), (Some(dir.clone()), Some(dir.clone()), None, None, Some(dir.clone())));
+        assert_eq!(PROVIDER.terminal(&on(&own), Terminal::Resume(b)).unwrap(), format!("cd '/v' && CODEX_HOME='{dir}' '/opt/codex' resume {b}"));
+        // each login has its own limits
+        let left = |opts| match PROVIDER.limits(&on(opts)) { usage::Limits::On { windows, .. } => windows[0].pct, _ => panic!() };
+        assert_eq!((left(&own), left(&other)), (90.0, 10.0));
+        let pushed = json!({"method": "account/rateLimits/updated", "params": {"home": dir, "rateLimits": {"primary": {"usedPercent": 20, "windowDurationMins": 300, "resetsAt": 4_000_000_000u64}}}});
+        app_server::State::default().parse(&pushed.to_string());
+        assert_eq!((left(&own), left(&other)), (90.0, 20.0));
+        std::fs::remove_dir_all(d).ok();
+    }
+    /// The real CLI: what is left of the login, asked of codex.
+    #[test]
+    #[ignore]
+    fn the_limits_of_a_live_login() {
+        let (home, path) = (std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap());
+        let bin = PROVIDER.default_bin(&home);
+        let env = Env { home: &home, path: &path, bin: &bin, ..env(Path::new("/tmp"), &Value::Null) };
+        let at = std::time::Instant::now();
+        let (now, v) = ask_limits(&env).unwrap();
+        let usage::Limits::On { plan, windows } = rollout::limits_of(&v, now, now) else { panic!("{v}") };
+        eprintln!("{plan:?} {} windows in {:?}", windows.len(), at.elapsed());
+        assert!(!windows.is_empty());
+        let empty = std::env::temp_dir().join(format!("relay-codex-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let opts = json!({"account": empty, "accounts": [{"name": "x", "dir": empty}]});
+        let other = Env { opts: &opts, ..env };
+        assert_eq!(ask_limits(&other), None);
+        assert!(matches!(PROVIDER.limits(&other), usage::Limits::Off(r) if r == "no-login"));
+        assert_eq!(PROVIDER.detect(&other).logged_in, Some(false));
+        std::fs::remove_dir_all(empty).ok();
     }
 
     #[test]

@@ -37,14 +37,17 @@ pub(crate) fn account_of(st: &App, p: &dyn AgentProvider, key: &str, model: &str
 pub(crate) fn account_here(st: &App, p: &dyn AgentProvider, key: &str, model: &str) -> String {
     if !p.caps().accounts { return String::new(); }
     let own = st.sids.lock().unwrap().get(key).filter(|x| x.provider == p.id()).map(|x| x.account.clone()).filter(|a| machine_of(a).is_none());
+    // one whose conversations stay with their login: no pin and no auto-switch either
+    let switches = p.caps().switches;
+    if let Some(own) = own.clone().filter(|_| !switches) { return own; }
     let (list, active, auto) = {
         let s = st.settings.lock().unwrap();
         let c = &s["agents"]["providers"][p.id()];
         (agents::accounts(&s, p), c["active"].as_str().unwrap_or("").to_string(), c["auto"] == true)
     };
     // the conversation's pin (composer "…"): its account over its own and the active one, its rule over Settings'
-    let pin = st.pins.lock().unwrap().get(key).cloned().unwrap_or_default();
-    let auto = pin["auto"].as_bool().unwrap_or(auto);
+    let pin = st.pins.lock().unwrap().get(key).filter(|_| switches).cloned().unwrap_or_default();
+    let auto = switches && pin["auto"].as_bool().unwrap_or(auto);
     let cur = pin["account"].as_str().map(String::from).or(own).unwrap_or_else(|| if active == agents::MOST_ROOM { agents::most_room(&list, |a| room(st, p, a, model), |a| is_ready(st, p, a)) } else { active });
     agents::pick_account(&list, &cur, auto, |a| is_spent(st, p, a, model), |a| is_ready(st, p, a))
 }

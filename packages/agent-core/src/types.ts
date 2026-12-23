@@ -5,7 +5,7 @@ import type { Locales } from "./i18n";
 /** What a provider can do; the app hides what is false. See `Caps` in src/lib.rs. */
 export type Caps = {
   persistent: boolean; images: boolean; thinking: boolean; permissions: boolean; questions: boolean; subagents: boolean;
-  fork: boolean; terminal: boolean; background: boolean; effort: boolean; limits: boolean; title: boolean; write: boolean; accounts: boolean;
+  fork: boolean; terminal: boolean; background: boolean; effort: boolean; limits: boolean; title: boolean; write: boolean; accounts: boolean; switches: boolean;
   liveModel: boolean; control: boolean; orch: boolean; picked: boolean; remote: boolean; mcp: boolean; bridge: boolean; plugins: boolean;
   skills: boolean; reload: boolean; aside: boolean; jobs: boolean; files: boolean; fence: "none" | "own" | "app";
 };
@@ -102,5 +102,7 @@ export interface AgentProvider<K extends string = string> {
    * given to the backend as `env.opts`. `label` and each choice's `label` are keys in `strings`; the first choice
    * is the default. */
   options?: AgentOption<K>[];
+  /** `caps.accounts`: its own config folder, the variable that names another one and the command that signs in there. */
+  login?: { own: string; env: string; command: string };
 }
 export type AgentOption<K extends string = string> = { id: string; label: K; choices: { id: string; label: K }[] };

@@ -406,7 +406,8 @@ export default {
   "mcp.reconnect": "Reconnecter",
   "mcp.on": "Activer",
   "mcp.off": "Désactiver",
-  "ag.accountOwn": "Celui de Claude Code (~/.claude)",
+  "ag.accountOwn": "Celui de {agent} ({dir})",
+  "ag.accountStays": "Une conversation reste sur le compte où elle a commencé : {agent} la lie à cette connexion.",
   "ag.accountActive": "Les nouvelles conversations utilisent",
   "ag.accountMostRoom": "Le compte qui a le plus de marge",
   "ag.accountMostRoomHelp":

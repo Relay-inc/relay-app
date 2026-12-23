@@ -292,7 +292,7 @@ function ProviderCard({ id, hasLimits, format }: { id: string; hasLimits: boolea
               prov.accounts.map(a => (
                 <div key={a.dir} className="flex flex-col gap-3">
                   <span className="text-xs font-medium text-secondary">
-                    {a.name || t("ag.accountOwn")}
+                    {a.name || t("ag.accountOwn", { agent: name, dir: provider?.login?.own ?? "" })}
                     {a.dir === prov.active && <span className="ml-1.5 text-tertiary">{t("usage.inUse")}</span>}
                   </span>
                   {limitsBody(a.limits)}

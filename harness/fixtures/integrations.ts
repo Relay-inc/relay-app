@@ -666,6 +666,11 @@ const roomySecond = {
     { id: "seven_day", label: "limit.weekly", name: null, pct: 15, resets: iso(NOW + 5 * DAY) },
   ],
 };
+const codexLeft = (pct: number) => ({
+  ok: true,
+  plan: "plus",
+  windows: [{ id: "primary", label: "limit.week", name: null, pct, resets: iso(NOW + 4 * DAY) }],
+});
 export const usageLimitsAccounts = [
   {
     provider: "claude",
@@ -676,7 +681,15 @@ export const usageLimitsAccounts = [
       { dir: "/Users/demo/.claude-work", name: "Work", limits: roomySecond },
     ],
   },
-  usageLimits[1],
+  {
+    provider: "codex",
+    limits: codexLeft(64),
+    active: "",
+    accounts: [
+      { dir: "", name: null, limits: codexLeft(64) },
+      { dir: "/Users/demo/.codex-work", name: "Work", limits: codexLeft(12) },
+    ],
+  },
 ];
 export const usageLimitsAntigravity = [
   ...usageLimits,
@@ -784,6 +797,7 @@ const caps = (all: boolean) => ({
   title: true,
   write: true,
   accounts: all,
+  switches: all,
   liveModel: all,
   control: all,
   picked: all,
@@ -832,6 +846,7 @@ export const agentsStatus = {
       on: true,
       caps: {
         ...caps(false),
+        accounts: true,
         subagents: true,
         control: true,
         skills: true,

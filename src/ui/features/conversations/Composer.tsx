@@ -656,7 +656,7 @@ export function Composer({ className }: { className: string }) {
             {/* this conversation's own account and limit rule, for an agent with more than one login */}
             {!inOrchestrator &&
             !view.terminal &&
-            view.agent?.caps.accounts &&
+            view.agent?.caps.switches &&
             accountsOf(config ?? {}).accounts.length ? (
               <ConversationMenu chatKey={selected} onMachine={!!machine || !!where.value} />
             ) : null}

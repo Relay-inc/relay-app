@@ -377,6 +377,7 @@ const CLAUDE_ACCOUNTS = {
   active: "/Users/demo/.claude-work",
   auto: true,
 };
+const CODEX_ACCOUNTS = { accounts: [{ name: "Work", dir: "/Users/demo/.codex-work" }], active: "", auto: false };
 /** A second account on a non-Gmail IMAP server: the inbox merges both (mail_list per account). */
 export const MAIL_ACCOUNT_2 = "studio@example.org";
 /** default, dark, graphite (the accent), icons (the sidebar's views as a row of icons), onboarding, calendar (two
@@ -560,7 +561,12 @@ export function settings(fixture: string) {
       default: "claude",
       providers: {
         claude: { on: true, bin: "", ...(fixture.startsWith("accounts") ? CLAUDE_ACCOUNTS : {}) },
-        codex: { on: true, bin: "", sandbox: "workspace-write" },
+        codex: {
+          on: true,
+          bin: "",
+          sandbox: "workspace-write",
+          ...(fixture.startsWith("accounts") ? CODEX_ACCOUNTS : {}),
+        },
         opencode: { on: false, bin: "" },
         pi: { on: false, bin: "" },
         antigravity: { on: fixture === "antigravity", bin: "" },

@@ -23,5 +23,6 @@ const codex: AgentProvider<Key> = {
   strings,
   modelName,
   options,
+  login: { own: "~/.codex", env: "CODEX_HOME", command: "codex login" },
 };
 export default codex;

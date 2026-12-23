@@ -402,7 +402,8 @@ export default {
   "mcp.reconnect": "Neu verbinden",
   "mcp.on": "Einschalten",
   "mcp.off": "Ausschalten",
-  "ag.accountOwn": "Das von Claude Code selbst (~/.claude)",
+  "ag.accountOwn": "Das von {agent} selbst ({dir})",
+  "ag.accountStays": "Eine Unterhaltung bleibt auf dem Konto, auf dem sie begann: {agent} bindet sie an diesen Login.",
   "ag.accountActive": "Neue Unterhaltungen nutzen",
   "ag.accountMostRoom": "Das Konto mit dem meisten Spielraum",
   "ag.accountMostRoomHelp":
