@@ -10,7 +10,8 @@
 // in the vault's mirror.
 // A machine paired for shared vaults only (`sharedOnly`) gets no mirror and runs no conversation: it only keeps the
 // shared vaults made on it (shared_vaults.rs), so this Mac's vault never goes there.
-// Only Claude Code runs there, and never a conversation about a mail: the mail tools are answered by this app.
+// Claude Code runs there, and Codex when that is installed and signed in there; never a conversation about a mail: the
+// mail tools are answered by this app.
 
 use relay_remote::client::Client;
 use relay_remote::link::Link;
@@ -29,7 +30,24 @@ pub struct Bind { pub machine: String, pub cwd: String }
 /// What the poller last heard from a machine.
 #[derive(Default, Clone)]
 pub struct Seen { pub info: Option<Info>, pub pending: Vec<Value>, pub error: Option<String>, pub info_at: Option<Instant>, pub fails: u8 }
+/// Agent `p`'s program on a machine, or why it does not run there: only Claude Code may be missing without the server
+/// saying so.
+pub fn bin_on(info: &Info, p: &dyn agent_core::AgentProvider, machine: &str) -> Result<String, String> {
+    if p.id() == crate::agents::FIRST { return Ok(info.claude.clone()); }
+    let why = match info.agents.get(p.id()) {
+        None => "err.machine_agent_old",
+        Some(a) if a.version.is_empty() => "err.machine_agent_missing",
+        Some(a) if !a.signed_in => "err.machine_agent_login",
+        Some(a) => return Ok(a.bin.clone()),
+    };
+    Err(crate::trc_v(why, machine).replace("{agent}", p.name()))
+}
 impl Seen {
+    /// The agents that run there: Claude Code, and the others installed and signed in.
+    fn runs(&self) -> Vec<&str> {
+        let others = self.info.iter().flat_map(|i| &i.agents).filter(|(_, a)| a.signed_in && !a.version.is_empty()).map(|(id, _)| id.as_str());
+        std::iter::once(crate::agents::FIRST).chain(others).collect()
+    }
     /// One poll's cards: a failed poll keeps the last list, a machine that fails 3 times in a row has none.
     fn heard_cards(&mut self, r: Result<Vec<Value>, String>) {
         match r {
@@ -149,15 +167,15 @@ impl Machines {
     }
     /// The conversation's machine: its bind, or a new one for a conversation without a session on this Mac yet, on the
     /// machine picked (`choice`: Some("") this Mac, Some(id) a machine) or else the default. cwd "" means the vault's
-    /// mirror there, which the caller knows from its Info.
-    pub fn bind_for(&self, settings: &Value, key: &str, local_session: bool, choice: Option<&str>) -> Option<(Value, Bind)> {
+    /// mirror there, which the caller knows from its Info. The default only when `agent` runs there, as last heard.
+    pub fn bind_for(&self, settings: &Value, agent: &str, key: &str, local_session: bool, choice: Option<&str>) -> Option<(Value, Bind)> {
         if let Some(b) = self.bind_of(key) { return Some((Self::find(settings, &b.machine)?, b)); }
         if local_session { return None; }
-        let m = match choice { Some("") => return None, Some(id) => runners(settings).find(|m| m["id"] == id)?.clone(), None => Self::default_for(settings)? };
+        let m = match choice { Some("") => return None, Some(id) => runners(settings).find(|m| m["id"] == id)?.clone(), None => Self::default_for(settings).filter(|m| self.seen.lock().unwrap().get(m["id"].as_str().unwrap_or("")).map_or(agent == crate::agents::FIRST, |s| s.runs().contains(&agent)))? };
         Some((m.clone(), Bind { machine: m["id"].as_str()?.into(), cwd: String::new() }))
     }
     /// Every machine that runs conversations with what the poller last heard: {id, name, online, default: whether a
-    /// conversation runs there without a pick}, for the composer's pick. No network.
+    /// conversation runs there without a pick, runs: the agents ready there}, for the composer's pick. No network.
     pub fn status_list(&self, settings: &Value) -> Value {
         let seen = self.seen.lock().unwrap();
         let def = Self::default_for(settings).and_then(|m| m["id"].as_str().map(String::from));
@@ -165,7 +183,7 @@ impl Machines {
             let id = m["id"].as_str().unwrap_or("");
             let s = seen.get(id);
             json!({"id": id, "name": m["name"], "online": s.is_some_and(|s| s.info.is_some() && s.error.is_none()),
-                "default": def.as_deref() == Some(id)})
+                "default": def.as_deref() == Some(id), "runs": s.cloned().unwrap_or_default().runs()})
         }).collect::<Vec<_>>())
     }
     pub fn set_bind(&self, key: &str, b: Bind) { let mut m = self.binds.lock().unwrap(); m.insert(key.into(), b); self.save(&m); }
@@ -341,18 +359,27 @@ mod tests {
         let ms = Machines::load(&d).unwrap();
         let s = json!({"machines": [m]});
         // without a pick or a default: this Mac, also for a project that had a folder there
-        assert!(ms.bind_for(&s, "c:1", false, None).is_none());
+        assert!(ms.bind_for(&s, "claude", "c:1", false, None).is_none());
         // picked in the composer: that machine, in its vault mirror (cwd "" until its Info is known); this Mac wins too
-        assert_eq!(ms.bind_for(&s, "c:5", false, Some("0123456789ab")).unwrap().1, Bind { machine: "0123456789ab".into(), cwd: String::new() });
-        assert!(ms.bind_for(&s, "c:4", false, Some("")).is_none());
-        assert!(ms.bind_for(&s, "c:8", false, Some("ffffffffffff")).is_none(), "an unknown machine runs nowhere");
+        assert_eq!(ms.bind_for(&s, "claude", "c:5", false, Some("0123456789ab")).unwrap().1, Bind { machine: "0123456789ab".into(), cwd: String::new() });
+        assert!(ms.bind_for(&s, "claude", "c:4", false, Some("")).is_none());
+        assert!(ms.bind_for(&s, "claude", "c:8", false, Some("ffffffffffff")).is_none(), "an unknown machine runs nowhere");
         assert_eq!(ms.status_list(&s)[0]["online"], false);
         // where new conversations run by default: a conversation goes there, unless it has a session here or picks this Mac
         let mut g = s.clone();
         g["machines_default"] = json!("0123456789ab");
-        assert_eq!(ms.bind_for(&g, "c:9", false, None).unwrap().1.machine, "0123456789ab");
-        assert!(ms.bind_for(&g, "c:2", true, None).is_none());
-        assert!(ms.bind_for(&g, "c:10", false, Some("")).is_none());
+        assert_eq!(ms.bind_for(&g, "claude", "c:9", false, None).unwrap().1.machine, "0123456789ab");
+        assert!(ms.bind_for(&g, "claude", "c:2", true, None).is_none());
+        // Codex goes there only once it is installed and signed in there
+        let codex = |version: &str, signed_in| Seen { info: Some(Info { agents: [("codex".to_string(), relay_remote::proto::AgentInfo { bin: "/b/codex".into(), version: version.into(), signed_in })].into(), ..Default::default() }), ..Default::default() };
+        let there = |s: Seen| { let i = s.info.clone().unwrap(); ms.seen.lock().unwrap().insert("0123456789ab".into(), s); (ms.bind_for(&g, "codex", "c:12", false, None).is_some(), bin_on(&i, crate::agents::get("codex").unwrap(), "LServer")) };
+        assert!(ms.bind_for(&g, "codex", "c:12", false, None).is_none(), "not heard yet");
+        assert!(matches!(there(Seen { info: Some(Info::default()), ..Default::default() }), (false, Err(e)) if e.contains("LServer") && e.contains("Codex")));
+        assert!(matches!(there(codex("", false)), (false, Err(_))) && matches!(there(codex("0.179.0", false)), (false, Err(_))));
+        assert_eq!(there(codex("0.179.0", true)), (true, Ok("/b/codex".into())));
+        assert_eq!(ms.status_list(&g)[0]["runs"], json!(["claude", "codex"]));
+        ms.seen.lock().unwrap().clear();
+        assert!(ms.bind_for(&g, "claude", "c:10", false, Some("")).is_none());
         assert_eq!(ms.status_list(&g)[0]["default"], true);
         assert_eq!(ms.status_list(&s)[0]["default"], false);
         // one for shared vaults only: no mirror round, not offered, never the default, a pick of it runs nowhere there
@@ -361,11 +388,11 @@ mod tests {
         assert!(valid(&o["machines"][0]) && shared_only(&o["machines"][0]) && !shared_only(&g["machines"][0]));
         assert_eq!(runners(&o).count(), 0);
         assert_eq!(runners(&g).count(), 1);
-        assert!(ms.bind_for(&o, "c:11", false, None).is_none() && ms.bind_for(&o, "c:11", false, Some("0123456789ab")).is_none());
+        assert!(ms.bind_for(&o, "claude", "c:11", false, None).is_none() && ms.bind_for(&o, "claude", "c:11", false, Some("0123456789ab")).is_none());
         assert_eq!(ms.status_list(&o), json!([]));
         ms.set_bind("c:1", Bind { machine: "0123456789ab".into(), cwd: "/x".into() });
         // once bound, the folder in the bind wins, also after a reload
-        assert_eq!(Machines::load(&d).unwrap().bind_for(&s, "c:1", true, None).unwrap().1.cwd, "/x");
+        assert_eq!(Machines::load(&d).unwrap().bind_for(&s, "claude", "c:1", true, None).unwrap().1.cwd, "/x");
         assert_eq!(ms.chat_machines(&s)["c:1"]["machine"], "LServer");
         ms.forget("0123456789ab");
         assert!(ms.bind_of("c:1").is_none());

@@ -449,6 +449,93 @@ fn a_stopped_conversation_keeps_its_session() {
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
 }
 
+/// A Codex conversation here: the laptop's command runs in this server's own bridge, on a folder of the device's own whose
+/// sessions are sealed with the rest and whose login is the server's; what waits, the history, the usage and the list say
+/// it is Codex; and it goes on after its agent and its working copy are gone.
+#[cfg(unix)]
+#[test]
+fn codex_runs_here_on_the_servers_login_with_sealed_sessions() {
+    use agent_core::{AgentProvider, Env, Launch, Turn};
+    use serde_json::json;
+    let own = std::env::temp_dir().join(format!("relay-e2e-codexhome-{}", std::process::id()));
+    std::fs::remove_dir_all(&own).ok();
+    std::fs::create_dir_all(&own).unwrap();
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.py");
+    let s = start_env("codex", 0, vec![("CODEX_HOME".into(), own.to_string_lossy().into()), ("RELAY_CODEX".into(), fake.into())]);
+    let laptop = paired(&s, "laptop");
+    let codex = |c: &Client| c.info().unwrap().agents["codex"].clone();
+    assert_eq!((codex(&laptop).bin.as_str(), codex(&laptop).version.as_str(), codex(&laptop).signed_in), (fake, "0.179.0", false));
+
+    // as the app builds it: this machine's paths, the laptop's own program in front
+    let command = |c: &Client, resume: Option<&str>| {
+        let info = c.info().unwrap();
+        let (vault, pending) = (format!("{}/vault", info.work), PathBuf::from(&info.pending));
+        let env = Env { home: &info.home, vault: &vault, path: &info.path, bin: fake, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &json!({}) };
+        let mut cmd = agent_codex::PROVIDER.command(&env, &Launch { key: "c:1", name: "Roof", model: "m0", effort: "", resume, fork: None, turn: None }).unwrap();
+        cmd.current_dir(&vault).env("PATH", &info.path);
+        Spec { program: "/Applications/Relay.app/Contents/MacOS/relay".into(), ..Spec::of(&cmd) }
+    };
+    let meta = |key: &str| Meta { provider: "codex".into(), model: "m0".into(), ..meta(key) };
+    let refused = |c: &Client| c.launch(&meta("c:1"), &command(c, None)).err().unwrap();
+    assert!(refused(&laptop).contains("is locked"), "{}", refused(&laptop));
+    let key = relay_remote::tls::random_key();
+    laptop.unlock(&key).unwrap();
+    assert!(refused(&laptop).contains("Codex is not signed in on "), "{}", refused(&laptop));
+    std::fs::write(own.join("auth.json"), "{}").unwrap();
+    assert!(codex(&laptop).signed_in, "seen without a restart");
+
+    let turn = |conn: &mut relay_remote::broker::Conn, text: &str, until: &str| {
+        writeln!(conn.stdin, "{}", agent_codex::PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true }).unwrap()).unwrap();
+        conn.stdin.flush().unwrap();
+        loop { let l = next(&mut conn.frames); if l.contains(until) { return l; } }
+    };
+    let mut conn = laptop.launch_switch(&meta("c:1"), &command(&laptop, None), relay_remote::proto::Switch { auto: true, retry: true }).unwrap();
+    assert!(turn(&mut conn, "Fix the roof", "agentMessage").contains("answer to Fix the roof"));
+    // a card, answered through the server
+    turn(&mut conn, "ask", "requestApproval");
+    let card = loop { if let Some(c) = laptop.pending().unwrap().pop() { break c; } std::thread::sleep(Duration::from_millis(50)); };
+    assert_eq!((card["provider"].as_str(), card["project"].as_str()), (Some("codex"), Some("c:1")), "{card}");
+    laptop.answer(card["id"].as_str().unwrap(), &json!({"behavior": "allow"})).unwrap();
+    loop { if next(&mut conn.frames).contains("told ") { break; } }
+
+    let work = PathBuf::from(laptop.info().unwrap().work);
+    assert_eq!(std::fs::canonicalize(work.join("codex/auth.json")).unwrap(), std::fs::canonicalize(own.join("auth.json")).unwrap());
+    assert!(!own.join("sessions").exists(), "nothing of the device in the server's own folder");
+    let sid = "019a0000-aaaa-7000-8000-000000000001";
+    let said = |c: &Client| c.history(sid, 0, &format!("{}/vault", c.info().unwrap().work)).unwrap().0.to_string();
+    assert!(said(&laptop).contains("Fix the roof"), "{}", said(&laptop));
+    let used = laptop.call(json!({"op": "usage", "provider": "codex", "since": 0})).unwrap();
+    assert_eq!((used["records"].as_array().unwrap().len(), used["records"][0]["session"].as_str()), (1, Some(sid)), "{used}");
+    assert_eq!(laptop.call(json!({"op": "usage", "since": 0})).unwrap()["records"], json!([]), "Claude's own stay apart");
+
+    // refused for its limit: it waits for the reset on the same login, whatever auto-switch says
+    turn(&mut conn, "limit", "turn/completed");
+    let t = Instant::now();
+    let retry = loop {
+        let st: serde_json::Value = std::fs::read_to_string(s.data.join("switch.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        if st["retries"][0].is_object() { break st["retries"][0].clone(); }
+        assert!(t.elapsed() < Duration::from_secs(20), "no retry: {st}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((retry["account"].as_str(), retry["text"].as_str()), (Some("codex"), Some(agent_core::account::RESUME)), "{retry}");
+
+    // stopped, the server restarted and its working copy gone with the RAM: listed as Codex, and the sealed session goes on
+    laptop.kill("c:1", conn.agent.id()).unwrap();
+    drop(conn);
+    std::thread::sleep(Duration::from_millis(1500)); // a sealing round
+    let plain: Vec<PathBuf> = walk(&s.data).into_iter().filter(|f| !f.canonicalize().unwrap().starts_with(work.canonicalize().unwrap().parent().unwrap()) && std::fs::read(f).is_ok_and(|b| b.windows(12).any(|w| w == b"Fix the roof"))).collect();
+    assert!(plain.is_empty(), "sealed on disk: {plain:?}");
+    let _s = restart(s);
+    laptop.unlock(&key).unwrap();
+    let (metas, _) = laptop.list_sessions().unwrap();
+    assert_eq!(metas.iter().map(|m| (m.provider.as_str(), m.pid)).collect::<Vec<_>>(), [("codex", 0)]);
+    let mut conn = laptop.launch(&meta("c:1"), &command(&laptop, Some(sid))).unwrap();
+    assert!(turn(&mut conn, "And the gutter", "agentMessage").contains("answer to And the gutter"));
+    assert!(said(&laptop).contains("Fix the roof") && said(&laptop).contains("And the gutter"), "{}", said(&laptop));
+    laptop.kill("c:1", conn.agent.id()).unwrap();
+    std::fs::remove_dir_all(&own).ok();
+}
+
 /// Two devices that start one conversation at once end with one agent: the second finds the first's broker.
 #[cfg(unix)]
 #[test]
@@ -1256,6 +1343,55 @@ fn real_claude_through_the_server() {
     c.kill("c:claude", pid).unwrap();
     std::fs::remove_dir_all(&cwd).ok();
     std::fs::remove_dir_all(format!("{}/.claude/projects/{}", info.home, agent_claude::slug(&cwd))).ok();
+}
+
+/// A real Codex through the server, on the login of `CODEX_HOME` (else ~/.codex), as the app starts it: a command that
+/// writes in the vault, and the same thread again once the server's working copy, with codex's index in it, is gone.
+#[cfg(unix)]
+#[test]
+#[ignore]
+fn real_codex_through_the_server() {
+    use agent_core::{AgentProvider, Env, Launch, Turn};
+    use serde_json::json;
+    let model = std::env::var("CODEX_MODEL").unwrap_or("gpt-6-luna".into());
+    let s = start("realcodex");
+    let c = paired(&s, "laptop");
+    let key = relay_remote::tls::random_key();
+    c.unlock(&key).unwrap();
+    let info = c.info().unwrap();
+    let vault = format!("{}/vault", info.work);
+    let ask = |resume: Option<&str>, text: &str| {
+        let pending = PathBuf::from(&info.pending);
+        let grants = agent_core::Grants { machine: true, ..Default::default() };
+        let env = Env { home: &info.home, vault: &vault, path: &info.path, bin: &info.agents["codex"].bin, pending: &pending, grants: &grants, opts: &json!({}) };
+        let mut cmd = agent_codex::PROVIDER.command(&env, &Launch { key: "c:codex", name: "e2e", model: &model, effort: "low", resume, fork: None, turn: None }).unwrap();
+        cmd.current_dir(&vault).env("PATH", &info.path);
+        let mut conn = c.launch(&Meta { provider: "codex".into(), ..meta("c:codex") }, &Spec::of(&cmd)).unwrap();
+        writeln!(conn.stdin, "{}", agent_codex::PROVIDER.input(&Turn { text: text.into(), images: vec![], human: true }).unwrap()).unwrap();
+        conn.stdin.flush().unwrap();
+        let (mut parse, mut said, mut sid) = (agent_codex::PROVIDER.parser(), String::new(), String::new());
+        loop {
+            let mut l = String::new();
+            if conn.frames.read_line(&mut l).unwrap() == 0 { panic!("codex went: {said}"); }
+            let Frame::Out(o) = frame(l.trim_end()) else { continue };
+            for e in parse(&o) {
+                match e {
+                    agent_core::Event::Session { id } => sid = id,
+                    agent_core::Event::Text { text, .. } => said += &text,
+                    agent_core::Event::TurnEnd { ok, error, .. } => { assert!(ok, "{error:?}"); c.kill("c:codex", conn.agent.id()).unwrap(); return (sid, said) }
+                    _ => {}
+                }
+            }
+        }
+    };
+    let (sid, _) = ask(None, "Run this command, nothing else, then answer with one word: WRITE echo relay-orchard > note.txt END");
+    assert_eq!(std::fs::read_to_string(PathBuf::from(&vault).join("note.txt")).unwrap().trim(), "relay-orchard");
+    std::thread::sleep(Duration::from_secs(2)); // a sealing round
+    let _s = restart(s);
+    c.unlock(&key).unwrap();
+    let (again, said) = ask(Some(&sid), "What word went into the file note.txt? One word.");
+    assert_eq!(again, sid, "the same thread");
+    assert!(said.contains("orchard"), "{said}");
 }
 
 /// The mirror: sealed on disk, open only with this device's key, gone after a restart until the key comes back, a

@@ -983,6 +983,20 @@ const VIEWS = {
     await click("Server");
     await waitText("harbor-crm · on Server");
   },
+  // a new general conversation with Codex picked: it runs on Team server too, with "Runs on" open
+  "composer-codex-machine": async () => {
+    await open(page, server.url, { fixture: "shared" });
+    await page.evaluate(() => window.__harness.emit("menu", "new-general"));
+    await settle(page);
+    const pick = async (menu, item) => {
+      await page.getByRole("button", { name: menu }).locator("visible=true").first().click();
+      if (item) await page.getByRole("menuitemradio", { name: item }).click();
+      await settle(page);
+    };
+    await pick("Agent", "Codex");
+    await pick("Runs on", "Team server");
+    await pick("Runs on");
+  },
   // a started Harbor CRM conversation that runs on Server, moved to This Mac while harbor-crm has work there that is
   // not pushed: the bar with Push and Move anyway (PR #217)
   "conversation-repo-work": async () => {

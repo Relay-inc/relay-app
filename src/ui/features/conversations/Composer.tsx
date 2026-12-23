@@ -601,17 +601,21 @@ export function Composer({ className }: { className: string }) {
               {/* before the first message: where it starts. After it: where it runs, and another pick moves it */}
               <PickMenu
                 options={[
-                  { id: "", name: t("composer.thisMac") },
+                  { id: "", name: t("composer.thisMac"), disabled: where.started && !!where.why },
                   ...where.list.map(option => ({
                     id: option.id,
                     name: option.name,
                     icon: (
                       <span
-                        className={`size-1.5 rounded-full flex-none ${option.online ? "bg-ok" : "bg-late"}`}
-                        title={t(option.online ? "composer.available" : "composer.unavailable")}
+                        className={`size-1.5 rounded-full flex-none ${option.online && option.runs.includes(where.agent) ? "bg-ok" : "bg-late"}`}
+                        title={
+                          option.online && !where.why && !option.runs.includes(where.agent)
+                            ? t("composer.machineNoAgent", { agent: agent?.name ?? "" })
+                            : t(option.online ? "composer.available" : "composer.unavailable")
+                        }
                       ></span>
                     ),
-                    disabled: !!where.why || !option.online,
+                    disabled: !!where.why || !option.online || !option.runs.includes(where.agent),
                   })),
                 ]}
                 value={where.value}

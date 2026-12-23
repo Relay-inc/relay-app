@@ -23,6 +23,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Settings › Agents › Codex has a Skills page: what Codex can use in this vault and where each skill comes from (#867).
 - A board pipeline can build with Codex: Settings › Projects › Pipeline › How the agent builds has the agent. The pipeline's conversation runs on it too, from its next Start over (#871).
 - The orchestrator can run on Codex: pick the agent in its empty conversation, and its workers run on the same one. Start over, new in its title bar, gives it an empty conversation while the workers run on (#870).
+- Codex conversations can run on another machine: pick it under Runs on, for a machine with this version where Codex is installed and signed in (a Mac or Windows PC with Relay, a server you put Codex on). They keep running with your laptop closed, and stay on that machine and its login (#873).
 - An automation can run on Codex: pick the agent next to its model. Its permissions mean the same as with Claude Code, it reports in Waiting for you, and with a repo it works and commits in its own worktree (#869).
 - More than one login for Codex (Settings › Agents › Codex › Accounts), each its own folder: pick the one new conversations use, or let each start on the one with the most room. A conversation stays on the login it began on, as Codex ties it to that account (#868).
 - The subagents of a Codex conversation show next to it, as Claude Code's do: what each is doing, its own page with every step, and Stop. A stopped one is no longer waited for (#865).

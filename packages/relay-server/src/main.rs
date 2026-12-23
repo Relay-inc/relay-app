@@ -5,5 +5,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     // `relay-server --broker <socket> <spec>`: hold one agent's pipes, started by `serve` itself
     if a.len() == 4 && a[1] == "--broker" { return relay_remote::broker::main(&a[2], &a[3]); }
+    // `relay-server --codex-bridge <bin> <config>`: a Codex conversation, started by that broker (agent-codex bridge.rs)
+    if a.len() == 4 && a[1] == "--codex-bridge" { std::process::exit(agent_codex::bridge::main(&a[2], &a[3])); }
     relay_server::cli::run(&a);
 }

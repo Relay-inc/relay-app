@@ -9,7 +9,7 @@ const KNOWN: Record<
 > = {
   claude: { caps: { picked: true, remote: true, bridge: true, aside: true, reload: true, files: true }, textOnly: [] },
   codex: {
-    caps: { picked: true, remote: false, bridge: false, aside: true, reload: true, files: true },
+    caps: { picked: true, remote: true, bridge: false, aside: true, reload: true, files: true },
     textOnly: ["compact", "review"],
   },
   pi: {

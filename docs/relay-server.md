@@ -78,6 +78,12 @@ Relay shows its sign-in link, you sign in in your browser and paste the code the
 stays in the volume. The page says as whom the server is signed in, and Sign in again… switches the account. By hand
 it is still `docker compose exec -it relay-server claude`, then `/login`.
 
+**Codex** runs on a machine too, where it is installed and signed in: today that is Relay on a Mac or on Windows as the
+machine (its Codex, on its ChatGPT login), or a server you installed Codex on yourself. In a conversation's Runs on a
+machine without it says so. Each device's Codex conversations are in a folder of their own inside its working copy,
+with links to the server's login and settings, so their sessions are sealed on disk as Claude Code's are. A Codex
+conversation stays on the machine it started on, and on that machine's login: at its limit it waits for the reset.
+
 ## A team server
 
 Instead of a first pairing, on a fresh volume:
@@ -241,7 +247,7 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `data/team.json`                                    | A team server's accounts, sessions (device to account), invites, the sign-in setting, and per workspace its key, members and roles                            |
 | `data/vaults/<id>/`                                 | A workspace: `vault.json` (members, roles, open invites and the signed member list), `blobs/` (one sealed record per file), `docs/` (sealed document updates) |
 | `data/mirror/<device>/`                             | A laptop's sealed mirror and GitHub token, when it uses the machine for conversations                                                                         |
-| `data/pending/`, `data/profiles/`, `data/sids.json` | Open permission cards, each laptop's agent settings, which conversation runs which Claude session                                                             |
+| `data/pending/`, `data/profiles/`, `data/sids.json` | Open permission cards, each laptop's agent settings, which conversation runs which session                                                                    |
 | `data/slack.json`, `data/slack-status.json`         | A team server's Slack bot tokens (0600) and its connection state, see [Shared Slack bot](#shared-slack-bot)                                                   |
 | `data/serve.json`, `data/pairing.json`              | The port it listens on, an open pairing code                                                                                                                  |
 | `data/bin/relay-server`                             | The binary of the last update from Relay                                                                                                                      |

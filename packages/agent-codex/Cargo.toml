@@ -8,3 +8,7 @@ description = "OpenAI Codex as an agent provider: codex app-server over its in-p
 agent-core.workspace = true
 serde_json.workspace = true
 libc = "0.2"
+
+# Windows: a device's folder on a server leads to its sessions as a junction (lib.rs link)
+[target.'cfg(windows)'.dependencies]
+junction = "2"

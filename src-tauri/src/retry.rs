@@ -76,6 +76,8 @@ pub fn switched(app: &AppHandle, key: &str, p: &'static dyn AgentProvider, accou
 fn read(app: &AppHandle, p: &'static dyn AgentProvider, account: &str) -> Value {
     let st = app.state::<App>();
     if let Some((id, dir)) = crate::session::machine_of(account) {
+        // a server that runs it waits for the reset itself (relay-server switch.rs)
+        if !p.caps().switches { return json!({"ok": false, "reason": "unavailable"}); }
         let logins = crate::session::read_there(&st, p, id).unwrap_or_default();
         return logins.into_iter().find(|a| a["dir"] == dir).map_or_else(|| json!({"ok": false, "reason": "unavailable"}), |a| a["limits"].clone());
     }

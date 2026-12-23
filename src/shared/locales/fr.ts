@@ -2940,7 +2940,9 @@ export default {
   "composer.thisMac": "Ce Mac",
   "composer.available": "disponible",
   "composer.unavailable": "injoignable",
-  "composer.machineOnlyClaude": "Seul Claude Code s'exécute sur une machine de travail.",
+  "composer.machineAgents": "Seuls Claude Code et Codex s'exécutent sur une machine de travail.",
+  "composer.machineStays": "Une conversation avec cet agent reste sur la machine où elle a commencé.",
+  "composer.machineNoAgent": "{agent} n'y est pas installé ou pas connecté.",
   "composer.machineNoMail": "Une conversation sur un e-mail reste sur ce Mac : les outils de courrier tournent ici.",
   "composer.machineSharedVault":
     "Une conversation dans un autre espace de travail que Personnel reste sur ce Mac : une machine de travail n'a que votre espace de travail Personnel.",

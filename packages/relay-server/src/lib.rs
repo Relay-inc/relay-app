@@ -16,6 +16,7 @@
 //! per shared vault its members, invites and records (vaults/<id>/).
 
 pub mod accounts;
+mod agents;
 pub mod channel;
 mod claude_login;
 pub mod docs;
@@ -430,7 +431,7 @@ impl Server {
             "pair_device" => reply(&mut w, open_pairing_for(&self.data, Some(&fp)).map(|code| json!({"code": code, "fp": self.fp})).map_err(|e| e.to_string())),
             "pair" => { let res = self.pair(&fp, &req); if res.is_ok() { eprintln!("relay-server: paired {} ({peer})", req["name"]); } reply(&mut w, res) }
             "info" => reply(&mut w, Ok(json!({"info": Info { pending: pending.to_string_lossy().into(), work: self.mirror.work_of(ns).to_string_lossy().into(),
-                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::claude_version(&self.info.claude, &self.info.path), ..self.info.clone() }}))),
+                mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::version(&self.info.claude, &self.info.path), agents: agents::here(&self.info.home, &self.info.path), ..self.info.clone() }}))),
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); json!({"in_ram": self.mirror.in_ram}) })),
             // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
@@ -461,7 +462,7 @@ impl Server {
             },
             // a file the conversation names (agent_core::files), for a device that does not run its agent; only one of
             // this device's conversations, as `history`
-            "file_get" => match self.history(&req, parent.is_some().then_some(ns)).and_then(|h| agent_core::files::read(&h["items"], s("path"))) {
+            "file_get" => match self.history(ns, &req, parent.is_some()).and_then(|h| agent_core::files::read(&h["items"], s("path"))) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e)),
             },
@@ -518,10 +519,10 @@ impl Server {
                 let sids = self.sids.lock().unwrap();
                 // every conversation's session, running or not: a stopped one is resumed from it
                 let pre = format!("{ns}:");
-                // a stopped conversation stays in the list, with pid 0 (nothing runs): the sessions are Claude's
+                // a stopped conversation stays in the list, with pid 0 (nothing runs)
                 for k in sids.keys().filter_map(|k| k.strip_prefix(&pre)) {
                     if !metas.iter().any(|m| m.key == k) {
-                        metas.push(Meta { key: k.into(), provider: "claude".into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false });
+                        metas.push(Meta { key: k.into(), provider: self.agent_for(&format!("{pre}{k}")).id().into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false });
                     }
                 }
                 let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
@@ -530,7 +531,7 @@ impl Server {
                 for m in &metas {
                     let k = format!("{ns}:{}", m.key);
                     if titles.contains_key(&k) { continue; }
-                    if let Some(t) = sids.get(&k).and_then(|sid| self.session_find(sid)).and_then(|p| transcript_title(&p)) { titles.insert(k, t); }
+                    if let Some(t) = sids.get(&k).and_then(|sid| self.title_there(ns, &m.provider, sid)) { titles.insert(k, t); }
                 }
                 let named: serde_json::Map<String, Value> = metas.iter().filter_map(|m| titles.get(&format!("{ns}:{}", m.key)).map(|s| (m.key.clone(), json!(s)))).collect();
                 let mut v = json!({"metas": metas, "sids": of, "titles": named});
@@ -546,8 +547,8 @@ impl Server {
                 reply(&mut w, Ok(json!({"pending": cards, "busy": self.busy_keys(ns), "tasks": self.running_tasks(ns)})))
             }
             "answer" => reply(&mut w, self.answer(ns, &pending, req["id"].as_str().unwrap_or(""), &req["decision"])),
-            "history" | "agent_history" => reply(&mut w, self.history(&req, parent.is_some().then_some(ns))),
-            "usage" => reply(&mut w, Ok(self.usage(ns, req["since"].as_i64().unwrap_or(0)))),
+            "history" | "agent_history" => reply(&mut w, self.history(ns, &req, parent.is_some())),
+            "usage" => reply(&mut w, Ok(self.usage(ns, agent_registry::get_or_first(req["provider"].as_str()), req["since"].as_i64().unwrap_or(0)))),
             "claude_accounts" => reply(&mut w, Ok(self.claude_accounts())),
             "exists" => reply(&mut w, Ok(json!({"dir": req["path"].as_str().is_some_and(|p| p.starts_with('/') && Path::new(p).is_dir())}))),
             // a conversation's stream on its own connection (older apps; `session` carries the same requests on one connection)
@@ -869,26 +870,19 @@ impl Server {
         Ok(json!({"name": n}))
     }
 
-    /// A transcript: a session's, or one of its subagents' (`agent`). `linked`: a phone's namespace, see linked_session.
-    fn history(&self, req: &Value, linked: Option<&str>) -> Result<Value, String> {
-        let p = agent_registry::get_or_first(req["provider"].as_str());
+    /// A transcript: a session's, or one of its subagents' (`agent`). `linked`: a phone asks, see linked_session.
+    fn history(&self, ns: &str, req: &Value, linked: bool) -> Result<Value, String> {
+        let p = self.agent_asked(ns, req);
         let (sid, cwd) = match linked {
-            Some(ns) => self.linked_session(ns, req)?,
-            None => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
+            true => self.linked_session(ns, req)?,
+            false => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
         };
-        let (sid, from, cwd) = (sid.as_str(), req["from"].as_u64().unwrap_or(0), cwd.as_str());
-        let pending = self.data.join("pending");
-        // Claude files a session under the folder as it resolves it (/tmp is /private/tmp on a Mac)
-        let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
-        // the session on whichever login it ran on last (accounts.rs)
-        let dirs: Vec<Value> = self.mirror.projects().iter().filter_map(|p| p.parent()).map(|d| json!({"dir": d.to_string_lossy()})).collect();
-        let opts = json!({"accounts": dirs});
-        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
+        let from = req["from"].as_u64().unwrap_or(0);
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
-        let (mut items, next) = match req["agent"].as_str() {
-            Some(id) => p.agent_history(&env, sid, id, from),
-            None => p.history(&env, sid, from),
-        };
+        let (mut items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
+            Some(id) => p.agent_history(env, &sid, id, from),
+            None => p.history(env, &sid, from),
+        });
         agent_core::keep_recent_images(&mut items, agent_core::SENT_IMAGES);
         Ok(json!({"items": items, "next": next}))
     }
@@ -906,9 +900,20 @@ impl Server {
         Ok((sid, self.mirror.work_of(ns).join("vault").to_string_lossy().into_owned()))
     }
 
-    /// Claude Code's token usage here since `since`, of this device's conversations only: those in its working copy.
-    fn usage(&self, ns: &str, since: i64) -> Value {
+    /// The title of a session here, as its first line gives it.
+    fn title_there(&self, ns: &str, provider: &str, sid: &str) -> Option<String> {
+        let p = agent_registry::get_or_first(Some(provider));
+        if p.id() == agent_claude::PROVIDER.id() { return self.session_find(sid).and_then(|f| transcript_title(&f)); }
+        self.reading(ns, p, "", |env| p.history(env, sid, 0).0).into_iter().find_map(|e| match e { agent_core::Event::User { text, .. } => agent_core::headline(&text), _ => None })
+    }
+
+    /// An agent's token usage here since `since`, of this device's conversations only: those in its working copy.
+    fn usage(&self, ns: &str, agent: &dyn AgentProvider, since: i64) -> Value {
         let work = self.mirror.work_of(ns);
+        if agent.id() != agent_claude::PROVIDER.id() {
+            let recs = self.reading(ns, agent, &work.join("vault").to_string_lossy(), |env| agent.usage(env, since));
+            return json!({"records": recs.into_iter().filter(|r| r.vault).collect::<Vec<_>>()});
+        }
         // Claude files a session under the folder as it resolves it (/tmp is /private/tmp on a Mac)
         let work = fs::canonicalize(&work).unwrap_or(work).to_string_lossy().into_owned();
         let recs = agent_claude::usage_log::records_under(&[self.projects()], &agent_claude::slug(&work), &agent_claude::slug(&format!("{work}/vault")), since);
@@ -965,7 +970,7 @@ impl Server {
         if !sid_ok(sid) { return Err("bad session id".into()); }
         if !cwd.starts_with('/') || !Path::new(cwd).is_dir() { return Err(format!("folder {cwd} does not exist on {}", self.info.host)); }
         if Path::new(cwd).starts_with(self.mirror.work_of(ns)) && !self.mirror.is_open(ns) {
-            return Err(format!("the vault on {} is locked: it opens when Relay on your laptop connects", self.info.host));
+            return Err(self.locked());
         }
         while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
         let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
@@ -1129,7 +1134,7 @@ impl Server {
         let open = self.cards.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned().unwrap_or_default();
         for c in open {
             let seen = self.pushed.lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|ids| ids.contains(&c.id));
-            if !seen { self.push_card(key, "Claude is waiting for your answer", Some(&c), None); }
+            if !seen { self.push_card(key, &waits(agent_of(key)), Some(&c), None); }
         }
     }
     /// What a conversation that ended leaves in memory.
@@ -1165,10 +1170,10 @@ impl Server {
         if s.session.is_some() { self.set_sid(key, s.session.as_deref()); }
         // the first thing said in it names it in a phone's list
         if let Some(t) = s.title { self.titles.lock().unwrap().entry(key.into()).or_insert(t); }
-        let what = if s.card.is_some() { "Claude is waiting for your answer" }
+        let what = if s.card.is_some() { waits(agent) }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
-            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { "Claude finished" } else { return };
-        self.push_card(key, what, s.card.as_ref(), s.said.as_deref());
+            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", short(agent)) } else { return };
+        self.push_card(key, &what, s.card.as_ref(), s.said.as_deref());
     }
     /// The push for a card that waits or a turn that ended, and the record of it (a card is pushed once).
     fn push_card(&self, key: &str, what: &str, card: Option<&agent_core::pending::Request>, said: Option<&str>) {
@@ -1295,6 +1300,28 @@ impl Server {
         self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}), agent_claude::PROVIDER.control_init(&[]), r, w)
     }
 
+    /// The login the laptop picked here for a launch (accounts.rs; "" the own one) in its environment, and the transcript of a
+    /// resumed conversation that ran on another login carried to it, as on the laptop. True: it is not the one asked for.
+    fn on_login(&self, agent: &dyn AgentProvider, meta: &mut Meta, spec: &mut Spec, switch: proto::Switch) -> Result<bool, String> {
+        let logins = self.logins();
+        // a conversation this server moved to another login at its limit stays there, whatever the app still believes
+        let (account, moved) = self.launch_account(&meta.key, &meta.account, switch, &logins);
+        meta.account = account;
+        let login = logins.iter().find(|a| a.dir == meta.account).ok_or_else(|| format!("no claude.ai login in {} on {}", meta.account, self.info.host))?;
+        if let Some(k) = agent.account_env().filter(|_| !login.dir.is_empty()) { spec.env.push((k.into(), Some(login.dir.clone()))); }
+        if let (Some(sid), Some(cwd)) = (agent.resumes(&spec.args), spec.cwd.as_deref()) { self.carry(agent, &logins, login, &sid, cwd)?; }
+        Ok(moved)
+    }
+    /// What session `sid` of folder `cwd` needs of the login it ran on goes to `login`.
+    pub(crate) fn carry(&self, agent: &dyn AgentProvider, logins: &[accounts::Account], login: &accounts::Account, sid: &str, cwd: &str) -> Result<(), String> {
+        let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
+        let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
+        let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
+        let pending = self.data.join("pending");
+        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
+        agent.carry(&env, sid)
+    }
+
     /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs. `fp`: the
     /// device that asked, which gets every line from the start when it attaches.
     fn launch<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>, r: R, mut w: W) -> io::Result<()> {
@@ -1307,28 +1334,23 @@ impl Server {
         // Claude here to ~/.claude.json, outside the volume, gone with every new container
         let agent = agent_registry::get_or_first(Some(&meta.provider));
         spec.env.retain(|(k, _)| Some(k.as_str()) != agent.account_env());
-        // the login the laptop picked here (accounts.rs; "" the own one), and the transcript of a resumed conversation
-        // that ran on another login carried to it, as on the laptop
-        let logins = self.logins();
-        // a conversation this server moved to another login at its limit stays there, whatever the app still believes
-        let (account, moved) = self.launch_account(&meta.key, &meta.account, switch, &logins);
-        meta.account = account;
-        let Some(login) = logins.iter().find(|a| a.dir == meta.account) else {
-            return bang(&mut w, &format!("no claude.ai login in {} on {}", meta.account, self.info.host));
-        };
-        if let Some(k) = agent.account_env().filter(|_| !login.dir.is_empty()) { spec.env.push((k.into(), Some(login.dir.clone()))); }
-        if let (Some(sid), Some(cwd)) = (agent.resumes(&spec.args), spec.cwd.as_deref()) {
-            let dirs: Vec<Value> = logins.iter().map(|a| json!({"dir": a.path.to_string_lossy()})).collect();
-            let opts = json!({"account": login.path.to_string_lossy(), "accounts": dirs});
-            let cwd = fs::canonicalize(cwd).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cwd.to_string());
-            let pending = self.data.join("pending");
-            let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &agent_core::NO_GRANTS, opts: &opts };
-            if let Err(e) = agent.carry(&env, &sid) { return bang(&mut w, &e); }
+        // an agent behind a bridge of Relay's own: that is this binary here, not the laptop's
+        if spec.args.first().is_some_and(|a| *a == format!("--{}-bridge", agent.id())) {
+            spec.program = match std::env::current_exe() { Ok(p) => p.to_string_lossy().into_owned(), Err(e) => return bang(&mut w, &e.to_string()) };
         }
+        let apart = match self.agent_home(ns, agent) { Ok(d) => d, Err(e) => return bang(&mut w, &e) };
+        let moved = match apart {
+            Some(dir) => {
+                meta.account = String::new();
+                if let Some(k) = agent.account_env() { spec.env.push((k.into(), Some(dir.to_string_lossy().into_owned()))); }
+                false
+            }
+            None => match self.on_login(agent, &mut meta, &mut spec, switch) { Ok(m) => m, Err(e) => return bang(&mut w, &e) },
+        };
         // git with this device's GitHub token: the credential helper and the commit identity, never the token itself
         for (k, v) in self.github.agent_env(ns) { spec.env.retain(|(x, _)| *x != k); spec.env.push((k, Some(v))); }
         if spec.cwd.as_deref().is_some_and(|d| Path::new(d).starts_with(self.mirror.work_of(ns))) && !self.mirror.is_open(ns) {
-            return bang(&mut w, &format!("the vault on {} is locked: it opens when Relay on your laptop connects", self.info.host));
+            return bang(&mut w, &self.locked());
         }
         if let Some(cwd) = spec.cwd.as_deref().filter(|d| !Path::new(d).is_dir()) { return bang(&mut w, &format!("folder {cwd} does not exist on {}", self.info.host)); }
         // its broker still runs (the app asked before it had taken the conversation back after a restart): that one
@@ -1346,7 +1368,7 @@ impl Server {
                 None => { drop(op); return attach(&meta.key, r, w) }
             }
         }
-        let resume = spec.args.iter().position(|a| a == "--resume").and_then(|i| spec.args.get(i + 1)).map_or("none", |s| s.as_str());
+        let resume = agent.resumes(&spec.args).unwrap_or_else(|| "none".into());
         eprintln!("relay-server: {} no running agent for {}, starting one (resume {resume})", stamp(), meta.key);
         // the broker connection launch makes is dropped at once: attach takes it over with a hello of its own
         let launched = broker::launch_spec(&meta, &spec, &fp[..16]);
@@ -1366,6 +1388,9 @@ impl Server {
 
 /// A conversation's key as the app has it, without its device's namespace.
 fn plain(key: &str) -> &str { key.split_once(':').map_or(key, |x| x.1) }
+/// An agent in a notification: "Claude", "Codex".
+fn short(agent: &dyn AgentProvider) -> &str { agent.name().split(' ').next().unwrap_or("") }
+fn waits(agent: &dyn AgentProvider) -> String { format!("{} is waiting for your answer", short(agent)) }
 /// The agent a conversation runs on here, as its launch named it.
 fn agent_of(key: &str) -> &'static dyn AgentProvider { agent_registry::get_or_first(broker::load_meta(&broker::meta_path(key)).as_ref().map(|m| m.provider.as_str())) }
 
@@ -1880,8 +1905,8 @@ mod task_tests {
         // another laptop's session, or one only the request knows: refused, for a subagent's transcript too
         assert!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"sid": "sid-b"})).is_err());
         assert!(s.linked_session("aaaaaaaaaaaaaaaa", &json!({"key": "Nope"})).is_err());
-        assert!(s.history(&json!({"sid": "sid-b", "agent": "a1", "cwd": "/"}), Some("aaaaaaaaaaaaaaaa")).is_err());
-        assert!(s.history(&json!({"sid": "owners-own"}), Some("aaaaaaaaaaaaaaaa")).is_err());
+        assert!(s.history("aaaaaaaaaaaaaaaa", &json!({"sid": "sid-b", "agent": "a1", "cwd": "/"}), true).is_err());
+        assert!(s.history("aaaaaaaaaaaaaaaa", &json!({"sid": "owners-own"}), true).is_err());
         fs::remove_dir_all(d).ok();
     }
 }

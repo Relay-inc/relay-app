@@ -41,7 +41,7 @@ test("the CLI's defaults are named once a conversation showed them", () => {
   });
 });
 
-// before agents_status answers, a Claude chat queues mid-turn and may go to a work machine, as before caps existed
+// before agents_status answers, a chat queues mid-turn and may go to a work machine, as before caps existed
 test("what is known of the built-in providers before the status arrives", () => {
   assert.deepEqual(knownCaps("claude"), {
     picked: true,
@@ -53,7 +53,7 @@ test("what is known of the built-in providers before the status arrives", () => 
   });
   assert.deepEqual(knownCaps("codex"), {
     picked: true,
-    remote: false,
+    remote: true,
     bridge: false,
     aside: true,
     reload: true,

@@ -76,7 +76,14 @@ pub struct Info {
     /// The server is the Relay app on a Mac, which `update_release` updates itself (`update` stays false there).
     #[serde(default)]
     pub app_update: bool,
+    /// The other agents that run there, by provider id; empty for a server from before it ran any but Claude Code.
+    #[serde(default)]
+    pub agents: std::collections::BTreeMap<String, AgentInfo>,
 }
+/// An agent on a server: its program, its version ("" when it does not run) and whether the server's own login is there.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct AgentInfo { pub bin: String, pub version: String, pub signed_in: bool }
 
 /// What the app says per conversation about limit handling on a server (`launch`, and the profile for a conversation a
 /// phone starts): Settings › Agents' auto-switch and auto-retry as the conversation's pin resolves them. Absent (an app

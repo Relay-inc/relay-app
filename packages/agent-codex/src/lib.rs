@@ -87,6 +87,13 @@ fn exec(env: &Env, dir: &Path, off: &[&str], prompt: &str) -> Result<String, Str
 pub fn codex_home(home: &str) -> PathBuf { std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{home}/.codex"))) }
 /// An account's folder: its own CODEX_HOME, "" codex's own.
 fn account_home(env: &Env, account: &str) -> PathBuf { if account.is_empty() { codex_home(env.home) } else { account.into() } }
+/// `at` leads to `to`. On Windows as a junction or a hard link, which need no admin rights.
+fn link(to: &Path, at: &Path, _folder: bool) -> std::io::Result<()> {
+    #[cfg(unix)]
+    { std::os::unix::fs::symlink(to, at) }
+    #[cfg(windows)]
+    { if _folder { junction::create(to, at) } else { std::fs::hard_link(to, at) } }
+}
 /// Every account, codex's own ("") first.
 fn accounts(env: &Env) -> Vec<String> {
     let extra = env.opts["accounts"].as_array().into_iter().flatten().filter_map(|a| a["dir"].as_str()).filter(|d| !d.is_empty()).map(String::from);
@@ -181,7 +188,7 @@ impl AgentProvider for Codex {
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
             terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, live_model: true, control: true, picked: true, orch: true, mcp: true, plugins: true, skills: true,
-            reload: true, aside: true, jobs: true, files: true, hosted: true, fence: Fence::App, ..Caps::default() }
+            reload: true, aside: true, jobs: true, files: true, hosted: true, fence: Fence::App, remote: true, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -230,8 +237,8 @@ impl AgentProvider for Codex {
             _ => (sandbox, approval, reviewer),
         };
         // the app's socket for `relay` actions (src-tauri actions.rs), which the bridge opens in the sandbox: on macOS,
-        // where that is measured, and not for a workspace, which gets no actions
-        let sock = (cfg!(target_os = "macos") && !fenced).then(|| agent_core::agents_dir().join("relay.sock"));
+        // where that is measured, and not for a workspace, which gets no actions, nor on a work machine, where it is not
+        let sock = (cfg!(target_os = "macos") && !fenced && !env.grants.machine).then(|| agent_core::agents_dir().join("relay.sock"));
         let mut cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume, "fork": l.fork,
             "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(), "sock": sock});
         if !fenced && env.grants.mode.as_deref() == Some("acceptEdits") { cfg["accept_edits"] = true.into(); }
@@ -251,6 +258,28 @@ impl AgentProvider for Codex {
         let all = accounts(env);
         if all.len() < 2 || !agent_core::safe_id(sid) { return None; }
         all.into_iter().find(|a| rollout_in(&account_home(env, a), sid).is_some())
+    }
+    /// Links to the login and the config: codex writes a renewed login through the link, so every device keeps the one there is.
+    fn device_home(&self, home: &str, dir: &Path, sessions: &Path, brought: &Path) -> Result<(), String> {
+        let own = codex_home(home);
+        if !own.join("auth.json").is_file() { return Err("Codex is not signed in".into()); }
+        std::fs::create_dir_all(dir).and_then(|_| std::fs::create_dir_all(sessions)).map_err(|e| e.to_string())?;
+        for (to, name, folder) in [(sessions.to_path_buf(), "sessions", true), (own.join("auth.json"), "auth.json", false), (own.join("config.toml"), "config.toml", false),
+            (brought.join("AGENTS.md"), "AGENTS.md", false), (brought.join("skills"), "skills", true)] {
+            let at = dir.join(name);
+            if !to.exists() || std::fs::canonicalize(&at).ok().is_some_and(|a| std::fs::canonicalize(&to).is_ok_and(|t| a == t)) { continue; }
+            std::fs::remove_file(&at).ok();
+            link(&to, &at, folder).map_err(|e| format!("{}: {e}", at.display()))?;
+        }
+        Ok(())
+    }
+    /// The bridge's config, the last argument, says which thread it continues.
+    fn resumes(&self, args: &[String]) -> Option<String> { agent_core::bridge::text(&serde_json::from_str(args.get(2)?).ok()?, "resume") }
+    fn resume_with(&self, args: &mut Vec<String>, sid: &str) {
+        let Some(cfg) = args.get_mut(2) else { return };
+        let Ok(mut v) = serde_json::from_str::<Value>(cfg) else { return };
+        (v["resume"], v["fork"]) = (sid.into(), Value::Null);
+        *cfg = v.to_string();
     }
     /// The app's MCP servers are codex's dynamic tools, which the bridge names when the thread starts (`servers` above).
     fn control_reply(&self, id: &Value, reply: Result<Value, String>) -> Option<String> { Some(app_server::tool_reply(id, reply).to_string()) }

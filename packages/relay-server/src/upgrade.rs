@@ -11,6 +11,7 @@
 
 use base64::Engine;
 use relay_remote::sync;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -223,12 +224,12 @@ pub(crate) fn not_here() -> String {
 
 // ---------- Claude Code there: its version in `info`, and `claude_update` from Relay wherever `update` goes (`can`)
 
-/// How long `info` reuses what `claude --version` said: `info` comes with every sync round.
-const CLAUDE_TTL: Duration = Duration::from_secs(600);
+/// How long `info` reuses what an agent's `--version` said: `info` comes with every sync round.
+const VERSION_TTL: Duration = Duration::from_secs(600);
 /// How long `claude update` may take: it downloads Claude Code's new build.
 const CLAUDE_UPDATE_MAX: Duration = Duration::from_secs(240);
-/// The `claude` binary asked last, when, and the version it gave.
-static CLAUDE: Mutex<Option<(String, Instant, String)>> = Mutex::new(None);
+/// Per program when it was asked last, and the version it gave.
+static VERSIONS: Mutex<BTreeMap<String, (Instant, String)>> = Mutex::new(BTreeMap::new());
 
 /// The version in a CLI's version line: "2.1.289 (Claude Code)" gives 2.1.289 (as the app's updater reads it).
 fn semver_in(line: &str) -> Option<String> {
@@ -248,12 +249,12 @@ fn run(claude: &str, args: &[&str], path: &str, max: Duration) -> Result<(bool, 
         Err(_) => { agent_core::terminate(pid); Err(format!("claude {} took longer than {} s and was stopped", args.join(" "), max.as_secs())) }
     }
 }
-/// Claude Code's version there ("" when `claude` does not run), asked again after CLAUDE_TTL so `info` stays quick.
-pub fn claude_version(claude: &str, path: &str) -> String {
-    let mut kept = CLAUDE.lock().unwrap();
-    if let Some((c, at, v)) = kept.as_ref() { if c == claude && at.elapsed() < CLAUDE_TTL { return v.clone(); } }
-    let v = run(claude, &["--version"], path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).and_then(|(_, out)| semver_in(&out)).unwrap_or_default();
-    *kept = Some((claude.into(), Instant::now(), v.clone()));
+/// An agent's version there ("" when `bin` does not run), asked again after VERSION_TTL so `info` stays quick.
+pub fn version(bin: &str, path: &str) -> String {
+    let mut kept = VERSIONS.lock().unwrap();
+    if let Some((_, v)) = kept.get(bin).filter(|(at, _)| at.elapsed() < VERSION_TTL) { return v.clone(); }
+    let v = run(bin, &["--version"], path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).and_then(|(_, out)| semver_in(&out)).unwrap_or_default();
+    kept.insert(bin.into(), (Instant::now(), v.clone()));
     v
 }
 /// The `claude_update` request: `claude update` there, with the server's PATH and home. Claude Code's version
@@ -261,14 +262,14 @@ pub fn claude_version(claude: &str, path: &str) -> String {
 /// app is the server (`can`): that machine updates Claude Code itself.
 pub fn claude_update(claude: &str, path: &str) -> Result<serde_json::Value, String> {
     if !can() { return Err(not_here()); }
-    let before = claude_version(claude, path);
+    let before = version(claude, path);
     let done = run(claude, &["update"], path, CLAUDE_UPDATE_MAX);
-    *CLAUDE.lock().unwrap() = None;
+    VERSIONS.lock().unwrap().remove(claude);
     let (ok, out) = done?;
     let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let tail = lines[lines.len().saturating_sub(6)..].join("\n");
     if !ok { return Err(if tail.is_empty() { "claude update failed".into() } else { tail }); }
-    Ok(serde_json::json!({"before": before, "after": claude_version(claude, path), "output": tail}))
+    Ok(serde_json::json!({"before": before, "after": version(claude, path), "output": tail}))
 }
 
 /// Go on in the binary `install` kept. Logs and keeps running the old one when that fails.
@@ -352,15 +353,15 @@ mod tests {
         fs::write(&broken, "#!/bin/sh\n[ \"$1\" = update ] && { echo 'Error: no permission to write' >&2; exit 1; }\necho '1.0.0 (Claude Code)'\n").unwrap();
         for f in [&claude, &broken] { fs::set_permissions(f, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap(); }
         let (claude, broken) = (claude.to_string_lossy().into_owned(), broken.to_string_lossy().into_owned());
-        assert_eq!(claude_version(&claude, "/usr/bin:/bin"), "2.0.0");
-        assert_eq!(claude_version("/no/such/claude", "/usr/bin:/bin"), "", "no claude there: no version");
+        assert_eq!(version(&claude, "/usr/bin:/bin"), "2.0.0");
+        assert_eq!(version("/no/such/claude", "/usr/bin:/bin"), "", "no claude there: no version");
         if !can() {
             // Relay on a Mac is the server: it updates Claude Code itself, the request is refused
             assert!(claude_update(&claude, "/usr/bin:/bin").unwrap_err().contains("Relay"));
         } else {
             let r = claude_update(&claude, "/usr/bin:/bin").unwrap();
             assert_eq!((r["before"].as_str(), r["after"].as_str()), (Some("2.0.0"), Some("2.0.1")), "{r}");
-            assert_eq!(claude_version(&claude, "/usr/bin:/bin"), "2.0.1", "the version is asked again after an update");
+            assert_eq!(version(&claude, "/usr/bin:/bin"), "2.0.1", "the version is asked again after an update");
             assert_eq!(claude_update(&claude, "/usr/bin:/bin").unwrap()["output"], "Claude Code is up to date");
             assert_eq!(claude_update(&broken, "/usr/bin:/bin").unwrap_err(), "Error: no permission to write");
         }

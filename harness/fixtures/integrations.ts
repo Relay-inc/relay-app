@@ -848,6 +848,7 @@ export const agentsStatus = {
       caps: {
         ...caps(false),
         accounts: true,
+        remote: true,
         subagents: true,
         control: true,
         orch: true,
