@@ -8,7 +8,7 @@ import {
   nextRuns,
   saveAutomation,
 } from "../../../application/automations/automations";
-import { agentOf } from "../../../application/agents/agents";
+import { agentOf, onAgents } from "../../../application/agents/agents";
 import { projectsByLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
@@ -48,7 +48,7 @@ const Hint = ({ children }: { children: ReactNode }) => (
 );
 
 /** New or edit an automation: name, project, prompt, when, the precheck, model, permissions and the missed-run grace.
- *  The agent is Claude Code: automations run as orchestrator workers, which run on it. */
+ *  The agent is one that can be an orchestrator worker (`caps.orch`), which is what a run is. */
 export function AutomationSheet({
   a: start,
   project: from,
@@ -67,7 +67,14 @@ export function AutomationSheet({
   // Full access runs unwatched on a schedule: switching to it takes the word FULL typed, not a click
   const [typed, setTyped] = useState("");
   const projects = useDerived(() => projectsByLabel(locale));
-  const models = useDerived(() => agentOf("claude")?.models ?? []);
+  const by = a.agent || "claude";
+  // the one picked stays in the list when it was switched off since: a run then fails and says so
+  const agents = useDerived(() => {
+    const able = onAgents().filter(x => x.caps.orch);
+    const picked = agentOf(by);
+    return (picked && !able.includes(picked) ? [picked, ...able] : able).map(x => ({ id: x.id, name: x.name }));
+  });
+  const models = useDerived(() => agentOf(by)?.models ?? []);
   const set = (patch: Partial<Automation>) => setA(x => ({ ...x, ...patch }));
   const setWhen = (patch: Partial<Automation["trigger"]>) => setA(x => ({ ...x, trigger: { ...x.trigger, ...patch } }));
 
@@ -234,7 +241,19 @@ export function AutomationSheet({
         </Row>
         <Row label={t("auto.agent")}>
           <div className="flex gap-2">
-            <span className="field flex items-center">Claude</span>
+            <select
+              aria-label={t("auto.agent")}
+              className="field"
+              value={by}
+              // a model is one agent's: the other starts on its own default
+              onChange={e => set({ agent: e.target.value, model: "" })}
+            >
+              {agents.map(x => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
             <select
               aria-label={t("auto.model")}
               className="field"

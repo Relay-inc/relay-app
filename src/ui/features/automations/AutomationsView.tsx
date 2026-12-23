@@ -7,6 +7,7 @@ import {
   setAutomationOn,
   useAutomationsStore,
 } from "../../../application/automations/automations";
+import { agentOf } from "../../../application/agents/agents";
 import { select } from "../../../application/navigation/navigation";
 import { projectLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
@@ -142,6 +143,7 @@ export function AutomationsView() {
 
 function Detail({ a, when }: { a: Listed; when: (ms: number) => string }) {
   const { t, locale } = useT();
+  const agent = useDerived(() => agentOf(a.agent || "claude")?.name);
   const duration = (from: number, to: number | null) => {
     if (!to) return "";
     const s = Math.max(0, Math.round((to - from) / 1000));
@@ -160,7 +162,7 @@ function Detail({ a, when }: { a: Listed; when: (ms: number) => string }) {
           projectLabel(a.project),
           triggerWords(a.trigger, t, locale),
           t("auto.thisMac"),
-          `Claude, ${t(`auto.perm.${a.permissions}`)}`,
+          [agent, t(`auto.perm.${a.permissions}`)].filter(Boolean).join(", "),
         ].join(" · ")}
       </p>
       <div className="flex gap-2 mb-3.5">

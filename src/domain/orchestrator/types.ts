@@ -28,6 +28,7 @@ export type Worker = {
   at: number; // started, ms
   ended: number | null;
   report: OrchReport | null;
+  agent?: string; // the provider it runs on, "" for Claude Code
   model?: string;
   /** the user's answer to its blocked report, until its next report */
   answer?: string | null; // what dispatch asked for (fable, opus, sonnet, haiku), "" for the CLI default

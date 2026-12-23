@@ -2738,6 +2738,13 @@ const VIEWS = {
     await waitText("Exit 0 runs the agent");
     await settle(page);
   },
+  // the same run by Codex, its models in the list (PR codex-orch)
+  "automations-sheet-codex": async () => {
+    await VIEWS["automations-sheet"]();
+    await page.getByLabel("Agent", { exact: true }).selectOption("codex");
+    await page.getByLabel("Model", { exact: true }).selectOption("gpt-5.3-codex");
+    await settle(page);
+  },
   // the sheet for a new automation: weekly, so the day pick shows; nothing filled in yet
   "automations-new": async () => {
     await open(page, server.url, { fixture: "automations" });

@@ -207,7 +207,7 @@ export function ensureWorkerChat(chats: Record<string, Chat>, worker: Worker): b
     project: worker.project,
     title: worker.title,
     draft: false,
-    provider: "claude",
+    provider: worker.agent || "claude",
     orch: true,
   };
   return true;

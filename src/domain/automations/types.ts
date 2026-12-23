@@ -14,6 +14,8 @@ export type Automation = {
   trigger: Trigger;
   /** a shell command run in the repo (else the vault) before the run: exit 0 runs it, anything else skips it */
   precheck: string;
+  /** the agent it runs on; without one, as every automation from before the choice, Claude Code */
+  agent?: string;
   model: string;
   permissions: Permissions;
   /** minutes a missed run may be late and still run once at wake */

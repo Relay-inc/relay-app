@@ -29,11 +29,10 @@ pub const AUTH: [&str; 2] = ["chatgpt", "api-key"];
 /// Who answers an approval request: Codex's own reviewer (a subagent that weighs the risk and approves or refuses), or
 /// the user on a card. In a workspace it is always the user (bridge.rs), whose card Relay's guard sees first.
 pub const REVIEWER: [&str; 2] = ["auto_review", "user"];
-/// What every Relay agent is told about `relay`, and how Codex sends the user a file (it has no SendUserFile tool). Not a
-/// guest's conversation: its files are not the user's to receive.
-fn instructions(guest: bool) -> String {
+/// What every Relay agent is told about `relay`, and how Codex sends the user a file (it has no SendUserFile tool).
+fn instructions() -> String {
     const SEND_FILE: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-file-action.md"));
-    if guest { agent_core::envelope::HINT.into() } else { format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT) }
+    format!("{}\n\n{SEND_FILE}", agent_core::envelope::HINT)
 }
 /// How old an account's limits get before codex is asked for them.
 const ASK_LIMITS_MS: i64 = 15 * 60_000;
@@ -181,7 +180,7 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: true, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, live_model: true, control: true, picked: true, mcp: true, plugins: true, skills: true,
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: true, live_model: true, control: true, picked: true, orch: true, mcp: true, plugins: true, skills: true,
             reload: true, aside: true, jobs: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
@@ -214,17 +213,30 @@ impl AgentProvider for Codex {
     fn plugins(&self, env: &Env, op: &Value) -> Result<Value, String> { plugins::run(env, op) }
 
     fn command(&self, env: &Env, l: &Launch) -> Result<Command, String> {
+        // someone else's request reads files without asking, and codex has no rule that keeps `.env` or `~/.ssh` out of that
+        if env.grants.guest { return Err("Codex does not answer someone else's request: switch Claude Code on for that".into()); }
         // grants.fenced (a workspace or another vault folder): Relay's guard sees only what codex asks, so codex keeps its
         // sandbox, asks, and asks the user rather than its own reviewer (bridge.rs)
         let fenced = env.grants.fenced;
         let sandbox = match env.pick("sandbox", &SANDBOX) { "danger-full-access" if fenced => "workspace-write", s => s };
         let approval = match env.pick("approval", &APPROVAL) { "never" if fenced => "on-request", a => a };
         let reviewer = if fenced { "user" } else { env.pick("reviewer", &REVIEWER) };
+        // an automation's own permissions over the settings (grants.mode, Claude Code's names): asked on a card for all but
+        // reading, for commands only, or not at all
+        let (sandbox, approval, reviewer) = match env.grants.mode.as_deref().filter(|_| !fenced) {
+            Some("default") => ("read-only", "untrusted", "user"),
+            Some("acceptEdits") => ("workspace-write", "untrusted", "user"),
+            Some("bypassPermissions") => ("danger-full-access", "never", reviewer),
+            _ => (sandbox, approval, reviewer),
+        };
         // the app's socket for `relay` actions (src-tauri actions.rs), which the bridge opens in the sandbox: on macOS,
-        // where that is measured, and not for a workspace or a guest, who get no actions
-        let sock = (cfg!(target_os = "macos") && !fenced && !env.grants.guest).then(|| agent_core::agents_dir().join("relay.sock"));
+        // where that is measured, and not for a workspace, which gets no actions
+        let sock = (cfg!(target_os = "macos") && !fenced).then(|| agent_core::agents_dir().join("relay.sock"));
         let mut cfg = json!({"cwd": env.vault, "home": env.home, "model": l.model, "effort": l.effort, "resume": l.resume, "fork": l.fork,
-            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(env.grants.guest), "sock": sock});
+            "sandbox": sandbox, "approval": approval, "reviewer": reviewer, "fenced": fenced, "instructions": instructions(), "sock": sock});
+        if !fenced && env.grants.mode.as_deref() == Some("acceptEdits") { cfg["accept_edits"] = true.into(); }
+        if let Some(s) = &env.grants.system { cfg["instructions"] = format!("{}\n\n{s}", instructions()).into(); }
+        if !env.grants.trees.is_empty() && !fenced { cfg["trees"] = env.grants.trees.clone().into(); }
         if !env.grants.servers.is_empty() { cfg["servers"] = env.grants.servers.clone().into(); }
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg("--codex-bridge").arg(env.bin).arg(cfg.to_string());
@@ -560,6 +572,76 @@ mod tests {
         assert!(again == sid && calls > 0 && text.contains("Teal roof"), "{text}");
         assert_eq!(ask(Some(&sid), &Value::Null).2, 0);
     }
+    /// The real CLI as an orchestrator's worker: it reports through the app's tools, edits and commits in its worktree
+    /// without asking and not in the checkout, and an automation's Ask and Accept edits ask for what they say.
+    #[test]
+    #[ignore]
+    fn a_worker_on_a_live_app_server() {
+        use super::*;
+        use std::io::{BufRead, BufReader, Write};
+        // not under the temp folder, which the sandbox leaves open
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/codex-worker-{}", std::process::id()));
+        for x in ["repo", "v"] { std::fs::create_dir_all(d.join(x)).unwrap(); }
+        let d = d.canonicalize().unwrap();
+        let git = |dir: &str, args: &[&str]| { let o = Command::new("git").current_dir(d.join(dir)).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().unwrap(); assert!(o.status.success(), "{o:?}"); String::from_utf8_lossy(&o.stdout).trim().to_string() };
+        git("repo", &["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("repo/a.txt"), "one\n").unwrap();
+        git("repo", &["add", "."]);
+        git("repo", &["commit", "-qm", "first"]);
+        git("repo", &["worktree", "add", "-q", "-b", "relay/x", "../repo-relay-1"]);
+        let (home, path) = (std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap());
+        let (bin, vault, tree) = (PROVIDER.default_bin(&home), d.join("v").to_string_lossy().into_owned(), d.join("repo-relay-1").to_string_lossy().into_owned());
+        // (tools called, tools that asked, the thread) of one turn; every ask is allowed
+        let run = |mode: Option<&str>, text: String| {
+            let schema = json!({"type": "object", "properties": {"status": {"type": "string"}, "summary": {"type": "string"}}, "required": ["status", "summary"]});
+            let grants = agent_core::Grants { mode: mode.map(String::from), orch: Some("worker".into()), trees: vec![tree.clone()], system: Some("You are a worker. Do the task, then call `report` once.".into()),
+                servers: vec![json!({"name": "relay-orch", "instructions": "", "tools": [{"name": "report", "description": "Report the end of your task.", "inputSchema": schema}]})], ..Default::default() };
+            let env = Env { home: &home, vault: &vault, path: &path, bin: &bin, pending: Path::new("/tmp"), grants: &grants, opts: &json!({"approval": "on-request"}) };
+            let cmd = PROVIDER.command(&env, &Launch { key: "c:1", name: "x", model: "gpt-6-luna", effort: "low", resume: None, fork: None, turn: None }).unwrap();
+            let cfg: Value = serde_json::from_str(&cmd.get_args().nth(2).unwrap().to_string_lossy()).unwrap();
+            let (stdin_r, mut stdin) = std::io::pipe().unwrap();
+            let (out_r, out_w) = std::io::pipe().unwrap();
+            let b = bin.clone();
+            let bridge = std::thread::spawn(move || bridge::run(&b, &cfg, BufReader::new(stdin_r), out_w, |_| {}));
+            writeln!(stdin, "{}", PROVIDER.input(&Turn { text, images: vec![], human: false }).unwrap()).unwrap();
+            let mut st = app_server::State::default();
+            let (mut reports, mut asked, mut sid) = (vec![], vec![], String::new());
+            for e in BufReader::new(out_r).lines().map_while(Result::ok).flat_map(|l| st.parse(&l)) {
+                match e {
+                    Event::Session { id } => sid = id,
+                    Event::Control { id, server, message } => {
+                        assert_eq!(server.as_deref(), Some("relay-orch"));
+                        reports.push(message["params"]["arguments"]["status"].clone());
+                        writeln!(stdin, "{}", PROVIDER.control_reply(&id, Ok(json!({"result": {"content": [{"type": "text", "text": "Reported."}]}}))).unwrap()).unwrap();
+                    }
+                    Event::Permission { request } => {
+                        asked.push(request.tool_name.clone());
+                        writeln!(stdin, "{}", PROVIDER.respond(&request, &json!({"behavior": "allow", "updatedInput": request.input})).unwrap()).unwrap();
+                    }
+                    Event::TurnEnd { ok, error, .. } => { assert!(ok, "{error:?}"); break; }
+                    _ => {}
+                }
+            }
+            drop(stdin);
+            bridge.join().unwrap();
+            eprintln!("{mode:?}: reports {reports:?}, asked {asked:?}, thread {sid}");
+            (reports, asked)
+        };
+        let commit = |n: &str| format!("In the git worktree {tree}: use apply_patch to add a line \"{n}\" to a.txt, then commit it there with `git -c user.name=t -c user.email=t@example.com commit -am {n}`. Then report with status done.");
+        let (reports, asked) = run(None, commit("two"));
+        assert_eq!((reports.len(), asked.len()), (1, 0), "{asked:?}");
+        assert_eq!(git("repo-relay-1", &["log", "-1", "--format=%s"]), "two");
+        // Accept edits: the edit goes through, the command asks
+        let (reports, asked) = run(Some("acceptEdits"), commit("three"));
+        assert!(reports.len() == 1 && !asked.is_empty() && asked.iter().all(|t| t == "Bash"), "{asked:?}");
+        assert_eq!(git("repo-relay-1", &["log", "-1", "--format=%s"]), "three");
+        // Ask: the edit asks too
+        let (reports, asked) = run(Some("default"), "Use apply_patch to create the file note.md here with the line: hello. Then report with status done.".into());
+        assert!(reports.len() == 1 && asked.iter().any(|t| t != "Bash"), "{asked:?}");
+        assert!(d.join("v/note.md").is_file());
+        assert_eq!(std::fs::read_to_string(d.join("repo/a.txt")).unwrap(), "one\n");
+        std::fs::remove_dir_all(d).ok();
+    }
     /// The real CLI: a subagent that sleeps is on the conversation's list, and stopping it leaves the conversation.
     #[test]
     #[ignore]
@@ -618,11 +700,6 @@ mod tests {
     fn env<'a>(p: &'a Path, opts: &'a Value) -> Env<'a> { Env { home: "/Users/me", vault: "/Users/me/my vault", path: "/usr/bin", bin: "/opt/codex", pending: p, grants: &agent_core::NO_GRANTS, opts } }
 
     #[test]
-    fn only_the_users_own_codex_is_told_to_send_files() {
-        assert!(instructions(false).contains("relay conversation.send_file") && !instructions(true).contains("send_file"));
-    }
-
-    #[test]
     fn a_thread_stays_on_the_login_it_began_on() {
         let d = std::env::temp_dir().join(format!("relay-codex-logins-{}", std::process::id()));
         std::fs::remove_dir_all(&d).ok();
@@ -664,6 +741,29 @@ mod tests {
         assert_eq!((left(&own), left(&other)), (90.0, 20.0));
         std::fs::remove_dir_all(d).ok();
     }
+    #[test]
+    fn an_automations_permissions_go_over_the_settings() {
+        let p = PathBuf::from("/tmp");
+        let cfg = |mode: Option<&str>, fenced: bool| {
+            let grants = agent_core::Grants { mode: mode.map(String::from), fenced, system: Some("You are a worker.".into()), trees: vec!["/r-relay-1".into()], servers: vec![json!({"name": "relay-orch"})], ..Default::default() };
+            let opts = json!({"sandbox": "workspace-write", "approval": "never"});
+            let cmd = PROVIDER.command(&Env { grants: &grants, ..env(&p, &opts) }, &Launch { key: "c:1", name: "x", model: "", effort: "", resume: None, fork: None, turn: None }).unwrap();
+            serde_json::from_str::<Value>(&cmd.get_args().nth(2).unwrap().to_string_lossy()).unwrap()
+        };
+        let set = |c: &Value| [&c["sandbox"], &c["approval"], &c["reviewer"]].map(|v| v.as_str().unwrap().to_string());
+        assert_eq!(set(&cfg(Some("default"), false)), ["read-only", "untrusted", "user"]);
+        assert_eq!(set(&cfg(Some("acceptEdits"), false)), ["workspace-write", "untrusted", "user"]);
+        assert_eq!(set(&cfg(Some("bypassPermissions"), false)), ["danger-full-access", "never", "auto_review"]);
+        assert_eq!(set(&cfg(None, false)), ["workspace-write", "never", "auto_review"]);
+        // never past a workspace's fence
+        assert_eq!(set(&cfg(Some("bypassPermissions"), true)), ["workspace-write", "on-request", "user"]);
+        let c = cfg(None, false);
+        assert!(c["instructions"].as_str().unwrap().ends_with("\n\nYou are a worker."));
+        assert_eq!((&c["trees"], &c["servers"][0]["name"], cfg(None, true).get("trees").is_none()), (&json!(["/r-relay-1"]), &json!("relay-orch"), true));
+        // someone else's request is refused, whatever the settings
+        let guest = agent_core::Grants { guest: true, ..Default::default() };
+        assert!(PROVIDER.command(&Env { grants: &guest, ..env(&p, &Value::Null) }, &Launch { key: "c:1", name: "x", model: "", effort: "", resume: None, fork: None, turn: None }).is_err());
+    }
     /// The real CLI: what is left of the login, asked of codex.
     #[test]
     #[ignore]
@@ -694,7 +794,7 @@ mod tests {
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args[0] == "--codex-bridge" && args[1] == "/opt/codex");
         let cfg: Value = serde_json::from_str(&args[2]).unwrap();
-        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "fork": null, "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(false),
+        assert_eq!(cfg, json!({"cwd": "/Users/me/my vault", "home": "/Users/me", "model": "gpt-6.1-sol", "effort": "high", "resume": "019a-1", "fork": null, "sandbox": "workspace-write", "approval": "on-request", "reviewer": "auto_review", "fenced": false, "instructions": instructions(),
             "sock": if cfg!(target_os = "macos") { json!(agent_core::agents_dir().join("relay.sock")) } else { Value::Null }}));
         assert!(cmd.get_envs().any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
         // the settings' choices, an unknown one is the default
@@ -710,9 +810,7 @@ mod tests {
         let cfg = arg(json!({"sandbox": "danger-full-access", "approval": "never"}));
         assert_eq!((cfg["sandbox"].as_str(), cfg["approval"].as_str(), cfg["fenced"].as_bool()), (Some("workspace-write"), Some("on-request"), Some(true)));
         assert_eq!(cfg["reviewer"], "user"); // never codex's own reviewer in a workspace
-        assert!(cfg["sock"].is_null()); // nor the app's socket, as a guest's conversation
-        let guest = agent_core::Grants { guest: true, ..Default::default() };
-        assert!(serde_json::from_str::<Value>(&PROVIDER.command(&Env { grants: &guest, ..env(&p, &Value::Null) }, &l).unwrap().get_args().nth(2).unwrap().to_string_lossy()).unwrap()["sock"].is_null());
+        assert!(cfg["sock"].is_null()); // nor the app's socket
         let cfg = arg(json!({"sandbox": "read-only", "approval": "untrusted"}));
         assert_eq!((cfg["sandbox"].as_str(), cfg["approval"].as_str()), (Some("read-only"), Some("untrusted")));
         let o = json!({"sandbox": "danger-full-access", "approval": "never"});
