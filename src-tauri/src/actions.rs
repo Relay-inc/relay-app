@@ -106,7 +106,7 @@ fn effective(acts: &Value, it: &Item, provider: &str) -> Policy {
 }
 
 /// Text of strangers (a mail, a ticket) steers no other conversation on its own: a caller that holds it (`tainted`) asks
-/// for each change to the app's conversations, also when the user lets those run.
+/// for each change the window does (conversations, projects), also when the user lets those run.
 fn guarded(policy: Policy, it: &Item, tainted: impl FnOnce() -> bool) -> Policy {
     if policy == Policy::Auto && it.write && matches!(it.run, Run::Window) && tainted() { Policy::Ask } else { policy }
 }
@@ -121,7 +121,7 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
         "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" => crate::files_on(&s),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
-        "conversation" => true,
+        "conversation" | "project" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
         id => providers::get(id).is_ok_and(|p| (p.ready)(&s["integrations"][p.id]) && providers::token(p).is_some()
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
@@ -398,7 +398,7 @@ fn refused(it: &Item, known: bool, shared: impl FnOnce() -> bool) -> Option<&'st
     if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
     None
 }
-const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar or conversations: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations or projects: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
 const NOT_TRACED: &str = "relay does this only for a conversation the Relay app runs, not for a command it cannot trace to one";
 
 /// A card in the conversation, as for a permission; blocks until the user answers or the agent stops waiting.

@@ -589,7 +589,7 @@ export const revealPage = (path: string) => backend.openFile(abs(path), true).ca
 export const copyPagePath = (path: string) => copy(abs(path));
 
 // ---------- contexts and projects: a new context, a new project, a project's state, a project deleted with Undo
-export const PROJECT_STATES = ["Active", "Blocked", "Quiet", "Paused"] as const;
+export { PROJECT_STATES } from "../../domain/workspace/relay";
 /** The note types New project offers in the workspace shown (its templates). */
 export const projectKinds = () => backend.projectKinds(activeFolder()).catch(() => ["Project"]);
 /** A project of the workspace shown, by its key: where it sits in the Pages tree and its state. */
@@ -604,7 +604,7 @@ export function projectEntry(key: string) {
   return null;
 }
 // another vault's project key is "name␟vault id": its note, its row and its card go by the first part
-const nameOf = (key: string) => key.split("\u001f")[0];
+export const nameOf = (key: string) => key.split("\u001f")[0];
 /** A new context in the workspace shown; its note opens. */
 export async function createContext(name: string) {
   try {

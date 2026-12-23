@@ -1842,6 +1842,7 @@ const en = {
   "set.terminalAuto": "Automatic",
   "set.terminalHelp": "Automatic takes iTerm, WezTerm, then Terminal.",
   "act.conversations": "Conversations",
+  "act.projects": "Projects",
   "act.reminders": "Reminders",
   "act.knowledge": "Knowledge workspaces",
   "vs.title": "Git backup",

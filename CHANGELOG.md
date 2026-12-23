@@ -18,6 +18,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - An agent can look at your other conversations: with `relay` it lists those of its workspace, reads one, follows it while it works and sees what waits for you. It cannot answer a card for you. Settings › Privacy & access › Conversations switches it off. Not on Windows yet (#880).
 - An agent can work with your conversations: start one, send it a message, stop, rename, move, archive and reopen it. Each asks you first with a card that names the conversation; let them run under Settings › Privacy & access › Conversations (#881).
+- An agent can work with your projects: with `relay` it lists the projects of its workspace and reads one, and it makes a project or a context, sets a project's state and links its GitHub repos. Reading runs, each change asks you first; change that under Settings › Privacy & access › Projects. Not on Windows yet (#PR).
 
 ## [0.0.105] - 2026-12-23
 

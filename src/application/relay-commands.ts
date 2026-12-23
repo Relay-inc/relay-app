@@ -10,10 +10,21 @@ import {
   stateOf,
   textOf,
   waitingFor,
+  workspaceFolder,
   type RelayAnswer,
   type RelayCall,
 } from "../domain/conversations/relay";
 import { pickedVault } from "../domain/conversations/rules";
+import { pageTree, projectPage } from "../domain/navigation/pages";
+import {
+  listProjects,
+  newContext,
+  newProject,
+  newState,
+  projectOf,
+  readProject,
+  reposOf,
+} from "../domain/workspace/relay";
 import * as backend from "../infrastructure/backend";
 import { onAgents } from "./agents/agents";
 import { archiveChat, moveChat, rename, reopenMany, sendMsg, stopChat } from "./conversations/actions";
@@ -21,14 +32,19 @@ import { startChat } from "./conversations/chats";
 import { ensureHistory } from "./conversations/history";
 import { label } from "./conversations/selectors";
 import { useConversationsStore } from "./conversations/store";
+import { nameOf, workspacePaths } from "./navigation/pages";
 import { useWorkspaceStore } from "./workspace/store";
-import { projectName } from "./workspace/vault";
+import { loadSnapshot, projectName } from "./workspace/vault";
 
 // The `relay` commands this window does for an agent, each with the use case the app's own buttons call. What they are
 // named, take and default to is in commands/window.json; who may call one is decided before it gets here
 // (src-tauri/src/actions.rs).
 const cs = () => useConversationsStore.getState();
 const snap = () => useWorkspaceStore.getState().snap;
+/** The workspace a call comes from, and a path of it as an absolute one: an agent may run in a repo. */
+const folderOf = (call: RelayCall) => workspaceFolder(call.vault, snap());
+const absolute = (call: RelayCall, path: string) =>
+  `${call.vault || useWorkspaceStore.getState().notes.root || folderOf(call)}/${path}`;
 
 const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnswer>> = {
   "conversation.list": call => ({ result: listChats(cs(), snap(), call, t) }),
@@ -40,6 +56,16 @@ const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnsw
     return { result: readChat(cs(), snap(), chat, call.args, t), mail: !!chat.fromMail };
   },
   "conversation.waiting": call => ({ result: waitingFor(cs(), snap(), call.vault, t) }),
+  "project.list": async call => {
+    const [repos, kinds] = await Promise.all([backend.projectRepos(), backend.projectKinds(folderOf(call))]);
+    return { result: listProjects(snap(), call, repos, kinds) };
+  },
+  "project.read": async call => {
+    const project = projectOf(snap(), call);
+    const paths = workspacePaths(folderOf(call));
+    const { note } = projectPage(pageTree(paths), paths, nameOf(project.name));
+    return { result: readProject(project, await backend.projectRepos(), note && absolute(call, note)) };
+  },
 };
 
 /** A change an agent asks for, looked at but not done: `shown` is what the user's card says of it. */
@@ -48,7 +74,7 @@ type Change = { shown: Record<string, unknown>; run: () => unknown };
 const written = (call: RelayCall, text: string) =>
   fill(prompts.conversation.fromConversation, { title: label(call.from).replace(/\s+/g, " "), text });
 
-const WRITES: Record<string, (call: RelayCall) => Change> = {
+const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
   "conversation.start": call => {
     const text = textOf(call.args, "text");
     const project = projectFor(snap(), call);
@@ -127,6 +153,48 @@ const WRITES: Record<string, (call: RelayCall) => Change> = {
     if (!closed) throw new Error("it is not archived");
     return { shown: { conversation: label(key) }, run: () => reopenMany([key]) };
   },
+  "project.create": async call => {
+    const made = newProject(snap(), call, await backend.projectKinds(folderOf(call)));
+    return {
+      shown: made,
+      run: async () => {
+        const note = await backend.createProject(folderOf(call), made.context, made.name, made.kind, made.state);
+        await loadSnapshot();
+        return { project: made.name, note: absolute(call, note) };
+      },
+    };
+  },
+  "project.create_context": call => {
+    const name = newContext(snap(), call);
+    return {
+      shown: { name },
+      run: async () => {
+        const note = await backend.createContext(folderOf(call), name);
+        await loadSnapshot();
+        return { context: name, note: absolute(call, note) };
+      },
+    };
+  },
+  "project.set_state": call => {
+    const project = projectOf(snap(), call);
+    const state = newState(project, call.args);
+    return {
+      shown: { project: projectName(project.name), state, now: project.state },
+      run: async () => {
+        await backend.setProjectState(folderOf(call), nameOf(project.name), state);
+        await loadSnapshot();
+      },
+    };
+  },
+  "project.set_repos": async call => {
+    const project = projectOf(snap(), call);
+    const repos = reposOf(call.args);
+    const now = (await backend.projectRepos())[project.name] ?? [];
+    return {
+      shown: { project: projectName(project.name), repos, now },
+      run: () => backend.setProjectRepos(project.name, repos),
+    };
+  },
 };
 
 async function answer(call: RelayCall): Promise<RelayAnswer> {
@@ -134,7 +202,7 @@ async function answer(call: RelayCall): Promise<RelayAnswer> {
   if (read) return read(call);
   const write = WRITES[call.action];
   if (!write) throw new Error(`Relay's window has no ${call.action}`);
-  const change = write(call);
+  const change = await write(call);
   return { result: call.check ? change.shown : ((await change.run()) ?? "done") };
 }
 /** An agent's `relay` command, answered whatever happens (the backend waits for it). */

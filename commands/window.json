@@ -100,5 +100,68 @@
     "args": [["key", "the conversation's key from conversation.list"]],
     "write": true,
     "default": "ask"
+  },
+  {
+    "ext": "project",
+    "id": "list",
+    "about": "The projects of this workspace: name, context, state (Active, Blocked, Quiet or Paused), when it was last touched, how many open items it has and its GitHub repos. Also the workspace's contexts and the kinds a new project can be.",
+    "args": [
+      ["context?", "only this context's"],
+      ["state?", "only the ones in this state"],
+      ["limit?", "1 to 200, default 100"]
+    ],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "project",
+    "id": "read",
+    "about": "One project: its state, where it was left off, its open items, the status part of its note, its GitHub repos and the path of its note.",
+    "args": [["project", "vault project name from project.list"]],
+    "write": false,
+    "default": "auto"
+  },
+  {
+    "ext": "project",
+    "id": "create",
+    "about": "Make a project in this workspace: its note from the template of its kind, and its place in the overview. Gives the note's path.",
+    "args": [
+      ["name", "its name"],
+      ["context", "one of project.list's contexts"],
+      ["kind?", "one of project.list's kinds, else the first"],
+      ["state?", "Active (default), Blocked, Quiet or Paused"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "project",
+    "id": "create_context",
+    "about": "Make a context (a client, a company, an area of life) in this workspace, which projects go under. Gives its note's path.",
+    "args": [["name", "its name"]],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "project",
+    "id": "set_state",
+    "about": "Set a project's state.",
+    "args": [
+      ["project", "vault project name from project.list"],
+      ["state", "Active, Blocked, Quiet or Paused"]
+    ],
+    "write": true,
+    "default": "ask"
+  },
+  {
+    "ext": "project",
+    "id": "set_repos",
+    "about": "Set the GitHub repos of a project: these replace the ones it has.",
+    "args": [
+      ["project", "vault project name from project.list"],
+      ["repos", "owner/repo, more with commas between them, or - for none"]
+    ],
+    "write": true,
+    "default": "ask"
   }
 ]

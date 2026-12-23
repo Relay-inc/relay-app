@@ -5017,6 +5017,12 @@ const VIEWS = {
     await click("Conversations");
     await intoView("conversation.waiting");
   },
+  // Privacy & access with Projects unfolded: what agents may do with the workspace's projects
+  "settings-access-projects": async () => {
+    await accessTable(1000);
+    await click("Projects");
+    await intoView("project.set_repos");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");
