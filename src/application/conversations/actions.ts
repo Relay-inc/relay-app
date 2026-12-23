@@ -510,7 +510,8 @@ export function clearHeld() {
     delete draft.held[key];
   });
 }
-/** The agent of the open conversation, before it starts. */
+/** The agent of the open conversation, before it starts. The orchestrator's is kept in the settings too: Relay itself
+ *  may write its first turn (a worker's report). */
 export function setAgent(id: string) {
   const key = selected();
   if (!cs().chats[key]) return;
@@ -518,6 +519,7 @@ export function setAgent(id: string) {
     draft.chats[key].provider = id;
   });
   saveChats();
+  if (key === ORCH) void saveMainSettings({ ...settings(), orch: { ...settings().orch, agent: id } });
 }
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the

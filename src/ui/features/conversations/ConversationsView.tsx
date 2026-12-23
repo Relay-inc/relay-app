@@ -64,6 +64,8 @@ import { OrchestratorEmpty } from "../orchestrator/OrchestratorEmpty";
 import { OrchestratorBack } from "../orchestrator/OrchestratorBack";
 import { AgentsToggle } from "../agents/AgentsToggle";
 import { FilesToggle } from "./FilesList";
+import { StartOver } from "../../components/StartOver";
+import { resetOrchestrator } from "../../../application/orchestrator/orchestrator";
 import { PipeStrip } from "../pipeline/PipeStrip";
 import { PipeCards } from "../pipeline/PipeCards";
 import { AgentPage } from "../agents/AgentPage";
@@ -98,7 +100,8 @@ export function ConversationsView({ className }: { className: string }) {
     const { run, earlier } = workerRuns();
     return !run.length && !earlier.length;
   });
-  const orchEmpty = useConversationsStore(s => selected === ORCH && !s.messages[ORCH]?.length) && noWorkers;
+  const orchNew = useConversationsStore(s => selected === ORCH && !s.messages[ORCH]?.length);
+  const orchEmpty = orchNew && noWorkers;
   const orchHint = selected === ORCH ? "orch.hint.coord" : workerPage ? "orch.hint.worker" : null;
 
   // stay at the bottom while it grows: true when the log was within 80 px of the bottom. Followed on every resize of
@@ -183,7 +186,11 @@ export function ConversationsView({ className }: { className: string }) {
           <TodayReload />
         ) : selected === MAIL ? (
           <MailReload />
-        ) : bar.pipe ? null : (
+        ) : bar.pipe ? null : bar.coordinator ? (
+          orchNew ? null : (
+            <StartOver help={t("orch.resetHelp")} onConfirm={() => void resetOrchestrator()} />
+          )
+        ) : (
           <>
             <FilesToggle />
             {hasSubagents ? <AgentsToggle /> : null}

@@ -2152,6 +2152,7 @@ function handle(cmd: string, a: Args): unknown {
     // the runner's digest into a pipeline's conversation (orch.rs pipe_say) and its reset: kept in pipelineCalls, not
     // delivered, so a screenshot shows the fixture's conversation as it is
     case "orch_pipe_say":
+    case "orch_reset":
     case "orch_pipe_reset":
       return null;
     case "history_sid": {

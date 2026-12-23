@@ -284,6 +284,7 @@ export default {
   "orch.ph.worker": "Nachricht an den Worker von {name}…",
   "orch.hint.coord": "Der Orchestrator startet Worker selbst; nenne ein Projekt, um ihn zu lenken.",
   "orch.hint.worker": "Geht in die eigene Unterhaltung dieses Workers. Der Orchestrator sieht es im nächsten Bericht.",
+  "orch.resetHelp": "Ein neues Gespräch, auf Wunsch mit einem anderen Agenten. Die Worker laufen weiter.",
   "orch.emptyTitle": "Gib ihm eine Aufgabe über Projekte hinweg",
   "orch.emptyText":
     "Der Orchestrator startet einen Worker pro Projekt, jeden auf seinem eigenen Branch. Ihre Berichte kommen hierher zurück, und was auf dich wartet, erscheint in der Liste.",

@@ -283,6 +283,7 @@ const en = {
   "orch.ph.worker": "Message the {name} worker…",
   "orch.hint.coord": "The orchestrator starts workers itself; mention a project to steer it.",
   "orch.hint.worker": "Goes to this worker's own conversation. The orchestrator sees it in the next report.",
+  "orch.resetHelp": "A fresh conversation, on another agent if you pick one. The workers run on.",
   "orch.emptyTitle": "Give it a task across projects",
   "orch.emptyText":
     "The orchestrator starts a worker per project, each on its own branch. Their reports come back here, and anything that needs you shows up in the list.",

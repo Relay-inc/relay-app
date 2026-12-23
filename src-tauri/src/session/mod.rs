@@ -176,7 +176,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         let own = resume.as_deref().or(fork).and_then(|s| p.session_account(&eb.env(), s));
         if let Some(own) = own { eb.opts["account"] = json!(own); account = own; }
         if caps.orch && orch::is_orch(project) { // the orchestrator's coordinator and workers (orch.rs)
-            orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref());
+            orch::flags(&mut eb.grants, project, &dir, &orch::shared(app, &dir), orch::worker_of(app, project).as_ref(), &p.models());
             eb.grants.mode = crate::automations::mode_of(app, project); // an automation's run: its permissions
         }
         // fenced and started under the vault lock, which the caller holds (taken before `procs`, policy.rs): a vault

@@ -1,9 +1,9 @@
-import { pauseAllPipelines, pausePipeline, pipelinePanel } from "../../../application/pipeline/runner";
+import { pauseAllPipelines, pausePipeline, pipelinePanel, resetPipeline } from "../../../application/pipeline/runner";
 import { openProjectBoard } from "../../../application/navigation/navigation";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
-import { PipeReset } from "./PipeReset";
+import { StartOver } from "../../components/StartOver";
 
 /** A pipeline's controls on the right of its stage strip's bar: how many agents run of how many it may, its state as
  *  a pill that pauses or resumes it, the link to its board and Start over. No pill or count for a pipeline that is off:
@@ -23,7 +23,7 @@ export function PipeControls({ project }: { project: string }) {
         </>
       ) : null}
       <PipeBoard project={project} />
-      <PipeReset project={project} />
+      <StartOver help={t("po.resetHelp")} onConfirm={() => void resetPipeline(project)} />
     </span>
   );
 }

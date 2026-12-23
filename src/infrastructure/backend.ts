@@ -535,6 +535,8 @@ export const orchAdopt = (key: string) => invoke<Worker | null>("orch_adopt", { 
 export const orchRepublish = (key: string) => invoke<Worker>("orch_republish", { key });
 /** The runner's facts after a pass, into the pipeline's conversation as Relay's turn (orch.rs pipe_say). */
 export const orchPipeSay = (project: string, text: string) => invoke<void>("orch_pipe_say", { project, text });
+/** The orchestrator's conversation starts over, its workers run on (orch.rs forget). */
+export const orchReset = () => invoke<void>("orch_reset");
 /** A pipeline's conversation starts over, `text` its first turn (orch.rs pipe_reset). */
 export const orchPipeReset = (project: string, text: string) => invoke<void>("orch_pipe_reset", { project, text });
 /** A pipeline conversation's tool call, done by the runner (orch.rs pipe_webview): what it answers the model. */
