@@ -1535,7 +1535,7 @@ const en = {
   "agents.conversation": "Conversation",
   "agents.running": "Running",
   "agents.done": "Done",
-  "agents.none": "Claude Code has not started any agents in this conversation.",
+  "agents.none": "No agents have been started in this conversation.",
   "agents.gone": "This agent is no longer in the conversation.",
   "agents.nothing": "Nothing written yet.",
   "agents.unavailable": "This agent's transcript isn't available here.",

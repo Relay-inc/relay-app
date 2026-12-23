@@ -40,12 +40,18 @@ for line in sys.stdin:
         say({"id": m["id"], "result": {"thread": {"id": "019a0000-ffff-7000-8000-0000000000f2"}, "model": "m0", "forked": m["params"]}})
     elif m["method"] == "model/list":
         say({"id": m["id"], "result": {"data": [{"model": "m9"}, {"model": "m0", "isDefault": True}]}})
+    elif m["method"] == "turn/steer":
+        say({"method": "echo", "params": m["params"]})
+        say({"id": m["id"], "error": {"code": -32600, "message": "no active turn"}})
     elif m["method"] == "turn/interrupt":
         say({"method": "echo", "params": m["params"], "id": m["id"]})
     elif m["method"] == "turn/start":
         turns += 1
         say({"method": "echo", "params": m["params"], "seen": seen})
         say({"method": "turn/started", "params": {"turn": {"id": "t%d" % turns}}})
+        if m["params"]["input"][0]["text"] == "delegate":
+            say({"method": "item/started", "params": {"threadId": m["params"]["threadId"], "item": {"type": "subAgentActivity", "id": "a1", "kind": "started", "agentThreadId": "019a0000-ffff-7000-8000-00000000005b", "agentPath": "/root/look"}}})
+            say({"method": "turn/started", "params": {"threadId": "019a0000-ffff-7000-8000-00000000005b", "turn": {"id": "u1"}}})
         if turns > 1:
             continue
         say({"id": 5, "method": "item/commandExecution/requestApproval", "params": {"threadId": m["params"]["threadId"], "turnId": "t1", "itemId": "c1", "command": "ls", "cwd": "/v"}})
