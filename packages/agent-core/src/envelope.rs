@@ -38,6 +38,16 @@ pub fn project(text: &str) -> Option<&str> {
     Some(&rest[..rest.find("\" (context ").or_else(|| rest.find("\"."))?])
 }
 
+/// The project a transcript's first message names. `said` gives a line's user text as it was sent, None for any other line.
+pub fn project_of(transcript: &std::path::Path, said: impl Fn(&serde_json::Value) -> Option<String>) -> Option<String> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(transcript).ok()?;
+    // shortcut: only the first 200 lines are looked at, the project line is in the first user message; upgrade if one moves later
+    let first = std::io::BufReader::new(file).lines().take(200).map_while(Result::ok)
+        .find_map(|l| said(&serde_json::from_str(&l).ok()?))?;
+    project(&first).map(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,6 +18,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Update a Mac that runs as a machine from your phone or another Mac, as you can a Linux server: Relay there installs the newest version and restarts. When conversations are working on that Mac it says how many would stop and asks first. That Mac needs this version once, updated at the Mac itself (#858).
 
+- Codex conversations do more of what Claude Code's do: they move along with their project to another workspace, deleting one puts its session file in the Trash, the notes they read and wrote show in Recent and the Pages graph, they count for Time from sessions, and Cmd-K has Reload skills and plugins for them (#860).
+
 ### Fixed
 
 - A Pi session you continue as a copy can no longer take over the token usage of the session it was copied from (#859).

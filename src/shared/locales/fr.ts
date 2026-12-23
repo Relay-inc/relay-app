@@ -217,7 +217,7 @@ export default {
   "mig.chatCame": "Déplacée vers {name} : elle continue là-bas",
   "mig.chatsGo_one": "{n} conversation suit et continue là-bas",
   "mig.chatsGo_other": "{n} conversations suivent et continuent là-bas",
-  "mig.whyProvider": "pas Claude Code : les autres agents tournent uniquement dans votre propre coffre",
+  "mig.whyProvider": "ni Claude Code ni Codex : les autres agents tournent uniquement dans votre propre coffre",
   "mig.whyMail": "elle a lu des mails, qui restent hors d'un espace d'équipe",
   "mig.whyElsewhere": "elle tourne dans un autre espace de travail",
   "mig.teamChats":
@@ -3621,7 +3621,7 @@ export default {
   "set.autoKeepChangesInfo":
     "Ce que les exécutions de Claude dans Relay écrivent dans le coffre (captures, actions de page, briefings) n’attend plus Garder dans Modifications : il arrive déjà gardé, sous Vérifiées, où vous pouvez encore le consulter.",
   "set.timeFromSessionsInfo":
-    "À partir de 16:00, Today propose les saisies de temps <b>Productive</b> de la journée selon les moments où vous avez écrit dans vos conversations (Claude Code). Rien n'est saisi sans votre accord. Désactivé : Relay ne lit pas les transcriptions pour cela.",
+    "À partir de 16:00, Today propose les saisies de temps <b>Productive</b> de la journée selon les moments où vous avez écrit dans vos conversations (Claude Code et Codex). Rien n'est saisi sans votre accord. Désactivé : Relay ne lit pas les transcriptions pour cela.",
   "set.autoRetryInfo":
     "Quand une conversation est refusée parce que la limite d'utilisation du fournisseur est atteinte et qu'aucun autre compte n'est disponible, Relay la renvoie dès que la limite se réinitialise. Le Mac reste éveillé jusque-là si <b>Garder le Mac éveillé</b> est activé.",
   "set.tab.plugins": "Plugins",

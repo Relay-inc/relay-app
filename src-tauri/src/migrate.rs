@@ -2,8 +2,8 @@
 // work-state row (a hand-kept table) or card (a vault whose work-state.md build-index.py generates from the project
 // notes' frontmatter), its entries in .relay/config.json (icon, repos) and its scratch notes. `plan` reads
 // both sides and writes nothing; `apply` writes the plan. Nothing is written while a path in the target exists, and a
-// move removes only what was copied, after every write succeeded. On a move the project's Claude Code conversations go
-// along (`Carry`): their transcripts are copied first, the sessions point at the new vault once every write worked, the
+// move removes only what was copied, after every write succeeded. On a move the project's conversations go
+// along (`Copies`): their transcripts are copied first, the sessions point at the new vault once every write worked, the
 // originals go last (lib.rs `migrate_run`).
 
 use crate::vault::rel_to;
@@ -236,9 +236,9 @@ impl Plan {
     }
 }
 
-/// A conversation's Claude Code transcript (`<sid>.jsonl`) and its folder (subagents, tool results) moving from one
-/// vault's transcript folder to another's, in the same account: `--resume` finds a session by its folder.
-pub struct Carry { pub from: PathBuf, pub to: PathBuf, pub sid: String }
+/// A conversation's session files moving with it, as (from, to) (`AgentProvider::move_session`): none for an agent that
+/// resumes a session from any folder.
+pub type Copies = Vec<(PathBuf, PathBuf)>;
 
 fn copy_tree(from: &Path, to: &Path, written: &mut Vec<PathBuf>) -> Result<(), String> {
     let m = fs::symlink_metadata(from).map_err(|e| e.to_string())?;
@@ -266,22 +266,13 @@ pub fn undo(written: &[PathBuf]) {
 }
 /// Every transcript copied to its new folder, the originals left: nothing when one is there already, and a failed copy
 /// takes back the others. The paths written, for `undo` when a later step fails.
-pub fn copy_transcripts(list: &[Carry]) -> Result<Vec<PathBuf>, String> {
+pub fn copy_transcripts(list: &[(PathBuf, PathBuf)]) -> Result<Vec<PathBuf>, String> {
     let mut written = vec![];
-    let res = list.iter().try_for_each(|c| {
-        for name in [format!("{}.jsonl", c.sid), c.sid.clone()] {
-            if fs::symlink_metadata(c.from.join(&name)).is_ok() { copy_tree(&c.from.join(&name), &c.to.join(&name), &mut written)?; }
-        }
-        Ok::<_, String>(())
-    });
-    match res { Ok(()) => Ok(written), Err(e) => { undo(&written); Err(e) } }
+    match list.iter().try_for_each(|(from, to)| copy_tree(from, to, &mut written)) { Ok(()) => Ok(written), Err(e) => { undo(&written); Err(e) } }
 }
 /// The originals, once the copies are in use.
-pub fn drop_transcripts(list: &[Carry]) {
-    for c in list {
-        fs::remove_file(c.from.join(format!("{}.jsonl", c.sid))).ok();
-        fs::remove_dir_all(c.from.join(&c.sid)).ok();
-    }
+pub fn drop_transcripts(list: &[(PathBuf, PathBuf)]) {
+    for (from, _) in list { if from.is_dir() { fs::remove_dir_all(from).ok(); } else { fs::remove_file(from).ok(); } }
 }
 
 #[cfg(test)]
@@ -416,7 +407,7 @@ mod tests {
         w(&old, "s1/tool-results/x.txt", "tool");
         w(&old, "s2.jsonl", "two");
         w(&old, "other.jsonl", "not moved");
-        let list = [Carry { from: old.clone(), to: new.clone(), sid: "s1".into() }, Carry { from: old.clone(), to: new.clone(), sid: "s2".into() }];
+        let list = ["s1.jsonl", "s1", "s2.jsonl"].map(|f| (old.join(f), new.join(f)));
         // a transcript already in the target: nothing stays written, the originals untouched
         w(&new, "s2.jsonl", "theirs");
         assert!(copy_transcripts(&list).is_err());

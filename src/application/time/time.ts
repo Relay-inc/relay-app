@@ -10,17 +10,16 @@ import { useConversationsStore } from "../conversations/store";
 import { projectLabel } from "../workspace/vault";
 import { useTodayStore } from "../today/store";
 
-// "Time from sessions": the day's time per project from when the user wrote in their conversations (Claude Code
-// transcripts, read by the backend), proposed as Productive time entries the user approves one by one. The agent adds
+// "Time from sessions": the day's time per project from when the user wrote in their conversations (the
+// agents' session files, read by the backend), proposed as Productive time entries the user approves one by one. The agent adds
 // the other sources acme/team-tools' timesheet skill reads (calendar, Slack, git, other sessions, ...).
 
-/** The day's time lines from the conversations under a project. Other providers' conversations are not counted. */
+/** The day's time lines from the conversations under a project. One whose agent keeps no session files gives none. */
 async function linesOf(date: string) {
   const { chats, sidOf } = useConversationsStore.getState();
   const bySid = new Map<string, { project: string; title: string }>();
   for (const [key, chat] of Object.entries(chats))
-    if (chat.project && sidOf[key]?.provider === "claude")
-      bySid.set(sidOf[key].sid, { project: chat.project, title: chat.title });
+    if (chat.project && sidOf[key]) bySid.set(sidOf[key].sid, { project: chat.project, title: chat.title });
   if (!bySid.size) return Object.assign([], { sids: [] as string[] });
   const days = await backend.activity(date, [...bySid.keys()]);
   const events: Activity[] = Object.entries(days).flatMap(([sid, times]) =>

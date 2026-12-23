@@ -792,6 +792,12 @@ const caps = (all: boolean) => ({
   brain: all,
   mcp: all,
   plugins: all,
+  skills: all,
+  reload: all,
+  aside: all,
+  jobs: all,
+  files: all,
+  fence: all ? "own" : "none",
 });
 const choices = (pairs: [string, string][]) => pairs.map(([id, label]) => ({ id, label }));
 export const agentsStatus = {
@@ -824,7 +830,7 @@ export const agentsStatus = {
       id: "codex",
       name: "Codex",
       on: true,
-      caps: { ...caps(false), mcp: true, plugins: true },
+      caps: { ...caps(false), mcp: true, plugins: true, reload: true, files: true, fence: "app" },
       textOnly: ["compact", "review"],
       detect: { installed: true, bin: "/opt/homebrew/bin/codex", version: "0.61.0", loggedIn: true, note: null },
       models: choices([["gpt-5.3-codex", "GPT-5.3 Codex"]]),

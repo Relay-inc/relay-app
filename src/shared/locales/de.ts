@@ -215,7 +215,7 @@ export default {
   "mig.chatCame": "Nach {name} verschoben: es geht dort weiter",
   "mig.chatsGo_one": "{n} Gespräch geht mit und läuft dort weiter",
   "mig.chatsGo_other": "{n} Gespräche gehen mit und laufen dort weiter",
-  "mig.whyProvider": "kein Claude Code: andere Agents laufen nur in deinem eigenen Vault",
+  "mig.whyProvider": "weder Claude Code noch Codex: andere Agents laufen nur in deinem eigenen Vault",
   "mig.whyMail": "es hat Mails gelesen, die bleiben aus einem Team-Workspace draußen",
   "mig.whyElsewhere": "es läuft in einem anderen Workspace",
   "mig.teamChats":
@@ -3619,7 +3619,7 @@ export default {
   "set.autoKeepChangesInfo":
     "Was Relays Claude-Läufe in den Vault schreiben (Captures, Seitenaktionen, Briefings), wartet in Änderungen nicht mehr auf Behalten: es kommt behalten an, unter Geprüft, wo du es weiter ansehen kannst.",
   "set.timeFromSessionsInfo":
-    "Ab 16:00 schlägt Today die <b>Productive</b>-Zeiteinträge des Tages vor, danach, wann du in deinen Gesprächen geschrieben hast (Claude Code). Nichts wird ohne deine Zustimmung gebucht. Aus: Relay liest die Transkripte dafür nicht.",
+    "Ab 16:00 schlägt Today die <b>Productive</b>-Zeiteinträge des Tages vor, danach, wann du in deinen Gesprächen geschrieben hast (Claude Code und Codex). Nichts wird ohne deine Zustimmung gebucht. Aus: Relay liest die Transkripte dafür nicht.",
   "set.autoRetryInfo":
     "Wird eine Unterhaltung abgelehnt, weil das Nutzungslimit des Anbieters erreicht ist, und gibt es kein anderes Konto zum Wechseln, sendet Relay sie erneut, sobald das Limit zurückgesetzt ist. Ist <b>Den Mac wach halten</b> an, bleibt der Mac bis dahin wach.",
   "set.tab.plugins": "Plugins",

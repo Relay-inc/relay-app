@@ -4,7 +4,7 @@
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Launch, Parser, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Launch, Parser, Terminal, Turn};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -102,7 +102,8 @@ impl AgentProvider for Codex {
     fn name(&self) -> &'static str { "Codex" }
     fn caps(&self) -> Caps {
         Caps { persistent: true, images: true, thinking: true, permissions: true, questions: true, subagents: false, fork: true,
-            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, mcp: true, plugins: true, ..Caps::default() }
+            terminal: true, background: true, effort: true, limits: true, title: true, write: true, accounts: false, live_model: true, mcp: true, plugins: true,
+            reload: true, files: true, fence: Fence::App, ..Caps::default() }
     }
     fn npm_package(&self) -> Option<&'static str> { Some("@openai/codex") }
     fn self_update(&self) -> &'static [&'static str] { &["update"] }
@@ -173,19 +174,36 @@ impl AgentProvider for Codex {
     fn interrupt(&self) -> Option<String> { Some(json!({"method": "turn/interrupt", "params": {"threadId": "", "turnId": ""}}).to_string()) }
 
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
-        if !agent_core::safe_id(sid) { return (vec![], 0); }
+        self.session_files(env, sid).first().map_or((vec![], 0), |p| rollout::history(p, from))
+    }
+    /// The thread's rollout, where the thread index says it is, else by its name.
+    fn session_files(&self, env: &Env, sid: &str) -> Vec<PathBuf> {
+        if !agent_core::safe_id(sid) { return vec![]; }
         let dir = codex_home(env.home);
-        let path = state::query(&dir.join("state_5.sqlite"), &state::rollout_sql(sid))
+        state::query(&dir.join("state_5.sqlite"), &state::rollout_sql(sid))
             .and_then(|r| r.first().and_then(|r| r["rollout_path"].as_str()).map(PathBuf::from))
-            .filter(|p| p.is_file()).or_else(|| rollout::find(&dir.join("sessions"), sid));
-        path.map_or((vec![], 0), |p| rollout::history(&p, from))
+            .filter(|p| p.is_file()).or_else(|| rollout::find(&dir.join("sessions"), sid)).into_iter().collect()
+    }
+    /// Every vault's threads are in one folder, and a resume says which folder the thread runs in: nothing to copy.
+    fn move_session(&self, _env: &Env, _sid: &str, _to: &str) -> Option<Vec<(PathBuf, PathBuf)>> { Some(vec![]) }
+    fn session_project(&self, env: &Env, sid: &str) -> Option<String> {
+        agent_core::envelope::project_of(self.session_files(env, sid).first()?, rollout::said)
+    }
+    /// From the rollout itself: a patch touches more files than the history's one tool call names.
+    fn session_touches(&self, env: &Env, sid: &str, since: i64) -> Vec<usage::Touch> {
+        let text = self.session_files(env, sid).first().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        rollout::parse_touches(&text, &mut String::new(), since, &mut Default::default())
     }
     /// The vault's Codex threads, from the thread index, else from the rollouts read for the usage.
     fn sessions(&self, env: &Env) -> Vec<Value> {
         if env.vault.is_empty() { return vec![]; }
         // the index keeps the folder's real path
         let real = std::fs::canonicalize(env.vault).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        if let Some(rows) = state::query(&codex_home(env.home).join("state_5.sqlite"), &state::threads_sql(env.vault, &real)) { return state::sessions_of(&rows); }
+        if let Some(mut rows) = state::query(&codex_home(env.home).join("state_5.sqlite"), &state::threads_sql(env.vault, &real)) {
+            // a rollout in the Trash leaves its row behind
+            rows.retain(|r| r["rollout_path"].as_str().is_none_or(|p| Path::new(p).is_file()));
+            return state::sessions_of(&rows);
+        }
         with_logs(env, usage::now_ms() - usage::KEEP_MS, |l| {
             let mut m: Vec<&rollout::Meta> = l.meta.values().filter(|m| rollout::in_vault(&m.cwd, env.vault) && agent_core::safe_id(&m.session)).collect();
             m.sort_by_key(|m| -m.updated);
