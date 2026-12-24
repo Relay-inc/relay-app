@@ -27,8 +27,8 @@ import { useDerived } from "../hooks/useDerived";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
-import { FilesSheet } from "./PhoneSheets";
-import { PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
+import { ConversationSheet, FilesSheet } from "./PhoneSheets";
+import { RoundButton, useAgo, useAnswers, usePick, VoiceProblem } from "./PhoneParts";
 import { PhoneVoiceMode } from "./PhoneVoiceMode";
 
 const NONE: never[] = [];
@@ -244,6 +244,10 @@ export function Conversation({ id }: { id: string }) {
   const changes = changeSummary(editsOf(items));
   const fileCount = filesOf(items).count;
   const [filesOpen, setFilesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const model = usePick("model", id);
+  const effort = usePick("effort", id);
+  const answers = useAnswers(id, busy, settingsOpen);
   const minutes = card?.at ? minutesSince(card.at) : 0;
   const voice = useVoiceStore(s => s.state);
   const voiceModeBeta = useVoiceModeStore(s => s.beta);
@@ -323,6 +327,9 @@ export function Conversation({ id }: { id: string }) {
         )}
       </header>
       {filesOpen ? <FilesSheet onClose={() => setFilesOpen(false)} /> : null}
+      {settingsOpen ? (
+        <ConversationSheet chat={id} busy={busy} answers={answers} onClose={() => setSettingsOpen(false)} />
+      ) : null}
       {voiceMode ? <PhoneVoiceMode title={title} /> : null}
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
         <div ref={content} className="flex flex-col gap-3">
@@ -390,20 +397,23 @@ export function Conversation({ id }: { id: string }) {
           </button>
         ) : null}
         {/* while a turn runs the picks can't change: the working line takes their place */}
-        {busy ? (
-          <WorkingRow phone className="pl-2" />
-        ) : (
-          <div className="flex gap-1.5">
-            <PickPill kind="model" chat={id} disabled={macAsleep} />
-            <PickPill kind="effort" chat={id} disabled={macAsleep} />
-          </div>
-        )}
+        {busy ? <WorkingRow phone className="pl-2" /> : null}
         <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
           <QueueStack phone />
           {attached.length ? (
             <ImageThumbs className="px-3 pt-3" urls={attached.map(image => image.url)} onRemove={unattach} />
           ) : null}
-          <div className="flex items-end gap-1 py-1 pr-1 pl-1.5">
+          <textarea
+            ref={field}
+            className="max-h-36 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base leading-snug outline-none placeholder:text-tertiary"
+            rows={1}
+            disabled={macAsleep}
+            placeholder={t("phone.message", { agent: name })}
+            value={typed}
+            onChange={e => setTyped(e.target.value)}
+          />
+          {/* the bar under the words: a photo, the conversation's settings in one sheet, then dictate and send */}
+          <div className="flex items-center gap-1 py-1 pr-1 pl-1.5">
             <button
               className="grid size-11 flex-none place-items-center text-secondary"
               aria-label={t("phone.addPhoto")}
@@ -423,15 +433,29 @@ export function Conversation({ id }: { id: string }) {
                 e.target.value = "";
               }}
             />
-            <textarea
-              ref={field}
-              className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:text-tertiary"
-              rows={1}
+            <button
+              className="relative inline-flex h-8 min-w-0 items-center gap-1 rounded-full bg-fill px-3 text-xs font-medium text-label before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']"
+              aria-label={t("cm.title")}
+              aria-haspopup="dialog"
               disabled={macAsleep}
-              placeholder={t("phone.message", { agent: name })}
-              value={typed}
-              onChange={e => setTyped(e.target.value)}
-            />
+              onClick={() => setSettingsOpen(true)}
+            >
+              <span className="truncate">
+                {model.shown}
+                {effort.value ? ` · ${effort.shown}` : ""}
+              </span>
+              <Icon name="down" className="glyph size-3 flex-none" />
+            </button>
+            {answers.mode ? (
+              <button
+                className="relative inline-flex h-8 flex-none items-center rounded-full bg-accent-soft px-3 text-xs font-semibold text-accent-text before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']"
+                aria-label={t("cm.chipAnswers")}
+                onClick={() => setSettingsOpen(true)}
+              >
+                {t("phone.answersChip")}
+              </button>
+            ) : null}
+            <span className="flex-1" />
             <button
               className={`grid size-11 flex-none place-items-center rounded-full ${voice === "off" ? "text-secondary" : "bg-late text-on-accent"}`}
               aria-label={t(voice === "off" ? "phone.voice" : "phone.voiceStop")}

@@ -214,6 +214,10 @@
       "actions::set_action_config"
     ],
     "answering a card: it is the user's yes": ["answer"],
+    "whether a conversation answers its own questions: an agent must not switch that on for itself": [
+      "conversation_answers",
+      "set_conversation_answers"
+    ],
     "secrets and sign-ins": [
       "agent_login",
       "server_login",

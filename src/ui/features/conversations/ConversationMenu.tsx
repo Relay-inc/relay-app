@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { accountsOf, type ConversationPin, type RunsOn } from "../../../domain/settings/accounts";
+import { accountsOf, type AnswerMode, type ConversationPin, type RunsOn } from "../../../domain/settings/accounts";
 import {
   accountRoom,
   conversationAccount,
+  conversationAnswers,
   conversationPin,
+  setConversationAnswers,
   setConversationPin,
 } from "../../../application/settings/agents-page";
 import { useSettingsStore } from "../../../application/settings/store";
@@ -17,7 +19,7 @@ type Row = { id: string; name: string; sub?: string };
 const DEFAULT = "default";
 
 /** The composer's "…": the conversation's own account and what happens at its limit, over Settings › Agents (the
- *  backend's pins.json). A pin shows as a chip next to it, so a conversation that differs is never hidden. On a work
+ *  backend's pins.json), and how it answers its own questions while nobody is there (kept by its host). A pin shows as a chip next to it, so a conversation that differs is never hidden. On a work
  *  machine the accounts are that machine's logins, as the backend last read them. */
 /** What is left of a login's plan, as the account list in Settings shows it: the worst of its windows. */
 const leftOf = (limits: Limits | null | undefined, t: ReturnType<typeof useT>["t"]) =>
@@ -44,6 +46,8 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       on => setRuns({ key: chatKey, on }),
       () => {},
     );
+  // how it answers its own questions, as its host last said; of the conversation it was read for
+  const [answers, setAnswers] = useState<{ key: string; mode: AnswerMode } | null>(null);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
@@ -64,6 +68,10 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       on => setRuns({ key: chatKey, on }),
       () => {},
     );
+    conversationAnswers(chatKey).then(
+      a => setAnswers({ key: chatKey, mode: a.mode }),
+      () => {},
+    );
   }, [open, chatKey]);
 
   const save = (next: ConversationPin) =>
@@ -71,6 +79,15 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
       () => {
         setLoaded({ key: chatKey, pin: next, error: "" });
         void readRuns();
+      },
+      e => setLoaded({ key: chatKey, pin, error: String(e) }),
+    );
+  const answerMode = answers?.key === chatKey ? answers.mode : "";
+  const saveAnswers = (mode: AnswerMode) =>
+    setConversationAnswers(chatKey, mode).then(
+      () => {
+        setAnswers({ key: chatKey, mode });
+        setLoaded({ key: chatKey, pin, error: "" });
       },
       e => setLoaded({ key: chatKey, pin, error: String(e) }),
     );
@@ -102,6 +119,12 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
     { id: "switch", name: t("cm.ruleSwitch"), sub: t("cm.ruleSwitchHelp") },
     { id: "stay", name: t("cm.ruleStay"), sub: t("cm.ruleStayHelp") },
   ];
+  const answerRows: Row[] = [
+    { id: DEFAULT, name: t("cm.answersAsk"), sub: t("cm.answersAskHelp") },
+    { id: "decide", name: t("cm.answersDecide"), sub: t("cm.answersDecideHelp") },
+    { id: "recommended", name: t("cm.answersRecommended"), sub: t("cm.answersRecommendedHelp") },
+    { id: "first", name: t("cm.answersFirst"), sub: t("cm.answersFirstHelp") },
+  ];
   const onName = !on ? "" : on.machine === undefined ? named(on.account) : loginName(on.account);
   const onSub = !on ? "" : on.machine === undefined ? (on.email ?? "") : on.machine;
   const accountPick = pin.account ?? DEFAULT;
@@ -115,6 +138,7 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
           ? ""
           : named(pin.account),
     pin.auto === undefined ? "" : t(pin.auto ? "cm.chipSwitch" : "cm.chipStay"),
+    answerMode ? t("cm.chipAnswers") : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -194,6 +218,10 @@ export function ConversationMenu({ chatKey, onMachine }: { chatKey: string; onMa
           {onMachine && !logins ? null : <div className="h-px mx-1.5 my-1 bg-separator" />}
           {group(t("cm.limit"), ruleRows, rulePick, id =>
             save({ ...pin, auto: id === DEFAULT ? undefined : id === "switch" }),
+          )}
+          <div className="h-px mx-1.5 my-1 bg-separator" />
+          {group(t("cm.answers"), answerRows, answerMode || DEFAULT, id =>
+            saveAnswers(id === DEFAULT ? "" : (id as AnswerMode)),
           )}
           {error ? <div className="px-2.5 py-1.5 text-xs text-late">{error}</div> : null}
           <div className="h-px mx-1.5 my-1 bg-separator" />

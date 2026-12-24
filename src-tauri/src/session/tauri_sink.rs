@@ -54,6 +54,7 @@ impl Sink for TauriSink {
         if let Some(sid) = state["sid"].as_str().filter(|s| self.p.valid_session(s)) {
             if self.app.state::<App>().sids.lock().unwrap().get(&self.key).is_none_or(|s| s.sid != sid) { self.session(sid); }
         }
+        self.app.state::<App>().machines.autos.lock().unwrap().insert(self.key.clone(), state["auto"].as_str().unwrap_or("").into());
         self.with_proc(|x| x.host_turn(state["turn"] == "running"));
         // Claude lists its background tasks only when the set changes: the state has the ones from before this Mac followed
         if state["tasks"].is_array() {

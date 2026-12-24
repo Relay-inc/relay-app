@@ -1,4 +1,4 @@
-import type { ConversationPin } from "../../domain/settings/accounts";
+import type { AnswerMode, ConversationPin } from "../../domain/settings/accounts";
 import type { Settings } from "../../domain/settings/types";
 import { addAccount, type Accounts } from "../../domain/settings/accounts";
 import * as backend from "../../infrastructure/backend";
@@ -80,3 +80,6 @@ export const conversationPin = (key: string) => backend.conversationPin(key);
 export const setConversationPin = (key: string, pin: ConversationPin) => backend.setConversationPin(key, pin);
 /** The account the conversation's next message runs on. */
 export const conversationAccount = (key: string) => backend.conversationAccount(key);
+/** How the conversation answers its own questions while nobody is there. */
+export const conversationAnswers = (key: string) => backend.conversationAnswers(key);
+export const setConversationAnswers = (key: string, mode: AnswerMode) => backend.setConversationAnswers(key, mode);
