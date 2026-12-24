@@ -434,6 +434,8 @@ export default {
   "cm.answersFirst": "Die erste Option wählen",
   "cm.answersFirstHelp": "Immer die erste der Liste",
   "cm.chipAnswers": "antwortet selbst",
+  "cm.answersNote": "Tool-Berechtigungen fragen dich weiterhin.",
+  "phone.answersChip": "Auto",
   "cm.runsOn": "Läuft auf",
   "cm.runsOwn": "Das eigene Login der Maschine",
   "cm.defaults": "Neue Gespräche: Einstellungen › Agents",

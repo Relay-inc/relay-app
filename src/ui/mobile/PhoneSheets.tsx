@@ -15,6 +15,7 @@ import { useAgentsStore } from "../../application/agents/store";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
 import { Icon } from "../components/Icon";
+import { setPick } from "../../application/agents/agents";
 import { Switch } from "../features/settings/Switch";
 import { UpdateButton } from "../features/settings/UpdateButton";
 import { BETA_PILL } from "../features/settings/blocks";
@@ -22,7 +23,7 @@ import { setVoiceModeBeta, useVoiceModeStore } from "../../application/mobile/vo
 import { FilesCount, FilesList } from "../features/conversations/FilesList";
 import { nameOf } from "../../shared/plugins";
 import { useT } from "../hooks/useT";
-import { Label, PairActions, PickPill, Sheet } from "./PhoneParts";
+import { Label, PairActions, PickPill, Sheet, usePick, type useAnswers } from "./PhoneParts";
 import { ServerUsage } from "./PhoneUsage";
 import { LockSetting } from "./PhoneLock";
 
@@ -341,6 +342,94 @@ export function FilesSheet({ onClose }: { onClose: () => void }) {
       </div>
       <FilesList phone />
       <p className="text-sm text-secondary">{t("files.phoneHint")}</p>
+    </Sheet>
+  );
+}
+
+const ANSWERS = [
+  ["", "cm.answersAsk", "cm.answersAskHelp"],
+  ["decide", "cm.answersDecide", "cm.answersDecideHelp"],
+  ["recommended", "cm.answersRecommended", "cm.answersRecommendedHelp"],
+  ["first", "cm.answersFirst", "cm.answersFirstHelp"],
+] as const;
+
+/** A conversation's settings in one sheet: its model, its effort and how it answers its own questions while nobody is
+ *  there. During a turn (`busy`) the model and effort can't change, the answers can: that is when one walks away.
+ *  The answers only show once the conversation runs, its host keeps them. */
+export function ConversationSheet({
+  chat,
+  busy,
+  answers,
+  onClose,
+}: {
+  chat: string;
+  busy: boolean;
+  answers: ReturnType<typeof useAnswers>;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const model = usePick("model", chat);
+  const effort = usePick("effort", chat);
+  const heading = "text-xs font-semibold uppercase tracking-wide text-secondary";
+  const row = (key: string, on: boolean, name: string, help: string | undefined, pick: () => void) => (
+    <button
+      key={key}
+      aria-pressed={on}
+      className={`-mx-2 flex min-h-12 items-center gap-3 rounded-xl px-3 py-2 text-left active:bg-fill ${on ? "bg-accent-soft" : ""}`}
+      onClick={pick}
+    >
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className={`text-base ${on ? "font-semibold" : ""}`}>{name}</span>
+        {help ? <span className="text-sm text-secondary">{help}</span> : null}
+      </span>
+      {on ? <Icon name="check" className="glyph size-4 flex-none text-accent-text" /> : null}
+    </button>
+  );
+  return (
+    <Sheet onClose={onClose}>
+      <div className="flex items-center justify-between">
+        <span className="min-w-16" />
+        <h2 className="text-lg font-semibold">{t("cm.title")}</h2>
+        <button
+          className="flex h-11 min-w-16 items-center justify-end text-base font-semibold text-accent-text"
+          onClick={onClose}
+        >
+          {t("phone.done")}
+        </button>
+      </div>
+      <fieldset className={`grid gap-1 ${busy ? "opacity-50" : ""}`} disabled={busy}>
+        <legend className={`${heading} mb-1`}>{t("composer.model")}</legend>
+        {model.options.map(option =>
+          row(option.id, option.id === model.value, option.id ? option.label : t("cm.default"), undefined, () =>
+            setPick("model", option.id),
+          ),
+        )}
+      </fieldset>
+      <fieldset className={`grid gap-2 ${busy ? "opacity-50" : ""}`} disabled={busy}>
+        <legend className={`${heading} mb-2`}>{t("composer.effort")}</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {effort.options.map(option => (
+            <button
+              key={option.id}
+              aria-pressed={option.id === effort.value}
+              className={`h-11 rounded-full border px-4 text-sm font-medium ${option.id === effort.value ? "border-accent bg-accent-soft text-accent-text" : "border-separator text-secondary"}`}
+              onClick={() => setPick("effort", option.id)}
+            >
+              {option.id ? option.label : t("cm.default")}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {answers.live ? (
+        <fieldset className="grid gap-1">
+          <legend className={`${heading} mb-1`}>{t("cm.answers")}</legend>
+          {ANSWERS.map(([id, name, help]) =>
+            row(id || "ask", id === answers.mode, t(name), t(help), () => void answers.set(id)),
+          )}
+          {answers.error ? <p className="text-sm text-late">{answers.error}</p> : null}
+          <p className="text-sm text-secondary">{t("cm.answersNote")}</p>
+        </fieldset>
+      ) : null}
     </Sheet>
   );
 }

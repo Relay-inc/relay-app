@@ -438,6 +438,8 @@ export default {
   "cm.answersFirst": "Choisir la première option",
   "cm.answersFirstHelp": "Toujours la première de la liste",
   "cm.chipAnswers": "répond seul",
+  "cm.answersNote": "Les autorisations d’outils vous sont toujours demandées.",
+  "phone.answersChip": "Auto",
   "cm.runsOn": "Tourne sur",
   "cm.runsOwn": "La connexion propre à la machine",
   "cm.defaults": "Nouvelles conversations : Réglages › Agents",

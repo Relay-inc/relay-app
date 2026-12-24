@@ -433,6 +433,8 @@ export default {
   "cm.answersFirst": "Kies de eerste optie",
   "cm.answersFirstHelp": "Altijd de eerste van de lijst",
   "cm.chipAnswers": "antwoordt zelf",
+  "cm.answersNote": "Toestemmingen voor tools vragen het je nog steeds.",
+  "phone.answersChip": "Auto",
   "cm.runsOn": "Draait op",
   "cm.runsOwn": "De eigen login van de machine",
   "cm.defaults": "Nieuwe gesprekken: Instellingen › Agents",

@@ -430,6 +430,8 @@ const en = {
   "cm.answersFirst": "Pick the first option",
   "cm.answersFirstHelp": "Always the first one listed",
   "cm.chipAnswers": "answers itself",
+  "cm.answersNote": "Tool permissions still ask you.",
+  "phone.answersChip": "Auto",
   "cm.runsOn": "Running on",
   "cm.runsOwn": "The machine’s own login",
   "cm.defaults": "New conversations: Settings › Agents",

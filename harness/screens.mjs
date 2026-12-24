@@ -1774,17 +1774,25 @@ const VIEWS = {
     await waitText("answers itself");
     await settle(page);
   },
-  // the same on the phone: the pill beside the model and effort, its list open (#889)
-  "phone-conversation-answers": async () => {
+  // the same on the phone: one sheet for the conversation's model, effort and answers; the field's bar names the
+  // model and shows "Auto" while it answers itself (#889)
+  "phone-conversation-settings": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
     await page.getByText(titles.permission).first().click();
     await waitText("Always allow");
-    await page.getByRole("button", { name: "Questions while you are away" }).click();
-    await page.getByRole("option", { name: "Pick the recommended option" }).click();
-    await page.getByRole("button", { name: "Questions while you are away" }).click();
-    await waitText("Let the agent decide");
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("button", { name: /^Let the agent decide/ }).click();
+    await waitText("Tool permissions still ask you.");
+    await settle(page);
+  },
+  // that sheet closed again: the chip in the field's bar
+  "phone-conversation-auto": async () => {
+    await VIEWS["phone-conversation-settings"]();
+    await page.getByRole("button", { name: "Done" }).click();
+    await waitText("Auto");
+    await settle(page);
   },
   // the menu says which account the conversation runs on, above the pick (PR conversation-runs-on)
   "conversation-account-runs-on": async () => {

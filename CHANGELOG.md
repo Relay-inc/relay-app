@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- A conversation can answer its own questions while you are away: the composer's "…" on the Mac and a pill on the phone let the agent decide for itself, pick the option it recommends, or pick the first one. It works with every app closed, tool permissions still ask you, and nothing is pushed for a question it answered (#889).
+- A conversation can answer its own questions while you are away: the composer's "…" on the Mac and the conversation's settings on the phone let the agent decide for itself, pick the option it recommends, or pick the first one. It works with every app closed, tool permissions still ask you, and nothing is pushed for a question it answered (#889).
 - An agent can look at your other conversations: with `relay` it lists those of its workspace, reads one, follows it while it works and sees what waits for you. It cannot answer a card for you. Settings › Privacy & access › Conversations switches it off. Not on Windows yet (#880).
 - An agent can work with your conversations: start one, send it a message, stop, rename, move, archive and reopen it. Each asks you first with a card that names the conversation; let them run under Settings › Privacy & access › Conversations (#881).
 - An agent can work with your projects: with `relay` it lists the projects of its workspace and reads one, and it makes a project or a context, sets a project's state and links its GitHub repos. Reading runs, each change asks you first; change that under Settings › Privacy & access › Projects. Not on Windows yet (#882).
@@ -26,6 +26,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
+- On the phone a conversation's model and effort moved from two pills above the message field into one button in the field, which opens a sheet with the model, the effort and how it answers its own questions (#889).
 - A conversation that takes a moment to load shows the outline of its messages, which then rise into place, on the Mac and on the phone. One that loads at once shows no outline (#886).
 - An update shows how it goes in its own button: Relay's shrinks to a progress bar and grows back when it restarts, an agent's or a server's has a spinner and ends on a check (#886).
 - Switches stretch as they move. Settings › General › Small animations and Reduce motion turn it off (#886).
