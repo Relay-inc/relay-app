@@ -47,7 +47,9 @@ export function describe(request: Pending): string {
     return String(input.file_path) + (input.content ? `\n\n${String(input.content).slice(0, 600)}` : "");
   const all = JSON.stringify(input, null, 2);
   // an agent's message to another conversation, a project's repos: all of it, the user answers for what it says
-  return /^relay (conversation|project|page|today|meeting|pr)\./.test(request.tool_name) ? all : all.slice(0, 900);
+  return /^relay (conversation|project|page|today|meeting|pr|board)\./.test(request.tool_name)
+    ? all
+    : all.slice(0, 900);
 }
 
 // a long path never widens the card past its border

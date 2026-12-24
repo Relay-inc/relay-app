@@ -5054,6 +5054,12 @@ const VIEWS = {
     await page.locator("button[aria-expanded]").filter({ hasText: "Pull requests" }).click();
     await intoView("pr.merge");
   },
+  // the same for Boards and tickets
+  "settings-access-boards": async () => {
+    await accessTable(1900);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Boards and tickets" }).click();
+    await intoView("board.start");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");

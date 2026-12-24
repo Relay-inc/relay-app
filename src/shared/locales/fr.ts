@@ -1874,6 +1874,7 @@ export default {
   "act.today": "Aujourd’hui",
   "act.meetings": "Réunions",
   "act.prs": "Pull requests",
+  "act.boards": "Tableaux et tickets",
   "act.projects": "Projets",
   "act.reminders": "Rappels",
   "act.knowledge": "Espaces de connaissances",

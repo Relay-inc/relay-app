@@ -129,6 +129,8 @@ export interface BoardProvider<K extends string = string> {
   /** The card's page in the tracker's web app. */
   url(ctx: Ctx, ref: BoardRef, card: string): Promise<string>;
   detail?: CardDetail;
+  /** clients see its cards too: a comment can be kept from them (`hidden` in CardDetail.act) */
+  clients?: boolean;
   /** drop caches: new credentials or a new language */
   reset?(): void;
 

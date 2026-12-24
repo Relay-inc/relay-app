@@ -123,6 +123,7 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
         "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" | "page" => crate::files_on(&s),
         "pr" => s["github"]["on"] == true,
+        "board" => TRACKERS.iter().any(|t| ready(app, t)),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
         "conversation" | "project" | "today" | "meeting" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
@@ -130,6 +131,8 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
     }
 }
+/// The trackers with a board (src/shared/plugins.ts PROVIDERS): `board.*` works in each by the same actions.
+const TRACKERS: [&str; 4] = ["productive", "trello", "linear", "github-projects"];
 /// The read-only integrations that are only in `relay help` while switched on (the boards' ids work as before).
 const NEEDS_ON: [&str; 4] = ["buddy", "cloudbuild", "aikido", "notion"];
 /// `aikido.status` answers when Aikido is off or has no client: that is what it is for.
@@ -405,7 +408,7 @@ fn refused(it: &Item, known: bool, shared: impl Fn() -> bool) -> Option<&'static
     if matches!(it.ext, "today" | "meeting" | "pr") && shared() { return Some(SHARED_NO_DAY); }
     None
 }
-const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages, day or pull requests: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages, day, pull requests or boards: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
 const SHARED_NO_DAY: &str = "Today, the user's meetings and their pull requests are only for conversations in their own vault: they are of every workspace, and what a note in a shared one asks for could end up with the team";
 const NOT_TRACED: &str = "relay does this only for a conversation the Relay app runs, not for a command it cannot trace to one";
 

@@ -1,22 +1,23 @@
 import { t, currentLocale } from "../../shared/i18n";
 import { PROVIDERS } from "../../shared/plugins";
-import type { BoardProvider, BoardRef, Card, Column, Hit, View } from "../../domain/board/types";
+import type { BoardProvider, BoardRef, Card, CardView, Column, Hit, View } from "../../domain/board/types";
 import { refOf, colOf, sameRef, storageKey, isFolded, tidied, draftCard, type Board } from "../../domain/board/rules";
 import { parsePresets, savePreset, type Facet, type Filters, type Preset } from "../../domain/board/filter";
 import { moveCard } from "../../domain/board/moves";
 import { branchName } from "../../domain/board/branch";
+import { picturesOf } from "../../domain/pipeline/rules";
 import { storage } from "../../infrastructure/storage";
 import { settings } from "../settings/settings";
 import { PRS } from "../../domain/navigation/views";
-import { boardKey, prKey } from "../../domain/navigation/keys";
+import { boardKey, cardKey, prKey } from "../../domain/navigation/keys";
 import { useNavigationStore } from "../navigation/store";
 import { closeTicket, openCard, openPr } from "../navigation/panel";
 import { select, toast } from "../navigation/navigation";
 import { useConversationsStore } from "../conversations/store";
 import { label } from "../conversations/selectors";
 import { usePullRequestsStore } from "../pull-requests/store";
-import { newChat } from "../conversations/chats";
-import { attachPaths, typeInto } from "../conversations/actions";
+import { newChat, startChat } from "../conversations/chats";
+import { attachPaths, sendMsg, typeInto } from "../conversations/actions";
 import * as backend from "../../infrastructure/backend";
 import { useWorkspaceStore } from "../workspace/store";
 import { projectLabel } from "../workspace/vault";
@@ -292,6 +293,11 @@ export function pickProject(provider: BoardProvider, projectId: string) {
 }
 export const pickBoard = (provider: BoardProvider, boardId: string) =>
   run(provider, live => loadCards(provider, live, boardId));
+/** A card changed outside the board screen (an agent's `relay board.*`): the board loads again if it is the one shown. */
+export function reloadShown(provider: BoardProvider, ref: BoardRef) {
+  const state = boardState(provider);
+  if (state.loadedAt && sameRef(ref, refOf(provider, state))) void pickBoard(provider, ref.board);
+}
 /** Lay the columns out by another grouping: only the columns load again, the cards carry their column in each. */
 export function pickGroup(provider: BoardProvider, group: string) {
   run(provider, async live => {
@@ -379,6 +385,13 @@ export async function openFoundCard(provider: BoardProvider, hit: Pick<Hit, "id"
   await select(boardKey(provider.id));
   return openCard(provider, hit.ref, hit.id);
 }
+/** The ticket lists the conversation under Linked. */
+function rememberChat(card: string, key: string) {
+  useBoardStore.setState(draft => {
+    draft.ticketChats[card] = [...(draft.ticketChats[card] ?? []), key];
+  });
+  storage.set("ticketChats", bs().ticketChats);
+}
 export type TicketText = { number: string; title: string; url?: string; labels?: string[] };
 /** "Start conversation" in the ticket window: a new conversation under the board's vault project (or `project`, a card
  *  under Today comes from a board that need not be on screen), with the card's number, title and link typed in its
@@ -395,17 +408,32 @@ export async function ticketChat(
   // the card's own board decides, it need not be the one on screen (a relay://ticket link opens any card)
   project ||= projectOfRef(cardRefs[card]) || linkedProject(provider);
   const key = newChat(project || null);
-  if (card) {
-    useBoardStore.setState(draft => {
-      draft.ticketChats[card] = [...(draft.ticketChats[card] ?? []), key];
-    });
-    storage.set("ticketChats", bs().ticketChats);
-  }
+  if (card) rememberChat(card, key);
   closeTicket();
   await select(key);
   typeInto(key, await ticketBrief(key, ticket, project));
   // the ticket's pictures as attached images: the agent cannot open the tracker's links.
   if (pictures.length) await attachPaths(await backend.ticketPictures(provider.id, pictures).catch(() => []), key);
+}
+
+/** The same for an agent (`relay board.start`): sent at once, and what the user looks at stays. */
+export async function startTicket(
+  provider: BoardProvider,
+  id: string,
+  view: CardView,
+  project: string,
+  by: { from: string; mail: boolean },
+) {
+  const pictures = picturesOf(view);
+  const files = pictures.length ? await backend.ticketPictures(provider.id, pictures).catch(() => []) : [];
+  const key = startChat(project, {
+    title: `${view.number} ${view.title}`.trim(),
+    note: t("note.startedBy", { title: label(by.from) }),
+    fromMail: by.mail,
+  });
+  rememberChat(cardKey(provider.id, id), key);
+  void sendMsg(await ticketBrief(key, view, project), key, [], files);
+  return key;
 }
 
 // the ticket as typed in, and the branch to work on: the agent makes the worktree itself (as it does in any

@@ -323,11 +323,12 @@ the socket the app listens on and the CLI side.
   `history`, `templates`, `create`, `daily`, `duplicate`, `move`, `restore`, `pin`, `open`), the user's day (`today.queue`,
   `time`, `snooze`, `hide`, `bring_back`, `plan`) and its meetings (`meeting.read`, `prepare`,
   `wrap_up`, `recordings`, `record`, `stop_recording`, `retry_recording`, `import_recording`, `cancel_recording`)
-  and, with GitHub on, pull requests (`pr.list`, `read`, `diff`, `start_review`, `review`, `merge`). Only set-up extensions are listed.
+  and, with GitHub on, pull requests (`pr.list`, `read`, `diff`, `start_review`, `review`, `merge`) and, with a tracker
+  connected, its boards (`board.list`, `read`, `search`, `card`, `create`, `move`, `comment`, `assign`, `label`, `start`). Only set-up extensions are listed.
 - What the app's window does (its conversations, projects and pages, and what follows) is defined in `commands/window.json`: name,
   arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
   policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
-  `src/application/relay-commands.ts` (pages: `relay-pages.ts`, Today and meetings: `relay-today.ts`, pull requests: `relay-prs.ts`) answers it with the use case the app's own buttons call. A new one is an entry in
+  `src/application/relay-commands.ts` (pages: `relay-pages.ts`, Today and meetings: `relay-today.ts`, pull requests: `relay-prs.ts`, boards: `relay-boards.ts`) answers it with the use case the app's own buttons call. A new one is an entry in
   that file and a function there; a test compares the two.
 - A conversation sees the conversations of its own workspace only, never the orchestrator's own. One about a mail is
   listed without its title, and a conversation that reads it counts as one that read mail itself. Text of a
@@ -351,13 +352,16 @@ the socket the app listens on and the CLI side.
   login reads. What the card showed comes back with the call that runs (`shown`): a review or a merge is refused when
   the pull request is at another commit by then, and gh gets the commit too (`--match-head-commit`). A merge needs green
   checks, as on the phone.
+- `board.*` is one set of actions for every tracker with a board (`BoardProvider`), next to the trackers' own (`productive.*`,
+  `trello.*`, `linear.*`), which reach what only that tracker has. What the user keeps agents from in a tracker holds
+  for its boards too (`keptOut` in `src/domain/board/relay.ts`: access off, or the same action on Never).
 - `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
   one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
   people). `pnpm test` fails for a new command that is in none of them.
 - Per extension, **agent access** on or off (off: not listed, every call refused), and per action a policy:
   `auto` runs, `ask` shows a card in the conversation (the pending folder, like a permission; the command waits for
   it), `deny` refuses. Reads default to `auto`, writes to `ask`, a mail draft and the reminders to `auto`. Both are set in each
-  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations, projects, pages, Today, meetings and pull requests under Privacy & access) and kept in
+  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations, projects, pages, Today, meetings, pull requests and boards under Privacy & access) and kept in
   the vault's `.relay/config.json`, read on every call, so a hand edit applies at once:
 
   ```json
