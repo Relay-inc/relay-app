@@ -31,7 +31,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- On the phone, a question's last answers and its Submit no longer end up below the screen, as when the machine can't be reached or a task runs: the card shrinks to the room there is and scrolls (#PR).
+- On the phone, a question's last answers and its Submit no longer end up below the screen, as when the machine can't be reached or a task runs: the card shrinks to the room there is and scrolls (#890).
 
 ## [0.0.105] - 2026-12-23
 
