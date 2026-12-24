@@ -1765,7 +1765,7 @@ const VIEWS = {
     await settle(page);
   },
   // the composer's "…": a conversation set to answer its own questions while nobody is there, the agent deciding; the
-  // chip says so (PR auto-answer)
+  // chip says so (#889)
   "conversation-answers-menu": async () => {
     await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
     await waitText(markers.switchEnd);
@@ -1774,7 +1774,7 @@ const VIEWS = {
     await waitText("answers itself");
     await settle(page);
   },
-  // the same on the phone: the pill beside the model and effort, its list open (PR auto-answer)
+  // the same on the phone: the pill beside the model and effort, its list open (#889)
   "phone-conversation-answers": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
