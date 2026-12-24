@@ -14,6 +14,7 @@ import {
   type WorkProject,
 } from "../../domain/mobile/work";
 import type { PrDetail } from "../../domain/pull-requests/types";
+import { contextsOf } from "../../domain/pull-requests/rules";
 import * as backend from "../../infrastructure/backend";
 import { isPrimary } from "../../infrastructure/window";
 import { useOrchestratorStore } from "../orchestrator/store";
@@ -41,7 +42,6 @@ async function detailOf(repo: string, number: number) {
   details.set(id, { at: Date.now(), pr });
   return pr;
 }
-const contextsOf = (pr: PrDetail) => pr.commits?.nodes?.[0]?.commit.statusCheckRollup?.contexts?.nodes ?? [];
 
 /** The pipelines as the phone shows them. A PR GitHub cannot be asked about now is left out (its ticket still shows). */
 export async function buildWork(): Promise<Work> {
@@ -190,7 +190,7 @@ export async function mergePr(args: Record<string, unknown>) {
   const pr = await backend.githubPr(repo, number);
   if (!canMerge({ ...checksOf(contextsOf(pr)), draft: pr.isDraft, conflicts: pr.mergeable === "CONFLICTING" }))
     throw new Error("the checks are not all green: open it on GitHub");
-  await backend.githubPrMerge(repo, number);
+  await backend.githubPrMerge(repo, number, pr.headRefOid);
   details.delete(prId(repo, number));
   runPipelines();
   return `Merged ${repo}#${number}.`;

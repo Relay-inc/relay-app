@@ -34,6 +34,7 @@ import { label } from "./conversations/selectors";
 import { useConversationsStore } from "./conversations/store";
 import { abs, nameOf, workspacePaths } from "./navigation/pages";
 import { PAGE_READS, PAGE_WRITES } from "./relay-pages";
+import { PR_READS, PR_WRITES } from "./relay-prs";
 import { TODAY_READS, TODAY_WRITES } from "./relay-today";
 import { useWorkspaceStore } from "./workspace/store";
 import { loadSnapshot, projectName } from "./workspace/vault";
@@ -199,9 +200,9 @@ const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
 };
 
 async function answer(call: RelayCall): Promise<RelayAnswer> {
-  const read = READS[call.action] ?? PAGE_READS[call.action] ?? TODAY_READS[call.action];
+  const read = READS[call.action] ?? PAGE_READS[call.action] ?? TODAY_READS[call.action] ?? PR_READS[call.action];
   if (read) return read(call);
-  const write = WRITES[call.action] ?? PAGE_WRITES[call.action] ?? TODAY_WRITES[call.action];
+  const write = WRITES[call.action] ?? PAGE_WRITES[call.action] ?? TODAY_WRITES[call.action] ?? PR_WRITES[call.action];
   if (!write) throw new Error(`Relay's window has no ${call.action}`);
   const change = await write(call);
   return { result: call.check ? change.shown : ((await change.run()) ?? "done") };

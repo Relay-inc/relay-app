@@ -43,6 +43,12 @@
     "meeting.retry_recording": ["meeting::meeting_record_retry"],
     "meeting.import_recording": ["meeting::meeting_import"],
     "meeting.cancel_recording": ["meeting::meeting_record_cancel"],
+    "pr.list": ["github_prs"],
+    "pr.read": ["github_pr"],
+    "pr.diff": ["github_pr_files"],
+    "pr.start_review": ["ui:let an agent review a pull request"],
+    "pr.review": ["github_pr_review"],
+    "pr.merge": ["github_pr_merge"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -126,8 +132,6 @@
       "notion_remove",
       "ui:board filters and columns"
     ],
-    "pull requests": ["github_prs", "github_pr", "github_pr_files", "github_status"],
-    "pull requests, always asks": ["github_pr_review", "github_pr_merge"],
     "git, files and builds": [
       "git_repos",
       "git_stage",
@@ -240,7 +244,8 @@
       "machine_git::machine_github",
       "machine_git::machine_github_connect",
       "machine_git::machine_github_poll",
-      "machine_git::machine_github_disconnect"
+      "machine_git::machine_github_disconnect",
+      "github_status"
     ],
     "what runs on this Mac for the agents: plugins, MCP servers": [
       "plugins::plugin_import_list",

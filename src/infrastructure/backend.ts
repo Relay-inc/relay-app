@@ -663,7 +663,8 @@ export const githubPrReview = (
   comments: { path: string; line: number; side: "LEFT" | "RIGHT"; body: string }[],
 ) => invoke<void>("github_pr_review", { repo, number, event, body, comments });
 /** Merge a PR with the repo's own merge method: only from a phone's confirmed tap (application/pipeline/phone-work.ts). */
-export const githubPrMerge = (repo: string, number: number) => invoke<void>("github_pr_merge", { repo, number });
+export const githubPrMerge = (repo: string, number: number, head?: string) =>
+  invoke<void>("github_pr_merge", { repo, number, head });
 export const githubStatus = () => invoke<string>("github_status");
 /** The Google account gcloud is signed in with (Cloud Build). */
 export const gcloudStatus = () => invoke<string>("gcloud_status");
