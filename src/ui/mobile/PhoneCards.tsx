@@ -14,7 +14,8 @@ import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
 import { resize } from "./motion";
 
-const dock = "mx-3 mb-3 flex flex-none flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
+// it shrinks to what the screen has left (the keyboard, an error above it) and scrolls inside, so its buttons stay on it
+const dock = "mx-3 mb-3 flex min-h-0 flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
 
 /** The card of the open conversation, docked under it: a permission, a plan to approve or a question. */
 export function DockedCard({ request }: { request: Pending }) {
@@ -86,7 +87,7 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
           <Markdown className="md-note" text={plan} />
         )}
       </div>
-      <div className={`${folded ? "hidden" : "flex"} gap-2`}>
+      <div className={`${folded ? "hidden" : "flex"} flex-none gap-2`}>
         <button
           className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
           disabled={busy}
@@ -122,10 +123,10 @@ function PermissionCard({ request }: { request: Pending }) {
           ? t("phone.wantsToRun", { agent: nameOf(request.provider) })
           : t("phone.wantsToUse", { agent: nameOf(request.provider), tool: request.tool_name })}
       </span>
-      <div className="max-h-48 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
+      <div className="max-h-48 min-h-0 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
         {describe(request)}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-none gap-2">
         <button
           className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
           disabled={busy}
@@ -142,7 +143,11 @@ function PermissionCard({ request }: { request: Pending }) {
         </button>
       </div>
       {request.suggestions?.length ? (
-        <button className="h-11 text-base font-medium text-accent-text" disabled={busy} onClick={() => pick("always")}>
+        <button
+          className="h-11 flex-none text-base font-medium text-accent-text"
+          disabled={busy}
+          onClick={() => pick("always")}
+        >
           {t("phone.alwaysAllow")}
         </button>
       ) : null}
@@ -244,7 +249,7 @@ function QuestionCard({ request }: { request: Pending }) {
   const kind = question.multiSelect ? "checkbox" : "radio";
   return (
     <div data-card className={`${dock} max-h-3/4 p-4`}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-none items-center justify-between gap-2">
         <FoldTitle
           title={
             questions.length > 1

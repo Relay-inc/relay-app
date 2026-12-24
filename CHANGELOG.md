@@ -29,6 +29,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An update shows how it goes in its own button: Relay's shrinks to a progress bar and grows back when it restarts, an agent's or a server's has a spinner and ends on a check (#886).
 - Switches stretch as they move. Settings › General › Small animations and Reduce motion turn it off (#886).
 
+### Fixed
+
+- On the phone, a question's last answers and its Submit no longer end up below the screen, as when the machine can't be reached or a task runs: the card shrinks to the room there is and scrolls (#PR).
+
 ## [0.0.105] - 2026-12-23
 
 ### Added

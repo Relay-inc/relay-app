@@ -281,6 +281,59 @@ const flows = {
     await button("Submit").click();
     await card.waitFor({ state: "detached" });
   },
+  "a question's answers stay on the screen when the machine can't be reached": async () => {
+    await start();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.phoneOpen("100.64.0.3:47800: no answer");
+      const options = ["Merge and push", "Merge, then a second round", "Not yet"].map(label => ({
+        label,
+        description: "Merge the branch into main, run the checks on main, then go on with the smaller findings.",
+      }));
+      h.addPending({
+        id: "flow-tall",
+        project: h.keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: { questions: [{ question: "The charts are rebuilt on their branch. ".repeat(4), options }] },
+      });
+    });
+    await openChart();
+    await page.getByText("Can't reach your machine").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      const tasks = [{ id: "b1", kind: "local_bash", description: "Heartbeat" }];
+      h.emitAgent(h.keys.sentFiles, { type: "tasks", tasks });
+    });
+    // a tall screen, a short one, and what the keyboard leaves
+    for (const height of [844, 640, 440]) {
+      await page.setViewportSize({ width: 390, height });
+      const card = page.locator("[data-card]");
+      const other = card.getByRole("radio").last();
+      await other.scrollIntoViewIfNeeded();
+      const at = {
+        other: await other.boundingBox(),
+        submit: await button("Submit").boundingBox(),
+        message: await page.getByPlaceholder(/^Message /).boundingBox(),
+      };
+      assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0);
+      for (const [what, box] of Object.entries(at))
+        assert.ok(box.y >= 0 && box.y + box.height <= height, `${what} is off a screen of ${height}: ${box.y}`);
+      assert.ok(at.other.y + at.other.height <= at.submit.y, `the last answer is under Submit at ${height}`);
+      await other.click();
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    // the running task made room, and is there again while the card is folded
+    assert.equal(await page.getByText("Heartbeat").isVisible(), false);
+    await page.getByRole("button", { name: /^Claude asks/ }).click();
+    await page.getByText("Heartbeat").waitFor();
+    await page.getByRole("button", { name: /^Claude asks/ }).click();
+    await page.locator("[data-card]").getByPlaceholder("Other answer").fill("Merge tomorrow");
+    await button("Submit").click();
+    await page.locator("[data-card]").waitFor({ state: "detached" });
+  },
   "a swipe archives a conversation, undo brings it back": async () => {
     await start();
     await button("Chats").click();

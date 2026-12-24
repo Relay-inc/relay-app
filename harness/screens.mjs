@@ -806,6 +806,47 @@ const VIEWS = {
   "phone-question-long-dark": async () => {
     await phoneQuestionLong("dark");
   },
+  // a question while the machine can't be reached and a command runs: the error is one line, the answers scroll and
+  // Submit and the message field stay on the screen
+  "phone-question-unreachable": async () => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.phoneOpen("100.64.0.3:47800: no answer");
+      const option = (label, description) => ({ label, description });
+      h.addPending({
+        id: "ask-unreachable",
+        project: h.keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: {
+          questions: [
+            {
+              question:
+                "The pipeline chart, its legend and the export are rebuilt on their own branch (17 of 17 checks pass, pictures are in the conversation). Merge it into main and push?",
+              options: [
+                option("Merge and push (Recommended)", "Merge the branch into main, run the checks on main, push."),
+                option("Merge, then a second round", "Merge and push, then go on with the smaller findings."),
+                option("Not yet", "Leave it on the branch; tell me which charts to redo."),
+              ],
+            },
+          ],
+        },
+      });
+    });
+    await page.getByText("Pipeline chart").first().click();
+    await waitText("Can't reach your machine");
+    await page.evaluate(() => {
+      const h = window.__harness;
+      const tasks = [{ id: "b1", kind: "local_bash", description: "Watch the chart export" }];
+      h.emitAgent(h.keys.sentFiles, { type: "tasks", tasks });
+    });
+    await settle(page);
+  },
   // the same question with its card open: the picture is on the card too
   "phone-question-pictures": async () => {
     await page.emulateMedia({ colorScheme: "light" });
