@@ -123,6 +123,30 @@ pub fn discard(dir: &Path, id: &str) {
     fs::remove_file(ans_path(dir, id)).ok();
 }
 
+/// The ways a conversation answers its own questions while nobody is there (its "…" menu): `decide` hands the choice
+/// back to the agent, `recommended` picks the option the agent marked as recommended, `first` each first option.
+pub const AUTO_MODES: [&str; 3] = ["decide", "recommended", "first"];
+const AWAY: &str = "Nobody is here to answer: the user switched on automatic answers for this conversation. Decide this yourself: take what you would recommend, say in your reply which assumption you made, and go on with the work. If nothing is left to do, or the choice cannot be undone or costs money, end your turn instead.";
+
+/// The decision Relay gives a question in `mode` (one of [`AUTO_MODES`]) without asking anyone. None: not a question, or
+/// no such mode. A question `recommended` or `first` cannot pick for goes back to the agent, as `decide` does.
+pub fn auto_answer(mode: &str, r: &Request) -> Option<Value> {
+    if !AUTO_MODES.contains(&mode) || !(r.kind == "question" || r.kind.is_empty() && r.tool_name == "AskUserQuestion") { return None; }
+    let pick = |q: &Value| -> Option<(String, String)> {
+        let mut labels = q["options"].as_array()?.iter().filter_map(|o| o["label"].as_str()).filter(|l| !l.is_empty());
+        let label = if mode == "first" { labels.next() } else { labels.find(|l| l.to_lowercase().contains("recommended")) }?;
+        Some((q["question"].as_str()?.to_string(), label.to_string()))
+    };
+    let answers: Option<serde_json::Map<String, Value>> = match mode {
+        "decide" => None,
+        _ => r.input["questions"].as_array().filter(|q| !q.is_empty()).and_then(|qs| qs.iter().map(|q| pick(q).map(|(k, v)| (k, Value::String(v)))).collect()),
+    };
+    Some(match answers {
+        Some(a) => { let mut input = r.input.clone(); input["answers"] = Value::Object(a); serde_json::json!({"behavior": "allow", "updatedInput": input}) }
+        None => serde_json::json!({"behavior": "deny", "message": AWAY}),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +171,25 @@ mod tests {
         assert!(read(&d, &r.id).is_none());
         assert!(answer(&d, "../x", &Value::Null).is_err());
         fs::remove_dir_all(d).ok();
+    }
+    #[test]
+    fn auto_answers_only_questions() {
+        let q = |opts: &[&str]| Request::new("question", "AskUserQuestion", serde_json::json!({"questions": [
+            {"question": "Which?", "options": opts.iter().map(|l| serde_json::json!({"label": l})).collect::<Vec<_>>(), "multiSelect": false}]}));
+        let ask = q(&["Red", "Blue (Recommended)"]);
+        assert_eq!(auto_answer("first", &ask).unwrap()["updatedInput"]["answers"]["Which?"], "Red");
+        assert_eq!(auto_answer("recommended", &ask).unwrap()["updatedInput"]["answers"]["Which?"], "Blue (Recommended)");
+        // the question itself stays in the answer, as a card's answer has it
+        assert_eq!(auto_answer("first", &ask).unwrap()["updatedInput"]["questions"], ask.input["questions"]);
+        let decide = auto_answer("decide", &ask).unwrap();
+        assert_eq!(decide["behavior"], "deny");
+        assert!(decide["message"].as_str().unwrap().contains("Decide this yourself"));
+        // nothing marked, or nothing to pick from: the agent decides
+        assert_eq!(auto_answer("recommended", &q(&["Red", "Blue"])).unwrap()["behavior"], "deny");
+        assert_eq!(auto_answer("first", &q(&[])).unwrap()["behavior"], "deny");
+        // a tool's permission card is never answered, and neither is anything in an unknown mode
+        assert!(auto_answer("first", &Request::new("tool", "Bash", serde_json::json!({"command": "ls"}))).is_none());
+        assert!(auto_answer("", &ask).is_none());
+        assert!(auto_answer("always", &ask).is_none());
     }
 }

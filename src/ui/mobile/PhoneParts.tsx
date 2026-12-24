@@ -1,6 +1,8 @@
 import { useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
+import type { AnswerMode } from "../../domain/settings/accounts";
+import { conversationAnswers, setConversationAnswers } from "../../application/settings/agents-page";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
 import { backCloses, pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
@@ -98,6 +100,79 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
               {option.id === view.value ? <Icon name="check" className="glyph size-4 text-accent-text" /> : null}
             </button>
           ))}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/** How the conversation answers its own questions while nobody is there, as the Mac's "…" has it: shown once it runs
+ *  (its host keeps the choice), also during a turn, which is when one walks away. `busy` only reads it again. */
+export function AnswersPill({ chat, busy }: { chat: string; busy: boolean }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [read, setRead] = useState<{ chat: string; mode: AnswerMode; live: boolean; error: string } | null>(null);
+  const root = useRef<HTMLSpanElement>(null);
+  useDismiss(root, open, () => setOpen(false));
+  useBackCloses(open, () => setOpen(false));
+  useEffect(() => {
+    let current = true;
+    conversationAnswers(chat).then(
+      a => current && setRead({ chat, ...a, error: "" }),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [chat, busy, open]);
+  const now = read?.chat === chat ? read : null;
+  if (!now?.live) return null;
+  const options: { id: AnswerMode; label: string }[] = [
+    { id: "", label: t("cm.answersAsk") },
+    { id: "decide", label: t("cm.answersDecide") },
+    { id: "recommended", label: t("cm.answersRecommended") },
+    { id: "first", label: t("cm.answersFirst") },
+  ];
+  return (
+    <span ref={root} className="relative ml-auto flex-none">
+      <button
+        className={`relative inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-medium before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] ${now.mode ? "border-accent bg-accent-soft text-accent-text" : "border-separator bg-bg text-secondary"}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={t("cm.answers")}
+        onClick={() => setOpen(!open)}
+      >
+        {now.mode ? t("cm.chipAnswers") : t("cm.answersAsk")}
+        <Icon name="down" className="glyph size-3" />
+      </button>
+      {open ? (
+        <div
+          role="listbox"
+          aria-label={t("cm.answers")}
+          className="absolute bottom-full right-0 z-20 mb-2 flex w-64 flex-col overflow-hidden rounded-2xl border border-separator-strong bg-raised py-1 shadow-lg"
+        >
+          <div className="px-4 pt-2 pb-1 text-xs font-semibold text-secondary">{t("cm.answers")}</div>
+          {options.map(option => (
+            <button
+              key={option.id}
+              role="option"
+              aria-selected={option.id === now.mode}
+              className="flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-left text-base active:bg-fill"
+              onClick={() =>
+                setConversationAnswers(chat, option.id).then(
+                  () => {
+                    setRead({ ...now, mode: option.id, error: "" });
+                    setOpen(false);
+                  },
+                  e => setRead({ ...now, error: String(e) }),
+                )
+              }
+            >
+              {option.label}
+              {option.id === now.mode ? <Icon name="check" className="glyph size-4 text-accent-text" /> : null}
+            </button>
+          ))}
+          {now.error ? <div className="px-4 py-2 text-xs text-late">{now.error}</div> : null}
         </div>
       ) : null}
     </span>

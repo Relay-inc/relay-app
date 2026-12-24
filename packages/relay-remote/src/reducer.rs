@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 #[serde(rename_all = "snake_case")]
 pub enum Turn { Idle, Running, Exited(i32) }
 
-pub struct Reducer { agent: &'static dyn AgentProvider, project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String> }
+pub struct Reducer { agent: &'static dyn AgentProvider, project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String>, auto: String }
 
 /// A state with no turn running, no open card and no background task: nothing is lost when its agent stops.
 pub fn state_idle(st: &Value) -> bool { st["turn"] == "idle" && st["cards"].as_array().is_none_or(|c| c.is_empty()) && st["tasks"].is_null() }
@@ -20,10 +20,23 @@ fn set<T: PartialEq>(slot: &mut T, v: T) -> bool { let d = *slot != v; *slot = v
 
 impl Reducer {
     /// `project` is the card ids' namespace.
-    pub fn new(agent: &'static dyn AgentProvider, project: &str) -> Reducer { Reducer { agent, project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None } }
+    pub fn new(agent: &'static dyn AgentProvider, project: &str) -> Reducer { Reducer { agent, project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None, auto: String::new() } }
     /// `{turn, cards, tasks, sid, title}`; tasks, sid and title are null while there is none.
     /// `proto`: the protocol version the host was built with, so a server that outlives it can tell (a state without it is version 1).
-    pub fn state(&self) -> Value { json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks, "sid": self.sid, "title": self.title, "proto": relay_protocol::VERSION}) }
+    /// `auto` (how the conversation answers its own questions, pending.rs AUTO_MODES) is only there while it is on.
+    pub fn state(&self) -> Value {
+        let mut st = json!({"turn": self.turn, "cards": self.cards, "tasks": self.tasks, "sid": self.sid, "title": self.title, "proto": relay_protocol::VERSION});
+        if !self.auto.is_empty() { st["auto"] = json!(self.auto); }
+        st
+    }
+    /// How the conversation answers its own questions from now on ("" asks the user); whether that changed.
+    pub fn set_auto(&mut self, mode: &str) -> bool { set(&mut self.auto, mode.into()) }
+    /// The open questions this conversation answers itself, taken like `answer` does, each with its decision.
+    pub fn auto_answers(&mut self) -> Vec<(Request, Value)> {
+        let mut out = vec![];
+        self.cards.retain(|c| match agent_core::pending::auto_answer(&self.auto, c) { Some(d) => { out.push((c.clone(), d)); false } None => true });
+        out
+    }
 
     /// One line of the agent's stdout; whether the state changed.
     pub fn line(&mut self, ev: &Value) -> bool {
@@ -73,6 +86,18 @@ mod tests {
     fn result() -> Value { json!({"type": "result", "subtype": "success", "stop_reason": "tool_use", "session_id": "s1"}) }
     fn tasks(t: Value) -> Value { json!({"type": "system", "subtype": "background_tasks_changed", "tasks": t}) }
     fn open(r: &Reducer) -> Vec<String> { r.cards.iter().filter_map(|c| c.request_id.clone()).collect() }
+
+    #[test]
+    fn a_conversation_answers_its_own_questions_but_never_a_tool_card() {
+        let mut r = Reducer::new(&agent_claude::PROVIDER, "c:1");
+        assert!(r.line(&question("q1", "toolu_q")) && r.line(&ask("p1", "Bash", "toolu_b")));
+        assert!(r.auto_answers().is_empty() && r.state()["auto"].is_null(), "off: every card waits for the user");
+        assert!(r.set_auto("first") && !r.set_auto("first"));
+        let took = r.auto_answers();
+        assert_eq!((took.len(), took[0].0.request_id.as_deref(), &took[0].1["updatedInput"]["answers"]["Which color?"]), (1, Some("q1"), &json!("Red")));
+        assert_eq!((open(&r), &r.state()["auto"]), (vec!["p1".to_string()], &json!("first")));
+        assert!(r.auto_answers().is_empty(), "taken once");
+    }
 
     #[test]
     fn a_question_stays_open_while_a_background_subagent_returns_its_result() {

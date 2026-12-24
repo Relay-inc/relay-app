@@ -28,7 +28,7 @@ import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
 import { FilesSheet } from "./PhoneSheets";
-import { PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
+import { AnswersPill, PickPill, RoundButton, useAgo, VoiceProblem } from "./PhoneParts";
 import { PhoneVoiceMode } from "./PhoneVoiceMode";
 
 const NONE: never[] = [];
@@ -390,14 +390,17 @@ export function Conversation({ id }: { id: string }) {
           </button>
         ) : null}
         {/* while a turn runs the picks can't change: the working line takes their place */}
-        {busy ? (
-          <WorkingRow phone className="pl-2" />
-        ) : (
-          <div className="flex gap-1.5">
-            <PickPill kind="model" chat={id} disabled={macAsleep} />
-            <PickPill kind="effort" chat={id} disabled={macAsleep} />
-          </div>
-        )}
+        <div className="flex items-center gap-1.5">
+          {busy ? (
+            <WorkingRow phone className="pl-2" />
+          ) : (
+            <>
+              <PickPill kind="model" chat={id} disabled={macAsleep} />
+              <PickPill kind="effort" chat={id} disabled={macAsleep} />
+            </>
+          )}
+          <AnswersPill chat={id} busy={busy} />
+        </div>
         <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
           <QueueStack phone />
           {attached.length ? (

@@ -1764,6 +1764,28 @@ const VIEWS = {
     await page.getByRole("menu").waitFor({ state: "detached" });
     await settle(page);
   },
+  // the composer's "…": a conversation set to answer its own questions while nobody is there, the agent deciding; the
+  // chip says so (PR auto-answer)
+  "conversation-answers-menu": async () => {
+    await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("menuitemradio", { name: /^Let the agent decide/ }).click();
+    await waitText("answers itself");
+    await settle(page);
+  },
+  // the same on the phone: the pill beside the model and effort, its list open (PR auto-answer)
+  "phone-conversation-answers": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByText(titles.permission).first().click();
+    await waitText("Always allow");
+    await page.getByRole("button", { name: "Questions while you are away" }).click();
+    await page.getByRole("option", { name: "Pick the recommended option" }).click();
+    await page.getByRole("button", { name: "Questions while you are away" }).click();
+    await waitText("Let the agent decide");
+  },
   // the menu says which account the conversation runs on, above the pick (PR conversation-runs-on)
   "conversation-account-runs-on": async () => {
     await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });

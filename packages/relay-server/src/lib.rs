@@ -1108,7 +1108,11 @@ impl Server {
                 Some(rp::Update::Event(n, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
                     if e["state"].is_object() { self.apply_state(key, sub.epoch(), &e["state"]); }
-                    if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) { self.on_line(key, agent, &ev); }
+                    if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) {
+                        // a question the host answered itself (the conversation's `auto`) is not in its state: nothing waits, no push
+                        let open = |c: agent_core::pending::Request| self.cards.lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|v| v.iter().any(|o| o.id == c.id));
+                        if agent.standing(plain(key), &ev).card.is_none_or(open) { self.on_line(key, agent, &ev); }
+                    }
                     // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
                     if let Some(end) = e["out"].as_str().and_then(|o| tracker.line(o)).filter(|_| n > backlog) { self.turn_ended(key, end); }
                     if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }

@@ -56,6 +56,8 @@ struct App {
     turns: Mutex<HashMap<String, u32>>,
     /// open permission cards, raised from the conversations' own lines
     cards: Mutex<Vec<pending::Request>>,
+    /// how each followed conversation answers its own questions, as its host's state last said ("" asks the user)
+    autos: Mutex<HashMap<String, String>>,
     /// the agent of each conversation the server listed or this phone started (`agent`)
     agents: Mutex<HashMap<String, &'static dyn AgentProvider>>,
     /// the conversations the last list said run on the laptop's Mac: never started on the server
@@ -332,6 +334,21 @@ fn pending(state: State<App>) -> Vec<Value> {
     let remote = unhosted(&state.remote.lock().unwrap().0, &held(&state.links));
     let cards = merged_cards(state.cards.lock().unwrap().clone(), &remote, &state.answered.lock().unwrap());
     cards.iter().map(|r| serde_json::to_value(r).unwrap_or_default()).collect()
+}
+
+/// How a conversation answers its own questions while nobody is there: `{mode, live}`, as the Mac's command of that name.
+#[tauri::command]
+fn conversation_answers(state: State<App>, key: String) -> Value {
+    json!({"mode": state.autos.lock().unwrap().get(&key).cloned().unwrap_or_default(), "live": state.link(&key).is_some()})
+}
+/// Sets it on the conversation's host (relay-remote's broker keeps it); a command without a result is taken back.
+#[tauri::command(async)]
+fn set_conversation_answers(state: State<App>, key: String, mode: String) -> Result<(), String> {
+    let link = state.link(&key).ok_or("Send a message first: this is set on the running conversation")?;
+    told(link.run(WAIT, "auto", json!({"mode": mode}), true), "There is no connection to the conversation right now: nothing was changed")
+        .map_err(|why| if why == "unknown command" { "This conversation's agent was started by an older Relay: it takes this once it has restarted".into() } else { why })?;
+    state.autos.lock().unwrap().insert(key, mode);
+    Ok(())
 }
 
 /// Answer a card: its agent's answer line goes to its conversation, which is followed first when it is not (a card only
@@ -650,6 +667,7 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
     let emit = |ev: Value| { app.emit("agent", json!({"project": key, "provider": agent.id(), "event": ev})).ok(); };
     // `live`: raised now, not one that waited already when this phone came (back) to the conversation
     let cards = |state: &Value, live: bool| {
+        st.autos.lock().unwrap().insert(key.into(), state["auto"].as_str().unwrap_or("").into());
         let new = host_cards(&mut st.cards.lock().unwrap(), key, agent.id(), state);
         for r in new {
             if live { progress::card(app, key, &r); }
@@ -735,7 +753,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, back::back_ours, lock::lock_mode, lock::lock_set, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
+        .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, conversation_answers, set_conversation_answers, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, back::back_ours, lock::lock_mode, lock::lock_set, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
         .run(|app, ev| {
