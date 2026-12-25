@@ -73,7 +73,8 @@ function PhoneTasks({ id }: { id: string }) {
         ? t("tasks.command")
         : task.kind.replace(/^local_/, "");
   return (
-    <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
+    // an open card needs the room: they are back when it is folded or answered
+    <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col group-has-[[data-card]_[aria-expanded=true]]/phone:hidden gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
       {shown.map(task => (
         <li key={task.id} className="flex items-center gap-3">
           <TaskRow id={task.id} agent={task.kind === "local_agent" && !shared}>
@@ -183,12 +184,20 @@ const FIX = {
   other: ["phone.problem.other", "phone.problem.otherHelp"],
 } as const;
 
-/** A conversation that did not open: what to do about it, Try again, and the machine's own words underneath. */
-function OpenFailure({ text }: { text: string }) {
+/** A conversation that did not open: what to do about it, Try again, and the machine's own words underneath. `short`:
+ *  one line, when a card needs the room. */
+function OpenFailure({ text, short }: { text: string; short: boolean }) {
   const { t } = useT();
   const opening = usePhoneStore(s => !!s.opening);
   const problem = openProblem(text);
   const [title, help] = FIX[problem === "mac" ? "other" : problem];
+  if (short)
+    return (
+      <section className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-2xl bg-well p-1.5 pl-3.5" role="alert">
+        <span className="min-w-0 flex-1 text-sm leading-snug font-medium">{t(title)}</span>
+        <RetryButton busy={opening} />
+      </section>
+    );
   return (
     <section className="mx-3 mb-2 flex flex-none flex-col gap-2 rounded-2xl bg-well p-3.5" role="alert">
       <span className="text-base font-medium">{t(title)}</span>
@@ -271,7 +280,7 @@ export function Conversation({ id }: { id: string }) {
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [typed]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="group/phone flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
         <RoundButton
           label={t("phone.back")}
@@ -361,7 +370,7 @@ export function Conversation({ id }: { id: string }) {
       </div>
       {failure && !macAsleep ? (
         failure.running !== undefined ? (
-          <OpenFailure text={failure.text} />
+          <OpenFailure text={failure.text} short={!!card} />
         ) : (
           <p className="phone-error mx-3 mb-2 flex-none">{failure.text}</p>
         )
