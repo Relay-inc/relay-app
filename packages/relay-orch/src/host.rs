@@ -24,6 +24,17 @@ pub trait Host: Send + Sync {
     fn repo_projects(&self, vault: &str) -> HashMap<String, String>;
     /// The PATH the checks run with.
     fn path(&self) -> String;
+    /// Whether this is a machine the workers run on without the app (relay-server). Nobody reaches their worktrees
+    /// there, so a done is pushed with a PR; and no coordinator runs there: the app hears of an end when it asks (`synced`).
+    fn away(&self) -> bool { false }
+    /// Why nothing can be pushed right now, if so: a server without the key to its token. `republish` once it has it.
+    fn can_push(&self) -> Result<(), String> { Ok(()) }
+    /// What git needs in its environment to reach the remotes (a server's credential helper and identity).
+    fn git_env(&self) -> Vec<(String, String)> { vec![] }
+    /// Ask the orchestrator on work machine `id` (relay-server's `orch` request, its answer).
+    fn machine(&self, _id: &str, _ask: Value) -> Result<Value, String> { Err("no work machines here".into()) }
+    /// The open permission cards of every conversation.
+    fn cards(&self) -> Vec<Value> { agent_core::pending::list(&self.data().join("pending")) }
     /// Tell whoever shows the orchestrator: `{type: "worker", worker}` or `{type: "sent", key, text}`.
     fn emit(&self, event: Value);
 

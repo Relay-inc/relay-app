@@ -407,6 +407,13 @@ impl Client {
     }
     /// How this Mac starts its agents there, for a phone that starts conversations while this Mac is closed: its Claude
     /// settings (`opts`), the mirror's flags (`args`, `env`), and the other agents' settings (`agents`, by id).
+    /// A request about this laptop's orchestrator workers there (`do`: start, message, stop, restart, workers), its answer
+    /// `{at, workers}`. A start may have to clone the repo first.
+    pub fn orch(&self, mut ask: Value) -> Result<Value, String> {
+        ask["op"] = json!("orch");
+        let longer = if ask["do"] == "start" || ask["do"] == "restart" { Duration::from_secs(300) } else { Duration::ZERO };
+        self.call_bin(ask, None, None, longer).map(|(v, _)| v)
+    }
     pub fn profile_put(&self, profile: &Value) -> Result<(), String> { self.call(json!({"op": "profile_put", "profile": profile})).map(|_| ()) }
     /// What the Mac's board pipelines look like now (`snapshot`, one JSON text), kept there for the phone (`work_get`).
     pub fn work_put(&self, snapshot: &str) -> Result<(), String> {

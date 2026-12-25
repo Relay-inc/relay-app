@@ -148,6 +148,11 @@ impl Server {
         if had { self.save_switch(&st); }
     }
 
+    /// The turn that waits for a limit's reset is not sent any more (its worker was stopped).
+    pub(crate) fn drop_retry(&self, key: &str) {
+        let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+        if st.retries.iter().any(|r| r.key == key) { st.retries.retain(|r| r.key != key); self.save_switch(&st); }
+    }
     /// The logins here with their limits read now (network), the marks that went stale dropped.
     fn read_logins(&self) -> Vec<Login> { serde_json::from_value(self.claude_accounts()["accounts"].clone()).unwrap_or_default() }
     /// Those of `agent` for conversation `key`, with the name the conversation's own login has among them: an agent whose
@@ -199,7 +204,7 @@ impl Server {
                 if st.retries.iter().any(|r| r.key == key) { st.retries.retain(|r| r.key != key); self.save_switch(&st); }
                 return;
             }
-            if again || !st.launched.contains_key(key) { return; }
+            if again || !st.launched.contains_key(key) { drop(st); return self.orch_refused(key); }
         }
         let (me, key) = (self.clone(), key.to_string());
         thread::spawn(move || me.on_limit(&key, end));
@@ -219,8 +224,8 @@ impl Server {
         let text = if end.fresh && !end.said.is_empty() { end.said } else { RESUME.to_string() };
         eprintln!("relay-server: {} {key} hit its limit on login {cur:?}: {p:?}", stamp());
         match p {
-            Plan::Stay => {}
-            Plan::Switch(dir) => if let Err(e) = self.move_to(key, &dir, &text) { eprintln!("relay-server: {key}: not moved to login {dir:?}: {e}"); },
+            Plan::Stay => self.orch_refused(key),
+            Plan::Switch(dir) => if let Err(e) = self.move_to(key, &dir, &text) { eprintln!("relay-server: {key}: not moved to login {dir:?}: {e}"); self.orch_refused(key); },
             Plan::Wait { dir, at, known } => {
                 let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
                 st.retries.retain(|r| r.key != key);
@@ -271,7 +276,7 @@ impl Server {
             eprintln!("relay-server: {} moving {key} to login {dir:?}", stamp());
             let mut c = broker::launch_spec(&meta, &spec, "server")?;
             self.watch_key(key);
-            if let Some(l) = agent.control_init(&[]) { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
+            if let Some(l) = agent.control_init(crate::orch::servers_of(key)) { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
             conn = Some(c);
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(r) = st.launched.get_mut(key) { (r.meta.account, r.spec, r.moved) = (dir.into(), spec, apart.is_none()); }

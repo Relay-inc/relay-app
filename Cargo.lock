@@ -4310,6 +4310,7 @@ dependencies = [
  "junction",
  "libc",
  "minisign-verify",
+ "relay-orch",
  "relay-protocol",
  "relay-remote",
  "relay-slack",

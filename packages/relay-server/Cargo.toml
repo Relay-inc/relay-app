@@ -14,6 +14,8 @@ agent-core.workspace = true
 agent-claude = { path = "../agent-claude" }
 agent-codex = { path = "../agent-codex" }
 agent-registry = { path = "../agent-registry" }
+# the orchestrator's workers, run here with the laptop closed (orch.rs)
+relay-orch = { path = "../relay-orch" }
 # the broker's numbered protocol, followed by the watcher (and spoken by tests/host.rs)
 relay-protocol = { path = "../relay-protocol" }
 ring = "0.17"
