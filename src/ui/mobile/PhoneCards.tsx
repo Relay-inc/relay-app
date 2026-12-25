@@ -9,6 +9,7 @@ import { zoom } from "../../application/navigation/navigation";
 import { nameOf } from "../../shared/plugins";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
+import { QuestionText } from "../components/QuestionText";
 import { describe } from "../components/PermissionCard";
 import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
@@ -270,7 +271,7 @@ function QuestionCard({ request }: { request: Pending }) {
       </div>
       {/* a long question scrolls with its options, so they and Submit stay on the card */}
       <div className={`${folded ? "hidden" : "flex"} min-h-0 flex-1 flex-col gap-3 overflow-y-auto`}>
-        <h2 className="text-lg leading-snug font-semibold">{question.question}</h2>
+        <QuestionText className={question.question.trim().includes("\n") ? "" : "text-lg!"} text={question.question} />
         <AskedPictures chat={request.project} />
         {err ? <p className="phone-error">{err}</p> : null}
         <div

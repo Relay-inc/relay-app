@@ -75,6 +75,8 @@ const TITLE_SYSTEM: &str = agent_core::prompt::text(include_str!("../../../promp
 /// What a SendUserFile result means in Relay: Claude Code still answers "not delivered" in a long-running session though
 /// FILES_ENV is set, and Claude passes that on to the user.
 const FILES_HINT: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/send-user-file.md"));
+/// Where a question shows in Relay, so steps and commands do not end up inside it.
+const ASK_HINT: &str = agent_core::prompt::text(include_str!("../../../prompts/conversation/ask-question.md"));
 /// `claude --version` ("2.1.296 (Claude Code)") older than MIN_VERSION. Unreadable counts as new enough.
 fn too_old(version: &str) -> bool {
     let v: Vec<u32> = version.split_whitespace().next().unwrap_or("").split('.').map_while(|n| n.parse().ok()).collect();
@@ -289,7 +291,7 @@ impl AgentProvider for Claude {
             allowed.extend(tools.iter().map(|t| t.to_string()));
         }
         let denied: Vec<String> = DENIED.iter().chain(if guest { &GUEST_DENIED[..] } else { &[] }).map(|d| d.to_string()).chain(env.grants.deny.iter().cloned()).collect();
-        let hint = format!("{}\n\n{FILES_HINT}", agent_core::envelope::HINT);
+        let hint = format!("{}\n\n{FILES_HINT}\n\n{ASK_HINT}", agent_core::envelope::HINT);
         let system = match env.grants.system.as_deref() { Some(s) => format!("{hint}\n\n{s}"), None => hint };
         let fenced = env.grants.fenced;
         let mut cmd = Command::new(env.bin);
@@ -678,7 +680,7 @@ mod tests {
         assert_eq!(args[at("--allowedTools") + 1..at("--disallowedTools")].last().unwrap(), "mcp__relay-orch__report");
         assert_eq!(args[at("--disallowedTools") + 1..at("--append-system-prompt")].last().unwrap(), "Edit(//v/x)");
         assert!(args[at("--append-system-prompt") + 1].starts_with(agent_core::envelope::HINT) && args[at("--append-system-prompt") + 1].ends_with("be a worker"));
-        assert!(args[at("--append-system-prompt") + 1].contains(FILES_HINT));
+        assert!(args[at("--append-system-prompt") + 1].contains(FILES_HINT) && args[at("--append-system-prompt") + 1].contains(ASK_HINT));
         assert_eq!(args[at("--settings") + 1], r#"{"permissions":{"ask":["Bash(git push*)"]}}"#);
         assert!(!args.contains(&"--strict-mcp-config".to_string()));
         // in a shared vault: the fence's rules among the denies, and only Relay's own MCP servers
