@@ -6,6 +6,7 @@ description = "Every agent provider, in one list: for the app, the broker, relay
 
 [dependencies]
 agent-core.workspace = true
+serde_json.workspace = true
 agent-claude = { path = "../agent-claude" }
 agent-codex = { path = "../agent-codex" }
 agent-opencode = { path = "../agent-opencode" }

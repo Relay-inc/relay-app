@@ -1,5 +1,5 @@
 // The orchestrator (?fixture=orch): the coordinator's conversation "c:orch" and its workers as `orch_workers` returns
-// them (src-tauri/src/orch.rs), their transcripts, and the live `orch` events of a worker that reports.
+// them (packages/relay-orch), their transcripts, and the live `orch` events of a worker that reports.
 import { NOW, iso } from "./util";
 
 type Ev = Record<string, unknown> & { type: string };

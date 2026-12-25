@@ -1,4 +1,4 @@
-// The orchestrator as the backend reports it (src-tauri/src/orch.rs): its workers and the `orch` event.
+// The orchestrator as the backend reports it (packages/relay-orch): its workers and the `orch` event.
 
 /** What a worker reported when it ended its turn; `diff` is what Relay read from git itself, not the worker's word.
  *  `nothing`: it ran and there is nothing to report (only a worker whose destination is waiting or thread may say

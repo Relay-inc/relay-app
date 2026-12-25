@@ -139,11 +139,7 @@ fn rem_ctx(app: &AppHandle) -> Result<(PathBuf, PathBuf, &'static str), String> 
 }
 /// An engine error in the UI language: its err.* keys translated, anything else (I/O) as is.
 fn rem_err(lang: &str, e: String) -> String { if e.starts_with("err.") { tr(lang, &e) } else { e } }
-/// The brain folder of a vault (System/, or Resources/Meta/Claude/ in the old layout), for its index/repos.json.
-fn brain(vault: &str) -> Option<String> {
-    ["System", "Resources/Meta/Claude"].iter().map(|d| format!("{vault}/{d}"))
-        .find(|m| PathBuf::from(m).join("rules/core/work-state.md").is_file())
-}
+use relay_orch::{brain, gh_repo};
 /// Settings as stored on disk, with the defaults filled in for missing or malformed keys.
 fn norm(mut v: Value) -> Value {
     if !v.is_object() { v = json!({}); }
@@ -3262,22 +3258,6 @@ fn gh(state: &App, args: &[&str]) -> Result<String, String> {
     let e = String::from_utf8_lossy(&o.stderr);
     Err(if e.contains("auth login") { trc("err.gh_login") } else { format!("gh: {}", e.trim()) })
 }
-/// `owner/repo` of a GitHub remote url (ssh, scp-style or https), lowercased.
-fn gh_slug(url: &str) -> Option<String> {
-    let s = url.split_once("github.com")?.1.trim_start_matches([':', '/']).trim_end_matches('/').trim_end_matches(".git");
-    (s.matches('/').count() == 1 && !s.starts_with('/') && !s.ends_with('/')).then(|| s.to_lowercase())
-}
-/// The origin of a checkout, read from .git/config (no git process per folder).
-fn gh_repo(dir: &str) -> Option<String> {
-    let cfg = fs::read_to_string(format!("{dir}/.git/config")).ok()?;
-    let mut origin = false;
-    for l in cfg.lines().map(str::trim) {
-        if l.starts_with('[') { origin = l == "[remote \"origin\"]"; continue; }
-        if !origin { continue; }
-        if let Some(u) = l.strip_prefix("url").and_then(|r| r.trim_start().strip_prefix('=')) { return gh_slug(u.trim()); }
-    }
-    None
-}
 /// repo -> vault project: the `repos` of the vault's .relay/config.json, then its brain's index/repos.json.
 fn repo_projects(vault: &str) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = repo_index(vault).into_iter().collect();
@@ -4423,14 +4403,6 @@ mod github_tests {
         assert_eq!(found["acme/blog"], (s("sites/repos/blog"), "Sites".to_string()), "two levels into a folder");
         assert_eq!(found.len(), 2);
         std::fs::remove_dir_all(d).ok();
-    }
-    #[test]
-    fn gh_slug_reads_every_remote_form() {
-        assert_eq!(super::gh_slug("git@github.com:acme/Orchard-Backend.git").as_deref(), Some("acme/orchard-backend"));
-        assert_eq!(super::gh_slug("https://github.com/Acme/vault-app").as_deref(), Some("acme/vault-app"));
-        assert_eq!(super::gh_slug("ssh://git@github.com/Acme/check-in.git/").as_deref(), Some("acme/check-in"));
-        assert_eq!(super::gh_slug("git@bitbucket.org:x/y.git"), None);
-        assert_eq!(super::gh_slug("https://github.com/Acme"), None);
     }
     // against the vault in $VAULT, skipped without it
     #[test]
