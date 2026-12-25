@@ -372,7 +372,23 @@ for the workers here every 5 seconds while it is connected, and tells the coordi
 - **Claude Code only.** Workers of another agent stay on the Mac.
 - A linked device (a phone) reads such a worker as a conversation, but cannot start or stop one as a worker.
 
-The records are in the working copy, `work/<device>/sessions/relay-orch`, sealed with the transcripts.
+### Automations
+
+An automation set to run on this machine (its Where, on the Mac) starts here, as a worker, with the laptop closed. The
+laptop sends its set when it changes; the server looks at it every 10 seconds.
+
+- **Times** are the laptop's wall clock, sent along with its changes to and from summer time, whatever zone the server
+  is in.
+- **GitHub events** (a failed workflow on a branch, a review asked of you, an issue with a label) are asked every
+  2 minutes with the laptop's GitHub token. What is there at the first look does not count, each one after it starts
+  one run. The run gets the links only: titles and texts are a stranger's.
+- **After a restart** nothing fires until the laptop connects. A run whose time passed meanwhile still goes when it is
+  within its grace, and is listed as missed otherwise.
+- **Not here:** mail, the connected trackers and Slack, which the app on the Mac answers, and the `gh` command. The
+  sheet warns when a prompt names one.
+- When the machine is unpaired, its automations run on the Mac again.
+
+The records and the set are in the working copy, `work/<device>/sessions/relay-orch`, sealed with the transcripts.
 
 ## Commands
 

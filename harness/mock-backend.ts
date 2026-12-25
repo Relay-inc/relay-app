@@ -113,7 +113,7 @@ document.head.append(material);
 let settings = vault.settings(fixture);
 // orch-plain: the orchestrator with the workers' crabs switched off (Settings › General)
 if (fixture === "orch-plain") settings = { ...settings, workerCrabs: false };
-// automations(-dark): four automations in three projects, kept in the settings as the app keeps them
+// automations(-dark): five automations in three projects, kept in the settings as the app keeps them
 const autoFixture = fixture.startsWith("automations");
 if (autoFixture) {
   const map: Record<string, object[]> = {};
@@ -1193,7 +1193,7 @@ function handle(cmd: string, a: Args): unknown {
     case "machines_list":
       if (machineDown)
         return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false, runs: ["claude", "codex"] }];
-      if (fixture === "github" || fixture === "accounts-machine" || fixture === "orch")
+      if (fixture === "github" || fixture === "accounts-machine" || fixture === "orch" || autoFixture)
         return [{ id: "a1b2c3d4e5f6", name: "Server", online: true, default: false, runs: ["claude", "codex"] }];
       // shared: its Team server, so a new main-vault conversation's Runs on shows next to the Vault pick
       return shared
@@ -2107,7 +2107,7 @@ function handle(cmd: string, a: Args): unknown {
         list.map(a => ({
           ...a,
           project,
-          next: a.on ? (autoRuns[a.id]?.next ?? NOW + 86_400_000) : null,
+          next: a.on ? (autoRuns[a.id] ? autoRuns[a.id].next : NOW + 86_400_000) : null,
           runs: autoRuns[a.id]?.runs ?? [],
         })),
       );

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { problem } from "../../../domain/automations/rules";
-import type { Automation, Permissions, TriggerKind } from "../../../domain/automations/types";
+import { EVENTS, isEvent, missingThere, problem } from "../../../domain/automations/rules";
+import type { Automation, EventKind, Permissions, TriggerKind } from "../../../domain/automations/types";
 import {
   automationRepos,
   closeSheet,
@@ -8,6 +8,8 @@ import {
   nextRuns,
   saveAutomation,
 } from "../../../application/automations/automations";
+import { pollMachines } from "../../../application/conversations/polls";
+import { useConversationsStore } from "../../../application/conversations/store";
 import { agentOf, onAgents } from "../../../application/agents/agents";
 import { projectsByLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
@@ -75,6 +77,10 @@ export function AutomationSheet({
     return (picked && !able.includes(picked) ? [picked, ...able] : able).map(x => ({ id: x.id, name: x.name }));
   });
   const models = useDerived(() => agentOf(by)?.models ?? []);
+  const machines = useConversationsStore(s => s.machineList);
+  useEffect(() => void pollMachines(), []);
+  const event = isEvent(a.trigger);
+  const missing = a.machine ? missingThere(a) : [];
   const set = (patch: Partial<Automation>) => setA(x => ({ ...x, ...patch }));
   const setWhen = (patch: Partial<Automation["trigger"]>) => setA(x => ({ ...x, trigger: { ...x.trigger, ...patch } }));
 
@@ -86,9 +92,10 @@ export function AutomationSheet({
   // the next three runs, or why the trigger is none
   useEffect(() => {
     let live = true;
+    if (event) return;
     void nextRuns(a.trigger).then(list => live && setNext(list));
     return () => void (live = false);
-  }, [a.trigger]);
+  }, [a.trigger, event]);
   const fmt = (ms: number) =>
     new Date(ms).toLocaleString(locale, {
       weekday: "short",
@@ -173,8 +180,50 @@ export function AutomationSheet({
                   {t(`auto.kind.${kind}`)}
                 </button>
               ))}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={event}
+                className={event ? "on" : ""}
+                onClick={() => event || setWhen({ kind: "workflow-failed" })}
+              >
+                {t("auto.kind.github")}
+              </button>
             </div>
-            {a.trigger.kind === "cron" ? (
+            {event ? (
+              <>
+                <select
+                  aria-label={t("auto.event")}
+                  className="field"
+                  value={a.trigger.kind}
+                  onChange={e => setWhen({ kind: e.target.value as EventKind })}
+                >
+                  {EVENTS.map(kind => (
+                    <option key={kind} value={kind}>
+                      {t(`auto.event.${kind}`)}
+                    </option>
+                  ))}
+                </select>
+                {a.trigger.kind === "workflow-failed" ? (
+                  <input
+                    aria-label={t("auto.branch")}
+                    className={`field w-40 ${MONO}`}
+                    placeholder={t("auto.branch")}
+                    value={a.trigger.branch ?? ""}
+                    spellCheck={false}
+                    onChange={e => setWhen({ branch: e.target.value })}
+                  />
+                ) : a.trigger.kind === "issue-labeled" ? (
+                  <input
+                    aria-label={t("auto.label")}
+                    className="field w-40"
+                    placeholder={t("auto.label")}
+                    value={a.trigger.label ?? ""}
+                    onChange={e => setWhen({ label: e.target.value })}
+                  />
+                ) : null}
+              </>
+            ) : a.trigger.kind === "cron" ? (
               <input
                 aria-label={t("auto.kind.cron")}
                 className={`field w-40 ${MONO}`}
@@ -209,7 +258,13 @@ export function AutomationSheet({
               </>
             )}
           </div>
-          <Hint>{typeof next === "string" ? next : t("auto.next", { list: next.map(fmt).join(" · ") })}</Hint>
+          <Hint>
+            {event
+              ? t("auto.eventHint")
+              : typeof next === "string"
+                ? next
+                : t("auto.next", { list: next.map(fmt).join(" · ") })}
+          </Hint>
         </Row>
         <Row label={t("auto.precheck")} htmlFor="auto-precheck">
           <input
@@ -236,8 +291,31 @@ export function AutomationSheet({
                 </option>
               ))}
             </select>
-            <span className="field flex items-center text-secondary">{t("auto.thisMac")}</span>
+            {machines.length ? (
+              <select
+                aria-label={t("composer.runOn")}
+                className="field"
+                value={a.machine ?? ""}
+                onChange={e => set({ machine: e.target.value })}
+              >
+                <option value="">{t("auto.thisMac")}</option>
+                {machines.map(m => (
+                  // only Claude Code runs there (relay-server orch.rs)
+                  <option key={m.id} value={m.id} disabled={by !== "claude" || !m.runs.includes("claude")}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="field flex items-center text-secondary">{t("auto.thisMac")}</span>
+            )}
           </div>
+          {a.machine ? <Hint>{t("auto.machineHint")}</Hint> : null}
+          {missing.length ? (
+            <div role="status" className="text-xs text-soon mt-1.5 leading-snug">
+              {t("auto.missing", { list: missing.map(key => t(key)).join(", ") })}
+            </div>
+          ) : null}
         </Row>
         <Row label={t("auto.agent")}>
           <div className="flex gap-2">
@@ -246,7 +324,9 @@ export function AutomationSheet({
               className="field"
               value={by}
               // a model is one agent's: the other starts on its own default
-              onChange={e => set({ agent: e.target.value, model: "" })}
+              onChange={e =>
+                set({ agent: e.target.value, model: "", machine: e.target.value === "claude" ? a.machine : "" })
+              }
             >
               {agents.map(x => (
                 <option key={x.id} value={x.id}>
@@ -295,20 +375,22 @@ export function AutomationSheet({
             />
           ) : null}
         </Row>
-        <Row label={t("auto.missed")} last>
-          <div className="flex items-center gap-2 text-[13px]">
-            {t("auto.graceBefore")}
-            <input
-              aria-label={t("auto.graceLabel")}
-              className="field w-16"
-              type="number"
-              min={0}
-              value={a.grace}
-              onChange={e => set({ grace: Number(e.target.value) })}
-            />
-            {t("auto.graceAfter")}
-          </div>
-        </Row>
+        {event ? null : (
+          <Row label={t("auto.missed")} last>
+            <div className="flex items-center gap-2 text-[13px]">
+              {t("auto.graceBefore")}
+              <input
+                aria-label={t("auto.graceLabel")}
+                className="field w-16"
+                type="number"
+                min={0}
+                value={a.grace}
+                onChange={e => set({ grace: Number(e.target.value) })}
+              />
+              {t("auto.graceAfter")}
+            </div>
+          </Row>
+        )}
 
         <div className="flex items-center gap-2 mt-3">
           <label className="flex items-center gap-1.5 text-[13px]">

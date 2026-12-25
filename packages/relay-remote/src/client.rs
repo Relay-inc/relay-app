@@ -405,11 +405,11 @@ impl Client {
     pub fn launch_switch(&self, meta: &Meta, spec: &Spec, switch: Switch) -> Result<Conn, String> {
         self.stream(json!({"op": "launch", "meta": meta, "spec": spec, "switch": switch}), &meta.key)?.ok_or_else(|| "relay-server: no broker".into())
     }
-    /// A request about this laptop's orchestrator workers there (`do`: start, message, stop, restart, workers), its answer
+    /// A request about this laptop's orchestrator workers there (`do`: start, message, stop, restart, workers, automations, run), its answer
     /// `{at, workers}`. A start may have to clone the repo first.
     pub fn orch(&self, mut ask: Value) -> Result<Value, String> {
         ask["op"] = json!("orch");
-        let longer = if ask["do"] == "start" || ask["do"] == "restart" { Duration::from_secs(300) } else { Duration::ZERO };
+        let longer = if ["start", "restart", "run"].iter().any(|d| ask["do"] == *d) { Duration::from_secs(300) } else { Duration::ZERO };
         self.call_bin(ask, None, None, longer).map(|(v, _)| v)
     }
     /// How this Mac starts its agents there, for a phone that starts conversations while this Mac is closed: its Claude

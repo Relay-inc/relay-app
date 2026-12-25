@@ -168,10 +168,12 @@ impl Machines {
     pub fn default_for(settings: &Value) -> Option<Value> {
         runners(settings).find(|m| m["id"] == settings["machines_default"] && m["id"] != "").cloned()
     }
-    /// Machine `id` goes: nothing starts there without a pick any more, conversations nor the orchestrator's workers.
+    /// Machine `id` goes: nothing starts there without a pick any more, conversations nor the orchestrator's workers,
+    /// and its automations run on this Mac.
     pub fn unset(settings: &mut Value, id: &str) {
         if settings["machines_default"] == id { settings["machines_default"] = json!(""); }
         if settings["orch"]["machine"] == id { settings["orch"]["machine"] = json!(""); }
+        automations_home(settings, |m| m != id);
     }
     /// The conversation's machine: its bind, or a new one for a conversation without a session on this Mac yet, on the
     /// machine picked (`choice`: Some("") this Mac, Some(id) a machine) or else the default. cwd "" means the vault's
@@ -273,6 +275,12 @@ impl Machines {
     }
 }
 
+/// The automations on a machine that is not `known` run on this Mac again.
+pub fn automations_home(settings: &mut Value, known: impl Fn(&str) -> bool) {
+    for a in settings["automations"].as_object_mut().into_iter().flatten().flat_map(|(_, l)| l.as_array_mut().into_iter().flatten()) {
+        if a["machine"].as_str().is_some_and(|m| !m.is_empty() && !known(m)) { a["machine"] = json!(""); }
+    }
+}
 fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
     card["request_id"].is_string() && answered.iter().any(|(p, r)| *p == card["project"] && *r == card["request_id"])
 }

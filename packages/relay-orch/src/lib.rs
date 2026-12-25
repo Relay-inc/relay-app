@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use agent_registry::{default_id, enabled, FIRST};
 
+pub mod automations;
 mod host;
 pub use host::{Handle, Host};
 
@@ -1209,20 +1210,28 @@ fn start_there(host: &Handle, machine: &str, title: Option<String>, task: Option
     let ask = json!({"do": "start", "title": title, "task": task, "project": project, "repo": repo, "agent": agent, "model": model, "origin": origin, "destination": destination});
     there(host, machine, ask)
 }
+/// A request to a machine, its answer taken into the record here. `since`: the last end known here, so that what ended
+/// while the app was closed all comes along.
+pub fn ask_there(host: &Handle, machine: &str, mut ask: Value) -> Result<Value, String> {
+    ask["since"] = json!(load(host).iter().filter(|w| w.machine.as_deref() == Some(machine)).filter_map(|w| w.ended).max().unwrap_or(0));
+    let said = host.machine(machine, ask)?;
+    synced(host, machine, &said);
+    Ok(said)
+}
 /// A request about one worker to its machine, and the worker as it is there now into the record here.
 fn there(host: &Handle, machine: &str, ask: Value) -> Result<Worker, String> {
-    let said = host.machine(machine, ask)?;
-    let key = said["workers"][0]["key"].as_str().ok_or("the work machine answered without a worker")?.to_string();
-    synced(host, machine, &said);
-    worker_of(host, &key).ok_or_else(|| format!("no worker {key}"))
+    let said = ask_there(host, machine, ask)?;
+    let key = said["workers"][0]["key"].as_str().ok_or("the work machine answered without a worker")?;
+    worker_of(host, key).ok_or_else(|| format!("no worker {key}"))
 }
-/// What a machine answers: the one worker asked about, or its newest and every one that runs. `at`, taken before they
+/// What a machine answers: the one worker asked about, or its newest, every one that runs and what ended since `since`,
+/// with the runs of its automations. `at`, taken before they
 /// are read, orders its answers (see synced).
-pub fn answer(host: &Handle, key: Option<&str>) -> Value {
+pub fn answer(host: &Handle, key: Option<&str>, since: i64) -> Value {
     let (at, all) = (now(), load(host));
     let old = all.len().saturating_sub(WORKERS_LISTED);
-    let list: Vec<&Worker> = all.iter().enumerate().filter(|(i, w)| key.map_or(*i >= old || w.state == "running", |k| w.key == k)).map(|(_, w)| w).collect();
-    json!({"at": at, "workers": list})
+    let list: Vec<&Worker> = all.iter().enumerate().filter(|(i, w)| key.map_or(*i >= old || w.state == "running" || (since > 0 && w.ended.is_some_and(|e| e >= since)), |k| w.key == k)).map(|(_, w)| w).collect();
+    json!({"at": at, "workers": list, "automations": automations::told(host, since)})
 }
 /// Per machine, the `at` of the last answer taken in.
 static SYNCED: std::sync::Mutex<Option<HashMap<String, i64>>> = std::sync::Mutex::new(None);
@@ -1255,6 +1264,7 @@ pub fn synced(host: &Handle, machine: &str, said: &Value) {
         } else { w.stalled.as_ref().filter(|r| before.as_ref().and_then(|b| b.stalled.as_ref()) != Some(*r)).map(|r| stalled_text(&w, r)) };
         if let Some(t) = tell.filter(|t| !t.is_empty()) { inject(host, COORD, "Orchestrator", &t, "", false).ok(); }
     }
+    automations::runs_there(host, machine, &said["automations"]);
 }
 /// Machine `machine` is no longer paired: nobody will hear of its workers again, so none of them stays running here (it
 /// would hold its project for ever).

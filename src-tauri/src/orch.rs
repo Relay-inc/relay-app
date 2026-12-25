@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::{machines::{self, Machines}, App};
 use relay_orch::{Handle, Host};
 pub use relay_orch::{
-    alive, checks, flags, guest, is_orch, is_worker, may_follow, source, thread_conv, thread_of, turn_ended, turn_started, Destination, Origin, OriginKind, Pipe, RepoIn, Shared, Validate, Worker, COORD,
+    alive, flags, guest, is_orch, is_worker, may_follow, source, thread_conv, thread_of, turn_ended, turn_started, Destination, Origin, OriginKind, Pipe, RepoIn, Shared, Validate, Worker, COORD,
 };
 
 struct AppHost(AppHandle);
@@ -51,11 +51,13 @@ impl Host for AppHost {
         let m = Machines::find(&self.settings(), id).ok_or_else(|| super::trc("err.no_machine"))?;
         self.st().machines.client(&m).orch(ask).map_err(|e| if e.contains("unknown request") { super::trc("err.orch_old_server") } else { e })
     }
+    fn agent_on(&self, id: &str) -> bool { crate::agents::enabled(&self.settings()).iter().any(|p| p.id() == id && p.caps().orch) }
+    fn ran(&self, id: &str) { self.0.emit("automations", json!({"id": id})).ok(); }
     fn gh(&self, args: &[&str]) -> Result<String, String> { super::gh(&self.st(), args) }
     fn review(&self, provider: Option<&str>, dir: &str, system: &str, text: &str) -> Result<String, String> { super::review_blocking(&self.0, provider, dir, system, text) }
     fn write(&self, provider: Option<&str>, system: &str, text: &str) -> Result<String, String> { super::write_blocking(&self.0, provider, system, text) }
 }
-fn host(app: &AppHandle) -> Handle { Arc::new(AppHost(app.clone())) }
+pub(crate) fn host(app: &AppHandle) -> Handle { Arc::new(AppHost(app.clone())) }
 
 /// The vault-wide files only the coordinator writes, from the vault's own mapping (see vault.rs): the project index
 /// (work-state) and the reminders file, plus the brain's core rules and generated index as folders. Absolute paths.
@@ -111,14 +113,27 @@ pub fn unpaired(app: &AppHandle, machine: &str) { relay_orch::unpaired(&host(app
 /// The workers on the work machines as they are there now: of the one new workers go to, and of every one that has some.
 /// Off the main thread, it asks each over the network.
 pub fn sync(app: &AppHandle) {
-    let (st, workers) = (app.state::<App>(), load(app));
+    /// what each machine was last given to run on its own, by id
+    static GIVEN: std::sync::Mutex<Option<HashMap<String, Value>>> = std::sync::Mutex::new(None);
+    let (st, workers, h) = (app.state::<App>(), load(app), host(app));
     let s = st.settings.lock().unwrap().clone();
     for m in machines::runners(&s) {
         let id = m["id"].as_str().unwrap_or("");
-        if s["orch"]["machine"] != id && !workers.iter().any(|w| w.machine.as_deref() == Some(id)) { continue; }
+        // its automations, when they changed; one that ran none and gets none is left alone (it may be an older server)
+        let set = relay_orch::automations::set_for(&h, id);
+        let some = set["automations"].as_object().is_some_and(|a| !a.is_empty());
+        let given = GIVEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|g| g.get(id).cloned());
+        if s["orch"]["machine"] != id && !some && given.is_none() && !workers.iter().any(|w| w.machine.as_deref() == Some(id)) { continue; }
         // as the poller last heard: one that does not answer costs no timeout here
         if !st.machines.seen.lock().unwrap().get(id).is_some_and(|x| x.info.is_some() && x.error.is_none()) { continue; }
-        if let Ok(said) = st.machines.client(m).orch(json!({"do": "workers"})) { relay_orch::synced(&host(app), id, &said); }
+        if given.as_ref() != Some(&set) {
+            match h.machine(id, set.clone()) {
+                Ok(_) => { GIVEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id.into(), set); }
+                // an older server, or its vault not open yet: the view says why nothing runs, the next round tries again
+                Err(e) => { relay_orch::automations::refused(&h, id, &e); continue; }
+            }
+        }
+        relay_orch::ask_there(&h, id, json!({"do": "workers"})).ok();
     }
 }
 /// What a work machine needs to run workers (its profile's `orch`): how many at once, which project a GitHub repo

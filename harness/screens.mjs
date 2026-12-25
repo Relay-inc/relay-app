@@ -2891,6 +2891,21 @@ const VIEWS = {
     await page.getByLabel("Model", { exact: true }).selectOption("gpt-5.3-codex");
     await settle(page);
   },
+  // an automation on the server, started by GitHub: its row, its runs and its sheet, with a prompt that needs mail
+  "automations-server": async () => {
+    await open(page, server.url, { fixture: "automations" });
+    await click("Automations");
+    await page.getByRole("button", { name: "Red workflow" }).first().click();
+    await waitText("A test used today's date");
+    await settle(page);
+  },
+  "automations-sheet-server": async () => {
+    await VIEWS["automations-server"]();
+    await button("Edit").click();
+    await page.getByLabel("Prompt").fill("Find out why the workflow failed and put it in my inbox.");
+    await waitText("The prompt seems to need");
+    await settle(page);
+  },
   // the sheet for a new automation: weekly, so the day pick shows; nothing filled in yet
   "automations-new": async () => {
     await open(page, server.url, { fixture: "automations" });

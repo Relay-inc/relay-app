@@ -755,6 +755,60 @@ esac; done
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// An automation the laptop gave the server fires there on its own, by the laptop's clock, and its result is there when
+/// the laptop asks again. After a restart it waits for the vault. Takes up to a minute and a bit: a schedule's minute.
+#[cfg(unix)]
+#[test]
+fn an_automation_fires_with_the_laptop_closed() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("relay-e2e-autosagent-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    std::fs::write(dir.join("claude"), format!(r#"#!/bin/sh
+echo "$*" >> {0}/args
+while IFS= read -r l; do case "$l" in
+*'"type":"user"'*) echo "$l" >> {0}/said
+  echo '{{"type":"control_request","request_id":"t1","request":{{"subtype":"mcp_message","server_name":"relay-orch","message":{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"report","arguments":{{"status":"done","summary":"Two things"}}}}}}}}}}' ;;
+*t1*) echo '{{"type":"result","subtype":"success","result":"Reported","session_id":"22222222-2222-4222-8222-222222222222"}}' ;;
+esac; done
+"#, dir.display())).unwrap();
+    std::fs::set_permissions(dir.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let s = start_env("autos", 0, vec![("RELAY_CLAUDE".into(), dir.join("claude").to_string_lossy().into())]);
+    let laptop = paired(&s, "laptop");
+    // a wall clock of its own, half an hour past every hour elsewhere
+    let set = json!({"do": "automations", "zone": [[0, 1800]], "automations": {"Shop": [{"id": "a1", "name": "Triage", "on": true, "prompt": "A secret prompt", "permissions": "edits", "repo": "",
+        "trigger": {"kind": "cron", "cron": "* * * * *"}}]}});
+    assert!(laptop.orch(set.clone()).unwrap_err().contains("locked"));
+    let key = relay_remote::tls::random_key();
+    laptop.unlock(&key).unwrap();
+    laptop.profile_put(&json!({"opts": {}, "args": [], "env": [], "orch": {"max": 3, "repos": {}, "shared": {"files": [], "dirs": []}}})).unwrap();
+    assert!(linked(&laptop, "phone").orch(set.clone()).is_err(), "not from a phone");
+    laptop.orch(set).unwrap();
+    // the laptop is closed
+    let t = Instant::now();
+    while !dir.join("said").exists() { assert!(t.elapsed() < Duration::from_secs(90), "it never fired: {}", laptop.orch(json!({"do": "workers", "since": 0})).unwrap()); std::thread::sleep(Duration::from_millis(200)); }
+    std::thread::sleep(Duration::from_millis(1500));
+    let said = std::fs::read_to_string(dir.join("said")).unwrap();
+    assert!(said.contains("Run by Triage") && said.contains("A secret prompt"), "{said}");
+    assert!(std::fs::read_to_string(dir.join("args")).unwrap().contains("acceptEdits"), "its own permissions");
+    let back = laptop.orch(json!({"do": "workers", "since": 0})).unwrap();
+    let (run, w) = (&back["automations"]["a1"]["runs"][0], &back["workers"][0]);
+    assert_eq!((run["result"].as_str(), run["summary"].as_str(), run["worker"] == w["key"]), (Some("found"), Some("Two things"), true), "{back}");
+    assert_eq!((w["state"].as_str(), w["destination"].as_str()), (Some("done"), Some("waiting")));
+    // its title has the laptop's time, not the server's
+    let wall = (run["at"].as_i64().unwrap() / 60_000 + 30) % 1440;
+    assert_eq!(w["title"].as_str(), Some(format!("Triage · {:02}:{:02}", wall / 60, wall % 60).as_str()));
+    // a prompt is the user's own text: not readable in the server's data folder
+    let grep = Command::new("grep").args(["-rl", "A secret prompt"]).arg(s.data.join("mirror")).arg(s.data.join("profiles")).output().unwrap();
+    assert!(grep.stdout.is_empty(), "{}", String::from_utf8_lossy(&grep.stdout));
+    // switched off (taken back), nothing runs any more
+    laptop.orch(json!({"do": "automations", "zone": [], "automations": {}})).unwrap();
+    assert!(laptop.orch(json!({"do": "run", "id": "a1"})).unwrap_err().contains("no such automation"));
+    drop(s);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A plain restart of the server process: its brokers (and their agents) go on, as they do when the server is updated.
 #[cfg(unix)]
 fn bounce(s: Server) -> Server { bounce_after(s, Duration::ZERO) }

@@ -18,12 +18,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The in-process MCP servers a conversation's agent is told of at its start.
 pub(crate) fn servers_of(key: &str) -> &'static [&'static str] { if relay_orch::is_worker(crate::plain(key)) { &["relay-orch"] } else { &[] } }
 
+const SET: &str = "automations-set.json";
 struct ServerHost { s: Arc<Server>, ns: String, gate: Arc<Mutex<()>> }
 impl ServerHost {
     fn full(&self, key: &str) -> String { format!("{}:{key}", self.ns) }
     /// What the laptop's profile says for the orchestrator (`orch`): `shared` files and folders, relative to the vault,
     /// `repos` (GitHub repo -> project) and `max`.
     fn said(&self) -> Value { self.s.profile(&self.ns).map(|mut p| p["orch"].take()).unwrap_or_default() }
+    /// The automations the laptop has run here, and its wall clock (`{automations, zone}`): sealed with the workers'
+    /// records, a prompt is the user's own text.
+    fn set(&self) -> Value { std::fs::read_to_string(self.data().join(SET)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
     fn work(&self) -> PathBuf { self.s.mirror.work_of(&self.ns) }
 }
 impl Host for ServerHost {
@@ -35,7 +39,11 @@ impl Host for ServerHost {
         dir
     }
     fn lock(&self) -> MutexGuard<'_, ()> { self.gate.lock().unwrap_or_else(|e| e.into_inner()) }
-    fn settings(&self) -> Value { json!({"orch": {"max": self.said()["max"]}}) }
+    fn settings(&self) -> Value { json!({"orch": {"max": self.said()["max"]}, "automations": self.set()["automations"], "experimental": {"automations": true}}) }
+    fn zone(&self) -> relay_orch::automations::Zone { serde_json::from_value(self.set()["zone"].take()).unwrap_or_default() }
+    fn checkout(&self, repo: &str) -> Result<String, String> { self.s.github.ensure(&self.ns, repo).map(|r| r.path) }
+    fn github(&self, path: &str) -> Result<Value, String> { self.s.github.get(&self.ns, path) }
+    fn agent_on(&self, id: &str) -> bool { agent_registry::get(id).is_some_and(|a| a.caps().orch && !agents::kept_apart(a)) }
     fn vault(&self) -> Result<String, String> {
         let dir = self.work().join("vault");
         // readable while its working copy is there, also when this process restarted since and has no key yet
@@ -118,8 +126,21 @@ impl Server {
     pub(crate) fn orch_op(self: &Arc<Self>, ns: &str, req: &Value) -> Result<Value, String> {
         let h = self.orch(ns);
         let s = |k: &str| req[k].as_str().filter(|v| !v.is_empty()).map(String::from);
-        if req["do"] == "workers" { return Ok(relay_orch::answer(&h, None)); }
+        let since = req["since"].as_i64().unwrap_or(0);
+        if req["do"] == "workers" { return Ok(relay_orch::answer(&h, None, since)); }
         if !self.mirror.is_open(ns) { return Err(self.locked()); }
+        match req["do"].as_str() {
+            Some("automations") => {
+                crate::write_private(&h.data().join(SET), &json!({"automations": req["automations"], "zone": req["zone"]}).to_string()).map_err(|e| e.to_string())?;
+                relay_orch::automations::tick(&h); // a new one counts from now, not from the next round
+                return Ok(json!({}));
+            }
+            Some("run") => {
+                relay_orch::automations::run_now(&h, &s("id").unwrap_or_default())?;
+                return Ok(relay_orch::answer(&h, None, since));
+            }
+            _ => {}
+        }
         let worker = s("worker").unwrap_or_default();
         let key = match req["do"].as_str().unwrap_or("") {
             "start" => {
@@ -136,7 +157,7 @@ impl Server {
             "stop" => { if !relay_orch::stop(&h, &worker) { return Err(format!("no worker {worker}")); } worker }
             other => return Err(format!("unknown orchestrator request {other:?}")),
         };
-        Ok(relay_orch::answer(&h, Some(&key)))
+        Ok(relay_orch::answer(&h, Some(&key), since))
     }
     /// Whether `agent` can run a worker here now, said before anything is made for it.
     fn runs_workers(&self, ns: &str, agent: &dyn AgentProvider) -> Result<(), String> {
@@ -155,7 +176,10 @@ impl Server {
         let sid = self.sids.lock().unwrap().get(&full).cloned();
         let launch = agent_core::Launch { key, name, model, effort: "", resume: sid.as_deref(), fork: None, turn: None };
         let vault = h.vault()?;
-        let req = self.from_profile(ns, &vault, &launch, |g| relay_orch::flags(g, key, &vault, &h.shared(&vault), Some(&w), &agent.models()))?;
+        let req = self.from_profile(ns, &vault, &launch, |g| {
+            relay_orch::flags(g, key, &vault, &h.shared(&vault), Some(&w), &agent.models());
+            if let Some(mode) = relay_orch::automations::mode_of(&h, key) { g.mode = Some(mode); }
+        })?;
         self.ensure_up(ns, ns, &req, agent.control_init(servers_of(&full)))
     }
     pub(crate) fn runs(&self, key: &str) -> bool { broker::load_meta(&broker::meta_path(key)).is_some_and(|m: Meta| m.pid != 0) && broker::dial(key).is_some() }
@@ -197,6 +221,11 @@ impl Server {
                 if let Err(e) = relay_orch::republish(&h, &w.key) { eprintln!("relay-server: {}: not pushed: {e}", w.key); }
             }
         });
+    }
+    /// Every few seconds: the automations that are due, of every laptop whose vault opened since this process started.
+    pub(crate) fn orch_tick(self: &Arc<Self>) {
+        let known: Vec<String> = self.orch_gates.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+        for ns in known { relay_orch::automations::tick(&self.orch(&ns)); }
     }
     /// Every minute: the workers that look stuck, of every laptop that has some.
     pub(crate) fn orch_stalls(self: &Arc<Self>) {
