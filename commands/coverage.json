@@ -49,6 +49,16 @@
     "pr.start_review": ["ui:let an agent review a pull request"],
     "pr.review": ["github_pr_review"],
     "pr.merge": ["github_pr_merge"],
+    "board.list": ["integration_status"],
+    "board.read": ["integration_call", "ui:board filters and columns"],
+    "board.search": ["ui:search tickets"],
+    "board.card": ["ui:open a ticket"],
+    "board.create": ["ui:make a ticket"],
+    "board.move": ["ui:move a ticket"],
+    "board.comment": ["ui:comment on a ticket"],
+    "board.assign": ["ui:assign a ticket"],
+    "board.label": ["ui:label a ticket"],
+    "board.start": ["ticket_pictures"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -123,14 +133,10 @@
       "capture_vault"
     ],
     "Today, meetings and recordings": ["ui:accept a wrap-up: its steps, decisions and mail"],
-    "boards and tickets": [
-      "integration_call",
-      "integration_status",
+    "boards and tickets: a file on a ticket, a project's Notion page": [
       "integration_upload",
-      "ticket_pictures",
       "notion_add",
-      "notion_remove",
-      "ui:board filters and columns"
+      "notion_remove"
     ],
     "git, files and builds": [
       "git_repos",

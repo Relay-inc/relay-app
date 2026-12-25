@@ -70,7 +70,7 @@ export const endOf = (provider: BoardProvider, state: Board, column: string, exc
     ...state.cards.filter(x => colOf(provider, state, x) === column && x.id !== except).map(x => x.placement),
   ) + 1;
 /** A column's cards in the board's order. */
-export const cardsIn = (provider: BoardProvider, state: Board, cards: Card[], column: string) =>
+export const cardsIn = (provider: BoardProvider, state: Pick<Board, "group">, cards: Card[], column: string) =>
   cards.filter(card => colOf(provider, state, card) === column).sort((a, b) => a.placement - b.placement);
 
 /** A card made on the board before the tracker answered: at the end of `column` in the grouping shown, coloured like it. */

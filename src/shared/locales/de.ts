@@ -1883,6 +1883,7 @@ export default {
   "act.today": "Heute",
   "act.meetings": "Besprechungen",
   "act.prs": "Pull Requests",
+  "act.boards": "Boards und Tickets",
   "act.projects": "Projekte",
   "act.reminders": "Erinnerungen",
   "act.knowledge": "Wissens-Workspaces",

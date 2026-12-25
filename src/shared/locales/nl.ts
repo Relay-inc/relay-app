@@ -1869,6 +1869,7 @@ export default {
   "act.today": "Vandaag",
   "act.meetings": "Vergaderingen",
   "act.prs": "Pull requests",
+  "act.boards": "Borden en tickets",
   "act.projects": "Projecten",
   "act.reminders": "Herinneringen",
   "act.knowledge": "Kennisworkspaces",

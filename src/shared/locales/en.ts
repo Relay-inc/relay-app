@@ -1858,6 +1858,7 @@ const en = {
   "act.today": "Today",
   "act.meetings": "Meetings",
   "act.prs": "Pull requests",
+  "act.boards": "Boards and tickets",
   "act.projects": "Projects",
   "act.reminders": "Reminders",
   "act.knowledge": "Knowledge workspaces",

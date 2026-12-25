@@ -207,6 +207,7 @@ const productive: BoardProvider<Key> = {
     return toCard(c, ref, tk.data, tk.included || [], o);
   },
   groupHint: "groupHint",
+  clients: true,
   move: async (c, _ref, card, to, group) => {
     const rel = group === "status" ? { workflow_status: { data: { type: "workflow_statuses", id: to } } } : { task_list: { data: { type: "task_lists", id: to } } };
     const r = await c.call("PATCH", `/tasks/${card.id}`, { data: { type: "tasks", id: card.id, relationships: rel } });
