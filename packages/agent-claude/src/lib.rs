@@ -35,10 +35,10 @@ fn on_account(cmd: &mut Command, account: &str) {
 /// and the app asks on a card for the ones that need it.
 pub const RELAY_TOOL: &str = "Bash(relay *)";
 
-/// The relay-orch tools of the orchestrator's coordinator and of its workers, without a card (src-tauri orch.rs).
+/// The relay-orch tools of the orchestrator's coordinator and of its workers, without a card (packages/relay-orch).
 pub const ORCH_COORD_TOOLS: [&str; 4] = ["mcp__relay-orch__dispatch", "mcp__relay-orch__workers", "mcp__relay-orch__message", "mcp__relay-orch__stop"];
 pub const ORCH_WORKER_TOOLS: [&str; 3] = ["mcp__relay-orch__step", "mcp__relay-orch__decision", "mcp__relay-orch__report"];
-/// A conversation answering a Slack thread (src-tauri orch.rs): its report, a worker for code work and a message to it.
+/// A conversation answering a Slack thread (packages/relay-orch): its report, a worker for code work and a message to it.
 /// A guest's run (Grants::guest) asks before it dispatches: a worktree is work on the user's account.
 pub const ORCH_THREAD_TOOLS: [&str; 3] = ["mcp__relay-orch__report", "mcp__relay-orch__message", "mcp__relay-orch__dispatch"];
 /// What a guest's run may do without asking: read. Everything else asks the user, in the default mode.

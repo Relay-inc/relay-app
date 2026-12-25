@@ -5,11 +5,8 @@ use agent_core::AgentProvider;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
-pub use agent_registry::{get_or_first, PROVIDERS};
+pub use agent_registry::{default_id, enabled, get_or_first, FIRST, PROVIDERS};
 pub use agent_core::account::{no_login, pick_account, room, used_up};
-
-/// The provider of everything from before the providers: sessions.json strings, old pending files, `t:<sid>`.
-pub const FIRST: &str = "claude";
 
 pub fn get(id: &str) -> Result<&'static dyn AgentProvider, String> {
     agent_registry::get(id).ok_or_else(|| super::trc_v("err.no_agent", id))
@@ -67,10 +64,6 @@ pub fn check(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn enabled(s: &Value) -> Vec<&'static dyn AgentProvider> {
-    PROVIDERS.iter().copied().filter(|p| s["agents"]["providers"][p.id()]["on"] == true).collect()
-}
-pub fn default_id(s: &Value) -> String { s["agents"]["default"].as_str().unwrap_or(FIRST).to_string() }
 /// The binary: the settings' override, else where the provider installs itself, else the same name on the login
 /// PATH (an npm or Homebrew install).
 pub fn bin(s: &Value, p: &dyn AgentProvider, home: &str, path: &str) -> String {

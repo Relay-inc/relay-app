@@ -55,9 +55,6 @@ pub fn retry_cancel(app: AppHandle, key: String) {
     if q.iter().any(|r| r.key == key) { q.retain(|r| r.key != key); changed(&app, &q); }
 }
 
-/// What a conversation is asked when its refused turn goes on (prompts/conversation/usage-limit-resume.md, the page has the same).
-pub const RESUME: &str = agent_core::account::RESUME;
-
 /// A turn of `key` refused for its limit on `account`, while auto-switch has another account free: it goes on there
 /// right away instead of waiting for the reset. A conversation of the page through the page (its own message again
 /// when nothing happened yet), the orchestrator's through a turn of Relay. True when it moved. No loop: every refusal

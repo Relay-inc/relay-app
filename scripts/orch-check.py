@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression check for the orchestrator's start flags (src-tauri/src/orch.rs flags, packages/agent-claude command).
+"""Regression check for the orchestrator's start flags (packages/relay-orch flags, packages/agent-claude command).
 
 Proves against the real claude CLI (Haiku, no settings, empty temp dir) what the orchestrator relies on:
 

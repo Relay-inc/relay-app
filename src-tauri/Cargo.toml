@@ -88,6 +88,7 @@ agent-core.workspace = true
 agent-antigravity = { path = "../packages/agent-antigravity" }
 agent-claude = { path = "../packages/agent-claude" }
 agent-registry = { path = "../packages/agent-registry" }
+relay-orch = { path = "../packages/relay-orch" }
 agent-codex = { path = "../packages/agent-codex" }
 agent-opencode = { path = "../packages/agent-opencode" }
 agent-pi = { path = "../packages/agent-pi" }

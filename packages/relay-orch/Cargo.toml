@@ -1,0 +1,16 @@
+[package]
+name = "relay-orch"
+version = "0.1.0"
+edition = "2021"
+description = "Relay's orchestrator: its workers, their tools, worktrees, checks, reviews and pull requests, for the app and relay-server"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+agent-core.workspace = true
+agent-registry = { path = "../agent-registry" }
+chrono = "0.4"
+
+[dev-dependencies]
+# the tools' names as Claude Code's flags have them
+agent-claude = { path = "../agent-claude" }

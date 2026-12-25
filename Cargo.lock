@@ -76,6 +76,7 @@ dependencies = [
  "agent-core",
  "agent-opencode",
  "agent-pi",
+ "serde_json",
 ]
 
 [[package]]
@@ -4203,6 +4204,7 @@ dependencies = [
  "portable-pty",
  "qrcode",
  "regex",
+ "relay-orch",
  "relay-remote",
  "relay-server",
  "relay-slack",
@@ -4251,6 +4253,18 @@ dependencies = [
  "tauri-plugin-deep-link",
  "tauri-plugin-opener",
  "tauri-utils",
+]
+
+[[package]]
+name = "relay-orch"
+version = "0.1.0"
+dependencies = [
+ "agent-claude",
+ "agent-core",
+ "agent-registry",
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

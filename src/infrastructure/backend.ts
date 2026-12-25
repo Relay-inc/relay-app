@@ -492,7 +492,7 @@ export const appSessions = () => invoke<SessionOf>("app_sessions");
 export const activity = (date: string, sessions: string[]) =>
   invoke<Record<string, number[]>>("activity", { date, sessions });
 
-// ---------- the orchestrator (src-tauri/src/orch.rs): its coordinator talks through `send` like any conversation
+// ---------- the orchestrator (packages/relay-orch): its coordinator talks through `send` like any conversation
 /** Every worker the coordinator started, also the ones made while no page listened. */
 export const orchWorkers = () => invoke<Worker[]>("orch_workers");
 /** The conversations waiting for a provider limit to reset (src-tauri/src/retry.rs). */
