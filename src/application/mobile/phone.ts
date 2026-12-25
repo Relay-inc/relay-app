@@ -46,6 +46,7 @@ import {
   keepRecent,
   macDoesNotAnswer,
   notPaired,
+  openProblem,
   recentKeys,
   titleFor,
   type Left,
@@ -67,7 +68,8 @@ const text = (error: unknown) =>
 // named: the first message of a conversation started here, its title until the machine names it.
 // unreachable: why the last refresh failed ("" when it worked), the list then is what the phone saw last.
 // failure: why the conversation just opened could not be followed; `mac` when it is the laptop's Mac that is not there;
-// `running` how it was opened, for Try again (absent when it is not an open that failed: a task that did not stop)
+// `running` how it was opened, for Try again (absent when it is not an open that failed: a task that did not stop);
+// `unread` when it is followed and only what was said before did not come
 // opening: the conversation being opened and the step it is at, shown in its header (reading what was said, then
 // reaching its agent, which may start it on the server)
 // mac: what the last conversation shared from the Mac showed (null before one was opened); seen: when (seconds) the list last came
@@ -86,7 +88,7 @@ type PhoneState = {
   named: Record<string, string>;
   error: string;
   unreachable: string;
-  failure: { key: string; mac: boolean; text: string; running?: boolean } | null;
+  failure: { key: string; mac: boolean; text: string; running?: boolean; unread?: boolean } | null;
   opening: { key: string; step: "history" | "agent" } | null;
   mac: "online" | "offline" | null;
   seen: number;
@@ -218,7 +220,21 @@ export async function bootPhone() {
   bootLock();
   // the list first: the selection the desktop keeps (its start view) means nothing here
   show("");
-  backend.onAgent((key, event, provider) => onAgentEvent(key, event, provider));
+  backend.onAgent((key, event, provider) => {
+    // on a resync the event itself reads the transcript again, when there is one
+    const reads = event.type === "resync" && !!useConversationsStore.getState().messages[key];
+    onAgentEvent(key, event, provider);
+    if (event.type !== "exit") connected(key, !reads);
+  });
+  // the earlier messages came after all: a later read of the transcript got through
+  useConversationsStore.subscribe((now, before) => {
+    const { failure } = usePhoneStore.getState();
+    if (!failure?.unread || !before.loading.has(failure.key) || now.loading.has(failure.key)) return;
+    if (now.messages[failure.key] !== before.messages[failure.key])
+      set(draft => {
+        draft.failure = null;
+      });
+  });
   useNavigationStore.subscribe(backFollows);
   // back on the phone: the open conversation may have gone on on the Mac, and a stream that resumes skips what it missed
   document.addEventListener("visibilitychange", () => {
@@ -270,7 +286,10 @@ export async function bootPhone() {
       refresh();
       void refreshWork();
       void refreshToday();
-    } else if (usePhoneStore.getState().paired) void refreshList();
+    } else if (usePhoneStore.getState().paired)
+      void refreshList().then(answers => {
+        if (answers) void reconnect();
+      });
   }, 5000);
   await booted;
   void refreshWork();
@@ -366,7 +385,8 @@ export function setNewAgent(id: string) {
   });
 }
 
-/** Only the conversations, again: a conversation moved to another login at its limit shows that while it is open. */
+/** Only the conversations, again: a conversation moved to another login at its limit shows that while it is open. Whether
+ *  the machine answered. */
 export async function refreshList() {
   try {
     const list = (await phoneConversations()).filter(c => !c.key.startsWith(DESK_PREFIX));
@@ -374,8 +394,9 @@ export async function refreshList() {
       draft.list = list;
     });
     syncAgents(list, usePhoneStore.getState().server);
+    return true;
   } catch {
-    // the next one tries again
+    return false; // the next one tries again
   }
 }
 
@@ -482,7 +503,7 @@ export async function scanToPair() {
   return line === null ? false : pair(line);
 }
 
-/** Open a conversation: what it said so far, then live. One without an agent yet starts with the first message. */
+/** Open a conversation: what it said so far, and live. One without an agent yet starts with the first message. */
 export async function openConversation(key: string, running: boolean) {
   set(draft => {
     draft.failure = null;
@@ -493,30 +514,53 @@ export async function openConversation(key: string, running: boolean) {
     set(draft => {
       if (draft.opening?.key === key) draft.opening.step = next;
     });
-  try {
-    // always read again: turns taken on the Mac since the phone last had it are only in the transcript
-    await ensureHistory(key, true);
-    if (running) {
-      step("agent");
-      await phoneOpen(key);
-    }
+  // side by side: a long transcript takes a while on a slow line, and the agent is there meanwhile. The transcript is
+  // always read again: turns taken on the Mac since the phone last had it are only in it
+  const [unread, lost] = await Promise.all([
+    ensureHistory(key, true).then(() => (step("agent"), ""), text),
+    running ? phoneOpen(key).then(() => "", text) : "",
+  ]);
+  const why = lost || unread;
+  const mac = macDoesNotAnswer(why);
+  set(draft => {
+    if (draft.opening?.key !== key) return; // left, or another one opened
+    draft.opening = null;
+    if (why) draft.failure = { key, mac, text: why, running, unread: running && !lost };
     // a conversation shared from the Mac that opened: the Mac is there
-    if (usePhoneStore.getState().list.find(c => c.key === key)?.shared)
-      set(draft => {
-        draft.mac = "online";
-      });
-  } catch (error) {
-    const why = text(error);
-    const mac = macDoesNotAnswer(why);
+    if (mac) draft.mac = "offline";
+    else if (!why && draft.list.find(c => c.key === key)?.shared) draft.mac = "online";
+  });
+}
+
+/** Something came from a conversation that did not open: it is followed after all (the backend goes on trying, and a
+ *  message or an answer follows it first). `read`: what was said before is still to come. */
+function connected(key: string, read: boolean) {
+  const { failure, opening } = usePhoneStore.getState();
+  if (failure?.key !== key || failure.running === undefined || failure.unread || opening) return;
+  set(draft => {
+    if (failure.mac) draft.mac = "online";
+    draft.failure = null;
+  });
+  if (!read) return;
+  ensureHistory(key, true).catch((error: unknown) =>
     set(draft => {
-      draft.failure = { key, mac, text: why, running };
-      if (mac) draft.mac = "offline";
-    });
-  } finally {
-    set(draft => {
-      if (draft.opening?.key === key) draft.opening = null;
-    });
-  }
+      if (useNavigationStore.getState().selected === key)
+        draft.failure = { key, mac: false, text: text(error), running: true, unread: true };
+    }),
+  );
+}
+
+let reconnecting = false;
+/** The machine answers again: the open conversation it could not reach is followed, without a tap on Try again. */
+async function reconnect() {
+  const { failure, opening } = usePhoneStore.getState();
+  if (!failure?.running || failure.unread || opening || reconnecting || openProblem(failure.text) !== "offline") return;
+  reconnecting = true;
+  await phoneOpen(failure.key).then(
+    () => connected(failure.key, true),
+    () => {},
+  );
+  reconnecting = false;
 }
 
 /** Try again to open the conversation that failed to, the way it was opened. */

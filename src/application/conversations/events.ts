@@ -13,7 +13,7 @@ import { label } from "./selectors";
 import { saveChats } from "./chats";
 import { imageUrl } from "./images";
 import { captureWhenIdle } from "../today/capture";
-import { ensureHistory } from "./history";
+import { rereadHistory } from "./history";
 // actions import this file back: fine, each only calls the other from a function
 import { sendQueued } from "./actions";
 import { finishPrep } from "../calendar/prep";
@@ -98,10 +98,9 @@ export function onAgentEvent(key: string, event: AgentEvent, provider = "claude"
   const learned = learnWindow(windows, models.get(key), event);
   if (learned !== windows) storage.set("windows", (windows = learned));
   if (event.type === "resync") {
-    // what came while the app was away is only in the transcript (a conversation not opened yet reads it when it opens)
     flush();
     apply([[key, event, provider]]);
-    if (useConversationsStore.getState().messages[key]) void ensureHistory(key, true).catch(() => {});
+    rereadHistory(key);
     return;
   }
   if ((event.type === "text" || event.type === "thinking") && event.delta) {

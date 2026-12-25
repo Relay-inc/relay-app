@@ -3076,6 +3076,9 @@ const en = {
     "Update the machine under Machine and settings, or update Relay on this phone. Then try again.",
   "phone.problem.other": "This conversation didn't open",
   "phone.problem.otherHelp": "Try again. If it keeps failing, the line below says what went wrong.",
+  "phone.problem.unread": "Earlier messages didn't load",
+  "phone.problem.unreadHelp":
+    "You are connected and new messages still come in. A long conversation takes a while on a slow connection.",
   "phone.retry": "Try again",
   "phone.refreshing": "Refreshing…",
   "phone.lock.title": "Lock",

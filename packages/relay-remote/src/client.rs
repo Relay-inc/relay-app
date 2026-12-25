@@ -26,8 +26,10 @@ static LAST_GOOD: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 /// The address that last connected to the server with this fingerprint ("host:port").
 pub fn last_good(fp: &str) -> Option<String> { LAST_GOOD.lock().unwrap().get(&fp.to_lowercase()).cloned() }
 
-/// A request's answer (history reads a transcript, which can take a moment).
+/// A request's answer.
 const ANSWER: Duration = Duration::from_secs(10);
+/// On top of it for a transcript: a long conversation with pictures is 20 MB, half a minute on a phone's connection.
+const TRANSCRIPT: Duration = Duration::from_secs(60);
 
 /// A paired machine: where it is and the certificate it must show. `link`: a phone's secret from the laptop's QR, to
 /// sign what it sends to the laptop's shared conversations (share.rs); without one a phone cannot reach them.
@@ -374,18 +376,18 @@ impl Client {
     pub fn answer(&self, id: &str, decision: &Value) -> Result<(), String> { self.call(json!({"op": "answer", "id": id, "decision": decision})).map(|_| ()) }
     /// A Claude session's messages there, from byte offset `from`: (items, next offset).
     pub fn history(&self, sid: &str, from: u64, cwd: &str) -> Result<(Value, u64), String> {
-        let v = self.call(json!({"op": "history", "sid": sid, "from": from, "cwd": cwd}))?;
+        let v = self.call_bin(json!({"op": "history", "sid": sid, "from": from, "cwd": cwd}), None, None, TRANSCRIPT)?.0;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
     /// One of a conversation's subagents' transcript from byte `from`: (items, next offset). The server finds the
     /// session from the conversation's key, in this device's working copy. An older server refuses the op.
     pub fn agent_history(&self, key: &str, id: &str, from: u64) -> Result<(Value, u64), String> {
-        let v = self.call(json!({"op": "agent_history", "key": key, "agent": id, "from": from}))?;
+        let v = self.call_bin(json!({"op": "agent_history", "key": key, "agent": id, "from": from}), None, None, TRANSCRIPT)?.0;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
     /// A shared conversation's messages, from its laptop: (items, next offset).
     pub fn history_key(&self, key: &str) -> Result<(Value, u64), String> {
-        let v = self.call(json!({"op": "history", "key": key}))?;
+        let v = self.call_bin(json!({"op": "history", "key": key}), None, None, TRANSCRIPT)?.0;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
     /// One of a conversation's files (agent_core::files) from where it runs: by `key` from a linked device (a

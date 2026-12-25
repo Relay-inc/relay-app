@@ -500,6 +500,25 @@ export function toItems(
   return items;
 }
 
+/** A transcript just read, with what the conversation got or changed while it was on its way (`since`, in order): a long
+ *  one takes a minute on a phone. It holds everything up to a point: what came after that is added, and a tool call
+ *  keeps its newer state. */
+export function withLive(read: Item[], since: Item[]): Item[] {
+  // what it holds of them is in its last lines; one followed from halfway a block has only the end of that block
+  const tail = read.slice(-since.length);
+  const holds = (item: Item) =>
+    item.id
+      ? read.some(x => x.id === item.id)
+      : tail.some(
+          x => x.kind === item.kind && (item.kind === "ai" ? x.text.endsWith(item.text) : x.text === item.text),
+        );
+  const newer = new Map(since.filter(item => item.id).map(item => [item.id, item]));
+  return [
+    ...read.map(item => (item.id && newer.get(item.id)) || item),
+    ...since.slice(since.map(holds).lastIndexOf(true) + 1),
+  ];
+}
+
 /** How full the context was at the end of a transcript. */
 export function contextOf(history: AgentEvent[], window?: number) {
   let context: ContextUse | undefined;

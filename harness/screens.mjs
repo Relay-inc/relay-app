@@ -533,6 +533,21 @@ const VIEWS = {
     await waitText("The vault on your machine is locked");
     await settle(page);
   },
+  // connected, but the transcript took too long: new messages come in, only the earlier ones are missing
+  "phone-open-unread": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.evaluate(() => window.__harness.phoneHistory("100.64.0.3:47800: no answer"));
+    await phoneChats();
+    await page.getByText("Invoice export columns").first().click();
+    await waitText("Earlier messages didn't load");
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.switchTo, { type: "text", text: "The export has its columns now, next the test." });
+    });
+    await settle(page);
+  },
   // the phone's conversation with a subagent and a command still running after the turn (PR phone-tasks): the list
   // above the composer, and the conversation counts as Working in the list
   "phone-tasks": async () => {
@@ -838,13 +853,13 @@ const VIEWS = {
         },
       });
     });
-    await page.getByText("Pipeline chart").first().click();
-    await waitText("Can't reach your machine");
     await page.evaluate(() => {
       const h = window.__harness;
       const tasks = [{ id: "b1", kind: "local_bash", description: "Watch the chart export" }];
       h.emitAgent(h.keys.sentFiles, { type: "tasks", tasks });
     });
+    await page.getByText("Pipeline chart").first().click();
+    await waitText("Can't reach your machine");
     await settle(page);
   },
   // the same question with its card open: the picture is on the card too

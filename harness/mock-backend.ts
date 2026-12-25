@@ -2029,6 +2029,9 @@ function handle(cmd: string, a: Args): unknown {
       // the switch-to conversation made one git worktree, removed when it closes
       return a.project === conv.SWITCH_KEY ? { removed: 1, kept: 0 } : { removed: 0, kept: 0 };
     case "history":
+      if (phoneHistoryFails === "slow")
+        return new Promise(resolve => setTimeout(() => resolve(conv.history(a.project)), 1500));
+      if (phoneHistoryFails) return Promise.reject(phoneHistoryFails);
       // fixture history-slow: a transcript that never arrives, the conversation shows it loads (#780)
       if (fixture.includes("history-slow")) return new Promise(() => {});
       // fixture history-late: it arrives after 0.7 s, so the skeleton hands over to it
@@ -3463,6 +3466,7 @@ const fingers: { done: () => void; fail: (why: { code: string; message: string }
   ? []
   : null;
 let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
+let phoneHistoryFails = ""; // why a transcript does not come, or "slow": after 1.5 s (__harness.phoneHistory)
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
@@ -3604,6 +3608,7 @@ const harness = {
     return backOurs && !!backButton;
   },
   phoneOpen: (mode: string) => void (phoneOpenMode = mode),
+  phoneHistory: (why: string) => void (phoneHistoryFails = why),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
   /** a capture run finished (what capture_vault does): two notes edited, one entry in the Changes feed */
   capture: () =>

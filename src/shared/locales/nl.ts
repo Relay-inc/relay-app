@@ -3093,6 +3093,9 @@ export default {
     "Werk de machine bij onder Machine en instellingen, of werk Relay op deze telefoon bij. Probeer het daarna opnieuw.",
   "phone.problem.other": "Dit gesprek ging niet open",
   "phone.problem.otherHelp": "Probeer het opnieuw. Blijft het mislukken, dan zegt de regel hieronder wat er misging.",
+  "phone.problem.unread": "Eerdere berichten zijn niet geladen",
+  "phone.problem.unreadHelp":
+    "Je bent verbonden en nieuwe berichten komen gewoon binnen. Een lang gesprek duurt even op een trage verbinding.",
   "phone.retry": "Opnieuw proberen",
   "phone.refreshing": "Vernieuwen…",
   "phone.lock.title": "Vergrendeling",

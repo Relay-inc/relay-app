@@ -3126,6 +3126,9 @@ export default {
     "Mettez la machine à jour dans Machine et réglages, ou mettez Relay à jour sur ce téléphone. Puis réessayez.",
   "phone.problem.other": "Cette conversation ne s'est pas ouverte",
   "phone.problem.otherHelp": "Réessayez. Si l'échec persiste, la ligne ci-dessous indique ce qui n'a pas marché.",
+  "phone.problem.unread": "Les messages précédents n'ont pas été chargés",
+  "phone.problem.unreadHelp":
+    "Vous êtes connecté et les nouveaux messages arrivent. Une longue conversation prend du temps sur une connexion lente.",
   "phone.retry": "Réessayer",
   "phone.refreshing": "Actualisation…",
   "phone.lock.title": "Verrouillage",

@@ -182,15 +182,16 @@ const FIX = {
   offline: ["phone.unreachable", "phone.unreachableHelp"],
   update: ["phone.problem.update", "phone.problem.updateHelp"],
   other: ["phone.problem.other", "phone.problem.otherHelp"],
+  unread: ["phone.problem.unread", "phone.problem.unreadHelp"],
 } as const;
 
 /** A conversation that did not open: what to do about it, Try again, and the machine's own words underneath. `short`:
- *  one line, when a card needs the room. */
-function OpenFailure({ text, short }: { text: string; short: boolean }) {
+ *  one line, when a card needs the room. `unread`: it is connected, only what was said before did not come. */
+function OpenFailure({ text, short, unread }: { text: string; short: boolean; unread?: boolean }) {
   const { t } = useT();
   const opening = usePhoneStore(s => !!s.opening);
   const problem = openProblem(text);
-  const [title, help] = FIX[problem === "mac" ? "other" : problem];
+  const [title, help] = FIX[unread ? "unread" : problem === "mac" ? "other" : problem];
   if (short)
     return (
       <section className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-2xl bg-well p-1.5 pl-3.5" role="alert">
@@ -250,6 +251,7 @@ export function Conversation({ id }: { id: string }) {
   const { stickRef, onScroll } = useStickToBottom(scroller, content);
   const name = useDerived(() => agent(chatAgent(id))?.name ?? "");
   const macAsleep = !!failure?.mac;
+  const lost = !macAsleep && failure?.running !== undefined && !failure.unread;
   const changes = changeSummary(editsOf(items));
   const fileCount = filesOf(items).count;
   const [filesOpen, setFilesOpen] = useState(false);
@@ -300,14 +302,8 @@ export function Conversation({ id }: { id: string }) {
               </>
             ) : (
               <>
-                <span
-                  className={`size-1.75 rounded-full ${macAsleep ? "bg-soon" : failure?.running !== undefined ? "bg-late" : "bg-ok"}`}
-                />
-                {failure?.running !== undefined && !macAsleep
-                  ? t("phone.notConnected")
-                  : entry?.shared
-                    ? t("phone.onMac")
-                    : t("phone.server")}
+                <span className={`size-1.75 rounded-full ${macAsleep ? "bg-soon" : lost ? "bg-late" : "bg-ok"}`} />
+                {lost ? t("phone.notConnected") : entry?.shared ? t("phone.onMac") : t("phone.server")}
                 {login ? <span className="min-w-0 truncate">· {login}</span> : null}
               </>
             )}
@@ -370,7 +366,7 @@ export function Conversation({ id }: { id: string }) {
       </div>
       {failure && !macAsleep ? (
         failure.running !== undefined ? (
-          <OpenFailure text={failure.text} short={!!card} />
+          <OpenFailure text={failure.text} short={!!card} unread={failure.unread} />
         ) : (
           <p className="phone-error mx-3 mb-2 flex-none">{failure.text}</p>
         )

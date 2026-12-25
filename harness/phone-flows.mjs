@@ -300,13 +300,14 @@ const flows = {
         input: { questions: [{ question: "The charts are rebuilt on their branch. ".repeat(4), options }] },
       });
     });
-    await openChart();
-    await page.getByText("Can't reach your machine").waitFor();
+    // the task from before the connection went: what comes after it says the machine is there
     await page.evaluate(() => {
       const h = window.__harness;
       const tasks = [{ id: "b1", kind: "local_bash", description: "Heartbeat" }];
       h.emitAgent(h.keys.sentFiles, { type: "tasks", tasks });
     });
+    await openChart();
+    await page.getByText("Can't reach your machine").waitFor();
     // a tall screen, a short one, and what the keyboard leaves
     for (const height of [844, 640, 440]) {
       await page.setViewportSize({ width: 390, height });
@@ -333,6 +334,76 @@ const flows = {
     await page.locator("[data-card]").getByPlaceholder("Other answer").fill("Merge tomorrow");
     await button("Submit").click();
     await page.locator("[data-card]").waitFor({ state: "detached" });
+  },
+  "not connected goes away when the conversation goes on": async () => {
+    await start();
+    await page.evaluate(() => window.__harness.phoneOpen("100.64.0.3:47800: no answer"));
+    await openChart();
+    await page.getByText("Not connected").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.sentFiles, { type: "text", text: "The legend is done." });
+    });
+    await page.getByText("Not connected").waitFor({ state: "detached" });
+    await page.getByText("Can't reach your machine").waitFor({ state: "detached" });
+  },
+  "not connected goes away when the machine answers again": async () => {
+    await start();
+    await page.evaluate(() => window.__harness.phoneOpen("100.64.0.3:47800: no answer"));
+    await openChart();
+    await page.getByText("Not connected").waitFor();
+    await page.evaluate(() => window.__harness.phoneOpen(""));
+    // no tap: the list is asked again every 5 seconds
+    await page.getByText("Not connected").waitFor({ state: "detached" });
+  },
+  "a transcript that does not come is not a lost connection": async () => {
+    await start();
+    await page.evaluate(() => window.__harness.phoneHistory("100.64.0.3:47800: no answer"));
+    await openChart();
+    await page.getByText("Earlier messages didn't load").waitFor();
+    assert.equal(await page.getByText("Not connected").count(), 0);
+    assert.equal(await page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "open").length), 1);
+    await page.evaluate(() => window.__harness.phoneHistory(""));
+    await button("Try again").click();
+    await page.getByText("Earlier messages didn't load").waitFor({ state: "detached" });
+    // or without a tap, when Relay reads it again itself
+    await page.evaluate(() => window.__harness.phoneHistory("100.64.0.3:47800: no answer"));
+    await button("Back").click();
+    await openChart();
+    await page.getByText("Earlier messages didn't load").waitFor();
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.phoneHistory("");
+      h.emitAgent(h.keys.sentFiles, { type: "resync", busy: true });
+    });
+    await page.getByText("Earlier messages didn't load").waitFor({ state: "detached" });
+  },
+  "what comes while a long transcript loads stays": async () => {
+    await start();
+    await page.evaluate(() => window.__harness.phoneHistory("slow"));
+    await openChart();
+    const say = text =>
+      page.evaluate(said => {
+        const h = window.__harness;
+        h.emitAgent(h.keys.sentFiles, { type: "text", text: said });
+      }, text);
+    await page.getByText("Loading").first().waitFor();
+    await say("The legend is done.");
+    await page.getByText("The legend is done.").waitFor();
+    // the server's whole backlog went by: the transcript is read once more, after the one on its way
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.emitAgent(h.keys.sentFiles, { type: "resync", busy: true });
+    });
+    const reads = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "history").length);
+    const first = await reads();
+    await page.waitForFunction(n => window.__harness.calls.filter(c => c.cmd === "history").length > n, first);
+    // the first one landed under it
+    assert.equal(await page.getByText("The legend is done.").count(), 1);
+    await say("Next the axis.");
+    await page.waitForTimeout(1800);
+    assert.equal(await page.getByText("Next the axis.").count(), 1);
+    assert.equal(await reads(), first + 1);
   },
   "a swipe archives a conversation, undo brings it back": async () => {
     await start();

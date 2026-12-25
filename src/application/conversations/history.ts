@@ -1,6 +1,15 @@
 import { t } from "../../shared/i18n";
 import type { AgentEvent } from "../../domain/agents/types";
-import { adoptOwnedTurns, contextOf, toItems, trackTimes, doneText, push } from "../../domain/conversations/events";
+import type { Item } from "../../domain/conversations/types";
+import {
+  adoptOwnedTurns,
+  contextOf,
+  toItems,
+  trackTimes,
+  doneText,
+  push,
+  withLive,
+} from "../../domain/conversations/events";
 import { UNTITLED } from "../../domain/conversations/rules";
 import { lastTurnIs } from "../../domain/orchestrator/rules";
 import { isTerminal, termSid } from "../../domain/navigation/keys";
@@ -30,28 +39,61 @@ export async function tailTerm(key: string): Promise<boolean> {
   });
   return fresh || added.length > 0;
 }
+/** The transcripts being read, by conversation: what it showed when the read began, and the read that comes after it. */
+type Read = { shown: Set<Item>; own: Promise<void>; next?: Promise<void> };
+const reads = new Map<string, Read>();
+
 /** The conversation's history from its transcript, once (`fresh` reads it again). Messages only live events made
- *  (`partial`) do not count as read. */
-export async function ensureHistory(key: string, fresh = false) {
+ *  (`partial`) do not count as read. One read at a time: a fresh one asked for meanwhile comes after it, once. */
+export async function ensureHistory(key: string, fresh = false): Promise<void> {
   if (isTerminal(key)) {
     if (!cs().messages[key] || fresh) await tailTerm(key);
     return;
   }
+  const running = reads.get(key);
+  if (running && fresh) return (running.next ??= running.own.catch(() => {}).then(() => ensureHistory(key, true)));
   if (cs().messages[key] && !cs().partial.has(key) && !fresh) return;
+  if (running) return running.own;
+  const shown = new Set(cs().messages[key]);
+  const read: Read = {
+    shown,
+    own: readHistory(key, shown).finally(() => {
+      reads.delete(key);
+      set(draft => {
+        draft.loading.delete(key);
+      });
+    }),
+  };
+  reads.set(key, read);
+  // it failed, but the one after it may not
+  await read.own.catch((error: unknown) => {
+    if (!read.next) throw error;
+    return read.next;
+  });
+}
+/** What came while the app was away, or before it followed, is only in the transcript: read it again. Not for a
+ *  conversation that was not opened yet, which reads it when it opens. */
+export function rereadHistory(key: string) {
+  const read = reads.get(key);
+  if (!read && !cs().messages[key]) return;
+  // the ends of turns that were replayed: the transcript on its way has those turns
+  for (const item of cs().messages[key] ?? []) if (item.kind === "done" || item.kind === "err") read?.shown.add(item);
+  void ensureHistory(key, true).catch(() => {});
+}
+async function readHistory(key: string, shown: Set<Item>) {
   set(draft => {
     draft.loading.add(key);
   });
-  const history = await backend.history(key).finally(() =>
-    set(draft => {
-      draft.loading.delete(key);
-    }),
-  );
-  const items = toItems(history, imageUrl, t);
+  const history = await backend.history(key);
+  flush();
+  const since = (cs().messages[key] ?? []).filter(item => !shown.has(item));
+  const items = withLive(toItems(history, imageUrl, t), since);
   const context = contextOf(history, cs().chats[key]?.window);
   let retitled = false;
   set(draft => {
     draft.messages[key] = items;
     draft.partial.delete(key);
+    draft.loading.delete(key); // with its messages: that is how the phone knows they came
     if (context) draft.context[key] = context;
     const firstMessage = items.find(item => item.kind === "me");
     const conversation = draft.chats[key];
