@@ -43,6 +43,22 @@
     "meeting.retry_recording": ["meeting::meeting_record_retry"],
     "meeting.import_recording": ["meeting::meeting_import"],
     "meeting.cancel_recording": ["meeting::meeting_record_cancel"],
+    "pr.list": ["github_prs"],
+    "pr.read": ["github_pr"],
+    "pr.diff": ["github_pr_files"],
+    "pr.start_review": ["ui:let an agent review a pull request"],
+    "pr.review": ["github_pr_review"],
+    "pr.merge": ["github_pr_merge"],
+    "board.list": ["integration_status"],
+    "board.read": ["integration_call", "ui:board filters and columns"],
+    "board.search": ["ui:search tickets"],
+    "board.card": ["ui:open a ticket"],
+    "board.create": ["ui:make a ticket"],
+    "board.move": ["ui:move a ticket"],
+    "board.comment": ["ui:comment on a ticket"],
+    "board.assign": ["ui:assign a ticket"],
+    "board.label": ["ui:label a ticket"],
+    "board.start": ["ticket_pictures"],
     "mail.search": ["mail_list"],
     "mail.read": ["mail_read", "mail_tool"],
     "reminders.add": ["reminder_add"],
@@ -117,17 +133,11 @@
       "capture_vault"
     ],
     "Today, meetings and recordings": ["ui:accept a wrap-up: its steps, decisions and mail"],
-    "boards and tickets": [
-      "integration_call",
-      "integration_status",
+    "boards and tickets: a file on a ticket, a project's Notion page": [
       "integration_upload",
-      "ticket_pictures",
       "notion_add",
-      "notion_remove",
-      "ui:board filters and columns"
+      "notion_remove"
     ],
-    "pull requests": ["github_prs", "github_pr", "github_pr_files", "github_status"],
-    "pull requests, always asks": ["github_pr_review", "github_pr_merge"],
     "git, files and builds": [
       "git_repos",
       "git_stage",
@@ -214,6 +224,10 @@
       "actions::set_action_config"
     ],
     "answering a card: it is the user's yes": ["answer"],
+    "whether a conversation answers its own questions: an agent must not switch that on for itself": [
+      "conversation_answers",
+      "set_conversation_answers"
+    ],
     "secrets and sign-ins": [
       "agent_login",
       "server_login",
@@ -240,7 +254,8 @@
       "machine_git::machine_github",
       "machine_git::machine_github_connect",
       "machine_git::machine_github_poll",
-      "machine_git::machine_github_disconnect"
+      "machine_git::machine_github_disconnect",
+      "github_status"
     ],
     "what runs on this Mac for the agents: plugins, MCP servers": [
       "plugins::plugin_import_list",

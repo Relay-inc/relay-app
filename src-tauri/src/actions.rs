@@ -122,6 +122,8 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
         "reminders" => crate::vault_of(&s)["ok"] == true,
         "calendar" => !crate::calendar::feeds(&s).is_empty(),
         "comments" | "page" => crate::files_on(&s),
+        "pr" => s["github"]["on"] == true,
+        "board" => TRACKERS.iter().any(|t| ready(app, t)),
         "knowledge" => !crate::shared_vaults::knowledge(&s).is_empty(),
         "conversation" | "project" | "today" | "meeting" => true,
         "notion" => s["integrations"]["notion"]["on"] == true && crate::notion::connected(&s["integrations"]["notion"]),
@@ -129,6 +131,8 @@ fn ready(app: &AppHandle, ext: &str) -> bool {
             && (!NEEDS_ON.contains(&id) || s["integrations"][p.id]["on"] == true)),
     }
 }
+/// The trackers with a board (src/shared/plugins.ts PROVIDERS): `board.*` works in each by the same actions.
+const TRACKERS: [&str; 4] = ["productive", "trello", "linear", "github-projects"];
 /// The read-only integrations that are only in `relay help` while switched on (the boards' ids work as before).
 const NEEDS_ON: [&str; 4] = ["buddy", "cloudbuild", "aikido", "notion"];
 /// `aikido.status` answers when Aikido is off or has no client: that is what it is for.
@@ -323,12 +327,14 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
     let s = acts(app);
     if !access(&s, it.ext) { return Err(format!("the user switched off agent access to {}", it.ext)); }
     if !always(it) && !ready(app, it.ext) { return Err(not_set_up(it.ext)); }
+    // what the user said yes to: the window compares it with how things are when it runs
+    let mut shown = Value::Null;
     match guarded(effective(&s, it, &provider), it, || crate::orch::tainted(app, key)) {
         Policy::Deny if it.ext == "mail" && !mail_allowed(&provider) => return Err("mail is only available to Claude Code conversations".into()),
         Policy::Deny => return Err(format!("the user does not allow {action}")),
         // checked before the user is asked, and shown by title instead of key
         Policy::Ask if matches!(it.run, Run::Window) => {
-            let shown = in_window(app, key, action, args, true)?["result"].take();
+            shown = in_window(app, key, action, args, true, &Value::Null)?["result"].take();
             ask(app, &|| gone(c), key, &provider, action, &shown)?
         }
         Policy::Ask => ask(app, &|| gone(c), key, &provider, action, args)?,
@@ -357,10 +363,10 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::Window if it.write => {
             // what a tainted conversation starts or writes to holds that text too (the window marks the conversation)
             if let (true, Some(to)) = (crate::orch::tainted(app, key), args["key"].as_str().filter(|_| it.id == "send")) { taint(app, to); }
-            Ok(in_window(app, key, action, args, false)?["result"].take())
+            Ok(in_window(app, key, action, args, false, &shown)?["result"].take())
         }
         Run::Window => {
-            let mut answer = in_window(app, key, action, args, false)?;
+            let mut answer = in_window(app, key, action, args, false, &shown)?;
             // that text is about to enter this session, as for a mail it reads itself
             if answer["mail"] == true || args["key"].as_str().is_some_and(|k| crate::orch::tainted(app, k)) {
                 if !mail_allowed(&provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
@@ -398,12 +404,12 @@ fn refused(it: &Item, known: bool, shared: impl Fn() -> bool) -> Option<&'static
     // the user's conversations: the window gives the caller those of its own workspace, so the caller must be proven
     if matches!(it.run, Run::Window) && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
     if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
-    // the user's day holds items of every workspace: neither read nor changed from a shared one
-    if matches!(it.ext, "today" | "meeting") && shared() { return Some(SHARED_NO_DAY); }
+    // the user's day and pull requests are of every workspace: neither read nor changed from a shared one
+    if matches!(it.ext, "today" | "meeting" | "pr") && shared() { return Some(SHARED_NO_DAY); }
     None
 }
-const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages or day: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
-const SHARED_NO_DAY: &str = "Today and the user's meetings are only for conversations in their own vault: they hold items of every workspace, and what a note in a shared one asks for could end up with the team";
+const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages, day, pull requests or boards: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
+const SHARED_NO_DAY: &str = "Today, the user's meetings and their pull requests are only for conversations in their own vault: they are of every workspace, and what a note in a shared one asks for could end up with the team";
 const NOT_TRACED: &str = "relay does this only for a conversation the Relay app runs, not for a command it cannot trace to one";
 
 /// A card in the conversation, as for a permission; blocks until the user answers or the agent stops waiting.
@@ -432,10 +438,10 @@ fn ask(app: &AppHandle, stopped: &dyn Fn() -> bool, key: &str, provider: &str, a
 /// one runs in ("" the main one), which bounds what it may see, and whether it holds mail text (`mail`). `check`: nothing
 /// is done, the answer is what a card shows. Its answer is `{result, mail}`: `mail` when `result` holds a conversation
 /// that read mail.
-fn in_window(app: &AppHandle, key: &str, action: &str, args: &Value, check: bool) -> Result<Value, String> {
+fn in_window(app: &AppHandle, key: &str, action: &str, args: &Value, check: bool, shown: &Value) -> Result<Value, String> {
     // no record yet: refused, not taken for one of the main vault
     let vault = app.state::<crate::App>().sids.lock().unwrap().get(key).map(|s| s.vault.clone()).ok_or("this conversation is still starting, try again")?;
-    let call = json!({ "from": key, "vault": vault, "action": action, "args": args, "mail": crate::orch::tainted(app, key), "check": check });
+    let call = json!({ "from": key, "vault": vault, "action": action, "args": args, "mail": crate::orch::tainted(app, key), "check": check, "shown": shown });
     // archiving stops an agent and clears its worktrees first
     let answer = crate::windows::ask(app, &crate::windows::active(), "relay-command", call, Duration::from_secs(120))?;
     serde_json::from_str(&answer).map_err(|e| e.to_string())
@@ -703,6 +709,9 @@ mod tests {
         assert_eq!(effective(&runs, meeting("record"), "claude"), Policy::Ask);
         assert_eq!(effective(&runs, meeting("cancel_recording"), "claude"), Policy::Ask);
         assert_eq!(effective(&runs, meeting("stop_recording"), "claude"), Policy::Auto);
+        for id in ["review", "merge"] {
+            assert_eq!(effective(&json!({"pr": "auto"}), all.iter().find(|i| i.ext == "pr" && i.id == id).unwrap(), "claude"), Policy::Ask);
+        }
         assert_eq!(effective(&json!({"meeting": "deny"}), meeting("record"), "claude"), Policy::Deny);
         assert_eq!(guarded(Policy::Auto, it("send"), || false), Policy::Auto);
         assert_eq!(guarded(Policy::Deny, it("send"), || true), Policy::Deny);
@@ -784,9 +793,9 @@ mod tests {
         let read = all.iter().find(|i| i.ext == "conversation" && i.id == "read").unwrap();
         assert_eq!(refused(read, false, || false), if TRACE_PROVES { Some(NOT_TRACED) } else { Some(WINDOWS_NO_READ) });
         assert_eq!(refused(read, true, || true), if TRACE_PROVES { None } else { Some(WINDOWS_NO_READ) });
-        // the user's day: never from a shared vault, to read or to change
-        for id in ["queue", "snooze"] {
-            let day = all.iter().find(|i| i.ext == "today" && i.id == id).unwrap();
+        // the user's day and pull requests: never from a shared vault, to read or to change
+        for (ext, id) in [("today", "queue"), ("today", "snooze"), ("pr", "read"), ("pr", "merge")] {
+            let day = all.iter().find(|i| i.ext == ext && i.id == id).unwrap();
             assert_eq!(refused(day, true, || true), if TRACE_PROVES { Some(SHARED_NO_DAY) } else { Some(WINDOWS_NO_READ) });
             assert_eq!(refused(day, true, || false), if TRACE_PROVES { None } else { Some(WINDOWS_NO_READ) });
         }

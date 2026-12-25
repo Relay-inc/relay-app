@@ -1,7 +1,7 @@
 import type { Listed, Trigger } from "../domain/automations/types";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Detected } from "../domain/cloudbuild/rules";
-import type { ConversationPin, RunsOn } from "../domain/settings/accounts";
+import type { AnswerMode, ConversationAnswers, ConversationPin, RunsOn } from "../domain/settings/accounts";
 import type { FilingItem, InboxNote } from "../domain/inbox/rules";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -376,6 +376,10 @@ export const conversationPin = (key: string) => invoke<ConversationPin>("convers
 export const setConversationPin = (key: string, pin: ConversationPin) =>
   invoke<void>("set_conversation_pin", { key, pin });
 export const conversationAccount = (key: string) => invoke<RunsOn>("conversation_account", { key });
+/** How the conversation answers its own questions, kept by its host: set only while it runs. */
+export const conversationAnswers = (key: string) => invoke<ConversationAnswers>("conversation_answers", { key });
+export const setConversationAnswers = (key: string, mode: AnswerMode) =>
+  invoke<void>("set_conversation_answers", { key, mode });
 /** A provider's slash commands and skills for the current vault. */
 export const agentCommands = (provider: string) => invoke<SlashCommand[]>("agent_commands", { provider });
 /** One action on a provider's MCP servers in the vault (`caps.mcp`): the servers after it. A sign-in answers when done. */
@@ -663,7 +667,8 @@ export const githubPrReview = (
   comments: { path: string; line: number; side: "LEFT" | "RIGHT"; body: string }[],
 ) => invoke<void>("github_pr_review", { repo, number, event, body, comments });
 /** Merge a PR with the repo's own merge method: only from a phone's confirmed tap (application/pipeline/phone-work.ts). */
-export const githubPrMerge = (repo: string, number: number) => invoke<void>("github_pr_merge", { repo, number });
+export const githubPrMerge = (repo: string, number: number, head?: string) =>
+  invoke<void>("github_pr_merge", { repo, number, head });
 export const githubStatus = () => invoke<string>("github_status");
 /** The Google account gcloud is signed in with (Cloud Build). */
 export const gcloudStatus = () => invoke<string>("gcloud_status");

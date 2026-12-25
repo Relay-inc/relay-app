@@ -303,6 +303,8 @@ let vaultOk = !onboarding;
 let pending = [...conv.pending];
 const gitRepos = structuredClone(fixture === "git-long" ? git.longRepos : git.repos);
 let pins: Record<string, { account?: string; auto?: boolean }> = {};
+// how each conversation answers its own questions (conversation_answers)
+const answerModes: Record<string, string> = {};
 let reminders = [...vault.reminders];
 let added = 0;
 let actionConfig = integ.actionConfig();
@@ -1693,6 +1695,11 @@ function handle(cmd: string, a: Args): unknown {
       return structuredClone(pins[a.key] ?? {});
     case "set_conversation_pin":
       pins[a.key] = structuredClone(a.pin);
+      return null;
+    case "conversation_answers":
+      return { mode: answerModes[a.key] ?? "", live: true };
+    case "set_conversation_answers":
+      answerModes[a.key] = a.mode;
       return null;
     case "agent_mcp": {
       // a sign-in or a new try connects, a switch flips; a server still starting is up the next time (per agent)

@@ -16,21 +16,26 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
+- A conversation can answer its own questions while you are away: the composer's "…" on the Mac and the conversation's settings on the phone let the agent decide for itself, pick the option it recommends, or pick the first one. It works with every app closed, tool permissions still ask you, and nothing is pushed for a question it answered (#889).
 - An agent can look at your other conversations: with `relay` it lists those of its workspace, reads one, follows it while it works and sees what waits for you. It cannot answer a card for you. Settings › Privacy & access › Conversations switches it off. Not on Windows yet (#880).
 - An agent can work with your conversations: start one, send it a message, stop, rename, move, archive and reopen it. Each asks you first with a card that names the conversation; let them run under Settings › Privacy & access › Conversations (#881).
 - An agent can work with your projects: with `relay` it lists the projects of its workspace and reads one, and it makes a project or a context, sets a project's state and links its GitHub repos. Reading runs, each change asks you first; change that under Settings › Privacy & access › Projects. Not on Windows yet (#882).
 - An agent can work with your pages: with `relay` it searches and lists the pages of its workspace, sees what links to one and reads its versions, and it makes a page (also from a template, or today's note), copies, moves with its links, restores, pins and opens one. Looking runs, each change asks you first; change that under Settings › Privacy & access › Pages. Needs Files (Settings › Labs), not on Windows yet (#883).
 - An agent can work with your day: with `relay` it reads what is on Today and when, your time per project and how far a meeting is, and it snoozes, hides or plans an item, prepares a meeting and drafts its wrap-up for you to accept. Only from a conversation in your own vault. Looking runs, each change asks you first; change that under Settings › Privacy & access › Today and Meetings. Not on Windows yet (#884).
 - An agent can record a meeting for you: with `relay` it starts and stops a recording, saves one again that failed and attaches an audio file from elsewhere. Turning on the microphone and throwing a recording away ask you each time, whatever you chose under Settings › Privacy & access › Meetings (#885).
+- An agent can work with your pull requests: with `relay` it lists the ones that wait for you and your own, reads one with its checks, comments and diff, and has your review agent review it. Posting a review and merging ask you each time, and are refused when new commits came in while the card waited. Only from a conversation in your own vault. Not on Windows yet (#887).
+- An agent can work with your boards in any connected tracker: with `relay` it reads a board, finds and opens a ticket, and it makes, moves, comments on, assigns and labels one, or starts a conversation about it under its project. Reading runs, the rest asks you first. An action you keep agents from in a tracker stays off for its boards. GitHub Projects cards are listed, made and moved, not opened. Not on Windows yet (#888).
 
 ### Changed
 
+- On the phone a conversation's model and effort moved from two pills above the message field into one button in the field, which opens a sheet with the model, the effort and how it answers its own questions (#889).
 - A conversation that takes a moment to load shows the outline of its messages, which then rise into place, on the Mac and on the phone. One that loads at once shows no outline (#886).
 - An update shows how it goes in its own button: Relay's shrinks to a progress bar and grows back when it restarts, an agent's or a server's has a spinner and ends on a check (#886).
 - Switches stretch as they move. Settings › General › Small animations and Reduce motion turn it off (#886).
 
 ### Fixed
 
+- The phone no longer says Not connected about a conversation that goes on: a long one gets a minute to load instead of ten seconds, new messages come in meanwhile, and only when its earlier ones don't load it says so. Not connected goes away by itself once your machine is heard again (#PR).
 - On the phone, a question's last answers and its Submit no longer end up below the screen, as when the machine can't be reached or a task runs: the card shrinks to the room there is and scrolls (#890).
 
 ## [0.0.105] - 2026-12-23

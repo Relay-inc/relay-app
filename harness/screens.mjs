@@ -1820,6 +1820,36 @@ const VIEWS = {
     await page.getByRole("menu").waitFor({ state: "detached" });
     await settle(page);
   },
+  // the composer's "…": a conversation set to answer its own questions while nobody is there, the agent deciding; the
+  // chip says so (#889)
+  "conversation-answers-menu": async () => {
+    await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("menuitemradio", { name: /^Let the agent decide/ }).click();
+    await waitText("answers itself");
+    await settle(page);
+  },
+  // the same on the phone: one sheet for the conversation's model, effort and answers; the field's bar names the
+  // model and shows "Auto" while it answers itself (#889)
+  "phone-conversation-settings": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await page.getByText(titles.permission).first().click();
+    await waitText("Always allow");
+    await page.getByRole("button", { name: "Conversation settings" }).click();
+    await page.getByRole("button", { name: /^Let the agent decide/ }).click();
+    await waitText("Tool permissions still ask you.");
+    await settle(page);
+  },
+  // that sheet closed again: the chip in the field's bar
+  "phone-conversation-auto": async () => {
+    await VIEWS["phone-conversation-settings"]();
+    await page.getByRole("button", { name: "Done" }).click();
+    await waitText("Auto");
+    await settle(page);
+  },
   // the menu says which account the conversation runs on, above the pick (PR conversation-runs-on)
   "conversation-account-runs-on": async () => {
     await open(page, server.url, { fixture: "accounts", sel: keys.switchTo });
@@ -5103,6 +5133,18 @@ const VIEWS = {
     await accessTable(1500);
     await page.locator("button[aria-expanded]").filter({ hasText: "Meetings" }).click();
     await intoView("meeting.cancel_recording");
+  },
+  // the same for Pull requests
+  "settings-access-prs": async () => {
+    await accessTable(1500);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Pull requests" }).click();
+    await intoView("pr.merge");
+  },
+  // the same for Boards and tickets
+  "settings-access-boards": async () => {
+    await accessTable(1900);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Boards and tickets" }).click();
+    await intoView("board.start");
   },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {

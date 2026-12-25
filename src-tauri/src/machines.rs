@@ -70,6 +70,9 @@ pub struct Machines {
     /// The conversations followed through their broker's host (session/host.rs), by key: for those the host's state is the
     /// truth about cards, and the poll's list is only as old as its last round.
     links: Mutex<HashMap<String, Arc<Link>>>,
+    /// How each of those answers its own questions, as its host's state last said (pending.rs AUTO_MODES, "" asks the
+    /// user). The host keeps it, so the phone and this Mac show the same.
+    pub autos: Mutex<HashMap<String, String>>,
 }
 /// How old a machine's logins may get before the next read: as this Mac's own limits (the webview's poll).
 const LOGINS_EVERY: Duration = Duration::from_secs(300);
@@ -147,7 +150,7 @@ impl Machines {
         let id = Identity::load_or_create(data, "remote-identity")?;
         let file = data.join("remote.json");
         let binds = crate::util::read_json(&file);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default() })
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
     }
     fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
 

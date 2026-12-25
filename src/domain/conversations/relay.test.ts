@@ -163,7 +163,7 @@ test("the window does every command commands/window.json names, and no other", (
   const named = (JSON.parse(readFileSync("commands/window.json", "utf8")) as { ext: string; id: string }[]).map(
     c => `${c.ext}.${c.id}`,
   );
-  const source = ["relay-commands", "relay-pages", "relay-today"]
+  const source = ["relay-commands", "relay-pages", "relay-today", "relay-prs", "relay-boards"]
     .map(file => readFileSync(`src/application/${file}.ts`, "utf8"))
     .join("\n");
   const done = [...source.matchAll(/^ {2}"([a-z_]+\.[a-z_]+)":/gm)].map(m => m[1]);

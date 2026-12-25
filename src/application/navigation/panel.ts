@@ -116,6 +116,12 @@ export function closeTicket() {
     draft.panel.modal = "";
   });
 }
+/** A card as it is now, changed outside its window (an agent's `relay board.*`): drawn when the window knows the card. */
+export const cardChanged = (providerId: string, id: string, detail: unknown) =>
+  set(draft => {
+    const key = cardKey(providerId, id);
+    if (draft.panel.detail[key]) draft.panel.detail[key] = detail;
+  });
 /** An action from a card's panel (comment, status, assignee, attach): the provider does it in the tracker and answers
  *  with the card as it is now. Resolves true when it worked (the UI then empties the comment box); on a failure what
  *  was typed stays and `panel.actErr` says why. */

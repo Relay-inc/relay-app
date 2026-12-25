@@ -9,9 +9,9 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 struct Broker { child: Child, sock: std::path::PathBuf, log: std::path::PathBuf }
-impl Drop for Broker { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); std::fs::remove_file(&self.sock).ok(); std::fs::remove_file(&self.log).ok(); } }
+impl Drop for Broker { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); for f in [&self.sock, &self.log, &self.sock.with_extension("answer")] { std::fs::remove_file(f).ok(); } } }
 
-// the agent: `say`, `name` (a user message in a session) and `ask` (a permission request) produce output, `flood` 20000 lines, a control response is logged, `quit` exits, `sync` answers once the lines before it are done
+// the agent: `say`, `name` (a user message in a session), `ask` (a permission request) and `question` produce output, `flood` 20000 lines, a control response is logged, `quit` exits, `sync` answers once the lines before it are done
 fn broker(name: &str) -> Broker {
     let base = std::env::temp_dir().join(format!("relay-host-{name}-{}", std::process::id()));
     let (sock, log) = (base.with_extension("sock"), base.with_extension("log"));
@@ -19,6 +19,7 @@ fn broker(name: &str) -> Broker {
     let script = format!(r#"while IFS= read -r l; do case "$l" in
  say) echo '{{"type":"assistant","message":{{"content":[]}}}}';;
  ask) echo '{{"type":"control_request","request_id":"r1","request":{{"subtype":"can_use_tool","tool_name":"Bash","input":{{"command":"ls"}},"tool_use_id":"toolu_1"}}}}';;
+ question) echo '{{"type":"control_request","request_id":"q1","request":{{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"toolu_q","input":{{"questions":[{{"question":"Which color?","options":[{{"label":"Red"}},{{"label":"Blue"}}],"multiSelect":false}}]}}}}}}';;
  name) echo '{{"type":"user","session_id":"ab-12","message":{{"content":"Name me"}}}}';;
  flood) i=0; while [ $i -lt 20000 ]; do echo '{{"type":"system","subtype":"noise","pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}'; i=$((i+1)); done;;
  quit) exit 3;;
@@ -89,6 +90,34 @@ fn a_subscriber_gets_the_state_then_the_events() {
     let (_s2, first) = Sub::open(&b, "mac", false, None);
     assert!(matches!(&first[0], Frame::State { seq: 1, .. }));
     assert_eq!(state(&first[0])["turn"], "running");
+}
+
+#[test]
+fn a_conversation_set_to_answer_its_own_questions_does_so_without_a_card() {
+    let b = broker("auto");
+    let (mut s, _) = Sub::open(&b, "phone", false, None);
+    let answers = || std::fs::read_to_string(&b.log).unwrap_or_default();
+    assert_eq!(s.cmd("a0", "auto", json!({"mode": "always"})), Outcome::Rejected("unknown mode".into()));
+    // a question that already waits is answered the moment it is switched on, and its card closes
+    s.input("question");
+    assert!(matches!(s.out("AskUserQuestion"), Frame::Event { payload, .. } if payload["state"]["cards"][0]["kind"] == "question"));
+    assert_eq!(s.cmd("a1", "auto", json!({"mode": "first"})), Outcome::Applied);
+    s.synced();
+    assert!(answers().contains(r#""Which color?":"Red""#), "{}", answers());
+    // the next one never opens a card; a tool's permission still does
+    s.input("question");
+    let asked = s.out("AskUserQuestion");
+    assert!(matches!(&asked, Frame::Event { payload, .. } if payload["state"]["cards"] == json!([]) && payload["state"]["auto"] == "first"), "{asked:?}");
+    s.synced();
+    assert_eq!(answers().matches("control_response").count(), 2);
+    s.input("ask");
+    assert!(matches!(s.out("can_use_tool"), Frame::Event { payload, .. } if payload["state"]["cards"][0]["tool_name"] == "Bash"));
+    // kept for the conversation's next agent, until it is switched off
+    assert_eq!(std::fs::read_to_string(b.sock.with_extension("answer")).unwrap(), "first");
+    assert_eq!(s.cmd("a2", "auto", json!({"mode": ""})), Outcome::Applied);
+    assert!(!b.sock.with_extension("answer").exists());
+    let (_late, first) = Sub::open(&b, "late", true, None);
+    assert!(state(&first[0])["auto"].is_null());
 }
 
 #[test]

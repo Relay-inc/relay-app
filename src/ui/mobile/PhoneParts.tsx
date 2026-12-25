@@ -1,6 +1,8 @@
 import { useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickKind } from "../../domain/agents/types";
+import type { AnswerMode } from "../../domain/settings/accounts";
+import { conversationAnswers, setConversationAnswers } from "../../application/settings/agents-page";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
 import { backCloses, pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
@@ -48,14 +50,10 @@ export function RoundButton({
   );
 }
 
-/** The model or effort of a conversation as a pill that opens a short list: 32px of pill inside a 44px hit area. A pick
- *  is the agent's last one (the desktop's), so it holds for the next message; not while a turn runs, a switch restarts it. */
-export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; chat: string; disabled?: boolean }) {
+/** A model or effort pick as its control shows it: the choices with the default first, the one picked ("" the
+ *  default) and the name to show, which for the default is what the conversation was seen to run on. */
+export function usePick(kind: PickKind, chat: string) {
   const { t } = useT();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  useDismiss(root, open, () => setOpen(false));
-  useBackCloses(open, () => setOpen(false));
   const view = useDerived(() => ({
     ...picks(kind, chat),
     seen: inherited(kind, chat) ?? "",
@@ -65,7 +63,19 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
     ...view.list,
   ];
   const name = view.list.find(choice => choice.id === view.value)?.label ?? view.seen ?? options[0].label;
-  const shown = view.value ? name : view.seen || options[0].label;
+  return { options, value: view.value, shown: view.value ? name : view.seen || options[0].label };
+}
+
+/** The model or effort of a conversation as a pill that opens a short list: 32px of pill inside a 44px hit area. A pick
+ *  is the agent's last one (the desktop's), so it holds for the next message; not while a turn runs, a switch restarts it. */
+export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; chat: string; disabled?: boolean }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useDismiss(root, open, () => setOpen(false));
+  useBackCloses(open, () => setOpen(false));
+  const { options, value, shown } = usePick(kind, chat);
+  const view = { value };
   return (
     <span ref={root} className="relative">
       <button
@@ -102,6 +112,29 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
       ) : null}
     </span>
   );
+}
+
+/** How the conversation answers its own questions while nobody is there, as the Mac's "…" has it: read when the
+ *  conversation, its turn or `again` changes (its host keeps the choice). `live`: it runs, so it can be set. */
+export function useAnswers(chat: string, busy: boolean, again: boolean) {
+  const [read, setRead] = useState<{ chat: string; mode: AnswerMode; live: boolean; error: string } | null>(null);
+  useEffect(() => {
+    let current = true;
+    conversationAnswers(chat).then(
+      a => current && setRead({ chat, ...a, error: "" }),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [chat, busy, again]);
+  const now = read?.chat === chat ? read : { chat, mode: "" as AnswerMode, live: false, error: "" };
+  const set = (mode: AnswerMode) =>
+    setConversationAnswers(chat, mode).then(
+      () => setRead({ ...now, mode, error: "" }),
+      e => setRead({ ...now, error: String(e) }),
+    );
+  return { ...now, set };
 }
 
 // Android's back button closes what is open over the screen, before it leaves the screen

@@ -11,6 +11,10 @@ export const MOST_ROOM = "most-room";
 /** A conversation's own account (a config folder, "" the CLI's own) and limit rule (auto-switch), over Settings ›
  *  Agents; a key left out follows Settings. */
 export type ConversationPin = { account?: string; auto?: boolean };
+/** How a conversation answers its own questions while nobody is there: "" asks the user, `decide` hands the choice
+ *  back to the agent, `recommended` and `first` pick an option. `live`: it runs, so its host can take a change. */
+export type AnswerMode = "" | "decide" | "recommended" | "first";
+export type ConversationAnswers = { mode: AnswerMode; live: boolean };
 /** The account a conversation's next message runs on: its config folder ("" the CLI's own), the login's address when
  *  known, and the work machine's name when it is one of that machine's logins. */
 export type RunsOn = {

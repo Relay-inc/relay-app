@@ -302,14 +302,17 @@ const QUEUE: usize = RING + 256; // a resume replays up to RING events at once
 // a subscriber: frames queued for its own writer thread, so no socket write happens under the hub's lock
 struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::JoinHandle<()> }
 // host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
-struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant }
+// auto_file: where the conversation's way of answering its own questions is kept, so its next agent still has it
+struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant, auto_file: PathBuf }
 // a thread that panicked under the lock must not take the agent's output threads, and so the line protocol, with it
 fn held(m: &Mutex<Hub>) -> std::sync::MutexGuard<'_, Hub> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl Hub {
-    fn new(agent: &'static dyn AgentProvider, project: &str) -> Hub {
-        let red = Reducer::new(agent, project);
+    fn new(agent: &'static dyn AgentProvider, project: &str, auto_file: PathBuf) -> Hub {
+        let mut red = Reducer::new(agent, project);
+        let mode = fs::read_to_string(&auto_file).unwrap_or_default();
+        if agent_core::pending::AUTO_MODES.contains(&mode.trim()) { red.set_auto(mode.trim()); }
         let epoch = u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1);
-        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now() }
+        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now(), auto_file }
     }
     fn now(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
     // a full or gone queue drops the subscriber
@@ -325,10 +328,18 @@ impl Hub {
         if changed { payload["state"] = state.clone(); }
         for (d, f) in self.host.append(payload, state) { self.send(&d, f); }
     }
-    fn line(&mut self, stdout: bool, l: String) {
-        if !stdout { return self.publish(json!({"err": l}), false); }
+    // the lines for the agent's stdin: its own questions answered (see `auto_answers`), before any subscriber saw a card
+    fn line(&mut self, stdout: bool, l: String) -> Vec<String> {
+        if !stdout { self.publish(json!({"err": l}), false); return vec![]; }
         let changed = serde_json::from_str::<Value>(&l).is_ok_and(|ev| self.red.line(&ev));
+        let writes = self.auto_answers();
         self.publish(json!({"out": l}), changed);
+        writes
+    }
+    // the open questions the conversation answers itself: their cards are taken, the answer lines returned
+    fn auto_answers(&mut self) -> Vec<String> {
+        let agent = self.agent;
+        self.red.auto_answers().iter().filter_map(|(card, decision)| agent.respond(card, decision)).collect()
     }
     // the exit is the last event; the writers are returned to be joined, so the broker leaves after they sent it
     fn finish(&mut self, code: i32) -> Vec<thread::JoinHandle<()>> {
@@ -365,12 +376,12 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
     };
     for l in r.lines().map_while(Result::ok) {
         let Ok(frame) = rp::Frame::decode(&l) else { continue };
-        let (mut writes, mut stop, mut closed) = (vec![], false, None);
+        let (mut writes, mut stop, mut closed, mut auto) = (vec![], false, None, false);
         {
             let mut h = held(&hub);
             if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
             let now = h.now();
-            let Hub { agent, host, red, .. } = &mut *h;
+            let Hub { agent, host, red, auto_file, .. } = &mut *h;
             let replies = host.receive(&device, frame, now, |kind, body| match kind {
                 "input" => match body["line"].as_str() { Some(l) => { writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
                 "answer" => match body["id"].as_str().and_then(|id| red.answer(id)) {
@@ -380,6 +391,15 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
                         None => rp::Outcome::Rejected("no request id".into()),
                     },
                 },
+                // how the conversation answers its own questions from now on: kept in a file for its next agent, "" asks the user again
+                "auto" => match body["mode"].as_str().filter(|m| m.is_empty() || agent_core::pending::AUTO_MODES.contains(m)) {
+                    None => rp::Outcome::Rejected("unknown mode".into()),
+                    Some(m) => {
+                        if m.is_empty() { fs::remove_file(&*auto_file).ok(); } else { fs::write(&*auto_file, m).ok(); }
+                        auto = red.set_auto(m);
+                        rp::Outcome::Applied
+                    }
+                },
                 // `if_idle`: the server's replacement of an old host, which a turn that began meanwhile must not lose
                 "stop" if body["if_idle"] == true && !crate::reducer::state_idle(&red.state()) => rp::Outcome::Rejected("busy".into()),
                 "stop" => { stop = true; rp::Outcome::Applied }
@@ -388,6 +408,8 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
             for f in replies { h.send(&device, f); }
             // the answer changed the state: every subscriber gets it now, not with the agent's next line
             if let Some(id) = closed { h.publish(json!({"closed": id}), true); }
+            // switched on while a question waits: it is answered now. Every subscriber hears the new state
+            if auto { writes.extend(h.auto_answers()); h.publish(json!({"auto": true}), true); }
         }
         // the agent's stdin has its own lock, never held with the hub's
         if !writes.is_empty() {
@@ -438,13 +460,17 @@ pub fn main(sock: &str, spec: &str) {
         }
     };
     let pid = child.id();
-    let hub = Arc::new(Mutex::new(Hub::new(agent_registry::get_or_first(std::env::var(AGENT_ENV).ok().as_deref()), &std::env::var(PROJECT_ENV).unwrap_or_default())));
+    let hub = Arc::new(Mutex::new(Hub::new(agent_registry::get_or_first(std::env::var(AGENT_ENV).ok().as_deref()), &std::env::var(PROJECT_ENV).unwrap_or_default(), Path::new(sock).with_extension("answer"))));
     let st = Arc::new(Mutex::new(State { clients: Vec::new(), seen: HashMap::new(), ring: VecDeque::new(), first: 0, bytes: 0, gen: 0, away: Some(Instant::now()), winding: false }));
     // its own lock: a write that blocks on a full pipe must not hold up the output threads
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
     let pipe = |r: Box<dyn std::io::Read + Send>, tag: &'static str| {
-        let (st, hub) = (st.clone(), hub.clone());
-        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) { st.lock().unwrap().send(format!("{tag} {l}")); held(&hub).line(tag == "o", l); })
+        let (st, hub, stdin) = (st.clone(), hub.clone(), stdin.clone());
+        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) {
+            st.lock().unwrap().send(format!("{tag} {l}"));
+            let writes = held(&hub).line(tag == "o", l); // the hub's lock is let go before the agent's stdin is taken
+            if !writes.is_empty() { if let Some(i) = &mut *stdin.lock().unwrap() { for w in &writes { if writeln!(i, "{w}").and_then(|_| i.flush()).is_err() { break; } } } }
+        })
     };
     let out = pipe(Box::new(child.stdout.take().unwrap()), "o");
     let err = pipe(Box::new(child.stderr.take().unwrap()), "e");

@@ -44,9 +44,11 @@ export type PrDetail = {
   title: string;
   url: string;
   isDraft: boolean;
+  state?: string; // OPEN, CLOSED or MERGED
   author: GhActor;
   createdAt: string;
   headRefName: string;
+  headRefOid?: string; // the commit it is at
   baseRefName: string;
   additions: number;
   deletions: number;
