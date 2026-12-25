@@ -314,6 +314,11 @@ impl Hub {
         git(&root, &env, &["clone", "--quiet", &url, name]).map_err(|e| if self.token(ns).is_none() { format!("connect this machine to GitHub first: {e}") } else { e })?;
         repo_status(&dir)
     }
+    /// GitHub's answer to a GET of `path` of its API, with the token.
+    pub fn get(&self, ns: &str, path: &str) -> Result<Value, String> {
+        let t = self.token(ns).ok_or("connect this machine to GitHub first")?;
+        curl(&format!("{}/{path}", api()), &["-H", "@-"], &format!("Authorization: Bearer {}\n", t.token))
+    }
     /// A pull request of pushed branch `head`, its address. Token and text go to curl as its config on stdin, off the
     /// command line.
     pub fn open_pr(&self, ns: &str, repo: &str, head: &str, base: &str, title: &str, body: &str) -> Result<String, String> {

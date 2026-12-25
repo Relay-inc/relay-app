@@ -190,6 +190,8 @@ fn norm(mut v: Value) -> Value {
     if !known { v["machines_default"] = json!(""); }
     // where the orchestrator's new workers run, likewise
     if v["orch"]["machine"].is_string() && !machines::runners(&v).any(|m| m["id"] == v["orch"]["machine"]) { v["orch"]["machine"] = json!(""); }
+    let ids: Vec<String> = machines::runners(&v).filter_map(|m| m["id"].as_str().map(String::from)).collect();
+    machines::automations_home(&mut v, |m| ids.iter().any(|i| i == m));
     v
 }
 
@@ -1962,7 +1964,6 @@ fn env_of(app: &AppHandle, st: &App, p: &dyn AgentProvider) -> EnvBuf {
 /// Mentions (beta) is on: Settings › Mentions shows and the Slack client may run (Settings › Labs).
 pub(crate) fn mentions_on(s: &Value) -> bool { s["experimental"]["mentions"] == true }
 /// Automations (beta) is on: the Automations view shows and the scheduler fires (Settings › Labs).
-pub(crate) fn automations_on(s: &Value) -> bool { s["experimental"]["automations"] == true }
 /// Files is on: the Pages tab, a note as a page and what builds on it (Settings › General › Experimental). Team documents
 /// keep syncing without it, so a Mac with it off never lets a workspace's notes go stale.
 pub(crate) fn files_on(s: &Value) -> bool { s["experimental"]["files"] == true }
@@ -4265,8 +4266,10 @@ mod lang_tests {
         assert!(files_on(&norm(json!({"experimental": {"files": true}}))));
         assert!(!mentions_on(&norm(json!({}))), "mentions (beta) is off until switched on in Labs");
         assert!(mentions_on(&norm(json!({"experimental": {"mentions": true}}))));
-        assert!(!automations_on(&norm(json!({}))), "automations (beta) is off until switched on in Labs");
-        assert!(automations_on(&norm(json!({"experimental": {"automations": true}}))));
+        assert!(norm(json!({}))["experimental"]["automations"] == false, "automations (beta) is off until switched on in Labs");
+        assert!(norm(json!({"experimental": {"automations": true}}))["experimental"]["automations"] == true);
+        // one on a machine that is not paired any more runs here again
+        assert_eq!(norm(json!({"automations": {"P": [{"id": "a", "machine": "gone"}]}}))["automations"]["P"][0]["machine"], "");
     }
     #[test]
     fn language_from_settings_or_system() {

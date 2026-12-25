@@ -62,6 +62,27 @@ export const automations = [
   },
   {
     ...base,
+    id: "a-red",
+    project: "Northwind Portal",
+    name: "Red workflow",
+    prompt: "Find out why the workflow failed and fix it in a worktree. Report what broke it.",
+    trigger: { kind: "workflow-failed", time: "", branch: "develop" },
+    permissions: "edits",
+    repo: "/Users/demo/code/northwind",
+    machine: "a1b2c3d4e5f6",
+    next: null,
+    runs: [
+      {
+        at: NOW - 5 * H,
+        result: "found",
+        summary: "A test used today's date; fixed, the PR is open.",
+        worker: null,
+        ended: NOW - 5 * H + 412_000,
+      },
+    ],
+  },
+  {
+    ...base,
     id: "a-look",
     project: "Orchard Health",
     name: "Look around",

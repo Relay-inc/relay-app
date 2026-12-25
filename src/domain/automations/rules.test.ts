@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byProject, configOf, counts, newAutomation, problem, removed, saved, triggerWords } from "./rules.ts";
+import {
+  byProject,
+  configOf,
+  counts,
+  missingThere,
+  newAutomation,
+  problem,
+  removed,
+  saved,
+  triggerWords,
+} from "./rules.ts";
 import type { Listed } from "./types";
 
 const t = (key: string, params: Record<string, string | number> = {}) => `${key}(${Object.values(params).join(",")})`;
@@ -38,6 +48,24 @@ test("the sheet saves only a named automation with a project, a prompt, a valid 
     [true, "ask", 60, "weekdays"],
     "Ask and an hour by default",
   );
+});
+
+test("an event: in words, with a repo and its own word, and no time", () => {
+  const a = { ...newAutomation(0), name: "Red", prompt: "Look", repo: "/code/shop" };
+  const red = { kind: "workflow-failed", time: "", branch: "develop" } as const;
+  assert.equal(triggerWords(red, t), "auto.when.workflow-failed(develop,)");
+  assert.equal(problem({ ...a, trigger: red }, "Acme"), null);
+  assert.equal(problem({ ...a, trigger: red, repo: "" }, "Acme"), "auto.err.repo");
+  assert.equal(problem({ ...a, trigger: { ...red, branch: " " } }, "Acme"), "auto.err.branch");
+  assert.equal(problem({ ...a, trigger: { kind: "issue-labeled", time: "" } }, "Acme"), "auto.err.label");
+  assert.equal(problem({ ...a, trigger: { kind: "review-requested", time: "" } }, "Acme"), null);
+});
+
+test("what a prompt needs that a server has not: mail, boards and gh, by whole words", () => {
+  const needs = (prompt: string, precheck = "") => missingThere({ prompt, precheck });
+  assert.deepEqual(needs("Go through my inbox and the Trello board"), ["auto.need.mail", "auto.need.tracker"]);
+  assert.deepEqual(needs("Look", "gh issue list | grep ."), ["auto.need.gh"]);
+  assert.deepEqual(needs("Update the emailer's tests and a productively named file"), []);
 });
 
 test("the header counts the ones whose last run needs you and the ones on", () => {

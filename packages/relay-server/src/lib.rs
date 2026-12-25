@@ -383,6 +383,8 @@ impl Server {
         // the workers that look stuck (orch.rs)
         let m5 = me.clone();
         thread::spawn(move || loop { thread::sleep(Duration::from_secs(60)); m5.orch_stalls(); });
+        let m6 = me.clone();
+        thread::spawn(move || loop { thread::sleep(Duration::from_secs(10)); m6.orch_tick(); });
         for tcp in listener.incoming() {
             let Ok(tcp) = tcp else { continue };
             let me = me.clone();

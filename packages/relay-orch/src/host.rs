@@ -33,6 +33,16 @@ pub trait Host: Send + Sync {
     fn git_env(&self) -> Vec<(String, String)> { vec![] }
     /// Ask the orchestrator on work machine `id` (relay-server's `orch` request, its answer).
     fn machine(&self, _id: &str, _ask: Value) -> Result<Value, String> { Err("no work machines here".into()) }
+    /// The user's wall clock, for the automations.
+    fn zone(&self) -> crate::automations::Zone { Default::default() }
+    /// The folder of an automation's repo: a checkout here, or on a server the clone of a GitHub repo.
+    fn checkout(&self, repo: &str) -> Result<String, String> { Ok(repo.into()) }
+    /// GitHub's answer to a GET of `path` of its API.
+    fn github(&self, path: &str) -> Result<Value, String> { serde_json::from_str(&self.gh(&["api", path])?).map_err(|e| e.to_string()) }
+    /// Whether the user has this agent on.
+    fn agent_on(&self, _id: &str) -> bool { true }
+    /// Automation `id` ran, or its runs changed.
+    fn ran(&self, _id: &str) {}
     /// The open permission cards of every conversation.
     fn cards(&self) -> Vec<Value> { agent_core::pending::list(&self.data().join("pending")) }
     /// Tell whoever shows the orchestrator: `{type: "worker", worker}` or `{type: "sent", key, text}`.

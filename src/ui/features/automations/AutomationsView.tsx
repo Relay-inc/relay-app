@@ -1,4 +1,12 @@
-import { byProject, configOf, lastResult, newAutomation, triggerWords } from "../../../domain/automations/rules";
+import { useEffect } from "react";
+import {
+  byProject,
+  configOf,
+  isEvent,
+  lastResult,
+  newAutomation,
+  triggerWords,
+} from "../../../domain/automations/rules";
 import type { Listed, Result } from "../../../domain/automations/types";
 import {
   editAutomation,
@@ -8,6 +16,8 @@ import {
   useAutomationsStore,
 } from "../../../application/automations/automations";
 import { agentOf } from "../../../application/agents/agents";
+import { pollMachines } from "../../../application/conversations/polls";
+import { useConversationsStore } from "../../../application/conversations/store";
 import { select } from "../../../application/navigation/navigation";
 import { projectLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
@@ -37,6 +47,13 @@ function ResultDot({ result }: { result: Result }) {
   );
 }
 
+/** Where an automation runs, by name; a machine the app does not know (yet) by what it is. */
+function usePlace() {
+  const { t } = useT();
+  const machines = useConversationsStore(s => s.machineList);
+  return (id?: string) => (id ? (machines.find(m => m.id === id)?.name ?? t("auto.server")) : t("auto.thisMac"));
+}
+
 /** The Automations view: per project its automations (trigger in words, where, next run, last result, on), the one
  *  opened with Run now, Edit and its runs, and the new/edit sheet. */
 export function AutomationsView() {
@@ -45,6 +62,8 @@ export function AutomationsView() {
   const openId = useAutomationsStore(s => s.open);
   const sheet = useAutomationsStore(s => s.sheet);
   const groups = useDerived(() => byProject(list));
+  const place = usePlace();
+  useEffect(() => void pollMachines(), []);
   const open = list.find(a => a.id === openId);
   const when = (ms: number) => {
     const d = new Date(ms);
@@ -110,10 +129,13 @@ export function AutomationsView() {
                             {a.name}
                           </button>
                           <div className="font-normal text-xs text-secondary">{triggerWords(a.trigger, t, locale)}</div>
+                          {a.on && a.error ? (
+                            <div className="font-normal text-xs text-late whitespace-normal">{a.error}</div>
+                          ) : null}
                         </th>
-                        <td className="py-2 px-2.5 whitespace-nowrap truncate">{t("auto.thisMac")}</td>
+                        <td className="py-2 px-2.5 whitespace-nowrap truncate">{place(a.machine)}</td>
                         <td className="py-2 px-2.5 whitespace-nowrap truncate">
-                          {a.next ? when(a.next) : t("auto.off")}
+                          {a.next ? when(a.next) : t(a.on && isEvent(a.trigger) ? "auto.onEvent" : "auto.off")}
                         </td>
                         <td className="py-2 px-2.5 whitespace-nowrap truncate">
                           {last ? <ResultDot result={last} /> : null}
@@ -143,6 +165,7 @@ export function AutomationsView() {
 
 function Detail({ a, when }: { a: Listed; when: (ms: number) => string }) {
   const { t, locale } = useT();
+  const place = usePlace();
   const agent = useDerived(() => agentOf(a.agent || "claude")?.name);
   const duration = (from: number, to: number | null) => {
     if (!to) return "";
@@ -161,7 +184,7 @@ function Detail({ a, when }: { a: Listed; when: (ms: number) => string }) {
         {[
           projectLabel(a.project),
           triggerWords(a.trigger, t, locale),
-          t("auto.thisMac"),
+          place(a.machine),
           [agent, t(`auto.perm.${a.permissions}`)].filter(Boolean).join(", "),
         ].join(" · ")}
       </p>

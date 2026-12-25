@@ -26,6 +26,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An agent can work with your pull requests: with `relay` it lists the ones that wait for you and your own, reads one with its checks, comments and diff, and has your review agent review it. Posting a review and merging ask you each time, and are refused when new commits came in while the card waited. Only from a conversation in your own vault. Not on Windows yet (#887).
 - An agent can work with your boards in any connected tracker: with `relay` it reads a board, finds and opens a ticket, and it makes, moves, comments on, assigns and labels one, or starts a conversation about it under its project. Reading runs, the rest asks you first. An action you keep agents from in a tracker stays off for its boards. GitHub Projects cards are listed, made and moved, not opened. Not on Windows yet (#888).
 - The orchestrator's workers can run on your server: pick it in the orchestrator's composer, and new workers go on with the Mac closed. A worker with a repo pushes its branch and opens the pull request from there, and its report reaches the orchestrator when the Mac is back. Claude Code only; update the server first (#894).
+- An automation can run on your server, with the Mac closed: pick the machine under its Where, and its result waits for you when the Mac is back. Claude Code only; the sheet warns when the prompt needs your mail, a board or `gh`, which a server does not have. Update the server first (#895).
+- An automation can start on what happens on GitHub: a workflow fails on a branch, your review is requested, or an issue gets a label (#895).
 
 ### Changed
 

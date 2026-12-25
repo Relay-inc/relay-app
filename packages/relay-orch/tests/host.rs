@@ -1,31 +1,33 @@
 //! The orchestrator without the app: a host that only writes down what it is asked, as relay-server's would run it.
 
-use relay_orch::{Destination, Handle, Host, Origin, OriginKind, Shared, COORD};
+use relay_orch::{automations, Destination, Handle, Host, Origin, OriginKind, Shared, COORD};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-struct Fake { root: PathBuf, lock: Mutex<()>, busy: Mutex<Vec<String>>, turns: Mutex<Vec<(String, String, bool)>>, replies: Mutex<mpsc::Sender<Value>>, there: Option<Handle> }
+struct Fake { root: PathBuf, lock: Mutex<()>, busy: Mutex<Vec<String>>, turns: Mutex<Vec<(String, String, bool)>>, replies: Mutex<mpsc::Sender<Value>>, there: Option<Handle>, set: Mutex<Value>, github: Mutex<Value> }
 impl Host for Fake {
     fn data(&self) -> PathBuf { self.root.clone() }
     fn lock(&self) -> MutexGuard<'_, ()> { self.lock.lock().unwrap() }
-    fn settings(&self) -> Value { json!({"agents": {"default": "claude", "providers": {"claude": {"on": true}}}, "orch": {"machine": if self.there.is_some() { "m1" } else { "" }}}) }
+    fn settings(&self) -> Value { json!({"agents": {"default": "claude", "providers": {"claude": {"on": true}}}, "orch": {"machine": if self.there.is_some() { "m1" } else { "" }}, "experimental": {"automations": true}, "automations": self.set.lock().unwrap().clone()}) }
     /// The work machine, as relay-server answers a request there.
     fn machine(&self, id: &str, ask: Value) -> Result<Value, String> {
         let there = self.there.as_ref().filter(|_| id == "m1").ok_or("no such machine")?;
         let s = |k: &str| ask[k].as_str().unwrap_or("").to_string();
         let key = match s("do").as_str() {
             "start" => relay_orch::start_routed(there, s("title"), s("task"), s("project"), None, s("agent"), None, serde_json::from_value(ask["origin"].clone()).unwrap(), serde_json::from_value(ask["destination"].clone()).unwrap())?.key,
+            "workers" => return Ok(relay_orch::answer(there, None, ask["since"].as_i64().unwrap())),
+            "run" => { automations::run_now(there, &s("id"))?; return Ok(relay_orch::answer(there, None, ask["since"].as_i64().unwrap())); }
             "stop" => { assert!(relay_orch::stop(there, &s("worker"))); s("worker") }
             other => return Err(format!("unknown {other}")),
         };
-        Ok(relay_orch::answer(there, Some(&key)))
+        Ok(relay_orch::answer(there, Some(&key), 0))
     }
     fn vault(&self) -> Result<String, String> { Ok(self.root.join("vault").to_string_lossy().into_owned()) }
     fn shared(&self, _: &str) -> Shared { Shared { files: vec![], dirs: vec![] } }
-    fn repo_projects(&self, _: &str) -> HashMap<String, String> { HashMap::new() }
+    fn repo_projects(&self, _: &str) -> HashMap<String, String> { [("acme/shop".to_string(), "Shop".to_string())].into() }
     fn path(&self) -> String { std::env::var("PATH").unwrap_or_default() }
     fn emit(&self, _: Value) {}
     fn provider(&self, _: &str, asked: &str) -> &'static dyn agent_core::AgentProvider { agent_registry::get_or_first(Some(asked)) }
@@ -45,7 +47,11 @@ impl Host for Fake {
     fn board(&self, _: &str, _: &str, _: &Value) -> Result<String, String> { Err("no board".into()) }
     fn post_answer(&self, _: &Value, _: &str) {}
     fn turn_over(&self, _: &Value) {}
-    fn gh(&self, _: &[&str]) -> Result<String, String> { Err("no gh".into()) }
+    fn gh(&self, args: &[&str]) -> Result<String, String> {
+        let said = self.github.lock().unwrap().clone();
+        assert!(args[0] == "api" && args[1].starts_with("repos/acme/shop/"), "{args:?}");
+        if said.is_null() { Err("GitHub: no answer".into()) } else { Ok(said.to_string()) }
+    }
     fn review(&self, _: Option<&str>, _: &str, _: &str, _: &str) -> Result<String, String> { Err("unsupported".into()) }
     fn write(&self, _: Option<&str>, _: &str, _: &str) -> Result<String, String> { Err("no agent".into()) }
 }
@@ -56,7 +62,7 @@ fn workers_run_and_report_without_the_app() {
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(root.join("vault")).unwrap();
     let (tx, rx) = mpsc::channel();
-    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None });
+    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::default(), github: Mutex::default() });
     let host: Handle = fake.clone();
     let turns = || fake.turns.lock().unwrap().clone();
     // a tool call as the agent makes it, and the text it gets back
@@ -100,7 +106,7 @@ fn a_worker_on_a_machine_is_the_coordinators_here() {
     let (tx, rx) = mpsc::channel();
     let make = |name: &str, there: Option<Handle>| {
         std::fs::create_dir_all(root.join(name).join("vault")).unwrap();
-        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there })
+        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::default(), github: Mutex::default() })
     };
     let server = make("server", None);
     let there: Handle = server.clone();
@@ -123,10 +129,10 @@ fn a_worker_on_a_machine_is_the_coordinators_here() {
     assert!(failed && said.contains("already working in project Acme"), "{said}");
 
     // it ends while the laptop is closed: the next answer tells the coordinator, once, and an older one changes nothing
-    let before = relay_orch::answer(&there, None);
+    let before = relay_orch::answer(&there, None, 0);
     std::thread::sleep(Duration::from_millis(2));
     assert!(!call(&there, &w.key, "report", json!({"status": "done", "summary": "Tidied"})).1);
-    let after = relay_orch::answer(&there, None);
+    let after = relay_orch::answer(&there, None, 0);
     relay_orch::synced(&here, "m1", &after);
     assert_eq!((state(&w.key).as_str(), told()), ("done", 1));
     mac.kill(COORD);
@@ -146,5 +152,114 @@ fn a_worker_on_a_machine_is_the_coordinators_here() {
         assert_eq!(state(&key), "stopped");
     }
     assert_eq!(told(), 1, "a worker the user stopped reports nothing");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Until `f` holds: a run starts on a thread of its own.
+fn until(what: &str, f: impl Fn() -> bool) {
+    let t = std::time::Instant::now();
+    while !f() { assert!(t.elapsed() < Duration::from_secs(10), "{what}"); std::thread::sleep(Duration::from_millis(5)); }
+}
+
+#[test]
+fn a_red_workflow_starts_its_automation_once() {
+    let root = std::env::temp_dir().join(format!("relay-orch-events-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::create_dir_all(root.join("vault")).unwrap();
+    // the repo by its checkout, as the app has it
+    let repo = root.join("shop");
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap().status.success(), "{args:?}");
+    git(&["init", "-q", "-b", "develop", "shop"]);
+    git(&["-C", "shop", "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+    git(&["-C", "shop", "remote", "add", "origin", "https://github.com/acme/shop.git"]);
+    // "github.com" is a folder here
+    git(&["clone", "-q", "--bare", "shop", "hub/acme/shop.git"]);
+    git(&["-C", "shop", "config", &format!("url.file://{}/hub/.insteadOf", root.display()), "https://github.com/"]);
+    let (tx, rx) = mpsc::channel();
+    let set = json!({"Shop": [{"id": "a1", "name": "Fix CI", "on": true, "prompt": "Find out why.", "permissions": "edits", "repo": repo, "trigger": {"kind": "workflow-failed", "branch": "develop"}}]});
+    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::new(set), github: Mutex::default() });
+    let host: Handle = fake.clone();
+    let red = |ids: &[u64]| json!({"workflow_runs": ids.iter().map(|id| json!({"id": id, "workflow_id": id, "run_attempt": 1, "conclusion": "failure", "display_title": "Drop your brief", "repository": {"id": 1}, "head_repository": {"id": 1}})).collect::<Vec<_>>()});
+    let of = || automations::list(&host).remove(0);
+    let kept = || std::fs::read_to_string(root.join("automations.json")).unwrap_or_default();
+    let turns = || fake.turns.lock().unwrap().clone();
+    let t = 1_800_000_000_000i64;
+    let min = 60_000;
+
+    // GitHub does not answer: the automation says so. What is red at its first look is no news
+    automations::tick_at(&host, t);
+    automations::tick_at(&host, t + min);
+    until("why it failed", || of()["error"] == "GitHub: no answer");
+    *fake.github.lock().unwrap() = red(&[1]);
+    automations::tick_at(&host, t + 2 * min); // too soon to ask again
+    automations::tick_at(&host, t + 3 * min);
+    until("the first look", || kept().contains("1:1"));
+    until("the error gone", || of()["error"] == "");
+    assert!(turns().is_empty());
+
+    // two more go red: one run, with where to look and nothing of what they say
+    *fake.github.lock().unwrap() = red(&[3, 2, 1]);
+    automations::tick_at(&host, t + 6 * min);
+    until("the run", || of()["runs"].as_array().unwrap().len() == 1);
+    assert_eq!(of()["runs"][0]["result"], "running", "{}", of()["runs"][0]);
+    let (key, said, taint) = turns().remove(0);
+    assert!(said.contains("when a workflow fails on develop\n- https://github.com/acme/shop/actions/runs/3\n- https://github.com/acme/shop/actions/runs/2\n\nFind out why."), "{said}");
+    assert!(!said.contains("Drop your brief") && !taint);
+    assert_eq!(automations::mode_of(&host, &key).as_deref(), Some("acceptEdits"));
+
+    // one more while it runs waits for its end, and none starts twice
+    *fake.github.lock().unwrap() = red(&[4, 3, 2, 1]);
+    automations::tick_at(&host, t + 9 * min);
+    relay_orch::control(&host, &key, 1, json!("r"), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "report", "arguments": {"status": "done", "summary": "Fixed"}}}));
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    fake.kill(&key);
+    assert_eq!((turns().len(), of()["runs"][0]["result"].as_str()), (1, Some("found")));
+    automations::tick_at(&host, t + 12 * min);
+    until("the next run", || turns().len() == 2);
+    assert!(turns()[1].1.contains("runs/4") && !turns()[1].1.contains("runs/3"));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_automation_on_a_machine_runs_there_and_tells_here() {
+    let root = std::env::temp_dir().join(format!("relay-orch-autos-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let (tx, rx) = mpsc::channel();
+    let make = |name: &str, there: Option<Handle>, set: Value| {
+        std::fs::create_dir_all(root.join(name).join("vault")).unwrap();
+        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::new(set), github: Mutex::default() })
+    };
+    let server = make("server", None, Value::Null);
+    let there: Handle = server.clone();
+    let every = |id: &str, machine: &str| json!({"id": id, "name": id, "on": true, "prompt": "Look around", "permissions": "ask", "repo": "", "machine": machine, "trigger": {"kind": "cron", "cron": "* * * * *"}});
+    let mac = make("mac", Some(there.clone()), json!({"Acme": [every("far", "m1")], "Beta": [every("near", "")]}));
+    let here: Handle = mac.clone();
+    let of = |id: &str| automations::list(&here).into_iter().find(|a| a["id"] == id).unwrap();
+
+    // the machine gets its own only, and the Mac does not fire it
+    let set = automations::set_for(&here, "m1");
+    assert_eq!((set["automations"]["Acme"][0]["machine"].as_str(), set["automations"]["Beta"].is_null()), (Some(""), true));
+    *server.set.lock().unwrap() = set["automations"].clone();
+    let t = chrono::Utc::now().timestamp_millis();
+    for at in [t, t + 61_000] { automations::tick_at(&here, at); automations::tick_at(&there, at); }
+    until("both runs", || server.turns.lock().unwrap().len() == 1 && mac.turns.lock().unwrap().len() == 1);
+    assert!(mac.turns.lock().unwrap()[0].1.contains("Run by near") && server.turns.lock().unwrap()[0].1.contains("Run by far"));
+
+    // it ends with the laptop closed: the next answer has the run and its worker, which waits for the user here
+    let key = server.turns.lock().unwrap()[0].0.clone();
+    until("the run kept", || automations::list(&there)[0]["runs"][0]["worker"] == *key);
+    relay_orch::control(&there, &key, 1, json!("r"), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "report", "arguments": {"status": "done", "summary": "Two things"}}}));
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    server.kill(&key);
+    relay_orch::ask_there(&here, "m1", json!({"do": "workers"})).unwrap();
+    let w = relay_orch::worker_of(&here, &key).unwrap();
+    assert_eq!((w.state.as_str(), w.machine.as_deref(), w.destination()), ("done", Some("m1"), Destination::Waiting));
+    assert_eq!((of("far")["runs"][0]["result"].as_str(), of("far")["runs"][0]["summary"].as_str()), (Some("found"), Some("Two things")));
+
+    // Run now goes there too
+    std::thread::sleep(Duration::from_millis(2));
+    automations::run_now(&here, "far").unwrap();
+    assert_eq!((server.turns.lock().unwrap().len(), mac.turns.lock().unwrap().len()), (2, 1));
+    assert_eq!(of("far")["runs"].as_array().unwrap().iter().filter(|r| r["result"] == "running").count(), 1);
     std::fs::remove_dir_all(&root).ok();
 }

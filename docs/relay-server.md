@@ -282,6 +282,9 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 
 The orchestrator's workers run here too when its composer on the Mac says so: they go on with the Mac closed and open
 their pull request from here, for which the machine needs to be connected to GitHub (Settings › Machines › GitHub).
+An automation with this machine as its Where starts here with the Mac closed, at its time or on what happens on GitHub.
+After a restart of the server it waits until the Mac connects
+([README › Automations](../packages/relay-server/README.md#automations)).
 
 What a personal server does not keep: the workspace keys, file names or paths, or a readable byte of a workspace. Records are sealed
 on the Macs. The server sees how many files there are, their sizes, when they change and who the members are
