@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.106] - 2026-12-25
+
 ### Added
 
 - A conversation can answer its own questions while you are away: the composer's "…" on the Mac and the conversation's settings on the phone let the agent decide for itself, pick the option it recommends, or pick the first one. It works with every app closed, tool permissions still ask you, and nothing is pushed for a question it answered (#889).
