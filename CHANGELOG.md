@@ -35,7 +35,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- The phone no longer says Not connected about a conversation that goes on: a long one gets a minute to load instead of ten seconds, new messages come in meanwhile, and only when its earlier ones don't load it says so. Not connected goes away by itself once your machine is heard again (#PR).
+- The phone no longer says Not connected about a conversation that goes on: a long one gets a minute to load instead of ten seconds, new messages come in meanwhile, and only when its earlier ones don't load it says so. Not connected goes away by itself once your machine is heard again (#892).
 - On the phone, a question's last answers and its Submit no longer end up below the screen, as when the machine can't be reached or a task runs: the card shrinks to the room there is and scrolls (#890).
 
 ## [0.0.105] - 2026-12-23
