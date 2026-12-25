@@ -60,6 +60,8 @@ export const checksOf = (contexts: GhCheck[]): Check[] =>
       url: check.detailsUrl || check.targetUrl,
     }))
     .sort(compareChecks);
+/** The checks on its last commit, as GitHub gives them. */
+export const contextsOf = (pr: PrDetail) => pr.commits?.nodes?.[0]?.commit.statusCheckRollup?.contexts?.nodes ?? [];
 export const requestedReviewers = (pr: PrDetail) =>
   (pr.reviewRequests?.nodes || [])
     .map(request => request.requestedReviewer?.login || request.requestedReviewer?.name)

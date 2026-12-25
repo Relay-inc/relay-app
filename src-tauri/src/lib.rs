@@ -3500,7 +3500,7 @@ async fn github_prs(state: State<'_, App>) -> Result<Value, String> {
     Ok(json!({"mine": rows("mine"), "review": rows("review")}))
 }
 
-const PR_DETAIL: &str = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){ number title url body state isDraft createdAt author{login} baseRefName headRefName additions deletions changedFiles mergeable reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login} ... on Team{name}}}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:50){nodes{... on CheckRun{name conclusion status detailsUrl} ... on StatusContext{context state targetUrl}}}}}}} comments(last:50){nodes{author{login} body createdAt url}} reviews(last:30){nodes{author{login} state body createdAt}} reviewThreads(last:30){nodes{path line isResolved isOutdated comments(first:10){nodes{author{login} body createdAt}}}} files(first:100){nodes{path additions deletions}} }}}";
+const PR_DETAIL: &str = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){ number title url body state isDraft createdAt author{login} baseRefName headRefName headRefOid additions deletions changedFiles mergeable reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login} ... on Team{name}}}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:50){nodes{... on CheckRun{name conclusion status detailsUrl} ... on StatusContext{context state targetUrl}}}}}}} comments(last:50){nodes{author{login} body createdAt url}} reviews(last:30){nodes{author{login} state body createdAt}} reviewThreads(last:30){nodes{path line isResolved isOutdated comments(first:10){nodes{author{login} body createdAt}}}} files(first:100){nodes{path additions deletions}} }}}";
 
 /// One pull request in full for the side panel: description, checks, conversation, inline threads, files.
 // ponytail: the last 50 comments, 30 reviews and 30 threads, one page each, enough for a PR you read in a side panel
@@ -3541,17 +3541,22 @@ fn merge_flag(repo: &Value) -> Result<&'static str, String> {
 }
 
 /// Merge a PR with gh and the repo's own merge method: only from a phone's confirmed tap (share.rs `work`, after the
-/// runner checked that the PR is a pipeline's, with green checks). gh refuses what the repo's rules refuse.
+/// runner checked that the PR is a pipeline's, with green checks) or an agent's `relay pr.merge` the user said yes to.
+/// `head`: the commit they saw, GitHub refuses when the PR is at another by then. gh refuses what the repo's rules refuse.
 #[tauri::command]
-async fn github_pr_merge(state: State<'_, App>, repo: String, number: u32) -> Result<(), String> {
+async fn github_pr_merge(state: State<'_, App>, repo: String, number: u32, head: Option<String>) -> Result<(), String> {
+    if head.as_ref().is_some_and(|h| h.len() != 40 || !h.bytes().all(|b| b.is_ascii_hexdigit())) { return Err("not a commit".into()); }
     let (owner, name) = repo_parts(&repo)?;
     let slug = format!("{owner}/{name}");
     let v: Value = serde_json::from_str(&gh(&state, &["api", &format!("repos/{slug}")])?).map_err(|e| format!("gh: {e}"))?;
-    gh(&state, &["pr", "merge", &number.to_string(), "-R", &slug, merge_flag(&v)?]).map(|_| ())
+    let number = number.to_string();
+    let mut args = vec!["pr", "merge", &number, "-R", &slug, merge_flag(&v)?];
+    if let Some(h) = &head { args.extend(["--match-head-commit", h]); }
+    gh(&state, &args).map(|_| ())
 }
 
-/// Post a review on a PR: the verdict, the summary and the line comments. The one write to GitHub Relay makes, and
-/// only after the user confirmed it in the app (the review screen's dialog says who will see it).
+/// Post a review on a PR: the verdict, the summary and the line comments. Only after the user
+/// confirmed it: in the review screen's dialog, or on the card of an agent's `relay pr.review`.
 #[tauri::command]
 async fn github_pr_review(state: State<'_, App>, repo: String, number: u32, event: String, body: String, comments: Vec<Value>) -> Result<(), String> {
     let (owner, name) = repo_parts(&repo)?;

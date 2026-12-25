@@ -1857,6 +1857,7 @@ const en = {
   "act.pages": "Pages",
   "act.today": "Today",
   "act.meetings": "Meetings",
+  "act.prs": "Pull requests",
   "act.projects": "Projects",
   "act.reminders": "Reminders",
   "act.knowledge": "Knowledge workspaces",

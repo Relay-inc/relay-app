@@ -1882,6 +1882,7 @@ export default {
   "act.pages": "Seiten",
   "act.today": "Heute",
   "act.meetings": "Besprechungen",
+  "act.prs": "Pull Requests",
   "act.projects": "Projekte",
   "act.reminders": "Erinnerungen",
   "act.knowledge": "Wissens-Workspaces",

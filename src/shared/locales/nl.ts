@@ -1868,6 +1868,7 @@ export default {
   "act.pages": "Pagina's",
   "act.today": "Vandaag",
   "act.meetings": "Vergaderingen",
+  "act.prs": "Pull requests",
   "act.projects": "Projecten",
   "act.reminders": "Herinneringen",
   "act.knowledge": "Kennisworkspaces",

@@ -5119,6 +5119,12 @@ const VIEWS = {
     await page.locator("button[aria-expanded]").filter({ hasText: "Meetings" }).click();
     await intoView("meeting.cancel_recording");
   },
+  // the same for Pull requests
+  "settings-access-prs": async () => {
+    await accessTable(1500);
+    await page.locator("button[aria-expanded]").filter({ hasText: "Pull requests" }).click();
+    await intoView("pr.merge");
+  },
   // the vault's git backup under General, after a round that pushed
   "settings-vault-sync": async () => {
     await settingsPage("Vault");

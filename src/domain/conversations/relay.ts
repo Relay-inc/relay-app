@@ -17,6 +17,7 @@ export type RelayCall = {
   args: Record<string, unknown>;
   mail: boolean; // the one that asks holds mail text: what it starts or writes to does too, then
   check: boolean; // nothing is done yet: the answer is what the user's card shows
+  shown?: Record<string, unknown> | null; // what the card showed that the user said yes to
 };
 /** `mail`: the result holds text of a conversation that read mail, so the one that asked counts as one too. */
 export type RelayAnswer = { result: unknown; mail?: boolean };

@@ -66,7 +66,10 @@ export async function reviewPr(key: string) {
   const pr = useNavigationStore.getState().panel.detail[key] as PrDetail | undefined;
   const item = panelItem(key);
   if (!pr || item?.kind !== "pr") return;
-  const repo = item.repo;
+  await select(startReview(pr, item.repo));
+}
+/** The review's conversation, started; what the user looks at stays. `fromMail`: who asked for it holds mail text. */
+export function startReview(pr: PrDetail, repo: string, fromMail = false) {
   // the conversation goes under the project of the PR's row in the lists, when the vault knows it
   const rowName = rowProject(usePullRequestsStore.getState().list, repo, pr.number);
   const chatKey = startChat(rowName && project(rowName) ? rowName : null, {
@@ -74,9 +77,10 @@ export async function reviewPr(key: string) {
     title: `Review ${repo.split("/")[1]} #${pr.number}`,
     note: t("note.reviewStarted", { repo, n: pr.number }),
     pr: pr.url,
+    fromMail,
   });
-  await select(chatKey);
-  sendMsg(reviewPrompt(pr, repo));
+  void sendMsg(reviewPrompt(pr, repo), chatKey);
+  return chatKey;
 }
 /** The last finished review of the PR in the detail by another agent than `not` (a second opinion never answers its
  *  own agent) that `not` didn't answer yet: its conversation and its answer, null while there is none. */

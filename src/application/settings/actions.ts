@@ -1,7 +1,7 @@
 import { t } from "../../shared/i18n";
 import { PROVIDERS } from "../../shared/plugins";
 import type { ActionEntry, ActionConfig } from "../../domain/settings/types";
-import { filesOn } from "../../domain/settings/types";
+import { filesOn, ghOn } from "../../domain/settings/types";
 import { policyCounts } from "../../domain/settings/actions";
 import * as backend from "../../infrastructure/backend";
 import { isBoardOn } from "./integrations";
@@ -65,7 +65,7 @@ export function showAccess(ext: string) {
   go("access");
 }
 
-/** A tool that has actions for the agent: Conversations, Projects, Pages, Today, Meetings, Reminders, Knowledge workspaces, Mail, Calendar and
+/** A tool that has actions for the agent: Conversations, Projects, Pages, Today, Meetings, Pull requests, Reminders, Knowledge workspaces, Mail, Calendar and
  *  each board provider.
  *  `connected`: in use (Conversations, Projects, Today, Meetings, Reminders and Knowledge always are), so its policies can be set. */
 export type AccessTool = { ext: string; name: string; connected: boolean };
@@ -78,6 +78,7 @@ export function accessTools(): AccessTool[] {
     { ext: "page", name: t("act.pages"), connected: filesOn(settings) },
     { ext: "today", name: t("act.today"), connected: true },
     { ext: "meeting", name: t("act.meetings"), connected: true },
+    { ext: "pr", name: t("act.prs"), connected: ghOn(settings) },
     { ext: "reminders", name: t("act.reminders"), connected: true },
     { ext: "knowledge", name: t("act.knowledge"), connected: true },
     { ext: "mail", name: "Mail", connected: !!settings.mail?.on },

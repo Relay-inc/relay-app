@@ -322,11 +322,12 @@ the socket the app listens on and the CLI side.
   `create`, `create_context`, `set_state`, `set_repos`) and, with Files on, pages (`page.search`, `list`, `links`,
   `history`, `templates`, `create`, `daily`, `duplicate`, `move`, `restore`, `pin`, `open`), the user's day (`today.queue`,
   `time`, `snooze`, `hide`, `bring_back`, `plan`) and its meetings (`meeting.read`, `prepare`,
-  `wrap_up`, `recordings`, `record`, `stop_recording`, `retry_recording`, `import_recording`, `cancel_recording`). Only set-up extensions are listed.
+  `wrap_up`, `recordings`, `record`, `stop_recording`, `retry_recording`, `import_recording`, `cancel_recording`)
+  and, with GitHub on, pull requests (`pr.list`, `read`, `diff`, `start_review`, `review`, `merge`). Only set-up extensions are listed.
 - What the app's window does (its conversations, projects and pages, and what follows) is defined in `commands/window.json`: name,
   arguments, read or write, default policy. The registry reads that file and, once the caller, its access and the
   policy are checked, passes the call to the window used last (`windows::ask`, event `relay-command`).
-  `src/application/relay-commands.ts` (pages: `relay-pages.ts`, Today and meetings: `relay-today.ts`) answers it with the use case the app's own buttons call. A new one is an entry in
+  `src/application/relay-commands.ts` (pages: `relay-pages.ts`, Today and meetings: `relay-today.ts`, pull requests: `relay-prs.ts`) answers it with the use case the app's own buttons call. A new one is an entry in
   that file and a function there; a test compares the two.
 - A conversation sees the conversations of its own workspace only, never the orchestrator's own. One about a mail is
   listed without its title, and a conversation that reads it counts as one that read mail itself. Text of a
@@ -340,18 +341,23 @@ the socket the app listens on and the CLI side.
   `page.*` adds is what a file tool does not know: the index, links that follow a move, templates and versions. A page
   is one the workspace lists, so no link leads out of it, and the pages the workspace runs on (`CLAUDE.md`, `System/`,
   the templates) are not changed this way.
-- `today.*` and `meeting.*` are for conversations in the user's own vault only, to read and to change: the day holds
+- `today.*`, `meeting.*` and `pr.*` are for conversations in the user's own vault only, to read and to change: the day holds
   items of every workspace. An item about a mail comes without its title. An agent cannot put away an item an agent
   waits on, nor mark one done (that can archive a mail or close a ticket). It drafts a wrap-up; the user accepts it.
 - `always_asks` in `commands/window.json` marks an action that shows a card each time, also when the user lets the
-  extension's actions run: turning on the microphone, throwing a recording away. Settings offers no Runs for it.
+  extension's actions run: turning on the microphone, throwing a recording away, posting a review, merging. Settings
+  offers no Runs for it.
+- `pr.*` reaches the pull requests of the projects' repos and the ones in the user's lists, not every repo their GitHub
+  login reads. What the card showed comes back with the call that runs (`shown`): a review or a merge is refused when
+  the pull request is at another commit by then, and gh gets the commit too (`--match-head-commit`). A merge needs green
+  checks, as on the phone.
 - `commands/coverage.json` is the inventory: every Tauri command, by the action that does it, the area that still needs
   one, or why it stays with the user (agent access and policies, answering a card, secrets and sign-ins, devices,
   people). `pnpm test` fails for a new command that is in none of them.
 - Per extension, **agent access** on or off (off: not listed, every call refused), and per action a policy:
   `auto` runs, `ask` shows a card in the conversation (the pending folder, like a permission; the command waits for
   it), `deny` refuses. Reads default to `auto`, writes to `ask`, a mail draft and the reminders to `auto`. Both are set in each
-  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations, projects, pages, Today and meetings under Privacy & access) and kept in
+  extension's Agent access section in Settings (Integrations › the extension, reminders under General, knowledge under Workspaces, conversations, projects, pages, Today, meetings and pull requests under Privacy & access) and kept in
   the vault's `.relay/config.json`, read on every call, so a hand edit applies at once:
 
   ```json
