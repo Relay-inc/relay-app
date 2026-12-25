@@ -8,7 +8,7 @@ use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::App;
+use super::{machines::{self, Machines}, App};
 use relay_orch::{Handle, Host};
 pub use relay_orch::{
     alive, checks, flags, guest, is_orch, is_worker, may_follow, source, thread_conv, thread_of, turn_ended, turn_started, Destination, Origin, OriginKind, Pipe, RepoIn, Shared, Validate, Worker, COORD,
@@ -47,6 +47,10 @@ impl Host for AppHost {
     fn post_answer(&self, reference: &Value, md: &str) { crate::mentions::post_answer(&self.0, reference, md) }
     fn turn_over(&self, reference: &Value) { crate::slack::turn_over(&self.0, reference) }
 
+    fn machine(&self, id: &str, ask: Value) -> Result<Value, String> {
+        let m = Machines::find(&self.settings(), id).ok_or_else(|| super::trc("err.no_machine"))?;
+        self.st().machines.client(&m).orch(ask).map_err(|e| if e.contains("unknown request") { super::trc("err.orch_old_server") } else { e })
+    }
     fn gh(&self, args: &[&str]) -> Result<String, String> { super::gh(&self.st(), args) }
     fn review(&self, provider: Option<&str>, dir: &str, system: &str, text: &str) -> Result<String, String> { super::review_blocking(&self.0, provider, dir, system, text) }
     fn write(&self, provider: Option<&str>, system: &str, text: &str) -> Result<String, String> { super::write_blocking(&self.0, provider, system, text) }
@@ -103,10 +107,37 @@ pub fn pipe_message(app: &AppHandle, worker: &str, t: &str) -> Result<(), String
 pub fn pr_status(app: &AppHandle, key: &str) -> Result<Value, String> { relay_orch::pr_status(&host(app), key) }
 pub fn adopt(app: &AppHandle, key: &str) -> Result<Option<Worker>, String> { relay_orch::adopt(&host(app), key) }
 pub fn republish(app: &AppHandle, key: &str) -> Result<Worker, String> { relay_orch::republish(&host(app), key) }
+pub fn unpaired(app: &AppHandle, machine: &str) { relay_orch::unpaired(&host(app), machine) }
+/// The workers on the work machines as they are there now: of the one new workers go to, and of every one that has some.
+/// Off the main thread, it asks each over the network.
+pub fn sync(app: &AppHandle) {
+    let (st, workers) = (app.state::<App>(), load(app));
+    let s = st.settings.lock().unwrap().clone();
+    for m in machines::runners(&s) {
+        let id = m["id"].as_str().unwrap_or("");
+        if s["orch"]["machine"] != id && !workers.iter().any(|w| w.machine.as_deref() == Some(id)) { continue; }
+        // as the poller last heard: one that does not answer costs no timeout here
+        if !st.machines.seen.lock().unwrap().get(id).is_some_and(|x| x.info.is_some() && x.error.is_none()) { continue; }
+        if let Ok(said) = st.machines.client(m).orch(json!({"do": "workers"})) { relay_orch::synced(&host(app), id, &said); }
+    }
+}
+/// What a work machine needs to run workers (its profile's `orch`): how many at once, which project a GitHub repo
+/// belongs to, and the files only the coordinator writes, relative to the vault (outside it, they are not there).
+pub fn profile(app: &AppHandle, vault: &str, settings: &Value) -> Value {
+    let Shared { files, dirs } = shared(app, vault);
+    json!({"max": settings["orch"]["max"], "repos": super::repo_projects(vault), "shared": {"files": inside(vault, files), "dirs": inside(vault, dirs)}})
+}
+fn inside(vault: &str, paths: Vec<String>) -> Vec<String> {
+    paths.iter().filter_map(|p| Some(std::path::Path::new(p).strip_prefix(vault).ok()?.to_string_lossy().into_owned())).filter(|p| !p.is_empty()).collect()
+}
 pub fn set_board(app: &AppHandle, key: &str, mark: String) -> Option<Worker> { relay_orch::set_board(&host(app), key, mark) }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_machine_gets_the_shared_files_by_their_place_in_the_vault() {
+        assert_eq!(super::inside("/v", vec!["/v/System/work-state.md".into(), "/elsewhere/x.md".into(), "/v2/y.md".into(), "/v".into()]), ["System/work-state.md"]);
+    }
     #[test]
     fn the_capture_prompt_has_no_placeholders() { assert!(!crate::CAPTURE_PROMPT.contains("{{") && !crate::CAPTURE_PROMPT.ends_with('\n')); }
 }

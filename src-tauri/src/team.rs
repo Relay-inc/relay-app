@@ -253,7 +253,7 @@ fn follow(app: &AppHandle, state: &crate::App, l: &Link, who: &Value, m: Option<
         next["teams"] = Value::Array(teams);
         for v in next["sharedVaults"].as_array_mut().into_iter().flatten().filter(|v| same(v)) { v["team"] = json!(true); v["fp"] = json!(l.fp); }
         if let Some(ms) = next["machines"].as_array_mut() { ms.retain(|x| !same(x)); }
-        if let Some(id) = m.and_then(|m| m["id"].as_str()) { if next["machines_default"] == id { next["machines_default"] = json!(""); } }
+        if let Some(id) = m.and_then(|m| m["id"].as_str()) { crate::machines::Machines::unset(&mut next, id); }
         shared_vaults::keepers(&mut next);
         crate::save_settings(app, &next)?;
         app.emit("settings-changed", &next).ok();
@@ -262,6 +262,7 @@ fn follow(app: &AppHandle, state: &crate::App, l: &Link, who: &Value, m: Option<
     if let Some(id) = m.and_then(|m| m["id"].as_str()) {
         state.mirrors.forget(&crate::data_dir(app), id);
         state.machines.forget(id);
+        crate::orch::unpaired(app, id);
         crate::share::forget(app, id);
     }
     shared_vaults::sync_now();

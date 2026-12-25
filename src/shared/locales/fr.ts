@@ -2958,6 +2958,9 @@ export default {
   "composer.vaultProject":
     "Une conversation sur un projet tourne dans l'espace de travail de ce projet. Lancez une conversation générale pour choisir un autre espace de travail.",
   "composer.runOn": "S'exécute sur",
+  "composer.workersOn": "Les workers s'exécutent sur",
+  "composer.workersOnHelp":
+    "Où s'exécutent les nouveaux workers. Sur une machine de travail, ils continuent quand ce Mac est fermé, poussent leur branche et ouvrent une pull request une fois terminés.",
   "composer.thisMac": "Ce Mac",
   "composer.available": "disponible",
   "composer.unavailable": "injoignable",

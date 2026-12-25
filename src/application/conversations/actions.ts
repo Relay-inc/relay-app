@@ -278,7 +278,7 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
     if ((images.length || files.length) && refusesImages(chatTextOnly(key), text))
       throw new Error("This command does not accept attachments.");
     // ponytail: a machine cannot read this Mac's paths; upload the files over the connection when that is needed
-    if (files.length && machineChoice(key).value) throw new Error(t("file.remote"));
+    if (files.length && (machineChoice(key).value || cs().machines[key])) throw new Error(t("file.remote"));
     await readyRepo(key);
     await backend.send(
       sendRequest({
@@ -520,6 +520,9 @@ export function setAgent(id: string) {
   saveChats();
   if (key === ORCH) void saveMainSettings({ ...settings(), orch: { ...settings().orch, agent: id } });
 }
+/** Where the orchestrator's new workers run: "" this Mac, or a machine id. */
+export const setWorkersOn = (id: string) =>
+  void saveMainSettings({ ...settings(), orch: { ...settings().orch, machine: id } });
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the
  *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. With background tasks still running, a bar

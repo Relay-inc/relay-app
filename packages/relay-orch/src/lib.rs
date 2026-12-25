@@ -1256,6 +1256,13 @@ pub fn synced(host: &Handle, machine: &str, said: &Value) {
         if let Some(t) = tell.filter(|t| !t.is_empty()) { inject(host, COORD, "Orchestrator", &t, "", false).ok(); }
     }
 }
+/// Machine `machine` is no longer paired: nobody will hear of its workers again, so none of them stays running here (it
+/// would hold its project for ever).
+pub fn unpaired(host: &Handle, machine: &str) {
+    for w in load(host).into_iter().filter(|w| w.state == "running" && w.machine.as_deref() == Some(machine)) {
+        update(host, &w.key, |w| { w.state = "stopped".into(); w.ended = Some(now()); });
+    }
+}
 fn silent_text(w: &Worker, last: &str) -> String {
     format!("{PREFIX}Worker {} ({}, \"{}\") ended its turn without a report. Its last message:\n\n{}",
         w.key, w.project.as_deref().unwrap_or("Algemeen"), w.title, if last.is_empty() { "(none)" } else { last })

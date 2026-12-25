@@ -267,7 +267,8 @@ export type Settings = {
   workerCrabs?: boolean; // the orchestrator's workers as pixel crabs in their list (ui/features/orchestrator/Crab), on unless false
   captureOnClose?: boolean; // write vault updates when a conversation closes (application/today/capture), on unless false
   favicons?: { on: boolean; last?: string; tried: Record<string, string> };
-  orch?: { max?: number; agent?: string }; // the orchestrator: workers at once, and the agent its next conversation starts on
+  // the orchestrator: workers at once, the agent its next conversation starts on, and the work machine its new workers run on ("" this Mac)
+  orch?: { max?: number; agent?: string; machine?: string };
   agents: { default: string; providers: Record<string, AgentCfg> };
   plugins?: Plugin[]; // the MCP servers (domain/plugins), their secrets are in the keychain
   sidebar?: SidebarCfg;

@@ -280,6 +280,9 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `.codex/`                                           | Codex's login and settings, and Codex itself                                                                                                                  |
 | `repos/`                                            | The repos conversations work in                                                                                                                               |
 
+The orchestrator's workers run here too when its composer on the Mac says so: they go on with the Mac closed and open
+their pull request from here, for which the machine needs to be connected to GitHub (Settings › Machines › GitHub).
+
 What a personal server does not keep: the workspace keys, file names or paths, or a readable byte of a workspace. Records are sealed
 on the Macs. The server sees how many files there are, their sizes, when they change and who the members are
 ([workspaces.md › Trust](workspaces.md#trust)). The mirror's plain-text working copy is a RAM disk (`work`) that is

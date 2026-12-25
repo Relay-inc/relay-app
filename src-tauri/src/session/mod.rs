@@ -199,9 +199,9 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
         (c.map_err(|e| format!("{} start: {e}", p.id()))?, eb.grants.mail, false)
     };
     let host::Remote { mut agent, mut stdin, frames, backlog, host } = c;
-    // the orchestrator's tools are answered over this Mac's pipe: its conversations never run on a machine (see send)
-    if caps.control {
-        let servers: Vec<&str> = [(mail_on, "relay-mail"), (!remote && caps.orch && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
+    // a worker's on a machine was told there of the tools it has, which that server answers (relay-server orch.rs)
+    if caps.control && !(remote && orch::is_orch(project)) {
+        let servers: Vec<&str> = [(mail_on, "relay-mail"), (caps.orch && orch::is_orch(project), "relay-orch")].into_iter().filter(|s| s.0).map(|s| s.1).collect();
         if let Some(line) = p.control_init(&servers) {
             // an agent that did not take it is nobody's: stopped, not left running
             writeln!(stdin, "{line}").and_then(|_| stdin.flush()).map_err(|e| { agent.kill().ok(); format!("{} start: {e}", p.id()) })?;
@@ -237,8 +237,9 @@ pub(crate) struct Msg {
 pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
     let Msg { project, text, images, name, fork, model, effort, provider, mail, told, context, machine, about, vault } = r;
     let p = provider_of(state, &project, provider.as_deref());
-    // the orchestrator's conversations stay on this Mac, its tools are answered over this pipe (orch.rs)
-    let machine = if orch::is_orch(&project) { Some(String::new()) } else { machine };
+    // the orchestrator's conversations stay on this Mac, its tools are answered over this pipe (orch.rs); a worker the
+    // coordinator started on a work machine stays there, its server answers them
+    let machine = if orch::is_orch(&project) { Some(orch::worker_of(app, &project).and_then(|w| w.machine).unwrap_or_default()) } else { machine };
     // the project the agent is told about: the line in front of the message (agent_core::envelope)
     // a shared vault's project by its name in that vault, not by the "Name (folder)" it shows under
     // the user's own words, before the envelope: a pipeline coordinator acts only on a ticket they name (orch.rs gate)

@@ -269,6 +269,13 @@ export const sharedVault = (key: string) => otherVaultOf(cs().chats[key]);
 /** The composer's vault pick for a conversation not started yet (rules.vaultPick). */
 export const vaultChoice = (key: string) =>
   rules.vaultPick(cs().chats[key], settings(), useWorkspaceStore.getState().snap);
+/** Where the orchestrator's new workers run, for its composer: the machines and the one picked ("" this Mac), null with
+ *  no machine paired. Its own conversation stays on this Mac. */
+export function workersOn() {
+  const list = cs().machineList;
+  const picked = settings().orch?.machine ?? "";
+  return list.length ? { list, value: list.some(machine => machine.id === picked) ? picked : "" } : null;
+}
 /** The composer's "runs on" pick: the machines, the one picked ("" this Mac, null nothing to pick) and why only this
  *  Mac can run it (null when a machine can). Before the first message it is where the conversation will start, after
  *  it where it runs: picking another place then moves it (`moveConversation`). */

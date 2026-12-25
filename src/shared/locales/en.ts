@@ -2913,6 +2913,9 @@ const en = {
   "composer.vaultProject":
     "A project's conversation runs in the workspace of that project. Start a general conversation to pick another workspace.",
   "composer.runOn": "Runs on",
+  "composer.workersOn": "Workers run on",
+  "composer.workersOnHelp":
+    "Where new workers run. On a work machine they go on with this Mac closed, push their branch and open a pull request when done.",
   "composer.thisMac": "This Mac",
   "composer.available": "available",
   "composer.unavailable": "not available",
