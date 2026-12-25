@@ -54,6 +54,11 @@ fn curl(url: &str, args: &[&str], stdin: &str) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| format!("GitHub: {e}"))
 }
 
+/// curl's config for a POST of `json` with the token: a quoted value takes `\\` and `\"` escaped, and JSON has no raw line ends.
+fn pr_config(token: &str, json: &str) -> String {
+    format!("header = \"Authorization: Bearer {token}\"\nheader = \"Content-Type: application/json\"\ndata-raw = \"{}\"\n", json.replace('\\', r"\\").replace('"', "\\\""))
+}
+
 /// GitHub's answer to `login/device/code`: the code for the user, and the device code to poll with.
 fn parse_device(v: &Value) -> Result<(DeviceCode, String), String> {
     if let Some(e) = v["error"].as_str() { return Err(format!("GitHub: {}", v["error_description"].as_str().unwrap_or(e))); }
@@ -278,16 +283,16 @@ impl Hub {
         match self.token(ns) { Some(t) => git_env(Some(&self.helper(ns)), Some((&self.name(), &email(&t.login)))), None => vec![] }
     }
     /// The same for the server's own git; without a token no helper at all and git's own identity.
-    fn env(&self, ns: &str) -> Vec<(String, String)> {
+    pub(crate) fn env(&self, ns: &str) -> Vec<(String, String)> {
         let t = self.token(ns);
         let who = t.as_ref().map(|t| (self.name(), email(&t.login)));
         git_env(t.as_ref().map(|_| self.helper(ns)).as_deref(), who.as_ref().map(|(n, e)| (n.as_str(), e.as_str())))
     }
 
-    /// Every git repo in the repos folder.
+    /// Every git repo in the repos folder (a worker's worktree has a `.git` file, not a folder).
     pub fn repos(&self) -> Vec<RepoStatus> {
         let mut v: Vec<RepoStatus> = fs::read_dir(repos_dir()).into_iter().flatten().flatten().map(|e| e.path())
-            .filter(|p| p.join(".git").exists()).filter_map(|p| repo_status(&p).ok()).collect();
+            .filter(|p| p.join(".git").is_dir()).filter_map(|p| repo_status(&p).ok()).collect();
         v.sort_by(|a, b| a.name.cmp(&b.name));
         v
     }
@@ -308,6 +313,15 @@ impl Hub {
         let url = format!("https://github.com/{repo}.git");
         git(&root, &env, &["clone", "--quiet", &url, name]).map_err(|e| if self.token(ns).is_none() { format!("connect this machine to GitHub first: {e}") } else { e })?;
         repo_status(&dir)
+    }
+    /// A pull request of pushed branch `head`, its address. Token and text go to curl as its config on stdin, off the
+    /// command line.
+    pub fn open_pr(&self, ns: &str, repo: &str, head: &str, base: &str, title: &str, body: &str) -> Result<String, String> {
+        if !repo_ok(repo) { return Err(format!("not a GitHub repo: {repo:?} (owner/repo)")); }
+        let t = self.token(ns).ok_or("connect this machine to GitHub first")?;
+        let data = serde_json::json!({"head": head, "base": base, "title": title, "body": body}).to_string();
+        let v = curl(&format!("{}/repos/{repo}/pulls", api()), &["-K", "-"], &pr_config(&t.token, &data))?;
+        v["html_url"].as_str().map(String::from).ok_or_else(|| "GitHub opened no pull request".into())
     }
     /// Push the branch checked out in `name`, setting its upstream on origin when it has none.
     pub fn push(&self, ns: &str, name: &str) -> Result<RepoStatus, String> {

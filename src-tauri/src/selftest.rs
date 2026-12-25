@@ -415,7 +415,7 @@ fn two(app: &AppHandle, ev: &Events, proxy: &Proxy, r: &mut Report) {
     // the conversations on it ended with the restart: the next ones start fresh
     // stop it: through the server, and the server lists nothing for this Mac any more
     let m = st.settings.lock().unwrap()["machines"][0].clone();
-    stop(app.clone(), app.state::<App>(), KEY.into());
+    tauri::async_runtime::block_on(stop(app.clone(), KEY.into()));
     let gone = wait(Duration::from_secs(10), || st.machines.client(&m).list().ok().filter(|l| !l.iter().any(|x| x.key == KEY)));
     r.step("stopped on the machine", match gone { Some(l) => Ok(format!("gone there, {} other conversation(s) still run", l.len())), None => Err("still listed".into()) });
     let id = m["id"].as_str().unwrap_or("").to_string();

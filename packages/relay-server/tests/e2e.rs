@@ -668,6 +668,93 @@ fn the_server_tracks_open_cards_and_running_turns() {
     assert!(cards.is_empty() && busy.is_empty(), "{cards:?} {busy:?}");
 }
 
+/// A worker the laptop starts here goes on without it, also over a restart of the server: it works in a worktree of the
+/// server's clone, reports through this server, and its branch is pushed with a PR once the vault is open again. The
+/// laptop gets all of that when it asks.
+#[cfg(unix)]
+#[test]
+fn a_worker_goes_on_with_the_laptop_closed() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("relay-e2e-orchrepos-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let at = |p: &str| dir.join(p).to_string_lossy().into_owned();
+    let sh = |cmd: &str| { let o = Command::new("sh").args(["-c", cmd]).current_dir(&dir).output().unwrap(); assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr)); String::from_utf8_lossy(&o.stdout).trim().to_string() };
+    // "github.com" is a folder here
+    let mut env = git_config(&dir, &format!("[url \"file://{}/\"]\n\tinsteadOf = https://github.com/\n", at("hub")));
+    let me = "git -c user.name=Test -c user.email=test@example.com";
+    sh(&format!("git init -q -b main seed && cd seed && {me} commit -q --allow-empty -m first && cd .. && git clone -q --bare seed hub/acme/shop.git"));
+    // the agent: on its brief it commits in the worktree, and reports once the file `go` is there
+    std::fs::write(dir.join("claude"), format!(r#"#!/bin/sh
+echo "$*" > {0}/args
+while IFS= read -r l; do case "$l" in
+*'"type":"user"'*)
+  echo "$l" >> {0}/said
+  echo '{{"type":"assistant","session_id":"11111111-1111-4111-8111-111111111111","message":{{"role":"assistant","content":[{{"type":"text","text":"On it"}}]}}}}'
+  cd {0}/repos/shop-relay-* && echo hi > a.txt && git add a.txt && {me} commit -q -m work
+  while [ ! -f {0}/go ]; do sleep 0.1; done
+  echo '{{"type":"control_request","request_id":"t1","request":{{"subtype":"mcp_message","server_name":"relay-orch","message":{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"report","arguments":{{"status":"done","summary":"Said \"hi\""}}}}}}}}}}' ;;
+*t1*) echo "$l" > {0}/answer; echo '{{"type":"result","subtype":"success","result":"Reported","session_id":"11111111-1111-4111-8111-111111111111"}}' ;;
+esac; done
+"#, at(""))).unwrap();
+    std::fs::set_permissions(dir.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let (hub, prs) = fake_github("test-token");
+    env.extend([("RELAY_CLAUDE", at("claude")), ("RELAY_SERVER_REPOS", at("repos")), ("RELAY_GITHUB_URL", hub.clone()), ("RELAY_GITHUB_API", hub), ("RELAY_GITHUB_CLIENT_ID", "test-client".into())].map(|(k, v)| (k.to_string(), v)));
+    let s = start_env("orch", 0, env);
+    let laptop = paired(&s, "laptop");
+    let phone = linked(&laptop, "phone");
+    let until = |what: &str, f: &dyn Fn() -> bool| { let t = Instant::now(); while !f() { assert!(t.elapsed() < Duration::from_secs(20), "{what}"); std::thread::sleep(Duration::from_millis(50)); } };
+
+    let start = json!({"do": "start", "title": "Say hi", "task": "Add a.txt", "project": "Shop", "repo": "acme/shop", "agent": "claude", "model": null, "origin": {"kind": "you", "ref": null}, "destination": "coordinator"});
+    assert!(phone.orch(start.clone()).unwrap_err().contains("not allowed from a linked device"));
+    assert!(laptop.orch(start.clone()).unwrap_err().contains("locked"));
+    let key = relay_remote::tls::random_key();
+    laptop.unlock(&key).unwrap();
+    laptop.profile_put(&json!({"opts": {}, "args": [], "env": [], "orch": {"max": 3, "repos": {"acme/shop": "Shop"}, "shared": {"files": [], "dirs": []}}})).unwrap();
+    laptop.github_login().unwrap();
+    until("signed in to GitHub", &|| laptop.github().unwrap().state == "on");
+
+    let w = laptop.orch(start.clone()).unwrap()["workers"][0].clone();
+    let name = w["key"].as_str().unwrap().to_string();
+    assert_eq!((w["state"].as_str(), w["project"].as_str()), (Some("running"), Some("Shop")));
+    let twice = laptop.orch(start).unwrap_err();
+    assert!(twice.contains("already working in"), "one writer per repo: {twice}");
+    until("the brief", &|| dir.join("said").exists());
+    let args = std::fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("\"relay-orch\"") && args.contains("a worker of Relay's orchestrator"), "the worker's tools and its role: {args}");
+    assert_eq!(laptop.repos().unwrap().len(), 1, "a worktree is no repo of its own");
+
+    // the laptop is closed, and the worker reports while the server restarts
+    let go = dir.join("go");
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); std::fs::write(go, "").unwrap(); });
+    let s = bounce_after(s, Duration::from_millis(1000));
+    until("the tool's answer", &|| dir.join("answer").exists());
+    assert!(std::fs::read_to_string(dir.join("answer")).unwrap().contains("Report received"));
+    let now = || laptop.orch(json!({"do": "workers"})).unwrap()["workers"][0].clone();
+    let w = now();
+    assert_eq!((w["state"].as_str(), w["report"]["summary"].as_str()), (Some("done"), Some("Said \"hi\"")));
+    assert!(w["pr"].is_null() && w["pr_error"].as_str().unwrap().contains("locked"), "{w}");
+
+    // the laptop is back: the vault opens, and what waited is pushed
+    laptop.unlock(&key).unwrap();
+    let pr = prs.recv_timeout(Duration::from_secs(20)).expect("a pull request");
+    assert_eq!((pr["path"].as_str(), pr["base"].as_str(), pr["title"].as_str(), pr["auth"].as_bool()), (Some("/repos/acme/shop/pulls"), Some("main"), Some("Say hi"), Some(true)));
+    assert!(pr["body"].as_str().unwrap().starts_with("Said \"hi\"") && pr["head"] == w["branch"], "{pr}");
+    until("the PR on the worker", &|| now()["pr"] == "https://github.com/acme/shop/pull/7");
+    assert!(now()["pr_error"].is_null());
+    assert_eq!(sh(&format!("git -C hub/acme/shop.git log -1 --format=%s {}", w["branch"].as_str().unwrap())), "work");
+
+    // a message starts its next round, a stop ends it
+    laptop.orch(json!({"do": "message", "worker": name, "full": "[Relay] More", "text": "More"})).unwrap();
+    until("the message", &|| std::fs::read_to_string(dir.join("said")).unwrap().contains("[Relay] More"));
+    assert_eq!(laptop.orch(json!({"do": "stop", "worker": name})).unwrap()["workers"][0]["state"], "stopped");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(now()["state"], "stopped", "its process's end changes nothing");
+    drop(s);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A plain restart of the server process: its brokers (and their agents) go on, as they do when the server is updated.
 #[cfg(unix)]
 fn bounce(s: Server) -> Server { bounce_after(s, Duration::ZERO) }
@@ -1549,8 +1636,10 @@ fn restart(mut s: Server) -> Server {
     s
 }
 
-/// A stand-in GitHub: the device flow (one `authorization_pending`, then the token) and `/user` for that token.
-fn fake_github(token: &'static str) -> String {
+/// A stand-in GitHub: the device flow (one `authorization_pending`, then the token), `/user` for that token, and pull
+/// request 7 for each one asked for, whose request comes out of the channel.
+fn fake_github(token: &'static str) -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+    let (tx, prs) = std::sync::mpsc::channel();
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -1566,12 +1655,19 @@ fn fake_github(token: &'static str) -> String {
                     if polls == 1 { serde_json::json!({"error": "authorization_pending"}) } else { serde_json::json!({"access_token": token, "token_type": "bearer", "scope": "repo,read:user"}) }
                 }
                 "/user" if head.lines().any(|h| h == format!("Authorization: Bearer {token}")) => serde_json::json!({"login": "octo-test"}),
+                p if p.ends_with("/pulls") => {
+                    let mut pr: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                    pr["auth"] = head.lines().any(|h| h == format!("Authorization: Bearer {token}")).into();
+                    pr["path"] = path.clone().into();
+                    tx.send(pr).ok();
+                    serde_json::json!({"html_url": "https://github.com/acme/shop/pull/7"})
+                }
                 _ => serde_json::json!({"error": "not_found", "path": path}),
             }.to_string();
             write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).ok();
         }
     });
-    url
+    (url, prs)
 }
 /// A git config of the test's own for the server (none of this Mac's helpers or settings), with `extra` in it.
 fn git_config(dir: &std::path::Path, extra: &str) -> Vec<(String, String)> {
@@ -1590,7 +1686,7 @@ fn github_device_flow_sealed_token_and_agent_git() {
     let tmp = std::env::temp_dir().join(format!("relay-e2e-ghcfg-{}", std::process::id()));
     std::fs::remove_dir_all(&tmp).ok();
     let mut env = git_config(&tmp, "");
-    let gh = fake_github(TOKEN);
+    let (gh, _prs) = fake_github(TOKEN);
     env.extend([("RELAY_GITHUB_URL".into(), gh.clone()), ("RELAY_GITHUB_API".into(), gh), ("RELAY_GITHUB_CLIENT_ID".into(), "test-client".into())]);
     let s = start_env("github", 0, env);
     let c = paired(&s, "laptop");

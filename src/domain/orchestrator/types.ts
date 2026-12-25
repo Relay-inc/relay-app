@@ -21,6 +21,8 @@ export type Worker = {
   project: string | null; // the vault project it hangs under, null for Algemeen
   title: string;
   task: string;
+  /** the work machine it runs on, null or absent for this Mac; its repo and worktree are then paths there */
+  machine?: string | null;
   repo: string | null;
   worktree: string | null;
   branch: string | null;

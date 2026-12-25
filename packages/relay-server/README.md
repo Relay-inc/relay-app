@@ -357,6 +357,23 @@ app of Relay-inc. `RELAY_GITHUB_CLIENT_ID` points a server at another app.
   index stay as they are, and force-pushes it to `relay/<machine>`.
 - A linked device (a phone) can do none of this.
 
+## The orchestrator's workers
+
+The orchestrator's composer on the Mac picks where its new workers run. On a machine this server runs them, with the
+same crate as the app (`packages/relay-orch`), so a worker goes on and reports with the laptop closed. The laptop asks
+for the workers here every 5 seconds while it is connected, and tells the coordinator once what ended meanwhile.
+
+- **What comes along.** Only the worker's brief. The coordinator, the board pipelines and Slack stay on the Mac, and a
+  conversation that holds a mail or another stranger's text starts and messages no worker here.
+- **Repos.** A worker with a repo works in a worktree of the clone in the repos folder, cloned at its start. When it
+  reports done with commits, the server pushes its branch and opens a pull request with the laptop's GitHub token.
+- **After a restart** the vault is locked until Relay on the laptop connects. A turn or a push that needs it waits and
+  says so, and goes on at that moment.
+- **Claude Code only.** Workers of another agent stay on the Mac.
+- A linked device (a phone) reads such a worker as a conversation, but cannot start or stop one as a worker.
+
+The records are in the working copy, `work/<device>/sessions/relay-orch`, sealed with the transcripts.
+
 ## Commands
 
 | Command | What it does |

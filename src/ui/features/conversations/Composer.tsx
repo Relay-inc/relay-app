@@ -26,6 +26,7 @@ import {
   chatBar,
   commandsOf,
   machineChoice,
+  workersOn,
   machineRepo,
   sharedVault,
   vaultChoice,
@@ -40,6 +41,7 @@ import {
   setAgent,
   moveConversation,
   setMachine,
+  setWorkersOn,
   setTyped,
   setVault,
   typeInto,
@@ -282,6 +284,7 @@ export function Composer({ className }: { className: string }) {
   // where the conversation runs or is to start: the machines are asked every few seconds while it shows
   const hasChat = useConversationsStore(s => !!s.chats[selected]);
   const where = useDerived(() => machineChoice(selected));
+  const workers = useDerived(() => (selected === ORCH ? workersOn() : null));
   const inShared = useDerived(() => sharedVault(selected));
   // which vault a new conversation runs in: its project's, else the one picked
   const vaults = useDerived(() => vaultChoice(selected));
@@ -563,7 +566,27 @@ export function Composer({ className }: { className: string }) {
                 title={inShared ? t("composer.agentSharedVault") : t("composer.agent")}
                 onPick={setAgent}
               />
-              {inOrchestrator ? null : <span className="w-px h-3.5 bg-separator-strong mx-1"></span>}
+              {inOrchestrator && !workers ? null : <span className="w-px h-3.5 bg-separator-strong mx-1"></span>}
+            </>
+          ) : null}
+          {workers ? (
+            <>
+              <span className="pl-1.5 text-xs text-tertiary whitespace-nowrap">{t("composer.workersOn")}</span>
+              <PickMenu
+                options={[
+                  { id: "", name: t("composer.thisMac") },
+                  ...workers.list.map(option => ({
+                    id: option.id,
+                    name: option.name,
+                    // only Claude Code runs workers there (relay-server orch.rs)
+                    disabled: !option.online || !option.runs.includes("claude"),
+                  })),
+                ]}
+                value={workers.value}
+                label={t("composer.workersOn")}
+                title={t("composer.workersOnHelp")}
+                onPick={setWorkersOn}
+              />
             </>
           ) : null}
           {hasChat && !agentFixed && !inOrchestrator && !isTerminal(selected) && vaults.list.length ? (

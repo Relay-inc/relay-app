@@ -80,14 +80,16 @@ function Page({ worker }: { worker: Worker }) {
             {step.note ? ` · ${step.note}` : ""}
           </span>
         ) : null}
-        {ticket ? (
+        {ticket || worker.pr || worker.pr_error ? (
           <span className="flex gap-3.5 mt-1 text-[13px]">
-            <button
-              className="text-accent-text bg-transparent border-0 p-0 cursor-default hover:underline"
-              onClick={() => ticket.url && openPipelineLink(ticket.url)}
-            >
-              {t("orch.ticket", { number: ticket.number ?? "" })}
-            </button>
+            {ticket ? (
+              <button
+                className="text-accent-text bg-transparent border-0 p-0 cursor-default hover:underline"
+                onClick={() => ticket.url && openPipelineLink(ticket.url)}
+              >
+                {t("orch.ticket", { number: ticket.number ?? "" })}
+              </button>
+            ) : null}
             {prLinks(worker).map(l => (
               <button
                 key={l.url}

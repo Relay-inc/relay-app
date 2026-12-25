@@ -188,6 +188,8 @@ fn norm(mut v: Value) -> Value {
     // where new conversations run: "" this Mac, or a paired machine's id (not one for shared vaults only)
     let known = machines::runners(&v).any(|m| m["id"] == v["machines_default"]);
     if !known { v["machines_default"] = json!(""); }
+    // where the orchestrator's new workers run, likewise
+    if v["orch"]["machine"].is_string() && !machines::runners(&v).any(|m| m["id"] == v["orch"]["machine"]) { v["orch"]["machine"] = json!(""); }
     v
 }
 
@@ -431,6 +433,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
         "Cette conversation a lu des e-mails, qui restent hors d'un espace de travail d'équipe", "Dieses Gespräch hat Mails gelesen, und die bleiben aus einem Team-Workspace draußen"]),
     ("err.no_context", ["That workspace has no context to put the project in", "Die workspace heeft geen context om het project in te zetten", "Cet espace de travail n'a aucun contexte où mettre le projet", "Dieser Workspace hat keinen Kontext für das Projekt"]),
     ("err.machine_host", ["Not a valid address for a work machine", "Geen geldig adres voor een werkmachine", "Adresse invalide pour une machine de travail", "Keine gültige Adresse für eine Arbeitsmaschine"]),
+    ("err.orch_old_server", ["Update the machine first: its version cannot run the orchestrator's workers", "Werk de machine eerst bij: haar versie kan geen workers van de orchestrator draaien", "Mettez d'abord la machine à jour : sa version ne peut pas exécuter les workers de l'orchestrateur", "Aktualisiere zuerst die Maschine: Ihre Version kann keine Worker des Orchestrators ausführen"]),
     ("err.no_machine", ["No such work machine", "Onbekende werkmachine", "Machine de travail inconnue", "Unbekannte Arbeitsmaschine"]),
     ("err.cal_email", ["Calendar: enter the calendar's email address", "Agenda: vul het e-mailadres van de agenda in", "Agenda : saisissez l'adresse e-mail de l'agenda", "Kalender: Gib die E-Mail-Adresse des Kalenders ein"]),
     ("err.cal_url", ["That is no secret iCal address. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format.", "Dat is geen geheim iCal-adres. In Google Agenda: Instellingen › je agenda › Agenda integreren › Geheim adres in iCal-indeling.", "Ce n'est pas une adresse iCal secrète. Dans Google Agenda : Paramètres › votre agenda › Intégrer l'agenda › Adresse secrète au format iCal.", "Das ist keine geheime iCal-Adresse. In Google Kalender: Einstellungen › dein Kalender › Kalender integrieren › Geheime Adresse im iCal-Format."]),
@@ -2017,8 +2020,9 @@ async fn side_question(app: AppHandle, project: String, question: String, id: St
     tauri::async_runtime::spawn_blocking(move || session::side_question(&app, &app.state::<App>(), msg, &id, &history)).await.map_err(|e| e.to_string())?
 }
 
+/// Off the main thread: a worker on a work machine is stopped over the network.
 #[tauri::command]
-fn stop(app: AppHandle, state: State<App>, project: String) { session::stop(&app, &state, &project) }
+async fn stop(app: AppHandle, project: String) { tauri::async_runtime::spawn_blocking(move || session::stop(&app, &app.state::<App>(), &project)).await.ok(); }
 
 /// Stop one of a conversation's background tasks, or ask what it printed (the answer is the agent event `task_output`).
 #[tauri::command]
@@ -2033,7 +2037,7 @@ fn remote_control(state: State<App>, project: String, on: bool) -> Result<(), St
 #[tauri::command]
 fn orch_workers(app: AppHandle) -> Vec<orch::Worker> { orch::load(&app) }
 #[tauri::command]
-fn orch_stop(app: AppHandle, key: String) -> bool { orch::stop(&app, &key) }
+async fn orch_stop(app: AppHandle, key: String) -> bool { tauri::async_runtime::spawn_blocking(move || orch::stop(&app, &key)).await.unwrap_or(false) }
 /// The board pipeline (webview: application/pipeline): start a worker on a ticket, write to one, read its PR, and
 /// note what it did on the board. Off the main thread: git fetch, push and gh go over the network.
 #[tauri::command]
@@ -2064,10 +2068,12 @@ async fn cloudbuild_detect(state: State<'_, App>, project: String, extra: Option
     tauri::async_runtime::spawn_blocking(move || integration_cloudbuild::detect::detect(&dirs)).await.map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>) -> Result<(), String> {
-    // the new task first: the round this message starts is reviewed against it
-    if let Some(t) = task { orch::retask(&app, &key, t)?; }
-    orch::pipe_message(&app, &key, &text)
+async fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // the new task first: the round this message starts is reviewed against it
+        if let Some(t) = task { orch::retask(&app, &key, t)?; }
+        orch::pipe_message(&app, &key, &text)
+    }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn orch_answer(app: AppHandle, key: String, answer: String) -> Result<Option<orch::Worker>, String> {
@@ -3863,11 +3869,12 @@ async fn host_pair() -> Result<String, String> { tauri::async_runtime::spawn_blo
 #[tauri::command]
 fn machine_forget(app: AppHandle, state: State<App>, id: String) -> Result<(), String> {
     for k in state.machines.keys_on(&id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
+    orch::unpaired(&app, &id);
     let mut s = state.settings.lock().unwrap();
     // its mirror there goes too, when it still answers
     if let Some(m) = machines::Machines::find(&s, &id) { state.machines.client(&m).wipe().ok(); }
     s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id.as_str());
-    if s["machines_default"] == id.as_str() { s["machines_default"] = json!(""); }
+    machines::Machines::unset(&mut s, &id);
     state.mirrors.forget(&data_dir(&app), &id);
     state.machines.forget(&id);
     share::forget(&app, &id);
@@ -4118,7 +4125,7 @@ pub fn run() {
             #[cfg(feature = "selftest")]
             selftest::start(app.handle());
             // the work machines: their conversations back, then their cards every second (only when there are machines),
-            // and every 5 s the conversations its phone started there
+            // and every 5 s the conversations its phone started there and the orchestrator's workers there
             let h = app.handle().clone();
             std::thread::spawn(move || {
                 reattach_remote(&h);
@@ -4126,7 +4133,7 @@ pub fn run() {
                     let s = h.state::<App>().settings.lock().unwrap().clone();
                     if s["machines"].as_array().is_some_and(|m| !m.is_empty()) {
                         h.state::<App>().machines.poll(&s);
-                        if tick % 5 == 0 { reattach_remote(&h); }
+                        if tick % 5 == 0 { reattach_remote(&h); orch::sync(&h); }
                     }
                     std::thread::sleep(std::time::Duration::from_secs(1));
                 }
@@ -4164,7 +4171,8 @@ pub fn run() {
                     let eb = env_of(&h, &st, p);
                     let others: serde_json::Map<String, Value> = agents::enabled(&s).into_iter().filter(|a| a.id() != p.id() && a.caps().remote)
                         .map(|a| { let e = env_of(&h, &st, a); (a.id().to_string(), agent_profile(a, e.opts, e.grants, session::switch_of(&s, a, &Value::Null))) }).collect();
-                    let profile = machine_profile(eb.opts, eb.grants, json!(others), &info, &notify, session::switch_of(&s, p, &Value::Null));
+                    let mut profile = machine_profile(eb.opts, eb.grants, json!(others), &info, &notify, session::switch_of(&s, p, &Value::Null));
+                    if !vault.is_empty() { profile["orch"] = orch::profile(&h, &vault, &s); }
                     let text = profile.to_string();
                     if profiles.get(id) != Some(&text) && client.profile_put(&profile).is_ok() { profiles.insert(id.into(), text); }
                 }

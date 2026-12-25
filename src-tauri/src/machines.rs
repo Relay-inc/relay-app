@@ -168,6 +168,11 @@ impl Machines {
     pub fn default_for(settings: &Value) -> Option<Value> {
         runners(settings).find(|m| m["id"] == settings["machines_default"] && m["id"] != "").cloned()
     }
+    /// Machine `id` goes: nothing starts there without a pick any more, conversations nor the orchestrator's workers.
+    pub fn unset(settings: &mut Value, id: &str) {
+        if settings["machines_default"] == id { settings["machines_default"] = json!(""); }
+        if settings["orch"]["machine"] == id { settings["orch"]["machine"] = json!(""); }
+    }
     /// The conversation's machine: its bind, or a new one for a conversation without a session on this Mac yet, on the
     /// machine picked (`choice`: Some("") this Mac, Some(id) a machine) or else the default. cwd "" means the vault's
     /// mirror there, which the caller knows from its Info. The default only when `agent` runs there, as last heard.

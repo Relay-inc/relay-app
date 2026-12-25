@@ -3150,6 +3150,18 @@ const VIEWS = {
     await open(page, server.url, { fixture: "orch", sel: keys.orch });
     await waitText(markers.orchReport, 10000).catch(() => waitText("From Relay"));
   },
+  // where new workers run, picked in its composer (PR orch-server)
+  "orchestrator-workers-on": async () => {
+    await VIEWS.orchestrator();
+    await page.getByRole("button", { name: "Workers run on" }).first().click();
+    await settle(page);
+  },
+  // the page of a worker that ran on a machine: the pull request the server opened (PR orch-server)
+  "orchestrator-worker-pr": async () => {
+    await VIEWS.orchestrator();
+    await page.getByText("Open worker").first().click();
+    await waitText("Pull request");
+  },
   "orchestrator-open": async () => {
     await VIEWS.orchestrator();
     await click("From Relay");

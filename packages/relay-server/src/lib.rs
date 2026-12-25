@@ -22,6 +22,7 @@ pub mod docs;
 pub mod cli;
 pub mod github;
 pub mod mirror;
+mod orch;
 mod push;
 mod sign_in;
 mod webpush;
@@ -311,7 +312,9 @@ pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, m
     /// start, stop, replace and forget of one conversation, one at a time (supervisor.rs)
     sup: Arc<supervisor::Supervisor>,
     /// what limit handling keeps per conversation, and the retries that wait (switch.rs)
-    sw: Mutex<switch::State> }
+    sw: Mutex<switch::State>,
+    /// per laptop, the lock its orchestrator's files are written under (orch.rs)
+    orch_gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }
 
 /// What the laptop's Today holds for its phone (today_put/today_get/today_cmd): the snapshot the Mac last published
 /// (opaque here: the server never reads it), when, the phone's commands the Mac has not fetched yet, and what the Mac
@@ -352,7 +355,7 @@ impl Server {
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
             sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
-            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default(), sw: Mutex::new(Server::load_switch(data)) })
+            titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default(), sw: Mutex::new(Server::load_switch(data)), orch_gates: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
 
@@ -377,6 +380,9 @@ impl Server {
         // the turns that wait for a limit to reset (switch.rs)
         let m4 = me.clone();
         thread::spawn(move || loop { m4.retries_due(agent_core::usage::now_ms()); thread::sleep(Duration::from_secs(15)); });
+        // the workers that look stuck (orch.rs)
+        let m5 = me.clone();
+        thread::spawn(move || loop { thread::sleep(Duration::from_secs(60)); m5.orch_stalls(); });
         for tcp in listener.incoming() {
             let Ok(tcp) = tcp else { continue };
             let me = me.clone();
@@ -433,7 +439,7 @@ impl Server {
             "info" => reply(&mut w, Ok(json!({"info": Info { pending: pending.to_string_lossy().into(), work: self.mirror.work_of(ns).to_string_lossy().into(),
                 mirror_open: self.mirror.is_open(ns), in_ram: self.mirror.in_ram, claude_version: upgrade::version(&self.info.claude, &self.info.path), agents: self.agents_here(ns), ..self.info.clone() }}))),
             // the GitHub token's RAM copy comes back with the rest of the working copy
-            "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); json!({"in_ram": self.mirror.in_ram}) })),
+            "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); self.orch_opened(ns); json!({"in_ram": self.mirror.in_ram}) })),
             // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
             "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).map(|(m, rev)| match m { Some(m) => json!({"manifest": m, "rev": rev}), None => json!({"unchanged": true, "rev": rev}) })),
             "sync_get" => match self.mirror.get(ns, req["root"].as_str().unwrap_or(""), req["path"].as_str().unwrap_or("")) {
@@ -570,6 +576,8 @@ impl Server {
             }
             "work_get" => reply(&mut w, Ok(self.work_get(ns, req["rev"].as_u64().unwrap_or(0)))),
             "profile_put" => reply(&mut w, write_private(&self.profile_path(ns), &req["profile"].to_string()).map(|_| json!({})).map_err(|e| e.to_string())),
+            // the orchestrator's workers of this laptop here (orch.rs)
+            "orch" => reply(&mut w, self.orch_op(ns, &req)),
             "share" => self.share(ns, &req, r, w),
             // the Mac's Today for its phone: the Mac publishes (and takes the phone's queued commands in the same call), the
             // phone reads it and queues commands; the server stores and passes, it never interprets either
@@ -1065,6 +1073,8 @@ impl Server {
         // not passive: like the `notify` client before it, the server's follower keeps the agent up. Passive would let a
         // conversation no device opened for GRACE_SECS wind down, which is the plan but a change to decide on its own.
         let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
+        // a worker's tool call or turn end from while this server was down is still to be handled (orch.rs)
+        if relay_orch::is_worker(plain(key)) { sub = sub.with_caps(&[rp::CAP_BACKLOG]); }
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
         let agent = agent_of(key);
         let mut tracker = switch::Tracker::new(agent);
@@ -1081,6 +1091,7 @@ impl Server {
             None => eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()),
         }
         self.forget_state(key);
+        self.orch_exited(key);
         true
     }
     /// One connection to the host, until it ends.
@@ -1108,13 +1119,15 @@ impl Server {
                 Some(rp::Update::Event(n, e)) => {
                     // the state first: the push for a turn's end asks whether tasks still run
                     if e["state"].is_object() { self.apply_state(key, sub.epoch(), &e["state"]); }
+                    let ended = e["out"].as_str().and_then(|o| tracker.line(o)).filter(|_| n > backlog);
                     if let Some(ev) = e["out"].as_str().and_then(|o| serde_json::from_str::<Value>(o).ok()) {
                         // a question the host answered itself (the conversation's `auto`) is not in its state: nothing waits, no push
                         let open = |c: agent_core::pending::Request| self.cards.lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|v| v.iter().any(|o| o.id == c.id));
                         if agent.standing(plain(key), &ev).card.is_none_or(open) { self.on_line(key, agent, &ev); }
+                        self.orch_line(key, agent, &ev, ended.as_ref().is_some_and(|t| t.limited));
                     }
                     // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
-                    if let Some(end) = e["out"].as_str().and_then(|o| tracker.line(o)).filter(|_| n > backlog) { self.turn_ended(key, end); }
+                    if let Some(end) = ended { self.turn_ended(key, end); }
                     if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
                 }
                 None => {}
@@ -1310,26 +1323,36 @@ impl Server {
         let cwd = if desk { self.data.join("desk") } else { self.mirror.work_of(ns).join("vault") };
         if desk { fs::create_dir_all(&cwd)?; }
         let cwd = cwd.to_string_lossy().into_owned();
+        let launch = agent_core::Launch { key: s("key"), name: s("name"), model: s("model"), effort: s("effort"), resume: Some(s("resume")).filter(|x| !x.is_empty()), fork: None, turn: None };
+        // Claude in Chrome comes with its own switch, not an MCP config
+        match self.from_profile(ns, &cwd, &launch, |g| if desk { g.deny.push("mcp__claude-in-chrome".into()) }) {
+            Ok(req) => self.launch(ns, fp, &req, agent_claude::PROVIDER.control_init(&[]), r, w),
+            Err(e) => bang(&mut w, &e),
+        }
+    }
+    /// Claude Code's `launch` request for a conversation started here, from the laptop's last profile. `more`: what this
+    /// conversation is granted besides.
+    fn from_profile(&self, ns: &str, cwd: &str, launch: &agent_core::Launch, more: impl FnOnce(&mut agent_core::Grants)) -> Result<Value, String> {
+        let profile = self.profile(ns).unwrap_or_default();
+        let desk = launch.key.starts_with(DESK_PREFIX);
         let pending = self.data.join("pending").join(ns);
         let opts = profile["opts"].clone();
         // no mail tools: those are answered by the laptop
         // a profile put by an app from before `grants` has them in `opts` under the same keys
         let given = if profile["grants"].is_object() { &profile["grants"] } else { &profile["opts"] };
         let mut grants = agent_core::Grants { mail: false, ..serde_json::from_value(given.clone()).unwrap_or_default() };
-        // Claude in Chrome comes with its own switch, not an MCP config
-        if desk { grants.deny.push("mcp__claude-in-chrome".into()); }
-        let env = agent_core::Env { home: &self.info.home, vault: &cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &grants, opts: &opts };
-        let launch = agent_core::Launch { key: s("key"), name: s("name"), model: s("model"), effort: s("effort"), resume: Some(s("resume")).filter(|x| !x.is_empty()), fork: None, turn: None };
-        let mut cmd = match agent_claude::PROVIDER.command(&env, &launch) { Ok(c) => c, Err(e) => return bang(&mut w, &e) };
-        cmd.current_dir(&cwd).env("PATH", &self.info.path);
+        more(&mut grants);
+        let env = agent_core::Env { home: &self.info.home, vault: cwd, path: &self.info.path, bin: &self.info.claude, pending: &pending, grants: &grants, opts: &opts };
+        let mut cmd = agent_claude::PROVIDER.command(&env, launch)?;
+        cmd.current_dir(cwd).env("PATH", &self.info.path);
         if desk { cmd.args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""]); }
         else { cmd.args(profile["args"].as_array().into_iter().flatten().filter_map(Value::as_str)); }
         for kv in profile["env"].as_array().into_iter().flatten() { if let (Some(k), Some(v)) = (kv[0].as_str(), kv[1].as_str()) { cmd.env(k, v); } }
         // the profile says whether a spent login may be passed over: then the first free one (the server's own is "")
         let switch = serde_json::from_value::<proto::Switch>(profile["switch"].clone()).unwrap_or_default();
-        let account = self.first_free("", s("model"), switch);
-        let meta = Meta { key: s("key").into(), provider: "claude".into(), model: s("model").into(), effort: s("effort").into(), tainted: false, pid: 0, account, turns: 0, hosted: false };
-        self.launch(ns, fp, &json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}), agent_claude::PROVIDER.control_init(&[]), r, w)
+        let account = self.first_free("", launch.model, switch);
+        let meta = Meta { key: launch.key.into(), provider: "claude".into(), model: launch.model.into(), effort: launch.effort.into(), tainted: false, pid: 0, account, turns: 0, hosted: false };
+        Ok(json!({"meta": meta, "spec": Spec::of(&cmd), "switch": switch}))
     }
 
     /// `start` for an agent besides Claude Code, from its part of the profile: `launch` gives it this device's folder and login.
@@ -1375,8 +1398,15 @@ impl Server {
     /// `init`: a first line for a new agent's stdin (Claude's initialize), not sent to one that already runs. `fp`: the
     /// device that asked, which gets every line from the start when it attaches.
     fn launch<R: Read, W: Peer>(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>, r: R, mut w: W) -> io::Result<()> {
+        // a worker's process is this server's to start (orch.rs): a device that opens it does not know its tools
+        let key = req["meta"]["key"].as_str().unwrap_or("");
+        let up = if relay_orch::is_worker(key) { self.worker_up(ns, key, key, req["meta"]["model"].as_str().unwrap_or("")) } else { self.ensure_up(ns, fp, req, init) };
+        match up { Ok(key) => attach(&key, r, w), Err(e) => bang(&mut w, &e) }
+    }
+    /// The conversation's agent, started when none runs; its namespaced key. `fp`: as for `launch`.
+    fn ensure_up(self: &Arc<Self>, ns: &str, fp: &str, req: &Value, init: Option<String>) -> Result<String, String> {
         let parsed = serde_json::from_value::<Meta>(req["meta"].clone()).and_then(|m| Ok((m, serde_json::from_value::<Spec>(req["spec"].clone())?)));
-        let (mut meta, mut spec) = match parsed { Ok(x) => x, Err(e) => return bang(&mut w, &format!("bad launch: {e}")) };
+        let (mut meta, mut spec) = match parsed { Ok(x) => x, Err(e) => return Err(format!("bad launch: {e}")) };
         meta.key = format!("{ns}:{}", meta.key);
         // what the app says about a usage limit of this conversation; absent (an app from before): off
         let switch = serde_json::from_value::<proto::Switch>(req["switch"].clone()).unwrap_or_default();
@@ -1386,9 +1416,9 @@ impl Server {
         spec.env.retain(|(k, _)| Some(k.as_str()) != agent.account_env());
         // an agent behind a bridge of Relay's own: that is this binary here, not the laptop's
         if spec.args.first().is_some_and(|a| *a == format!("--{}-bridge", agent.id())) {
-            spec.program = match std::env::current_exe() { Ok(p) => p.to_string_lossy().into_owned(), Err(e) => return bang(&mut w, &e.to_string()) };
+            spec.program = match std::env::current_exe() { Ok(p) => p.to_string_lossy().into_owned(), Err(e) => return Err(e.to_string()) };
         }
-        let apart = match self.agent_home(ns, agent) { Ok(d) => d, Err(e) => return bang(&mut w, &e) };
+        let apart = self.agent_home(ns, agent)?;
         let moved = match apart {
             Some(dir) => {
                 meta.account = String::new();
@@ -1396,14 +1426,14 @@ impl Server {
                 if !agents::sandboxed(agent, &agents::program(agent, &self.info), &self.info.path) { agent.without_sandbox(&mut spec.args); }
                 false
             }
-            None => match self.on_login(agent, &mut meta, &mut spec, switch) { Ok(m) => m, Err(e) => return bang(&mut w, &e) },
+            None => self.on_login(agent, &mut meta, &mut spec, switch)?,
         };
         // git with this device's GitHub token: the credential helper and the commit identity, never the token itself
         for (k, v) in self.github.agent_env(ns) { spec.env.retain(|(x, _)| *x != k); spec.env.push((k, Some(v))); }
         if spec.cwd.as_deref().is_some_and(|d| Path::new(d).starts_with(self.mirror.work_of(ns))) && !self.mirror.is_open(ns) {
-            return bang(&mut w, &self.locked());
+            return Err(self.locked());
         }
-        if let Some(cwd) = spec.cwd.as_deref().filter(|d| !Path::new(d).is_dir()) { return bang(&mut w, &format!("folder {cwd} does not exist on {}", self.info.host)); }
+        if let Some(cwd) = spec.cwd.as_deref().filter(|d| !Path::new(d).is_dir()) { return Err(format!("folder {cwd} does not exist on {}", self.info.host)); }
         // its broker still runs (the app asked before it had taken the conversation back after a restart): that one
         // goes on, a second agent on the same session would write the transcript twice. Unless the app moved the
         // conversation to another login here (by hand, or auto-switch at a limit) and no turn runs: its agent is
@@ -1415,8 +1445,8 @@ impl Server {
             let busy = self.busy.lock().unwrap().contains(&meta.key);
             match running.filter(|m| replaces(m, &meta.account, busy)) {
                 Some(m) => { self.sup.kill_in(&op, &meta.key, m.pid).ok(); }
-                // attach lives as long as the device: not under the lock
-                None => { drop(op); return attach(&meta.key, r, w) }
+                // the caller attaches for as long as the device: not under the lock
+                None => return Ok(meta.key),
             }
         }
         let resume = agent.resumes(&spec.args).unwrap_or_else(|| "none".into());
@@ -1430,9 +1460,9 @@ impl Server {
                 // followed before any device: the session line at the start goes nowhere else first
                 self.watch_key(&meta.key);
                 if let Some(l) = init { writeln!(c.stdin, "{l}").and_then(|_| c.stdin.flush()).ok(); }
-                attach(&meta.key, r, w)
+                Ok(meta.key)
             }
-            Err(e) => bang(&mut w, &e),
+            Err(e) => Err(e),
         }
     }
 }

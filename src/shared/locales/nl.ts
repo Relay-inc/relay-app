@@ -2927,6 +2927,9 @@ export default {
   "composer.vaultProject":
     "Een gesprek over een project loopt in de workspace van dat project. Start een algemeen gesprek om een andere workspace te kiezen.",
   "composer.runOn": "Loopt op",
+  "composer.workersOn": "Workers draaien op",
+  "composer.workersOnHelp":
+    "Waar nieuwe workers draaien. Op een werkmachine gaan ze door met deze Mac dicht, pushen ze hun branch en openen ze een pull request als ze klaar zijn.",
   "composer.thisMac": "Deze Mac",
   "composer.available": "beschikbaar",
   "composer.unavailable": "niet bereikbaar",

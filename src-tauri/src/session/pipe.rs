@@ -11,6 +11,8 @@ use tauri::{AppHandle, Emitter, Manager};
 /// A request from the CLI over the pipe (`server`: the MCP server it is for). Only relay-mail's and the orchestrator's
 /// messages are answered, a tool call runs off this reader thread so the conversation keeps streaming while IMAP works.
 pub(crate) fn control(app: &AppHandle, p: &'static dyn AgentProvider, key: &str, pid: u32, rid: &Value, server: Option<&str>, message: &Value) {
+    // a worker's on a work machine: its server answers, what comes here is only what we follow
+    if server == Some("relay-orch") && app.state::<App>().machines.bind_of(key).is_some() { return; }
     if server == Some("relay-orch") && orch::is_orch(key) { return orch::control(app, key, pid, rid.clone(), message); }
     if server != Some("relay-mail") { return pipe_reply(app, key, pid, rid, Err("unsupported".into())); }
     match mail::rpc(message) {

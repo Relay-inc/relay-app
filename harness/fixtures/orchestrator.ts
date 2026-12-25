@@ -17,6 +17,8 @@ export type Worker = {
   project: string | null;
   title: string;
   task: string;
+  machine?: string | null;
+  pr?: string | null;
   repo: string | null;
   worktree: string | null;
   branch: string | null;
@@ -89,6 +91,9 @@ const done: Worker = {
   key: "c:orch-w-b2",
   project: "Beacon Billing",
   title: "Patch the balance sync",
+  // on the work machine: its branch went to GitHub from there
+  machine: "a1b2c3d4e5f6",
+  pr: "https://github.com/northwind/api/pull/58",
   task: "Replace add() with replace() in the balance sync, cover both orders of arrival with a test.",
   repo: "/Users/demo/code/beacon",
   worktree: "/Users/demo/code/beacon-relay-b2",
