@@ -3108,6 +3108,9 @@ export default {
     "Aktualisiere den Rechner unter Maschine und Einstellungen oder Relay auf diesem Telefon. Dann erneut versuchen.",
   "phone.problem.other": "Diese Unterhaltung ließ sich nicht öffnen",
   "phone.problem.otherHelp": "Versuch es erneut. Klappt es weiter nicht, sagt die Zeile darunter, was schiefging.",
+  "phone.problem.unread": "Frühere Nachrichten wurden nicht geladen",
+  "phone.problem.unreadHelp":
+    "Du bist verbunden und neue Nachrichten kommen an. Eine lange Unterhaltung braucht bei langsamer Verbindung etwas Zeit.",
   "phone.retry": "Erneut versuchen",
   "phone.refreshing": "Wird aktualisiert…",
   "phone.lock.title": "Sperre",

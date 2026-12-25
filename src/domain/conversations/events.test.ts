@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { produce, enableMapSet } from "immer";
-import { applyAgentEvent, contextOf, learnWindow, toItems, type EventEnv } from "./events.ts";
+import { applyAgentEvent, contextOf, learnWindow, toItems, withLive, type EventEnv } from "./events.ts";
 import { initialConversations, type ConversationsState } from "./state.ts";
+import type { Item } from "./types.ts";
 
 enableMapSet();
 const t = ((key: string, params?: Record<string, string | number>) =>
@@ -564,4 +565,19 @@ test("events before the conversation is read leave it partial, a reset or a resy
   assert.ok(!run(read, { type: "resync" }).next.partial.has("c:1"));
   assert.ok(!run(next, { type: "reset" }).next.partial.has("c:1"));
   assert.deepEqual(run(read, { type: "resync" }).next.messages["c:1"], [{ kind: "ai", text: "whole" }]);
+});
+
+test("a transcript that lands keeps what came while it was on its way, once", () => {
+  const me: Item = { kind: "me", text: "yes" };
+  const ai = (text: string): Item => ({ kind: "ai", text });
+  const tool = (state: Item["state"]): Item => ({ kind: "tool", id: "t1", text: "Bash", state });
+  const done: Item = { kind: "done", text: "Done" };
+  const read = [me, tool("ok"), ai("The export is ready.")];
+  assert.deepEqual(withLive(read, []), read);
+  // later than the transcript: added in order, also the same word said again
+  assert.deepEqual(withLive(read, [done, me]), [...read, done, me]);
+  // in it already, whole or from halfway the block; a line only live events make goes with what follows it
+  assert.deepEqual(withLive(read, [{ kind: "thinking", text: "hm" }, ai("is ready."), done]), [...read, done]);
+  // a call that got its result meanwhile keeps it
+  assert.deepEqual(withLive(read, [tool("err"), ai("Next.")]), [me, tool("err"), read[2], ai("Next.")]);
 });
