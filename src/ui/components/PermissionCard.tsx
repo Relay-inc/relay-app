@@ -7,6 +7,7 @@ import { Html } from "./Html";
 import { Icon } from "./Icon";
 import { Highlighted } from "./Highlighted";
 import { Markdown } from "./Markdown";
+import { QuestionText } from "./QuestionText";
 import { isQuestion } from "../../domain/conversations/rules";
 
 // ---------- Enter allows a permission card, but only when it is the one card on screen that can be allowed: with two
@@ -151,7 +152,7 @@ export function PermissionCard({
       ?.preview;
     return (
       <Fragment key={qi}>
-        <div className="text-[15px] leading-[1.4] font-semibold text-label">{question.question}</div>
+        <QuestionText className="text-label" text={question.question} />
         <div className="flex flex-wrap gap-2">
           {(question.options || []).map((option, oi) => (
             <button

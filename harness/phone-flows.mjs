@@ -281,6 +281,32 @@ const flows = {
     await button("Submit").click();
     await card.waitFor({ state: "detached" });
   },
+  "a question with steps reads as steps, its command can be copied": async () => {
+    await start();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async text => void (window.copied = text) },
+      });
+      const question =
+        "Two steps first.\n\n1. Start Docker\n2. Run this:\n\n```sh\nbash ~/import.sh\n```\n\nHow did it go?";
+      window.__harness.addPending({
+        id: "flow-steps",
+        project: window.__harness.keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: { questions: [{ question, options: [{ label: "It works" }] }] },
+      });
+    });
+    await openChart();
+    const card = page.locator("[data-card]");
+    await card.getByText("How did it go?").last().waitFor();
+    assert.equal(await card.getByRole("listitem").count(), 2);
+    await card.getByRole("button", { name: "Copy" }).click();
+    await page.waitForFunction(() => window.copied?.trim() === "bash ~/import.sh");
+  },
   "a question's answers stay on the screen when the machine can't be reached": async () => {
     await start();
     await page.evaluate(() => {

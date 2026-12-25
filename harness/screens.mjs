@@ -421,6 +421,38 @@ const workspacePage = async (fixture, height = 1200, name = "Northwind") => {
   await settle(page);
 };
 
+const STEPS_QUESTION = `The import script is on the build server, not on this Mac. Copy it over first.
+
+**Careful:** it empties the local test database. Old settings are kept as \`*.bak\`.
+
+1. Start Docker, then in the project's folder:
+
+   \`\`\`sh
+   scp build.example.com:scripts/import.sh ~/import.sh
+   bash ~/import.sh
+   \`\`\`
+
+2. Run the app and sign in:
+pnpm dev
+
+How did it go?`;
+const askSteps = (project, question) =>
+  page.evaluate(
+    ([key, text]) =>
+      window.__harness.addPending({
+        id: "ask-steps",
+        project: window.__harness.keys[key],
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        at: Date.now(),
+        input: {
+          questions: [{ question: text, options: ["It works", "Something failed", "Later"].map(label => ({ label })) }],
+        },
+      }),
+    [project, question],
+  );
+
 async function recordFromTitleBar(fixture) {
   await open(page, server.url, { fixture });
   await waitText("Daily standup");
@@ -820,6 +852,25 @@ const VIEWS = {
   },
   "phone-question-long-dark": async () => {
     await phoneQuestionLong("dark");
+  },
+  // a question that has steps and commands in it reads as markdown, on the phone and on the Mac
+  "phone-question-steps": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await askSteps("sentFiles", STEPS_QUESTION);
+    await page.getByText("Pipeline chart").first().click();
+    await waitText("How did it go?");
+    await settle(page);
+  },
+  "question-steps": async () => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await open(page, server.url);
+    await askSteps("sentFiles", STEPS_QUESTION);
+    await page.getByText("Pipeline chart").first().click();
+    await waitText("How did it go?");
+    await page.getByText("How did it go?").last().scrollIntoViewIfNeeded();
+    await settle(page);
   },
   // a question while the machine can't be reached and a command runs: the error is one line, the answers scroll and
   // Submit and the message field stay on the screen

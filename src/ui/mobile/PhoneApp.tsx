@@ -23,7 +23,15 @@ import { useTodayStore } from "../../application/mobile/today";
 import { CaptureSheet } from "./PhoneCapture";
 import { RecordScreen } from "./PhoneRecord";
 import { useRecordStore } from "../../application/mobile/record";
+import { tick } from "../components/copy";
 import mark from "../assets/relay-mark.svg";
+
+// a code block's copy button (shared/markdown.ts), through the webview: the phone app has no copy command of its own
+function onCopy(e: MouseEvent) {
+  const button = e.target instanceof Element ? e.target.closest("[data-copy]") : null;
+  const code = button?.closest(".codeblock")?.querySelector("pre")?.innerText;
+  if (button && code) navigator.clipboard.writeText(code).then(() => tick(button), console.error);
+}
 
 /** Relay on a phone (design: Relay Mobile, claude.ai/design): pairing, the laptop's conversations on the machine with
  *  what waits on you on top, one conversation in the desktop's own view with its card docked underneath, and a sheet
@@ -41,7 +49,11 @@ export function PhoneApp() {
   const covered = useLockStore(s => s.locked || (s.mode === "app" && s.away));
   useEffect(() => {
     document.addEventListener("click", onPhoneLink);
-    return () => document.removeEventListener("click", onPhoneLink);
+    document.addEventListener("click", onCopy);
+    return () => {
+      document.removeEventListener("click", onPhoneLink);
+      document.removeEventListener("click", onCopy);
+    };
   }, []);
   // what another app shares to Relay (Android's share sheet): at start, and while it runs (a share brings it up)
   useEffect(() => {

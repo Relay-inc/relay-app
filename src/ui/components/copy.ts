@@ -5,7 +5,11 @@ import { copy } from "../../application/navigation/navigation";
  *  svg, so `button` must be markup React does not render (markdown's copy button); a React button keeps its own state. */
 export function copyText(text: string, button?: HTMLElement | null) {
   void copy(text);
-  const svg = button?.querySelector("svg");
+  if (button) tick(button);
+}
+/** The tick in a copy button's icon. */
+export function tick(button: Element) {
+  const svg = button.querySelector("svg");
   if (!svg) return;
   const before = svg.innerHTML;
   svg.innerHTML = iconPaths("check");
