@@ -204,14 +204,13 @@ impl Plan {
                 if fs::symlink_metadata(d).is_ok() { return Err(format!("{} appeared meanwhile", d.display())); }
                 if *s == self.note && self.to_card {
                     let text = fs::read_to_string(s).map_err(|e| e.to_string())?;
-                    fs::write(d, as_card(&text, &self.context, self.row.as_deref(), today)).map_err(|e| e.to_string())?;
+                    crate::util::write_file(d, as_card(&text, &self.context, self.row.as_deref(), today))?;
                 } else { fs::copy(s, d).map_err(|e| e.to_string())?; }
                 written.push(d);
             }
             if !self.to_card {
                 let line = self.row.clone().unwrap_or_else(|| format!("| [[{}]] | Active | {today} |  |", self.name));
-                let text = fs::read_to_string(&to.work_state).map_err(|e| e.to_string())?;
-                fs::write(&to.work_state, add_row(&text, &self.context, &line)).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&to.work_state), |text| Ok(add_row(text, &self.context, &line)))?;
             }
             Ok(())
         })();
@@ -229,8 +228,7 @@ impl Plan {
         for d in dirs { fs::remove_dir(d).ok(); }
         if !self.from_card {
             if let Some(line) = &self.row {
-                let text = fs::read_to_string(&from.work_state).map_err(|e| e.to_string())?;
-                fs::write(&from.work_state, drop_row(&text, line)).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&from.work_state), |text| Ok(drop_row(text, line)))?;
             }
         }
         crate::relay_config::drop_project_entries(&from.vault, &self.name)

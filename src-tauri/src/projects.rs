@@ -4,6 +4,7 @@
 // its state. A note comes from the vault's template of that type when it has one Relay can fill in.
 
 use crate::migrate::{self, Side};
+use crate::vault::edit;
 use regex::Regex;
 use std::fs;
 use std::io::Write;
@@ -133,8 +134,7 @@ pub fn create_context(side: &Side, name: &str, today: &str) -> Result<String, St
     write_new(&note, &context_text(&side.vault, name, today))?;
     if let Some(rules) = rules_dir(side) { write_new(&rules.join(slug(name)).join("context.md"), &rule_text(&rel(side, &dir), name)).ok(); }
     if migrate::cards(side) { fs::create_dir_all(dir.join("Projects")).map_err(err)?; } else {
-        let ws = fs::read_to_string(&side.work_state).map_err(err)?;
-        fs::write(&side.work_state, add_context(&ws, name, &known)).map_err(err)?;
+        edit(Path::new(&side.work_state), |ws| Ok(add_context(ws, name, &known)))?;
     }
     if let Some(mut cfg) = crate::relay_config::load(&side.vault) {
         if let Some(l) = cfg["contexts"].as_array_mut() {
@@ -166,12 +166,10 @@ pub fn create_project(side: &Side, ctx: &str, name: &str, kind: &str, state: &st
         text = set_field(&set_field(&text, "status", state), "last", today);
         return write_new(&note, &text).map(|_| rel(side, &note));
     }
-    let ws = fs::read_to_string(&side.work_state).map_err(err)?;
     write_new(&note, &text)?;
-    fs::write(&side.work_state, migrate::add_row(&ws, ctx, &format!("| [[{name}]] | {state} | {today} |  |"))).map_err(|e| {
+    edit(Path::new(&side.work_state), |ws| Ok(migrate::add_row(ws, ctx, &format!("| [[{name}]] | {state} | {today} |  |")))).inspect_err(|_| {
         fs::remove_file(&note).ok();
         fs::remove_dir(note.parent().unwrap()).ok();
-        e.to_string()
     })?;
     Ok(rel(side, &note))
 }
@@ -181,34 +179,31 @@ pub fn set_state(side: &Side, name: &str, state: &str) -> Result<(), String> {
     if !STATES.contains(&state) { return Err(format!("not a state: {state}")); }
     if migrate::cards(side) {
         let note = crate::snapshot::project_note(&side.vault, &side.notes, name).ok_or_else(|| format!("no note {name}.md found"))?;
-        let text = fs::read_to_string(&note).map_err(err)?;
-        return fs::write(&note, set_field(&text, "status", state)).map_err(err);
+        return edit(&note, |text| Ok(set_field(text, "status", state)));
     }
     let row = migrate::row_of(&side.work_state, name).ok_or_else(|| format!("no row for {name}"))?;
     let cell = Regex::new(r"^(\|[^|]*\|\s*)\w+(\s*\|)").unwrap();
     let new = cell.replace(&row, format!("${{1}}{state}${{2}}")).into_owned();
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    // the line itself: it may end in \r\n, or be the last one without an ending
-    let (at, line) = text.split_inclusive('\n').scan(0, |at, l| { *at += l.len(); Some((*at - l.len(), l)) })
-        .find(|(_, l)| l.lines().next() == Some(row.as_str())).ok_or("changed")?;
     if !cell.is_match(&row) { return Err(format!("no state in the row of {name}")); }
-    fs::write(&side.work_state, format!("{}{new}{}", &text[..at], &text[at + row.len()..])).map_err(err)
+    edit(Path::new(&side.work_state), |text| {
+        // the line itself: it may end in \r\n, or be the last one without an ending
+        let mut start = 0;
+        let at = text.split_inclusive('\n').find_map(|l| { start += l.len(); (l.lines().next() == Some(row.as_str())).then_some(start - l.len()) }).ok_or("changed")?;
+        Ok(format!("{}{new}{}", &text[..at], &text[at + row.len()..]))
+    })
 }
 
 /// A deleted project's row out of work-state; returns it, for Undo (None in a vault of cards: the card is the row).
 pub fn drop_row(side: &Side, name: &str) -> Result<Option<String>, String> {
     if migrate::cards(side) { return Ok(None); }
     let Some(row) = migrate::row_of(&side.work_state, name) else { return Ok(None) };
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    fs::write(&side.work_state, migrate::drop_row(&text, &row)).map_err(err)?;
+    edit(Path::new(&side.work_state), |text| Ok(migrate::drop_row(text, &row)))?;
     Ok(Some(row))
 }
 /// Undo of drop_row: the row back in its context's table.
 pub fn restore_row(side: &Side, ctx: &str, row: &str) -> Result<(), String> {
     if migrate::cards(side) { return Ok(()); }
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    if text.lines().any(|l| l == row) { return Ok(()); }
-    fs::write(&side.work_state, migrate::add_row(&text, ctx, row)).map_err(err)
+    edit(Path::new(&side.work_state), |text| Ok(if text.lines().any(|l| l == row) { text.to_string() } else { migrate::add_row(text, ctx, row) }))
 }
 
 #[cfg(test)]

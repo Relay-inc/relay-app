@@ -911,10 +911,7 @@ async fn garden_about(state: State<'_, App>, workspace: String, path: String, pr
     let root = changes_root(&state, &workspace)?;
     changes::note_in(&root, &path)?;
     let (r, p) = (root.clone(), path.clone());
-    on_files(move || {
-        let text = fs::read_to_string(r.join(&p)).map_err(|e| e.to_string())?;
-        fs::write(r.join(&p), projects::set_field(&text, "about", &format!("\"[[{}]]\"", project.trim()))).map_err(|e| e.to_string())
-    }).await?;
+    on_files(move || vault::edit(&r.join(&p), |text| Ok(projects::set_field(text, "about", &format!("\"[[{}]]\"", project.trim()))))).await?;
     absorb_change(&state, &root, &path);
     Ok(())
 }

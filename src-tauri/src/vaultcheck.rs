@@ -281,20 +281,14 @@ pub fn repair(side: &Side, starter: &Starter, ids: &[String], today: &str) -> Re
                 projects::write_new(&at, &projects::rule_text(&dir, &f.context))?;
             }
             "context_heading" => {
-                let text = fs::read_to_string(&side.work_state).map_err(|e| e.to_string())?;
-                fs::write(&side.work_state, projects::add_context(&text, &f.context, &projects::listed(side))).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&side.work_state), |text| Ok(projects::add_context(text, &f.context, &projects::listed(side))))?;
             }
             "context_mismatch" => for p in &f.paths {
-                let text = fs::read_to_string(vault.join(p)).map_err(|e| e.to_string())?;
-                fs::write(vault.join(p), projects::set_field(&text, "context", &format!("\"[[{}]]\"", f.context))).map_err(|e| e.to_string())?;
+                crate::vault::edit(&vault.join(p), |text| Ok(projects::set_field(text, "context", &format!("\"[[{}]]\"", f.context))))?;
             },
-            "card_fields" => {
-                let mut text = fs::read_to_string(&at).map_err(|e| e.to_string())?;
-                for k in &f.paths {
-                    text = projects::set_field(&text, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today });
-                }
-                fs::write(&at, text).map_err(|e| e.to_string())?;
-            }
+            "card_fields" => crate::vault::edit(&at, |text| Ok(f.paths.iter().fold(text.to_string(), |text, k| {
+                projects::set_field(&text, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today })
+            })))?,
             _ => continue,
         }
         done += 1;

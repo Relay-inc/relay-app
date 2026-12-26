@@ -119,6 +119,19 @@ pub fn note_by_event(vault: &str, day: &str, event: &str) -> Option<String> {
 /// A note's text as Relay last read or wrote it: what `write_note` compares the file with before writing over it.
 pub fn text_hash(text: &str) -> String { relay_remote::sync::sha256_hex(text.as_bytes()) }
 
+/// `change` over the text of a file Relay keeps with others (the project table, a note's frontmatter): one at a time,
+/// written whole through a temporary file, and `Err("changed")` when someone else wrote it meanwhile.
+pub(crate) fn edit(file: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let read = || fs::read_to_string(file).map_err(|e| e.to_string());
+    let was = read()?;
+    let new = change(&was)?;
+    if new == was { return Ok(()); }
+    if read()? != was { return Err("changed".into()); }
+    crate::util::write_file(file, new)
+}
+
 /// Writes a page's text over an existing note of one of `roots` (the main vault first, then the other workspace
 /// folders): `target` relative to the main vault or absolute in another one, as `note` and `read_note` give it. Refused
 /// when the file is not a `.md` inside one of the roots once links are resolved (a link out of the vault is never
@@ -318,6 +331,16 @@ pub(crate) fn unquote(v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_never_writes_over_someone_elses() {
+        let p = tmp("edit").join("a.md");
+        fs::write(&p, "one\n").unwrap();
+        edit(&p, |t| Ok(format!("{t}two\n"))).unwrap();
+        assert_eq!(edit(&p, |t| { fs::write(&p, "theirs\n").unwrap(); Ok(format!("{t}three\n")) }), Err("changed".into()));
+        assert_eq!(edit(&p, |_| Err("no".into())), Err("no".into()));
+        assert_eq!(fs::read_to_string(&p).unwrap(), "theirs\n");
+    }
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
