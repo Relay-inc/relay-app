@@ -132,7 +132,7 @@ impl Server {
         if let Err(e) = write_private(&self.data.join("switch.json"), &serde_json::to_string(st).unwrap_or_default()) { eprintln!("relay-server: switch.json: {e}"); }
     }
     pub(crate) fn load_switch(data: &std::path::Path) -> State {
-        std::fs::read_to_string(data.join("switch.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        relay_remote::sync::load_state(&data.join("switch.json")).0
     }
     /// Conversation `key` of `agent` moved here.
     pub(crate) fn note_arrival(&self, key: &str, agent: &str) {
