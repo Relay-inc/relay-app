@@ -2482,6 +2482,7 @@ export default {
   "kb.newTaskDesc": "Beschrijving (optioneel)",
   "kb.cancel": "Annuleren",
   "kb.create": "Taak aanmaken",
+  "kb.savedUnread": "Bewaard in {tracker}, maar het ticket kon niet opnieuw gelezen worden: het staat hier later.",
   "kb.createFailed": "De taak aanmaken is mislukt: {e}",
   "kb.linked": "Gekoppeld",
   "kb.linkedChat": "Gesprek",

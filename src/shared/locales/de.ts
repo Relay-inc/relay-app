@@ -2503,6 +2503,8 @@ export default {
   "kb.newTaskDesc": "Beschreibung (optional)",
   "kb.cancel": "Abbrechen",
   "kb.create": "Aufgabe anlegen",
+  "kb.savedUnread":
+    "In {tracker} gespeichert, aber das Ticket konnte nicht neu gelesen werden: es erscheint hier später.",
   "kb.createFailed": "Die Aufgabe konnte nicht angelegt werden: {e}",
   "kb.linked": "Verknüpft",
   "kb.linkedChat": "Unterhaltung",

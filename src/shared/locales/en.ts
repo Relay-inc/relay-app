@@ -2471,6 +2471,7 @@ const en = {
   "kb.newTaskDesc": "Description (optional)",
   "kb.cancel": "Cancel",
   "kb.create": "Create task",
+  "kb.savedUnread": "Saved in {tracker}, but the ticket could not be read again: it shows here later.",
   "kb.createFailed": "Creating the task failed: {e}",
   "kb.linked": "Linked",
   "kb.linkedChat": "Conversation",

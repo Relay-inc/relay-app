@@ -2509,6 +2509,7 @@ export default {
   "kb.newTaskDesc": "Description (facultative)",
   "kb.cancel": "Annuler",
   "kb.create": "Créer la tâche",
+  "kb.savedUnread": "Enregistré dans {tracker}, mais le ticket n'a pas pu être relu : il s'affichera ici plus tard.",
   "kb.createFailed": "La création de la tâche a échoué : {e}",
   "kb.linked": "Liés",
   "kb.linkedChat": "Conversation",

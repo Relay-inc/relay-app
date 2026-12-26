@@ -29,6 +29,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read.
 - Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch.
 - You can type a folder with a space in its name as the destination of an Inbox note.
+- A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first.
+- A Trello card shows its due date in your own time zone.
 
 ## [0.0.106] - 2026-12-25
 
