@@ -16,8 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Relay on a new phone, or installed again, asks to pair instead of saying the server cannot be reached. Android no longer backs up or moves its data, which only opens on the phone that made it.
-- The phone app asks the server nothing while it is in the background and no agent works in the open conversation, and a server that does not answer is no longer asked again before the last try ended.
+- Relay on a new phone, or installed again, asks to pair instead of saying the server cannot be reached. Android no longer backs up or moves its data, which only opens on the phone that made it (#913).
+- The phone app asks the server nothing while it is in the background and no agent works in the open conversation, and a server that does not answer is no longer asked again before the last try ended (#913).
 - A message that could not be sent is no longer lost: it is back in the field with its pictures and files, or, when you typed something new meanwhile, it stays above the composer as not sent, for you to send, edit or clear. Relay never sends it again by itself. On the phone, New, Capture and Share stay open with the reason (#907).
 - The phone keeps your drafts and the messages held for the next turn when Android closes the app. After a restart, held messages wait until you send them (#907).
 - Sharing into a conversation from the phone leaves the draft and the photos there alone (#907).
