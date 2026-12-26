@@ -179,7 +179,7 @@ fn fm_has(fm: &str, key: &str) -> bool {
     lines.next().is_some_and(|l| l.trim_start().strip_prefix("- ").is_some_and(|i| !i.trim().is_empty()))
 }
 /// (line, target) of every [[link]], ![[embed]] and local ](link) of a note, outside code fences.
-// ponytail: a line scanner (no markdown parser): inline code spans and %-escapes other than %20 are not understood.
+// ponytail: a line scanner (no markdown parser): inline code spans are not understood.
 fn links(text: &str) -> Vec<(usize, String)> {
     let (mut out, mut fenced) = (vec![], false);
     for (i, l) in text.lines().enumerate() {
@@ -189,7 +189,7 @@ fn links(text: &str) -> Vec<(usize, String)> {
         for c in crate::pagefiles::MDLINK.captures_iter(l) {
             let d = c[1].trim_matches(['<', '>']);
             if d.contains("://") || d.starts_with("mailto:") || d.starts_with('#') { continue; }
-            out.push((i + 1, d.split('#').next().unwrap_or(d).replace("%20", " ")));
+            out.push((i + 1, crate::attach::pct_decode(d.split('#').next().unwrap_or(d))));
         }
     }
     out
