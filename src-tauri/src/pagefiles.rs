@@ -41,11 +41,18 @@ fn folder(roots: &[String], asked: &str) -> Result<(PathBuf, PathBuf), String> {
     if !real.is_dir() { return Err(format!("not a folder: {asked}")); }
     Ok((root, real))
 }
-/// A name for one new thing in a folder: plain, no slash, not hidden.
+/// What a [[link]] cannot hold in a name: a heading, an alias, its own brackets, a block.
+pub(crate) const NOT_IN_LINKS: [char; 5] = ['#', '|', '[', ']', '^'];
+/// A name for one new thing in a folder: plain, no slash, not hidden, one a link can hold.
 fn plain(name: &str) -> Result<&str, String> {
     let n = name.trim();
     if n.is_empty() || n.contains('/') || n.starts_with('.') { return Err(format!("not a name: {name:?}")); }
+    if n.contains(NOT_IN_LINKS) { return Err(format!("a name cannot have # | [ ] ^, links to it would not work: {n}")); }
     Ok(n)
+}
+/// Whether `to` may be the name of `from` after a rename the user asked for; a move that keeps a name keeps any name.
+pub fn may_rename(from: &str, to: &str) -> Result<(), String> {
+    if base(from) == base(to) { Ok(()) } else { plain(base(to)).map(|_| ()) }
 }
 fn rel_of(root: &Path, p: &Path) -> String { p.strip_prefix(root).unwrap().to_string_lossy().into_owned() }
 /// Make `stem.ext` in `dir`, or `stem 1.ext`, `stem 2.ext`… when taken, with `make` (which must fail with
@@ -668,6 +675,9 @@ mod tests {
         assert_eq!(create(&roots, &s(&v.join("Untitled")), "Page", false).unwrap(), "Untitled/Page.md");
         assert!(create(&roots, &s(&v.join("Untitled")), "Page", false).is_err());
         assert!(create(&roots, &s(&v), ".hidden", false).is_err());
+        for bad in ["Release #4", "A|B", "[x]", "a^b"] { assert!(create(&roots, &s(&v), bad, false).is_err() && may_rename("/w/A.md", &format!("/w/{bad}.md")).is_err(), "{bad}"); }
+        // a page that has such a name already can still be moved, or renamed out of it
+        assert!(may_rename("/w/Release #4.md", "/w/Old/Release #4.md").is_ok() && may_rename("/w/Release #4.md", "/w/Release 4.md").is_ok());
         assert_eq!(free_name(&roots, &s(&v.join("Untitled")), "Page").unwrap(), "Page 1");
         put(&v, "Untitled/Page copy.md", "taken");
         assert_eq!(duplicate(&roots, &s(&v.join("Untitled/Page.md"))).unwrap(), "Untitled/Page copy 1.md");

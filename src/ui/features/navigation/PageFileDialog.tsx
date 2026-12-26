@@ -22,6 +22,8 @@ export type PageFileAsk =
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+// what a [[link]] cannot hold: pagefiles.rs refuses these in a new name too
+const NOT_IN_LINKS = /[#|[\]^]/;
 const FIELD = "w-full px-2 py-1.5 rounded-md border border-separator bg-bg text-label";
 
 /** The small window for the Pages tab's file operations: a name (new page, new folder, rename) or a folder (move), then,
@@ -61,8 +63,9 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
   // a move or rename shows how many links follow it, counted again when the target changes; a count reads the whole
   // workspace, so while a name is typed it waits for a pause
   const typing = ask.kind === "rename";
+  const badName = ask.kind !== "move" && ask.kind !== "delete" && name.trim() !== start && NOT_IN_LINKS.test(name);
   useEffect(() => {
-    if (!from || !to || to === from) return;
+    if (!from || !to || to === from || badName) return;
     let live = true;
     const count = () =>
       countLinks(from, to)
@@ -73,7 +76,7 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
       live = false;
       clearTimeout(wait);
     };
-  }, [from, to, typing]);
+  }, [from, to, typing, badName]);
 
   const go = async () => {
     if (busy) return;
@@ -113,7 +116,7 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
       ? false
       : ask.kind === "move"
         ? to === from || !counted
-        : !name.trim() || (!!from && (to === from || !counted)));
+        : !name.trim() || badName || (!!from && (to === from || !counted)));
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -165,7 +168,9 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
             />
           </label>
         )}
-        {from && to !== from ? (
+        {badName ? (
+          <p className="text-late">{t("pages.badName")}</p>
+        ) : from && to !== from ? (
           <p className="text-secondary">
             {!counted
               ? t("pages.counting")

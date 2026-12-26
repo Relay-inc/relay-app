@@ -49,6 +49,7 @@ const en = {
   "pages.doDelete": "Delete",
   "pages.trashedShared": "{name} is deleted for everyone in {workspace}",
   "pages.noLinks": "No links to it to update.",
+  "pages.badName": "Links cannot work with # | [ ] or ^ in a name.",
   "pages.openChats": "A conversation that still edits it will make it again at the old place.",
   "pages.newPage": "New page",
   "pages.newFolder": "New folder",

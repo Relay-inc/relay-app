@@ -3,7 +3,7 @@
 // and the `relay-file://` scheme serves the workspace's files to the webview. Never `file://`: WKWebView does not load
 // local files from the app's page, and the scheme only answers for paths inside a workspace (pagefiles::locate).
 
-use crate::pagefiles::{all_files, base, join, locate, lower, make_free, new_file};
+use crate::pagefiles::{all_files, base, join, locate, lower, make_free, new_file, NOT_IN_LINKS};
 use serde_json::{json, Value};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -26,11 +26,15 @@ impl Copied {
     }
 }
 
-/// A file name that is one plain name: the last part, not hidden.
+/// A file name that is one plain name: the last part, not hidden, without what an embed's `![[…]]` cannot hold.
 fn plain(name: &str) -> Result<String, String> {
     let n = name.rsplit('/').next().unwrap_or("").trim();
     if n.is_empty() || n.starts_with('.') { return Err(format!("not a file name: {name:?}")); }
-    Ok(n.to_string())
+    if !n.contains(NOT_IN_LINKS) { return Ok(n.to_string()); }
+    let n = n.replace(NOT_IN_LINKS, " ");
+    let (stem, ext) = split_ext(&n);
+    let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok(format!("{}{}", if stem.is_empty() { "file" } else { &stem }, ext.trim_end()))
 }
 fn split_ext(name: &str) -> (&str, String) {
     match name.rfind('.').filter(|&i| i > 0) {
@@ -243,6 +247,11 @@ pub fn serve(roots: &[String], uri_path: &str, range: Option<&str>) -> tauri::ht
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_gets_a_name_its_embed_can_hold() {
+        for (name, want) in [("Invoice #12.pdf", "Invoice 12.pdf"), ("[scan] a|b.png", "scan a b.png"), ("#.pdf", "file.pdf"), ("Two  spaces.pdf", "Two  spaces.pdf")] { assert_eq!(plain(name).unwrap(), want); }
+    }
     use std::path::PathBuf;
 
     fn vault(name: &str) -> PathBuf {

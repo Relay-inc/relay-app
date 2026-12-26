@@ -1743,6 +1743,7 @@ async fn duplicate_note(state: State<'_, App>, target: String) -> Result<String,
 /// left their place pass the next round's delete brake as deletes on the server, while it still has what they held.
 #[tauri::command]
 async fn move_path(app: AppHandle, state: State<'_, App>, from: String, to: String, dry: bool) -> Result<Value, String> {
+    pagefiles::may_rename(&from, &to)?;
     let roots = page_roots(&state)?;
     let shared = pagefiles::locate(&roots, &from).ok().and_then(|(root, _, _)| shared_at(&state, &root).map(|id| (id, root.to_string_lossy().into_owned())));
     let a = app.clone();

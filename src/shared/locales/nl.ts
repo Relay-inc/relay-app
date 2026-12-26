@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Verwijderen",
   "pages.trashedShared": "{name} is verwijderd voor iedereen in {workspace}",
   "pages.noLinks": "Geen links ernaar om bij te werken.",
+  "pages.badName": "Links werken niet met # | [ ] of ^ in een naam.",
   "pages.openChats": "Een gesprek dat het nog bewerkt, maakt het opnieuw aan op de oude plek.",
   "pages.newPage": "Nieuwe pagina",
   "pages.newFolder": "Nieuwe map",
