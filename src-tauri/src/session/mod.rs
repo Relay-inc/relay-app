@@ -419,16 +419,16 @@ pub(crate) fn stop_for_move(state: &App, key: &str, wait: std::time::Duration) -
 /// The note a moved conversation's next message carries (stopped_note), kept until a message takes it, also over a restart.
 fn notes_file(app: &AppHandle) -> PathBuf { crate::data_dir(app).join("move-notes.json") }
 pub(crate) fn leave_note(app: &AppHandle, key: &str, note: &str) {
-    let mut all: serde_json::Map<String, Value> = crate::util::read_json(&notes_file(app));
+    let mut all: serde_json::Map<String, Value> = relay_remote::sync::load_state(&notes_file(app)).0;
     all.insert(key.into(), json!(note));
-    fs::write(notes_file(app), Value::Object(all).to_string()).ok();
+    crate::util::write_file(&notes_file(app), Value::Object(all).to_string()).ok();
 }
 fn note_for(app: &AppHandle, key: &str) -> Option<String> {
     crate::util::read_json::<serde_json::Map<String, Value>>(&notes_file(app)).get(key).and_then(|n| n.as_str()).map(String::from)
 }
 fn note_sent(app: &AppHandle, key: &str) {
-    let mut all: serde_json::Map<String, Value> = crate::util::read_json(&notes_file(app));
-    if all.remove(key).is_some() { fs::write(notes_file(app), Value::Object(all).to_string()).ok(); }
+    let mut all: serde_json::Map<String, Value> = relay_remote::sync::load_state(&notes_file(app)).0;
+    if all.remove(key).is_some() { crate::util::write_file(&notes_file(app), Value::Object(all).to_string()).ok(); }
 }
 
 pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {

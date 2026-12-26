@@ -92,7 +92,7 @@ async function readSnapshot(notes: boolean) {
     const [snap] = await Promise.all([backend.snapshot(), notes ? loadNotes() : null]);
     useWorkspaceStore.setState(draft => {
       draft.snap = snap;
-      draft.snapErr = "";
+      draft.snapErr = snap.error ?? "";
     });
   } catch (e) {
     const err = String(e);

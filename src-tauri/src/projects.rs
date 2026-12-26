@@ -4,6 +4,7 @@
 // its state. A note comes from the vault's template of that type when it has one Relay can fill in.
 
 use crate::migrate::{self, Side};
+use crate::vault::edit;
 use regex::Regex;
 use std::fs;
 use std::io::Write;
@@ -48,8 +49,8 @@ pub fn listed(side: &Side) -> Vec<String> {
 
 /// `key: value` in a note's frontmatter, replacing the line that is there (and a list under it), else added at its end.
 pub fn set_field(text: &str, key: &str, value: &str) -> String {
-    let line = format!("{key}: {value}");
-    let Some((fm, body)) = crate::vault::split(text) else { return format!("---\n{line}\n---\n{text}") };
+    let (line, nl) = (format!("{key}: {value}"), crate::vault::eol(text));
+    let Some((fm, body)) = crate::vault::split(text) else { return format!("---{nl}{line}{nl}---{nl}{text}") };
     let (mut out, mut found, mut in_list) = (vec![], false, false);
     for l in fm.lines() {
         if in_list && (l.starts_with(' ') || l.starts_with('\t')) { continue; }
@@ -61,7 +62,7 @@ pub fn set_field(text: &str, key: &str, value: &str) -> String {
         } else { out.push(l.to_string()); }
     }
     if !found { out.push(line); }
-    format!("---\n{}\n---{body}", out.join("\n"))
+    format!("---{nl}{}{nl}---{body}", out.join(nl))
 }
 /// A template's text with the tags Relay knows filled in: Obsidian's {{date}} and {{title}}, Templater's date and title
 /// tags. Any other tag stays as text.
@@ -133,8 +134,7 @@ pub fn create_context(side: &Side, name: &str, today: &str) -> Result<String, St
     write_new(&note, &context_text(&side.vault, name, today))?;
     if let Some(rules) = rules_dir(side) { write_new(&rules.join(slug(name)).join("context.md"), &rule_text(&rel(side, &dir), name)).ok(); }
     if migrate::cards(side) { fs::create_dir_all(dir.join("Projects")).map_err(err)?; } else {
-        let ws = fs::read_to_string(&side.work_state).map_err(err)?;
-        fs::write(&side.work_state, add_context(&ws, name, &known)).map_err(err)?;
+        edit(Path::new(&side.work_state), |ws| Ok(add_context(ws, name, &known)))?;
     }
     if let Some(mut cfg) = crate::relay_config::load(&side.vault) {
         if let Some(l) = cfg["contexts"].as_array_mut() {
@@ -166,12 +166,10 @@ pub fn create_project(side: &Side, ctx: &str, name: &str, kind: &str, state: &st
         text = set_field(&set_field(&text, "status", state), "last", today);
         return write_new(&note, &text).map(|_| rel(side, &note));
     }
-    let ws = fs::read_to_string(&side.work_state).map_err(err)?;
     write_new(&note, &text)?;
-    fs::write(&side.work_state, migrate::add_row(&ws, ctx, &format!("| [[{name}]] | {state} | {today} |  |"))).map_err(|e| {
+    edit(Path::new(&side.work_state), |ws| Ok(migrate::add_row(ws, ctx, &format!("| [[{name}]] | {state} | {today} |  |")))).inspect_err(|_| {
         fs::remove_file(&note).ok();
         fs::remove_dir(note.parent().unwrap()).ok();
-        e.to_string()
     })?;
     Ok(rel(side, &note))
 }
@@ -181,31 +179,31 @@ pub fn set_state(side: &Side, name: &str, state: &str) -> Result<(), String> {
     if !STATES.contains(&state) { return Err(format!("not a state: {state}")); }
     if migrate::cards(side) {
         let note = crate::snapshot::project_note(&side.vault, &side.notes, name).ok_or_else(|| format!("no note {name}.md found"))?;
-        let text = fs::read_to_string(&note).map_err(err)?;
-        return fs::write(&note, set_field(&text, "status", state)).map_err(err);
+        return edit(&note, |text| Ok(set_field(text, "status", state)));
     }
     let row = migrate::row_of(&side.work_state, name).ok_or_else(|| format!("no row for {name}"))?;
-    let cell = Regex::new(r"^(\|[^|]*\| )\w+( \|)").unwrap();
+    let cell = Regex::new(r"^(\|[^|]*\|\s*)\w+(\s*\|)").unwrap();
     let new = cell.replace(&row, format!("${{1}}{state}${{2}}")).into_owned();
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    let text = text.replacen(&format!("{row}\n"), &format!("{new}\n"), 1);
-    fs::write(&side.work_state, text).map_err(err)
+    if !cell.is_match(&row) { return Err(format!("no state in the row of {name}")); }
+    edit(Path::new(&side.work_state), |text| {
+        // the line itself: it may end in \r\n, or be the last one without an ending
+        let mut start = 0;
+        let at = text.split_inclusive('\n').find_map(|l| { start += l.len(); (l.lines().next() == Some(row.as_str())).then_some(start - l.len()) }).ok_or("changed")?;
+        Ok(format!("{}{new}{}", &text[..at], &text[at + row.len()..]))
+    })
 }
 
 /// A deleted project's row out of work-state; returns it, for Undo (None in a vault of cards: the card is the row).
 pub fn drop_row(side: &Side, name: &str) -> Result<Option<String>, String> {
     if migrate::cards(side) { return Ok(None); }
     let Some(row) = migrate::row_of(&side.work_state, name) else { return Ok(None) };
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    fs::write(&side.work_state, migrate::drop_row(&text, &row)).map_err(err)?;
+    edit(Path::new(&side.work_state), |text| Ok(migrate::drop_row(text, &row)))?;
     Ok(Some(row))
 }
 /// Undo of drop_row: the row back in its context's table.
 pub fn restore_row(side: &Side, ctx: &str, row: &str) -> Result<(), String> {
     if migrate::cards(side) { return Ok(()); }
-    let text = fs::read_to_string(&side.work_state).map_err(err)?;
-    if text.lines().any(|l| l == row) { return Ok(()); }
-    fs::write(&side.work_state, migrate::add_row(&text, ctx, row)).map_err(err)
+    edit(Path::new(&side.work_state), |text| Ok(if text.lines().any(|l| l == row) { text.to_string() } else { migrate::add_row(text, ctx, row) }))
 }
 
 #[cfg(test)]
@@ -264,6 +262,11 @@ mod tests {
 
         set_state(&s, "Beta", "Paused").unwrap();
         assert!(r(&v, "State/ws.md").contains("| [[Beta]] | Paused | 2026-10-29 |  |\n"));
+        // the page editor aligns the columns: the row is still found and set
+        w(&v, "State/ws.md", &r(&v, "State/ws.md").replace("| [[Beta]] | Paused | 2026-10-29 |", "| [[Beta]]  | Paused | 2026-10-29   |"));
+        set_state(&s, "Beta", "Quiet").unwrap();
+        assert!(r(&v, "State/ws.md").contains("| [[Beta]]  | Quiet | 2026-10-29   |"));
+        w(&v, "State/ws.md", &r(&v, "State/ws.md").replace("| [[Beta]]  | Quiet | 2026-10-29   |", "| [[Beta]] | Paused | 2026-10-29 |"));
         let row = drop_row(&s, "Beta").unwrap().unwrap();
         assert!(!r(&v, "State/ws.md").contains("Beta"));
         restore_row(&s, "Work", &row).unwrap();
@@ -304,5 +307,22 @@ mod tests {
     fn set_field_replaces_a_list_too() {
         assert_eq!(set_field("---\na: 1\ncontext:\n  - x\nb: 2\n---\nbody", "context", "y"), "---\na: 1\ncontext: y\nb: 2\n---\nbody");
         assert_eq!(set_field("---\na: 1\n---\n", "s", "x"), "---\na: 1\ns: x\n---\n");
+    }
+
+    #[test]
+    fn windows_line_endings_keep_one_frontmatter_and_their_table() {
+        assert_eq!(set_field("---\r\na: 1\r\ns: old\r\n---\r\nbody\r\n", "s", "x"), "---\r\na: 1\r\ns: x\r\n---\r\nbody\r\n");
+        assert_eq!(set_field("body\r\n", "s", "x"), "---\r\ns: x\r\n---\r\nbody\r\n");
+        let v = tmp("crlf");
+        fs::create_dir_all(v.join("Contexts/Work")).unwrap();
+        let s = side(&v, "State/ws.md");
+        // a last row without a line ending too
+        let ws = format!("{WS}| [[B]] | Active | 2026-10-01 | b |").replace('\n', "\r\n");
+        w(&v, "State/ws.md", &ws);
+        set_state(&s, "A", "Quiet").unwrap();
+        set_state(&s, "B", "Paused").unwrap();
+        assert_eq!(r(&v, "State/ws.md"), ws.replace("| [[A]] | Active", "| [[A]] | Quiet").replace("| [[B]] | Active", "| [[B]] | Paused"));
+        w(&v, "State/ws.md", "## Work\n\n| [[A]] | ? | 2026-10-01 | a |\n");
+        assert!(set_state(&s, "A", "Quiet").is_err());
     }
 }

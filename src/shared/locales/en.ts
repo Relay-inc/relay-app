@@ -49,6 +49,7 @@ const en = {
   "pages.doDelete": "Delete",
   "pages.trashedShared": "{name} is deleted for everyone in {workspace}",
   "pages.noLinks": "No links to it to update.",
+  "pages.badName": "Links cannot work with # | [ ] or ^ in a name.",
   "pages.openChats": "A conversation that still edits it will make it again at the old place.",
   "pages.newPage": "New page",
   "pages.newFolder": "New folder",
@@ -594,6 +595,7 @@ const en = {
   "kb.buildRunning": "Agent building",
   "pl.hidden": "Hide comments from the client",
   "pl.hiddenHelp": "Relay's ticket comments stay internal, out of Productive's client portal.",
+  "pl.fullAll": "{n} agents are running, the most the orchestrator runs at once: start this one when one is done.",
   "pl.error": "Board pipeline {project}: {error}",
   "pl.noBoard": "no board linked to this project",
   "pl.noColumn": "a column of the pipeline is no longer on the board, check Settings › Projects",
@@ -601,7 +603,7 @@ const en = {
     "Not picked up: the ticket has no description, comments or files to build from. Add what is needed and move it back to {column}.",
   "pl.unclear":
     "Not picked up: an agent would have to guess here. Answer these on the ticket, then move it back to {column}.\n\n{questions}",
-  "pl.usedUp": "{project}: the Claude plan is used up, the pipeline takes no tickets until it has room again.",
+  "pl.usedUp": "{project}: its agent's plan is used up, the pipeline takes no tickets until it has room again.",
   "pl.stalled":
     "{project}: the last three agent runs ended without a PR, so the pipeline takes no new tickets. Look at the tickets in the input column; moving one back or starting one yourself gets it going again.",
   "pl.picked": "Picked up by Relay: an agent is building this on branch {branch}.",
@@ -2472,6 +2474,7 @@ const en = {
   "kb.newTaskDesc": "Description (optional)",
   "kb.cancel": "Cancel",
   "kb.create": "Create task",
+  "kb.savedUnread": "Saved in {tracker}, but the ticket could not be read again: it shows here later.",
   "kb.createFailed": "Creating the task failed: {e}",
   "kb.linked": "Linked",
   "kb.linkedChat": "Conversation",
@@ -2913,6 +2916,8 @@ const en = {
   "rec.noModelStart": "Download the speech model for meetings in Settings › Voice before you record.",
   "rec.micOff":
     "Relay may not use the microphone. Switch on Microphone access and Let desktop apps access your microphone in Settings › Privacy & security › Microphone, then record again.",
+  "rec.lostMe": "Your microphone is gone: your side is not recorded until Relay finds one again.",
+  "rec.lostOthers": "The sound of the call is not recorded right now: Relay keeps trying to pick it up again.",
   "rec.retry": "Try again",
   "rec.keepOpen": "Keep the laptop open until the transcript is done: when it sleeps, transcribing stops.",
   "rec.kept": "A recording from {time} was never transcribed.",

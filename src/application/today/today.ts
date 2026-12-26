@@ -111,7 +111,13 @@ export async function snooze(entry: Entry, days = 7) {
     project: entry.project,
     ...(reminder ? { reminder: reminder.text } : {}),
   });
-  if (reminder) await reminderAction(reminder, "push", days === 7 ? "+1w" : todayIso(days));
+  if (reminder)
+    try {
+      await reminderAction(reminder, "push", days === 7 ? "+1w" : todayIso(days), () => setSnooze(entry.id, null));
+    } catch (error) {
+      setSnooze(entry.id, null); // it did not move: it stays on Today
+      throw error;
+    }
   useTodayStore.setState(draft => {
     draft.selected = "";
   });
@@ -128,12 +134,12 @@ export function snoozeOptions(now = Date.now()) {
 /** Back on Today now. */
 export async function wake(id: string) {
   const text = useTodayStore.getState().snoozed[id]?.reminder;
-  setSnooze(id, null);
   // a snoozed reminder is back today in the vault too
   const reminder = text
     ? (useWorkspaceStore.getState().snap.reminders as Reminder[]).find(r => r.text === text)
     : undefined;
   if (reminder) await reminderAction(reminder, "push", todayIso());
+  setSnooze(id, null);
 }
 
 // ---------- the items

@@ -76,7 +76,7 @@ export const linearTicket = ticketDetail(async (c, _ref, id) => {
     pages(c, WORKFLOW, issue.team.id, "team", "states"), pages(c, PEOPLE, issue.team.id, "team", "members"),
   ]);
   return mapDetail(issue, comments, history, files, labels, states, people);
-}, async (c, ref, id, action, { value, files }) => {
+}, async (c, _ref, id, action, { value, files }) => {
   if (action === "status" && value) await mutate(c, MOVE, { id, stateId: value }, "issueUpdate");
   else if (action === "assignee") await mutate(c, ASSIGN, { id, assigneeId: value || null }, "issueUpdate");
   else if (action === "comment" && value.trim()) await mutate(c, COMMENT, { id, body: value }, "commentCreate");
@@ -91,5 +91,4 @@ export const linearTicket = ticketDetail(async (c, _ref, id) => {
     await mutate(c, ATTACH, { id, title: file.name, url: upload.assetUrl }, "attachmentCreate");
   }
   else throw new Error("Linear: unsupported ticket action");
-  return linearTicket.detail.fetch(c, ref, id);
 });

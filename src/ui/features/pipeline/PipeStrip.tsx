@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Worker } from "../../../domain/orchestrator/types";
 import { costumeOf } from "../../../domain/orchestrator/rules";
-import { prsOf, ticketOf } from "../../../domain/pipeline/rules";
+import { commentsSince, prsOf, ticketOf } from "../../../domain/pipeline/rules";
 import {
   agentOf,
   barOf,
@@ -476,7 +476,7 @@ function ReviewCard({ worker, prs }: { worker: Worker; prs: Record<string, PrSta
   const ago = useElapsed();
   const urls = prsOf(worker);
   const known = urls.filter(u => prs[u]).map(u => prs[u]);
-  const comments = known.length === urls.length ? newComments(known, worker.ended ?? 0) : -1;
+  const comments = known.length === urls.length ? newComments(known, commentsSince(worker)) : -1;
   return (
     <Card worker={worker} time={ago(worker.ended ?? worker.at)} meta={family(worker)}>
       <div className="flex flex-col gap-1">

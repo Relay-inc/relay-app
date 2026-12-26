@@ -132,7 +132,7 @@ impl Server {
         if let Err(e) = write_private(&self.data.join("switch.json"), &serde_json::to_string(st).unwrap_or_default()) { eprintln!("relay-server: switch.json: {e}"); }
     }
     pub(crate) fn load_switch(data: &std::path::Path) -> State {
-        std::fs::read_to_string(data.join("switch.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        relay_remote::sync::load_state(&data.join("switch.json")).0
     }
     /// Conversation `key` of `agent` moved here.
     pub(crate) fn note_arrival(&self, key: &str, agent: &str) {
@@ -152,6 +152,11 @@ impl Server {
     pub(crate) fn drop_retry(&self, key: &str) {
         let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
         if st.retries.iter().any(|r| r.key == key) { st.retries.retain(|r| r.key != key); self.save_switch(&st); }
+    }
+    /// Whether a conversation without a process gets one again by itself: it moves to another login, or waits for a reset.
+    pub(crate) fn goes_on(&self, key: &str) -> bool {
+        let st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+        st.moving.contains(key) || st.retries.iter().any(|r| r.key == key)
     }
     /// The logins here with their limits read now (network), the marks that went stale dropped.
     fn read_logins(&self) -> Vec<Login> { serde_json::from_value(self.claude_accounts()["accounts"].clone()).unwrap_or_default() }
@@ -334,7 +339,7 @@ impl Server {
                 st.marks.retain(|m| !(m.dir == r.account && m.model == r.model));
                 self.save_switch(&st);
             }
-            if let Err(e) = self.move_to(&r.key, &r.account, &r.text) { eprintln!("relay-server: {}: retry not sent: {e}", r.key); }
+            if let Err(e) = self.move_to(&r.key, &r.account, &r.text) { eprintln!("relay-server: {}: retry not sent: {e}", r.key); self.orch_refused(&r.key); }
         }
     }
 }
