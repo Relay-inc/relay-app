@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - A pull request review is posted on the commit you read. When new commits came in, nothing is posted: the review shows the new diff, moves your comments along with their lines and asks you to look again.
+- "Approve and merge" on the phone merges only what the phone showed: when the pull request got new commits, it says so and merges nothing. A fix as large as the previous one now also refreshes the diff.
 
 ## [0.0.106] - 2026-12-25
 

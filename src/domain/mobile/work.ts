@@ -47,13 +47,14 @@ export type WorkProject = {
 };
 export type WorkFile = { path: string; additions: number; deletions: number; patch: string; cut: boolean };
 /** A pipeline's PR with what the review screen shows. `security`: the checks named like a scanner's; `criteria`: Relay's
- *  own checks ran on it and passed (its description says so); `notes`: the automatic review's notes. */
+ *  own checks ran on it and passed (its description says so); `head`: the commit the diff is of (none from an older Mac); `notes`: the automatic review's notes. */
 export type WorkPr = {
   id: string;
   number: number;
   repo: string;
   url: string;
   title: string;
+  head?: string;
   project: string;
   ticket: WorkTicket;
   ci: Ci;
