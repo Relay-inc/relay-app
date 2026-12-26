@@ -1,18 +1,20 @@
 #!/bin/sh
 # A release, built on this Mac instead of in GitHub Actions (macOS minutes there cost ten times Linux ones): Relay for
 # Apple silicon and for Intel Macs as GitHub release v<version> with the version's section of CHANGELOG.md as its
-# notes, then relay-server's image and Linux binaries (scripts/push-server-image.sh). Run it on main once the version
-# bump is merged. Needs Docker, pnpm, Rust with the Intel target (rustup target add x86_64-apple-darwin), a gh login
+# notes, and relay-server's image and Linux binaries (scripts/push-server-image.sh). Run it on main once the version
+# bump is merged. The release stays a draft until everything is in it, and the installed apps hear of it last: when a
+# run fails, run it again (a draft starts over, a published release only still gets offered to the apps). Needs Docker, pnpm, Rust with the Intel target (rustup target add x86_64-apple-darwin), a gh login
 # that may write packages (gh auth refresh -h github.com -s write:packages), and the updater's signing key
 # (~/.tauri/relay.key, or TAURI_SIGNING_PRIVATE_KEY): lose it and every install has to be
-# reinstalled by hand. The installed apps update from latest.json on the `updates` branch (src-tauri/src/updater.rs).
+# reinstalled by hand. The installed apps update from latest.json on the `updates` branch (src-tauri/src/updater.rs),
+# on Windows from latest-windows.json there: it stays at the last release that had a Windows installer.
 # The phone app (mobile/) goes along as Relay_<version>_android.apk, signed with ~/.tauri/relay-android.properties
 # (or the file RELAY_ANDROID_KEYSTORE names): lose that key and every phone has to uninstall before it can update.
 # It needs the Android SDK and NDK (ANDROID_HOME, NDK_HOME; ~/Library/Android/sdk and its newest NDK by default).
 # RELAY_SKIP_ANDROID=1 releases without it.
 # Windows goes along as Relay_<version>_x64-setup.exe when RELAY_WINDOWS_SETUP names it: build it on a Windows machine
 # with scripts/release-windows.ps1 and copy it here. This script signs it for the updater (the key stays on this Mac)
-# and adds it to the release and to latest.json. Without it the release is macOS only (and Android).
+# and adds it to the release and to latest-windows.json. Without it the release is macOS only (and Android).
 # Usage: scripts/release.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -27,10 +29,35 @@ grep -q "ghcr.io/relay-inc/relay-server:$version}" deploy/relay-server/compose.y
 rustup target list --installed | grep -qx x86_64-apple-darwin || { echo "no Intel target (rustup target add x86_64-apple-darwin)" >&2; exit 1; }
 git fetch -q origin main --tags
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "main is not origin/main (git pull)" >&2; exit 1; }
-if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already released" >&2; exit 1; fi
-: "${TAURI_SIGNING_PRIVATE_KEY:=$HOME/.tauri/relay.key}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:=}"
-export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-[ -n "${TAURI_SIGNING_PRIVATE_KEY##/*}" ] || [ -f "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "no updater key at $TAURI_SIGNING_PRIVATE_KEY" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is not running (relay-server's image needs it)" >&2; exit 1; }
+gh api -i user | grep -i '^x-oauth-scopes:' | grep -q 'write:packages' || { echo "gh may not write packages (gh auth refresh -h github.com -s write:packages)" >&2; exit 1; }
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+# the published release's latest.json and latest-windows.json onto the `updates` branch, latest.json last: once it
+# names this version the release is done
+offer() {
+  gh api "repos/$repo/git/ref/heads/updates" >/dev/null 2>&1 ||
+    gh api "repos/$repo/git/refs" -f ref=refs/heads/updates -f sha="$(git rev-parse HEAD)" >/dev/null
+  manifests=$(mktemp -d)
+  gh release download "v$version" -p 'latest*.json' -D "$manifests"
+  for name in latest-windows.json latest.json; do
+    [ -f "$manifests/$name" ] || continue
+    old=$(gh api "repos/$repo/contents/$name?ref=updates" -q .sha 2>/dev/null || true)
+    gh api -X PUT "repos/$repo/contents/$name" -f branch=updates -f message="Relay $version" \
+      -f content="$(base64 < "$manifests/$name")" ${old:+-f sha="$old"} >/dev/null
+  done
+  rm -rf "$manifests"
+  git fetch -q --tags
+  echo "released v$version"
+}
+is_draft() { gh release view "v$version" --json isDraft -q .isDraft 2>/dev/null || true; }
+if [ "$(is_draft)" = false ]; then
+  offered=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/latest.json?ref=updates" -q .version 2>/dev/null || true)
+  [ "$offered" != "$version" ] || { echo "v$version is already released" >&2; exit 1; }
+  echo "v$version is published, but the apps were not told yet"
+  offer
+  exit 0
+fi
+. scripts/updater-key.sh
 android=${RELAY_SKIP_ANDROID:-}
 windows=${RELAY_WINDOWS_SETUP:-}
 if [ -n "$windows" ]; then
@@ -68,6 +95,11 @@ step() { now=$(date +%s); took="$took$1 $((now - started))s, "; started=$now; }
 export CI=true
 pnpm install --frozen-lockfile
 step install
+# the updater's archive of an app, signed: made here and not by the build, which would need the key in its environment
+archive() {
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf "$2" -C "$1" Relay.app
+  sign "$2"
+}
 pnpm tauri build
 step "Apple silicon"
 dmg="target/release/bundle/dmg/Relay_${version}_aarch64.dmg"
@@ -75,10 +107,8 @@ dmg="target/release/bundle/dmg/Relay_${version}_aarch64.dmg"
 # ad-hoc signed as a whole (signingIdentity "-"): with only the linker's signature on the binary macOS calls a
 # downloaded Relay damaged, with no way to open it from System Settings
 codesign --verify --deep --strict target/release/bundle/macos/Relay.app || { echo "Relay.app is not signed as a whole" >&2; exit 1; }
-bundle=target/release/bundle/macos/Relay.app.tar.gz
-[ -f "$bundle.sig" ] || { echo "no $bundle.sig after the build" >&2; exit 1; }
 tgz="$(mktemp -d)/Relay_${version}_aarch64.app.tar.gz"
-cp "$bundle" "$tgz"
+archive target/release/bundle/macos "$tgz"
 # the same for Intel Macs, the speech models on the CPU (src-tauri/Cargo.toml)
 pnpm tauri build --target x86_64-apple-darwin
 step Intel
@@ -86,9 +116,8 @@ intel=target/x86_64-apple-darwin/release/bundle
 idmg="$intel/dmg/Relay_${version}_x64.dmg"
 [ -f "$idmg" ] || { echo "no $idmg after the build" >&2; exit 1; }
 codesign --verify --deep --strict "$intel/macos/Relay.app" || { echo "the Intel Relay.app is not signed as a whole" >&2; exit 1; }
-[ -f "$intel/macos/Relay.app.tar.gz.sig" ] || { echo "no $intel/macos/Relay.app.tar.gz.sig after the build" >&2; exit 1; }
 itgz="$(dirname "$tgz")/Relay_${version}_x64.app.tar.gz"
-cp "$intel/macos/Relay.app.tar.gz" "$itgz"
+archive "$intel/macos" "$itgz"
 apk=""
 if [ -z "$android" ]; then
   (cd mobile && node ../node_modules/@tauri-apps/cli/tauri.js android build --apk --target aarch64 --ci)
@@ -101,43 +130,49 @@ if [ -z "$android" ]; then
   cp "$built" "$apk"
   step Android
 fi
-gh release create "v$version" "$dmg" "$tgz" "$idmg" "$itgz" ${apk:+"$apk"} --target "$(git rev-parse HEAD)" --title "Relay $version" --notes-file "$notes"
-rm -f "$notes"
-
 exe=""
 if [ -n "$windows" ]; then
   exe="$(dirname "$tgz")/$(basename "$windows")"
   cp "$windows" "$exe"
-  # `signer sign` takes the key itself, not its path
-  key=$TAURI_SIGNING_PRIVATE_KEY
-  [ -n "${key##/*}" ] || key=$(cat "$key")
-  TAURI_SIGNING_PRIVATE_KEY=$key pnpm tauri signer sign "$exe" >/dev/null
-  gh release upload "v$version" "$exe"
+  sign "$exe"
 fi
 
-# the update for the installed apps: latest.json on the `updates` branch, its url the API url of the .app.tar.gz
-# (the app downloads it anonymously, or with the user's gh token when there is one)
-repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-asset() { gh release view "v$version" --json assets -q ".assets[] | select(.name == \"$1\") | .apiUrl"; }
-url=$(asset "$(basename "$tgz")")
-intelurl=$(asset "$(basename "$itgz")")
-winurl=${exe:+$(asset "$(basename "$exe")")}
-gh api "repos/$repo/git/ref/heads/updates" >/dev/null 2>&1 ||
-  gh api "repos/$repo/git/refs" -f ref=refs/heads/updates -f sha="$(git rev-parse HEAD)" >/dev/null
-# Windows: the setup.exe itself, the updater runs it with /UPDATE (no admin, the app closes, NSIS installs, Relay restarts)
-latest=$(VERSION="$version" URL="$url" SIG="$(cat "$bundle.sig")" INTELURL="$intelurl" INTELSIG="$(cat "$intel/macos/Relay.app.tar.gz.sig")" WINURL="$winurl" WINSIG="$([ -z "$exe" ] || cat "$exe.sig")" \
-  NOTES="$(scripts/changelog-section.sh "$version")" node -p \
-  'const e = process.env, platforms = { "darwin-aarch64": { signature: e.SIG, url: e.URL }, "darwin-x86_64": { signature: e.INTELSIG, url: e.INTELURL } };
-  if (e.WINURL) platforms["windows-x86_64"] = { signature: e.WINSIG, url: e.WINURL };
-  JSON.stringify({ version: e.VERSION, notes: e.NOTES, pub_date: new Date().toISOString(), platforms }, null, 2)')
-old=$(gh api "repos/$repo/contents/latest.json?ref=updates" -q .sha 2>/dev/null || true)
-gh api -X PUT "repos/$repo/contents/latest.json" -f branch=updates -f message="Relay $version" \
-  -f content="$(printf %s "$latest" | base64)" ${old:+-f sha="$old"} >/dev/null
-rm -rf "$(dirname "$tgz")"
-git fetch -q --tags
-echo "released v$version"
-
-# the tag is HEAD now: the image and the Linux binaries of the same code
-scripts/push-server-image.sh
+# the draft of a run that failed halfway may hold files of older code
+[ "$(is_draft)" != true ] || gh release delete "v$version" --yes
+gh release create "v$version" "$dmg" "$tgz" "$idmg" "$itgz" ${apk:+"$apk"} ${exe:+"$exe"} --draft --target "$(git rev-parse HEAD)" --title "Relay $version" --notes-file "$notes"
+rm -f "$notes"
+TAURI_SIGNING_PRIVATE_KEY=$signing_key TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$signing_password scripts/push-server-image.sh
 step relay-server
+
+# the update for the installed apps, kept with the release so that a second run can still offer it: the url is the API
+# url of the .app.tar.gz (the app downloads it anonymously, or with the user's gh token when there is one). Windows: the
+# setup.exe itself, the updater runs it with /UPDATE (no admin, the app closes, NSIS installs, Relay restarts)
+asset() { gh release view "v$version" --json assets -q ".assets[] | select(.name == \"$1\") | .apiUrl"; }
+# manifest <file> then per platform its name, the url of the update and the update itself (its .sig next to it)
+manifest() {
+  VERSION="$version" NOTES="$(scripts/changelog-section.sh "$version")" node - "$@" <<'JS'
+const { readFileSync, writeFileSync } = require("node:fs");
+const [file, ...rest] = process.argv.slice(2);
+const platforms = {};
+for (let i = 0; i < rest.length; i += 3) {
+  if (!rest[i + 1]) throw new Error(`${rest[i]} is not in the release`);
+  platforms[rest[i]] = { signature: readFileSync(`${rest[i + 2]}.sig`, "utf8").trim(), url: rest[i + 1] };
+}
+const { VERSION: version, NOTES: notes } = process.env;
+writeFileSync(file, JSON.stringify({ version, notes, pub_date: new Date().toISOString(), platforms }, null, 2));
+JS
+}
+dir=$(dirname "$tgz")
+set -- darwin-aarch64 "$(asset "$(basename "$tgz")")" "$tgz" darwin-x86_64 "$(asset "$(basename "$itgz")")" "$itgz"
+if [ -n "$exe" ]; then
+  winurl=$(asset "$(basename "$exe")")
+  manifest "$dir/latest-windows.json" windows-x86_64 "$winurl" "$exe"
+  # Windows apps up to 0.0.106 read latest.json; drop this once none of them are left
+  set -- "$@" windows-x86_64 "$winurl" "$exe"
+fi
+manifest "$dir/latest.json" "$@"
+gh release upload "v$version" "$dir"/latest*.json
+rm -rf "$dir"
+gh release edit "v$version" --draft=false >/dev/null
+offer
 echo "took: ${took%, }"

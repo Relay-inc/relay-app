@@ -18,5 +18,12 @@
         "installerHooks": "windows/hooks.nsh"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://api.github.com/repos/Relay-inc/relay-app/contents/latest-windows.json?ref=updates"
+      ]
+    }
   }
 }

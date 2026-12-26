@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings › Updates on Windows no longer shows an error after a release that has no Windows installer: Relay stays on the newest version that has one, and says so when it is up to date. A PC gets this with its next update.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

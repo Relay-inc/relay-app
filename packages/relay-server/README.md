@@ -83,7 +83,7 @@ For a server others rely on (a team's workspaces), the compose recipe with healt
 [docs/relay-server.md](../../docs/relay-server.md).
 
 Every Relay release also gets `ghcr.io/relay-inc/relay-server` for amd64 and arm64 (`scripts/push-server-image.sh`,
-run on a Mac after the release), tagged with the same version (`:latest` is the newest), so a server and an app of the same version speak the same protocol. Claude Code is not in the
+run on a Mac by the release script), tagged with the same version (`:latest` is the newest), so a server and an app of the same version speak the same protocol. Claude Code is not in the
 image: the first start installs it with Anthropic's installer into the `.local` volume, where its own updates stay.
 
 1. The package is private. Log in once with a GitHub token that has `read:packages`:

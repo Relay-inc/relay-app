@@ -1,6 +1,7 @@
 // Updates from the public GitHub repo, anonymous or with the user's gh login when there is one (a higher rate limit),
-// no token ships in the app. scripts/release.sh writes latest.json to the `updates` branch, its download url is the
-// GitHub API url of the release's .app.tar.gz. An app updated this way gets no quarantine flag, only the first
+// no token ships in the app. scripts/release.sh writes latest.json to the `updates` branch (Windows has its own,
+// latest-windows.json, for the releases with an installer), its download url is the GitHub API url of the release's
+// .app.tar.gz. An app updated this way gets no quarantine flag, only the first
 // install needs the xattr line. A check at start and every 12 hours, quietly: the main window's settings button gets a
 // dot and Settings › Updates shows the releases since this version and installs. Relay › Check for Updates opens
 // that page. The same page updates the agent CLIs (npm, Homebrew or the CLI's own command).
