@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - The wrap-ups you still owe from the last two days show on Today again when your meeting notes are kept in a folder of their own, as Relay makes them.
 - Opening another meeting while one is being recorded no longer shows the recorded one.
 - Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten.
+- Each mail on Today keeps its own reply: starting one under another mail no longer replaces the draft you were writing or mixes up who it goes to. With "Mark read after" unticked the mail stays unread.
 
 ## [0.0.106] - 2026-12-25
 

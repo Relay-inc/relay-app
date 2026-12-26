@@ -83,9 +83,12 @@ export function TodayView({ className = "" }: { className?: string }) {
       if (selected !== "__wait" || panel.modal || zoom || quickAsk || e.defaultPrevented || e.isComposing) return;
       if (e.repeat || inControl(e)) return;
       const details = useDetailsStore.getState();
-      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && (details.pop || details.compose)) {
+      const now = todayModel();
+      const entry = now.selected;
+      const drafting = entry?.subject.type === "mail" && details.compose[entry.subject.key];
+      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && (details.pop || drafting)) {
         e.preventDefault();
-        return details.pop ? setPop("") : closeCompose();
+        return details.pop || !drafting ? setPop("") : closeCompose(drafting.key);
       }
       // M: the next meeting, or the one being recorded
       if (isKey(e, "today.meeting")) {
@@ -97,8 +100,6 @@ export function TodayView({ className = "" }: { className?: string }) {
           return;
         }
       }
-      const now = todayModel();
-      const entry = now.selected;
       const step = (by: number) => {
         const at = now.queue.findIndex(x => x.id === entry?.id);
         const next = now.queue[Math.min(now.queue.length - 1, Math.max(0, at + by))];
