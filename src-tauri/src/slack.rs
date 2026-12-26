@@ -29,9 +29,10 @@ use crate::{data_dir, save_settings, sys_name, trc, trc_v, App};
 use crate::orch::{self, Origin, OriginKind};
 use relay_slack::socket::{Client, Event, Incoming, Kind, Status};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -232,6 +233,22 @@ fn first_time(id: String) -> bool {
     true
 }
 
+/// The lock of a thread (`id`), held while a message looks for its conversation or starts it: a second message right
+/// after the first waits and becomes its follow-up.
+fn turn(id: String) -> Arc<Mutex<()>> {
+    static THREADS: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let mut all = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|_, l| Arc::strong_count(l) > 1);
+    all.entry(id).or_default().clone()
+}
+
+/// What the agent is told about a message's attachments, which Relay can't open: "" when it has none.
+fn attached(e: &Value) -> String {
+    let names: Vec<&str> = e["files"].as_array().into_iter().flatten().map(|f| f["name"].as_str().unwrap_or("file")).take(10).collect();
+    if names.is_empty() { return String::new(); }
+    format!("\n\n[Attached in Slack, not readable for you: {}. Say so when the answer depends on it.]", names.join(", ").replace(char::is_control, " "))
+}
+
 /// A mention or a DM: refused, a new conversation for its thread, or the next message of the one that answers it.
 fn asked(app: &AppHandle, i: Incoming) {
     let Some(via) = via(app) else { return };
@@ -247,7 +264,14 @@ fn asked(app: &AppHandle, i: Incoming) {
     };
     let bot = hub.as_ref().map_or(&s["slack"]["bot"], |h| &h["bot"]).as_str().unwrap_or("");
     let text = clean(e["text"].as_str().unwrap_or(""), bot);
-    if text.is_empty() { return; }
+    let files = attached(e);
+    if text.is_empty() {
+        if !files.is_empty() { say(&trc("slack.fileOnly")); }
+        return;
+    }
+    let asked = format!("{text}{files}");
+    let turn = turn(format!("{}:{thread}", i.channel));
+    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
     // what was said in the thread before this message: a mention in a channel thread only (a DM's messages all come)
     let context = |follow_up: bool| -> String {
         if i.kind != Kind::Mention || thread == ts { return String::new(); }
@@ -265,7 +289,7 @@ fn asked(app: &AppHandle, i: Incoming) {
             log(app, &format!("refused {name}'s follow-up in {}: the conversation runs with the owner's permissions", i.channel));
             return say(&trc("slack.ownThread"));
         }
-        let text = with_context(&context(true), &name, &text);
+        let text = with_context(&context(true), &name, &asked);
         if let Err(e) = orch::thread_say(app, &key, &text) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
         else { busy(); }
         return;
@@ -288,7 +312,7 @@ fn asked(app: &AppHandle, i: Incoming) {
     let reference = json!({"channel": i.channel, "channelName": channel["name"], "dm": i.kind == Kind::DirectMessage, "thread": thread,
         "user": i.user, "name": name, "me": me, "link": link, "post": true});
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    let text = with_context(&earlier, &name, &text);
+    let text = with_context(&earlier, &name, &asked);
     if i.kind == Kind::DirectMessage { if let Err(e) = via.title(&i.channel, &thread, &title) { log(app, &format!("panel title in {}: {e}", i.channel)); } }
     if let Err(e) = orch::start_thread(app, title, text, project, Origin { kind: OriginKind::Thread, reference }) {
         log(app, &format!("start failed: {e}"));
@@ -350,6 +374,35 @@ fn with_context(earlier: &str, name: &str, text: &str) -> String {
     format!("Earlier in this Slack thread, oldest first:\n{earlier}\n\n{name} tagged you with:\n{text}")
 }
 
+/// Run `send`, again after a while when Slack never got it (relay_slack::never_sent), then `after`. The first try is
+/// here, the later ones on a thread: the caller is the end of an agent's turn.
+fn deliver(app: &AppHandle, what: &'static str, send: impl Fn() -> Result<(), String> + Send + 'static, after: impl FnOnce(&AppHandle) + Send + 'static) {
+    let failed = |app: &AppHandle, e: &str| log(app, &format!("{what} failed: {e}"));
+    match send() {
+        Err(e) if relay_slack::never_sent(&e) => {
+            failed(app, &format!("{e}, trying again"));
+            let app = app.clone();
+            std::thread::spawn(move || {
+                for (n, wait) in RETRY.iter().enumerate() {
+                    std::thread::sleep(Duration::from_secs(*wait));
+                    match send() {
+                        Err(e) if relay_slack::never_sent(&e) && n + 1 < RETRY.len() => {}
+                        Err(e) => { log(&app, &format!("{what} failed: {e}")); break; }
+                        Ok(()) => { log(&app, &format!("{what}: sent after {} more tries", n + 1)); break; }
+                    }
+                }
+                after(&app);
+            });
+            return;
+        }
+        Err(e) => failed(app, &e),
+        Ok(()) => {}
+    }
+    after(app);
+}
+/// The waits before each next try, in seconds: some five minutes in all, a network that comes back or Slack's limit.
+const RETRY: [u64; 4] = [5, 30, 90, 180];
+
 /// A turn's end in its Slack thread, unless the conversation's "Post answer to thread" is off: Markdown made Slack's
 /// mrkdwn, a long one cut. Nothing goes to Slack while Mentions (beta) is off in Labs.
 pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
@@ -357,16 +410,16 @@ pub fn post_answer(app: &AppHandle, r: &Value, md: &str) {
     // Ask Relay: only the one who asked sees it, for 30 minutes after the click (Slack's limit, then it is refused)
     if let Some(url) = r["responseUrl"].as_str() {
         if r["post"] == false { return; }
-        if let Err(e) = relay_slack::respond(url, &cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"))) { log(app, &format!("Ask Relay answer failed: {e}")); }
-        return;
+        let (url, text) = (url.to_string(), cut(&mrkdwn(md), MAX_POST, &trc("slack.cut")));
+        return deliver(app, "Ask Relay answer", move || relay_slack::respond(&url, &text), |_| {});
     }
     let (Some(via), Some(channel), Some(thread)) = (via(app), r["channel"].as_str(), r["thread"].as_str()) else { return };
-    if r["post"] != false {
-        let text = cut(&mrkdwn(md), MAX_POST, &trc("slack.cut"));
-        if let Err(e) = via.post(channel, thread, &text, &Value::Null) { log(app, &format!("post failed: {e}")); }
-    }
     // the turn is over: the panel stops showing it as processing, posted or not
-    idle(app, &via, r);
+    if r["post"] == false { return idle(app, &via, r); }
+    let (channel, thread, text) = (channel.to_string(), thread.to_string(), cut(&mrkdwn(md), MAX_POST, &trc("slack.cut")));
+    let (via, r) = (Arc::new(via), r.clone());
+    let v = via.clone();
+    deliver(app, "post", move || v.post(&channel, &thread, &text, &Value::Null).map(|_| ()), move |app| idle(app, &via, &r));
 }
 /// A turn of a Slack conversation ended without a post: the panel shows it as active again.
 pub fn turn_over(app: &AppHandle, r: &Value) {
@@ -541,10 +594,7 @@ pub async fn slack_channels(state: State<'_, App>) -> Result<Vec<Value>, String>
     tauri::async_runtime::spawn_blocking(move || {
         let mut list = match hub {
             Some(c) => c.slack_channels().map_err(|e| trc_v("err.slack", &e))?,
-            None => {
-                let r = relay_slack::call(&bot, "users.conversations", &[("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")]).map_err(|e| trc_v("err.slack", &e))?;
-                r["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})).collect()
-            }
+            None => relay_slack::channels(&bot).map_err(|e| trc_v("err.slack", &e))?,
         };
         list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         Ok(list)
@@ -631,6 +681,22 @@ mod tests {
         assert_eq!(thread_of(&json!({"thread_ts": "1.0"})), None);
         assert_eq!(clean("<@B1> how far is the import?", "B1"), "how far is the import?");
         assert!(first_time("C1:9.9".into()) && !first_time("C1:9.9".into()), "a resent event runs once");
+    }
+
+    #[test]
+    fn a_second_message_waits_for_the_first_of_its_thread() {
+        let first = turn("C1:1.0".into());
+        let held = first.lock().unwrap();
+        assert!(turn("C1:1.0".into()).try_lock().is_err(), "the same thread waits");
+        assert!(turn("C1:2.0".into()).try_lock().is_ok(), "another one does not");
+        drop(held);
+        assert!(turn("C1:1.0".into()).try_lock().is_ok());
+    }
+
+    #[test]
+    fn the_agent_is_told_about_a_file_it_cannot_read() {
+        assert_eq!(attached(&json!({"text": "hi"})), "");
+        assert!(attached(&json!({"files": [{"name": "error.png"}, {"id": "F2"}]})).contains("error.png, file."));
     }
 
     #[test]

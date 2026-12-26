@@ -2484,6 +2484,7 @@ export default {
   "kb.newTaskDesc": "Beschrijving (optioneel)",
   "kb.cancel": "Annuleren",
   "kb.create": "Taak aanmaken",
+  "kb.savedUnread": "Bewaard in {tracker}, maar het ticket kon niet opnieuw gelezen worden: het staat hier later.",
   "kb.createFailed": "De taak aanmaken is mislukt: {e}",
   "kb.linked": "Gekoppeld",
   "kb.linkedChat": "Gesprek",
@@ -2928,6 +2929,8 @@ export default {
   "rec.noModelStart": "Download eerst het spraakmodel voor meetings in Instellingen › Spraak, dan kan je opnemen.",
   "rec.micOff":
     "Relay mag de microfoon niet gebruiken. Zet Toegang tot microfoon en Desktop-apps toegang geven tot je microfoon aan in Instellingen › Privacy en beveiliging › Microfoon, en neem opnieuw op.",
+  "rec.lostMe": "Je microfoon is weg: jouw kant wordt niet opgenomen tot Relay er weer een vindt.",
+  "rec.lostOthers": "Het geluid van de call wordt nu niet opgenomen: Relay blijft proberen het weer op te pikken.",
   "rec.retry": "Opnieuw proberen",
   "rec.keepOpen": "Laat de laptop open tot het transcript klaar is: als hij in slaap valt, stopt het transcriberen.",
   "rec.kept": "Een opname van {time} is nooit getranscribeerd.",

@@ -215,6 +215,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("about", ["About Relay", "Over Relay", "À propos de Relay", "Über Relay"]),
     ("check_updates", ["Check for Updates…", "Zoek naar updates…", "Rechercher des mises à jour…", "Nach Updates suchen…"]),
     ("upd.nothing", ["No update to install, check again first.", "Geen update om te installeren, zoek eerst opnieuw.", "Aucune mise à jour à installer, vérifiez d'abord à nouveau.", "Kein Update zum Installieren, zuerst erneut suchen."]),
+    ("upd.recording", ["A meeting is being recorded: install the update when it is done.", "Er wordt een meeting opgenomen: installeer de update als die klaar is.", "Une réunion est en cours d'enregistrement : installez la mise à jour quand elle est terminée.", "Eine Besprechung wird aufgenommen: installiere das Update, wenn sie vorbei ist."]),
     ("upd.dev", ["A development build does not update itself.", "Een ontwikkelbuild werkt zichzelf niet bij.", "Une version de développement ne se met pas à jour.", "Ein Entwicklungsbuild aktualisiert sich nicht selbst."]),
     ("upd.agentManual", ["Relay cannot tell how this program was installed: update it the way you installed it.", "Relay kan niet zien hoe dit programma geïnstalleerd is: werk het bij zoals je het installeerde.", "Relay ne sait pas comment ce programme a été installé : mettez-le à jour comme vous l'avez installé.", "Relay erkennt nicht, wie dieses Programm installiert wurde: aktualisiere es so, wie du es installiert hast."]),
     ("hide", ["Hide Relay", "Verberg Relay", "Masquer Relay", "Relay ausblenden"]),
@@ -308,6 +309,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.empty", ["empty message", "leeg bericht", "message vide", "leere Nachricht"]),
     ("slack.only", ["Only {v} can ask Relay here.", "Alleen {v} kan Relay hier iets vragen.", "Seul·e {v} peut interroger Relay ici.", "Nur {v} kann Relay hier fragen."]),
     ("slack.looking", ["Looking into it in {v}.", "Ik zoek het uit in {v}.", "Je regarde ça dans {v}.", "Ich sehe mir das in {v} an."]),
+    ("slack.fileOnly", ["I can't open files from Slack. Tell me in words what you need.", "Ik kan geen bestanden uit Slack openen. Zeg in woorden wat je nodig hebt.", "Je ne peux pas ouvrir les fichiers de Slack. Dites-moi en quelques mots ce qu'il vous faut.", "Ich kann keine Dateien aus Slack öffnen. Sag mir in Worten, was du brauchst."]),
     ("slack.general", ["General", "Algemeen", "Général", "Allgemein"]),
     ("slack.p.title", ["Ask Relay about {v}", "Vraag Relay over {v}", "Demande à Relay sur {v}", "Frag Relay zu {v}"]),
     ("slack.p.titleAll", ["Ask Relay", "Vraag het Relay", "Demande à Relay", "Frag Relay"]),
@@ -356,6 +358,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.board_map", ["Invalid board for project '{v}'", "Ongeldig bord voor project '{v}'", "Tableau invalide pour le projet '{v}'", "Ungültiges Board für Projekt '{v}'"]),
     ("err.no_token", ["No {v} token. Fill it in under Relay › Settings… › Integrations.", "Geen {v}-token. Vul het in bij Relay › Instellingen… › Integraties.", "Aucun jeton {v}. Renseignez-le dans Relay › Réglages… › Intégrations.", "Kein {v}-Token. Trag es unter Relay › Einstellungen… › Integrationen ein."]),
     ("err.down", ["{p} unreachable: {v}", "{p} niet bereikbaar: {v}", "{p} injoignable : {v}", "{p} nicht erreichbar: {v}"]),
+    ("err.maybe", ["{p} did not answer in time, but it may have been done: check in {p} before you try again.", "{p} antwoordde niet op tijd, maar het kan toch gelukt zijn: kijk in {p} voor je het opnieuw probeert.", "{p} n'a pas répondu à temps, mais c'est peut-être fait : vérifiez dans {p} avant de réessayer.", "{p} hat nicht rechtzeitig geantwortet, aber es kann trotzdem erledigt sein: sieh in {p} nach, bevor du es erneut versuchst."]),
     ("err.no_gh", ["gh not found. Install it with `brew install gh`.", "gh niet gevonden. Installeer het met `brew install gh`.", "gh introuvable. Installez-le avec `brew install gh`.", "gh nicht gefunden. Installiere es mit `brew install gh`."]),
     ("err.update_dev", ["A development build has no release to update a machine from: use the commands below.", "Een ontwikkelbuild heeft geen release om een machine mee bij te werken: gebruik de commando's hieronder.", "Une version de développement n'a pas de release pour mettre une machine à jour : utilisez les commandes ci-dessous.", "Ein Entwicklungsbuild hat kein Release, um eine Maschine zu aktualisieren: nutze die Befehle unten."]),
     ("err.update_old", ["This relay-server cannot update from Relay yet: update it once with the commands below, after that it can.", "Deze relay-server kan nog niet bijgewerkt worden vanuit Relay: werk hem één keer bij met de commando's hieronder, daarna wel.", "Ce relay-server ne se met pas encore à jour depuis Relay : mettez-le à jour une fois avec les commandes ci-dessous, ensuite oui.", "Dieser relay-server lässt sich noch nicht aus Relay aktualisieren: aktualisiere ihn einmal mit den Befehlen unten, danach schon."]),
@@ -1499,7 +1502,7 @@ async fn inbox_accept(app: AppHandle, state: State<'_, App>, workspace: String, 
 }
 
 /// A vault note a conversation links to, for the right panel or a page: {path (relative to the vault), text, modified}.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_note(state: State<App>, target: String) -> Result<Value, String> {
     let v = need_vault(&state)?;
     // the main vault first, then the shared ones; a shared vault's note by its absolute path
@@ -1526,7 +1529,7 @@ fn note_home(state: State<App>, kind: String, day: String) -> Result<String, Str
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     Ok(folder.strip_prefix(&vault).map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn note_by_event(state: State<App>, day: String, event: String) -> Result<Option<String>, String> {
     Ok(vault::note_by_event(&need_vault(&state)?, &day, &event))
 }
@@ -4299,7 +4302,7 @@ pub fn run() {
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
+            tauri::RunEvent::Exit => { meeting::quit(app); slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }

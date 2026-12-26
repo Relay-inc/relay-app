@@ -2473,6 +2473,7 @@ const en = {
   "kb.newTaskDesc": "Description (optional)",
   "kb.cancel": "Cancel",
   "kb.create": "Create task",
+  "kb.savedUnread": "Saved in {tracker}, but the ticket could not be read again: it shows here later.",
   "kb.createFailed": "Creating the task failed: {e}",
   "kb.linked": "Linked",
   "kb.linkedChat": "Conversation",
@@ -2914,6 +2915,8 @@ const en = {
   "rec.noModelStart": "Download the speech model for meetings in Settings › Voice before you record.",
   "rec.micOff":
     "Relay may not use the microphone. Switch on Microphone access and Let desktop apps access your microphone in Settings › Privacy & security › Microphone, then record again.",
+  "rec.lostMe": "Your microphone is gone: your side is not recorded until Relay finds one again.",
+  "rec.lostOthers": "The sound of the call is not recorded right now: Relay keeps trying to pick it up again.",
   "rec.retry": "Try again",
   "rec.keepOpen": "Keep the laptop open until the transcript is done: when it sleeps, transcribing stops.",
   "rec.kept": "A recording from {time} was never transcribed.",

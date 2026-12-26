@@ -112,17 +112,25 @@ pub fn send_with(p: &Provider, cfg: &Value, method: &str, url: &str, body: Optio
     // globoff: the [ ] in filter[...] are not curl ranges
     let mut conf = format!("globoff\nurl = {}\nrequest = {method}\n", curl_quote(url));
     for h in (p.headers)(cfg, token) { conf += &format!("header = {}\n", curl_quote(&h)); }
+    let write = writes(method, &body);
     if let Some(b) = body { conf += &format!("data-binary = {}\n", curl_quote(&b.to_string())); }
     let mut ch = crate::platform::curl().args(["-sS", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;
+    // a write that got no answer (timed out, connection lost after it went out) may have been done
+    if write && matches!(o.status.code(), Some(28 | 52 | 56)) { return Err(trc("err.maybe").replace("{p}", p.name)); }
     if !o.status.success() { return Err(trc_v("err.down", String::from_utf8_lossy(&o.stderr).trim()).replace("{p}", p.name)); }
     let out = String::from_utf8_lossy(&o.stdout);
     let (text, code) = out.rsplit_once('\n').unwrap_or(("", &out));
     // some APIs (Trello) answer an error as plain text: kept as a string, cut short
     let v: Value = serde_json::from_str(text).unwrap_or_else(|_| if text.trim().is_empty() { Value::Null } else { Value::String(text.trim().chars().take(200).collect()) });
     if code.starts_with('2') && (p.ok)(&v) { Ok(v) } else { Err((p.error)(code, &v)) }
+}
+
+/// Whether a request changes something: no GET, and no GraphQL query (those are all POST).
+fn writes(method: &str, body: &Option<Value>) -> bool {
+    method != "GET" && body.as_ref().and_then(|b| b["query"].as_str()).is_none_or(|q| q.trim_start().starts_with("mutation"))
 }
 
 /// A file posted as a form to a URL the provider's `upload` allows (an S3 policy: `fields` first, the file last, as S3
@@ -242,6 +250,12 @@ fn picture(b: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_write_is_told_from_a_read() {
+        let q = |s: &str| Some(json!({ "query": s }));
+        assert!(writes("POST", &Some(json!({"data": {}}))) && writes("DELETE", &None) && writes("POST", &q("mutation Comment { x }")));
+        assert!(!writes("GET", &None) && !writes("POST", &q("query Detail { x }")) && !writes("POST", &q("{ viewer { id } }")));
+    }
     #[test]
     fn only_pictures_become_data_urls() {
         assert!(picture(b"\x89PNG\r\n\x1a\n....").unwrap().starts_with("data:image/png;base64,"));

@@ -2507,6 +2507,8 @@ export default {
   "kb.newTaskDesc": "Beschreibung (optional)",
   "kb.cancel": "Abbrechen",
   "kb.create": "Aufgabe anlegen",
+  "kb.savedUnread":
+    "In {tracker} gespeichert, aber das Ticket konnte nicht neu gelesen werden: es erscheint hier später.",
   "kb.createFailed": "Die Aufgabe konnte nicht angelegt werden: {e}",
   "kb.linked": "Verknüpft",
   "kb.linkedChat": "Unterhaltung",
@@ -2956,6 +2958,8 @@ export default {
   "rec.noModelStart": "Lade zuerst das Sprachmodell für Meetings in Einstellungen › Sprache, dann kannst du aufnehmen.",
   "rec.micOff":
     "Relay darf das Mikrofon nicht verwenden. Schalte Mikrofonzugriff und Desktop-Apps den Zugriff auf das Mikrofon erlauben in Einstellungen › Datenschutz und Sicherheit › Mikrofon ein und nimm erneut auf.",
+  "rec.lostMe": "Dein Mikrofon ist weg: Deine Seite wird nicht aufgenommen, bis Relay wieder eins findet.",
+  "rec.lostOthers": "Der Ton des Anrufs wird gerade nicht aufgenommen: Relay versucht weiter, ihn wieder aufzunehmen.",
   "rec.retry": "Erneut versuchen",
   "rec.keepOpen": "Lass den Laptop geöffnet, bis das Transkript fertig ist: im Ruhezustand stoppt die Transkription.",
   "rec.kept": "Eine Aufnahme von {time} wurde nie transkribiert.",

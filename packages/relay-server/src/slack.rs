@@ -184,19 +184,6 @@ impl Routes {
     }
 }
 
-/// The public and private channels the bot is in, as [{id, name}], every page of users.conversations.
-fn channels(bot: &str) -> Result<Vec<Value>, String> {
-    let (mut list, mut cursor) = (Vec::new(), String::new());
-    loop {
-        let mut p = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")];
-        if !cursor.is_empty() { p.push(("cursor", &cursor)); }
-        let v = relay_slack::call(bot, "users.conversations", &p)?;
-        list.extend(v["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})));
-        cursor = v["response_metadata"]["next_cursor"].as_str().unwrap_or("").to_string();
-        if cursor.is_empty() { return Ok(list); }
-    }
-}
-
 /// A device's open `slack_listen`: its account, its certificate's fingerprint (`fp`), and `gen` to tell two apart.
 struct Listener { email: String, fp: String, w: tls::Writer, gen: u64 }
 
@@ -392,7 +379,7 @@ impl Hub {
             return Ok(json!({"claimed": claimed}));
         }
         let t = self.bot().ok_or("no Slack bot on this team server")?;
-        if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
+        if op == "slack_channels" { return relay_slack::channels(&t.bot).map(|c| json!({"channels": c})); }
         if op == "slack_thread" {
             // only a thread routed to this account: one it was tagged in, never any channel's history
             let (channel, thread) = (s("channel"), s("thread"));
