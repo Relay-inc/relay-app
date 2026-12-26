@@ -91,6 +91,12 @@ pub fn headline(text: &str) -> Option<String> {
     (!one.is_empty()).then(|| one.chars().take(80).collect())
 }
 
+/// The fields `keys` of a tool call's input for a subagent's row, each cut to 120 characters: never a file's content.
+pub fn brief_input(input: &serde_json::Value, keys: &[&str]) -> serde_json::Value {
+    let brief = |k: &&str| Some((k.to_string(), input[*k].as_str()?.chars().take(120).collect::<String>().into()));
+    keys.iter().filter_map(brief).collect::<serde_json::Map<_, _>>().into()
+}
+
 /// `s` as one word of a POSIX shell command line.
 pub fn quote_sh(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 
@@ -158,6 +164,8 @@ mod tests {
         assert_eq!(quote_sh("it's"), "'it'\\''s'");
         assert_eq!(headline(&crate::envelope::wrap("Relay", "", &crate::envelope::note("n", "why\n does it fail?"))).as_deref(), Some("why does it fail?"));
         assert_eq!(headline(&crate::envelope::wrap("Relay", "", "")), None);
+        let input = serde_json::json!({"command": "é".repeat(200), "content": "x", "url": 1});
+        assert_eq!(brief_input(&input, &["command", "url", "query"]), serde_json::json!({"command": "é".repeat(120)}));
         let m = Memo::new();
         assert_eq!(m.get("a", Duration::from_secs(60), || 1), 1);
         assert_eq!(m.get("a", Duration::from_secs(60), || 2), 1, "kept");

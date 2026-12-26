@@ -240,8 +240,7 @@ pub fn agent_row(path: &Path, len: u64, r: &Value) -> Value {
     match events.iter().rev().find(|e| matches!(e, Event::ToolCall { .. } | Event::Text { .. })) {
         Some(Event::ToolCall { name, input, .. }) => {
             row["tool"] = json!(name);
-            // only the small fields the tool line needs, never a file's content
-            row["input"] = ["file_path", "command", "query", "description"].iter().filter_map(|k| Some((k.to_string(), json!(input[*k].as_str()?.chars().take(120).collect::<String>())))).collect::<serde_json::Map<_, _>>().into();
+            row["input"] = agent_core::brief_input(input, &["file_path", "command", "query", "description"]);
         }
         Some(Event::Text { text, .. }) => row["text"] = json!(text.trim().chars().take(80).collect::<String>()),
         _ => {}

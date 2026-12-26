@@ -22,9 +22,7 @@ fn under(col: &str, dirs: &[&str]) -> String {
     let w: Vec<String> = dirs.iter().filter(|d| !d.is_empty()).flat_map(|d| [format!("{col} = {}", quote(d)), format!("{col} like {} escape '\\'", like(d))]).collect();
     if w.is_empty() { "0".into() } else { format!("({})", w.join(" or ")) }
 }
-pub fn in_vault(dir: &str, dirs: &[&str]) -> bool {
-    dirs.iter().filter(|d| !d.is_empty()).any(|d| dir == *d || dir.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
-}
+pub fn in_vault(dir: &str, dirs: &[&str]) -> bool { dirs.iter().any(|d| agent_core::usage::under(dir, d)) }
 
 /// The vault's top-level sessions (not the subagents'), the newest first.
 pub fn sessions_sql(dirs: &[&str]) -> String {
@@ -61,11 +59,8 @@ pub fn subagents(rows: &[Value], now_ms: i64) -> Vec<Value> {
             "running": !ended && now_ms - updated < 900_000});
         if step["type"] == "tool" {
             let (name, input) = crate::events::tool(step["tool"].as_str().unwrap_or(""), &step["state"]["input"]);
-            // only the small fields the tool line needs, never a file's content
-            let input: serde_json::Map<String, Value> = ["file_path", "command", "pattern", "query", "url", "description"].iter()
-                .filter_map(|k| input[*k].as_str().map(|v| (k.to_string(), json!(v.chars().take(120).collect::<String>())))).collect();
             row["tool"] = json!(name);
-            row["input"] = Value::Object(input);
+            row["input"] = agent_core::brief_input(&input, &["file_path", "command", "pattern", "query", "url", "description"]);
         } else if let Some(t) = step["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
             row["text"] = json!(t.chars().take(80).collect::<String>());
         }
