@@ -267,7 +267,7 @@ per provider (today, this week, by model, the vault's conversations) and over al
 constrained window over all providers.
 
 **Webview**, the package's TypeScript (`src/index.ts`, default export): an `AgentProvider<Key>` from
-`@vault/agent-core` (`id`, `name`, `glyph`, `strings` in en/nl/fr/de, optional `modelName` and `options`: selects shown
+`@relay/agent-core` (`id`, `name`, `glyph`, `strings` in en/nl/fr/de, optional `modelName` and `options`: selects shown
 in Settings › Agents and stored next to `on` and `bin`, the first choice the default), registered in `AGENTS` in
 `src/shared/plugins.ts`. Its strings are merged into the app's as `<id>.<key>`; the app looks up `limits.loading`,
 `off.<reason>`, each window's `label`, `tokens.reading` and `set.help`.
@@ -280,7 +280,7 @@ or `t:<provider>:<sid>`.
 
 ### Adding an agent provider
 
-1. `packages/agent-<id>/` with a `package.json` (`@vault/agent-<id>`, depending on `@vault/agent-core`) and a `Cargo.toml`
+1. `packages/agent-<id>/` with a `package.json` (`@relay/agent-<id>`, depending on `@relay/agent-core`) and a `Cargo.toml`
    (crate `agent-<id>`, depending on `agent-core`).
 2. `src/lib.rs`: `pub static PROVIDER` implementing `AgentProvider`. Set `caps` honestly: the webview hides what is false.
    - `default_bin` and `detect`: where the CLI installs itself; not installed, `installed: false` and a `note` with the
