@@ -619,7 +619,7 @@ impl Server {
                 reply(&mut w, res)
             }
             "vault_remove" => reply(&mut w, self.vaults.remove(&fp, s("vault"), s("fp")).map(|_| json!({}))),
-            "vault_manifest" => reply(&mut w, self.vaults.manifest(&fp, s("vault"))),
+            "vault_manifest" => reply(&mut w, self.vaults.manifest_rev(&fp, s("vault"), req["rev"].as_str()).and_then(|v| self.with_generation(v))),
             "vault_log" => reply(&mut w, self.vaults.log(&fp, s("vault"), req["from"].as_u64().unwrap_or(0))),
             "vault_append" => {
                 let keys = req["keys"].as_object().cloned().unwrap_or_default();

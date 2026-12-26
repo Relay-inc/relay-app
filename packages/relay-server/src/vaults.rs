@@ -418,15 +418,24 @@ impl Vaults {
 
     /// Besides the blobs, what a member's Relay needs for the keys (`keep_keys`): the epoch, whether a rotation is due,
     /// its role and the public key it registered.
-    pub fn manifest(&self, fp: &str, id: &str) -> Result<Value, String> {
+    pub fn manifest(&self, fp: &str, id: &str) -> Result<Value, String> { self.manifest_rev(fp, id, None) }
+    /// With `seen`, the revision the app holds: no records when they are still the same.
+    pub fn manifest_rev(&self, fp: &str, id: &str, seen: Option<&str>) -> Result<Value, String> {
         let v = self.member(id, fp)?;
         let m = v.members.iter().find(|m| m.fp == fp).ok_or("no such vault")?;
         let state = json!({"epoch": v.epoch, "rekey": v.rekey, "role": m.role, "me": {"fp": fp, "pk": m.pk, "mac": m.mac}});
         let mut blobs = self.blobs_listed(id)?;
         // a record that is a document's now (docs.rs, `doc_bind`): said, so a Relay does not seal it again either
-        for b in &mut blobs { if b["name"].as_str().is_some_and(|n| self.bound(id, n)) { b["bound"] = json!(true); } }
+        let bound = self.all_bound(id)?;
+        for b in &mut blobs { if b["name"].as_str().is_some_and(|n| bound.contains(n)) { b["bound"] = json!(true); } }
+        // read from the folder in any order
+        blobs.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         let mut out = state;
-        out["blobs"] = json!(blobs);
+        let blobs = json!(blobs);
+        // the epoch with it: after a key change the same records have to be sealed again
+        let rev = sync::sha256_hex(format!("{}\n{blobs}", v.epoch).as_bytes());
+        if seen == Some(rev.as_str()) { out["unchanged"] = json!(true); } else { out["blobs"] = blobs; }
+        out["rev"] = json!(rev);
         Ok(out)
     }
     fn blobs_listed(&self, id: &str) -> Result<Vec<Value>, String> {
@@ -576,6 +585,23 @@ mod tests {
         for bad in ["../vault.json", &name('A'), &"a".repeat(63)] { assert!(s.put(ADMIN, &id, bad, &r, Some("")).unwrap_err().contains("bad name"), "{bad}"); }
     }
 
+    #[test]
+    fn the_manifest_says_unchanged_only_for_the_same_records() {
+        let s = store("rev");
+        let id = made(&s);
+        let ask = |rev: Option<&str>| { let m = s.manifest_rev(ADMIN, &id, rev).unwrap(); (m["rev"].as_str().unwrap().to_string(), m["blobs"].is_array(), m["unchanged"] == true) };
+        let (r0, full, _) = ask(None);
+        assert!(full);
+        assert_eq!(ask(Some(&r0)), (r0.clone(), false, true));
+        for c in ['b', 'a', 'c'] { s.put(ADMIN, &id, &name(c), &record(b"m", b"one"), Some("")).unwrap(); }
+        let (r1, full, same) = ask(Some(&r0));
+        assert!(full && !same && r1 != r0);
+        assert_eq!(ask(Some(&r1)), (r1.clone(), false, true));
+        s.doc_bind(ADMIN, &id, &[name('a')]).unwrap();
+        let (r2, full, _) = ask(Some(&r1));
+        assert!(full && r2 != r1, "a record that became a document's");
+        assert!(ask(None).1, "an older app asks for no revision and gets the list");
+    }
     #[test]
     fn a_record_that_is_no_record_is_still_listed() {
         // left out, the members would read the file as deleted and delete it everywhere

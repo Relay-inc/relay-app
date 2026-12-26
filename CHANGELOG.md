@@ -24,6 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails.
 - One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds.
 - Turning off your last plugin no longer leaves a sync error on a paired machine.
+- A big shared workspace uses far less data and battery while nothing changes in it.
 
 ## [0.0.106] - 2026-12-25
 
