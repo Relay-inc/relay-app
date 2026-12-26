@@ -247,7 +247,7 @@ blob name 64 lowercase hex. Anything else is refused.
 | `vault_invite_revoke {vault, invite}`                                                   | admin                                       | `{}`                                                                                                                                                                                                                                                                                             |
 | `vault_join {vault, invite, name, proof}`                                               | anyone with a valid link                    | `{vault: {id, name}, role, wrapped}`, `proof` = `tls::proof(code, client_fp, server_fp)`, 5 wrong proofs drop the invite, success consumes it, adds the device to `clients.json` as vaults_only when it is new (name deduplicated as in `pair`) and as a member                                  |
 | `vault_remove {vault, fp}`                                                              | admin, or the member itself (leave)         | `{}`, refused when it would leave members without an admin, a vaults_only client with no vault left is removed from `clients.json`; sets `rekey`                                                                                                                                                 |
-| `vault_manifest {vault}`                                                                | member                                      | `{blobs: [{name, etag, size, meta, e}], epoch, rekey, role, me: {fp, pk, mac}}`, `meta` hex of the record's meta part, `etag` sha256 hex of the whole record file, `size` its bytes, `e` the epoch in its header                                                                                 |
+| `vault_manifest {vault, rev?}`                                                          | member                                      | `{blobs: [{name, etag, size, meta, e}], epoch, rekey, role, me: {fp, pk, mac}}`, `meta` hex of the record's meta part, `etag` sha256 hex of the whole record file, `size` its bytes, `e` the epoch in its header, `rev` over the records (asked with the current one: `unchanged` and no `blobs`), `gen` once the server was restored |
 | `vault_get {vault, name}`                                                               | member                                      | reply line `{ok, len, etag}`, then `len` bytes: the record                                                                                                                                                                                                                                       |
 | `vault_put {vault, name, len, expect}` + `len` bytes                                    | member                                      | `{etag}`, written only if the current record's etag is `expect` (`""`: it must not exist), else `changed meanwhile`                                                                                                                                                                              |
 | `vault_put_many {vault, files: [{name, len, expect}]}` + the bodies one after the other | member                                      | `{etags: {name: etag}, errors: {name: why}}`                                                                                                                                                                                                                                                     |
@@ -330,7 +330,7 @@ an agent. Its edits merge; there are no conflict copies for it.
   rules): `doc_push {vault, doc, updates: [len…]}` with the parts after the line (each at most 4 MiB, one push at
   most 16 MiB, under the vault's current key, else `key changed` / `no such key epoch`), answers `{seq, seqs}`;
   `doc_pull {vault, doc, since, limit}` answers a page of the updates after `since` (at most 1000 and 32 MiB, `more`
-  past either), each with `from`; `doc_list {vault}`. `doc_snapshot_put {vault, doc, upto, len}` stores a member's
+  past either), each with `from`; `doc_list {vault}` (with `gen` once the server was restored). `doc_snapshot_put {vault, doc, upto, len}` stores a member's
   snapshot (a place the log has, at least 200 updates past the last, none replaced) as an unchecked hint for the
   history to come: no pull hands one out, and Relay writes none yet. Limits: 10 000 documents a workspace, 512 MiB a
   member may push into a workspace a day (counted in memory, so a restart starts the day over). A push also goes at
@@ -345,8 +345,9 @@ ChaCha20-Poly1305(enc_key, aad, …)`. The meta's aad is `"docmeta:" + epoch + "
 - **What a Mac checks.** A Mac builds a document from the log alone, a page at a time. A part is opened as the device
   the server says pushed it; one that does not open (another author, another key, tampered with) or does not apply is
   left out with a warning naming its place, and the next is taken. An update under an older key than the Mac's newest,
-  past where it had the log when it took that key, is left out (a removed member still holds the old key); before a
-  Mac's first pull on the new key it cannot tell, as with records. A gap in an author's counter is warned ("held
+  past where the log ended when it took that key, is left out (a removed member still holds the old key); before a
+  Mac's first pull on the new key it cannot tell, as with records. An update under a key the Mac does not have yet
+  stops the pull there until it has. A gap in an author's counter is warned ("held
   back"). A meta naming a longer member list than the Mac's is warned, as for records and frames. Edits Yjs cannot
   place, because they build on an update the Mac left out or never got, make it read the log again from the start once
   per sync; while they stay missing, every round warns which author's edits are missing.
