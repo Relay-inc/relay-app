@@ -68,11 +68,13 @@ if (isSettingsWindow && new URLSearchParams(location.search).get("tab"))
 // (localStorage is the app's own store; it is reset on every load so each run starts the same)
 function seedStorage() {
   const prefsTab = localStorage.getItem("prefsTab");
-  // &keep=1 on the phone: a second start, with the list the first one kept
-  const phoneList = query.get("keep") === "1" ? localStorage.getItem("phone-list") : null;
+  // &keep=1 on the phone: a second start, with what the first one kept
+  const kept = (query.get("keep") === "1" ? ["phone-list", "phone-held", "typed"] : []).map(
+    key => [key, localStorage.getItem(key)] as const,
+  );
   localStorage.clear();
   if (isSettingsWindow && prefsTab) localStorage.setItem("prefsTab", prefsTab);
-  if (phoneList) localStorage.setItem("phone-list", phoneList);
+  for (const [key, value] of kept) if (value) localStorage.setItem(key, value);
   if (onboarding) return;
   const chats: Record<string, object> = Object.fromEntries(conv.conversations.map(c => [c.key, { ...c }]));
   // pipeline-orch: the pipeline's conversation, and its workers' conversations as a run of the app made them (the
@@ -692,6 +694,9 @@ const pipelineCalls: { cmd: string; args: Args }[] = [];
 // every pipeline PR as gh would read it, set with __harness.setPr
 let prStatus: Record<string, unknown> = { state: "OPEN", reviewDecision: null, reviews: [], comments: [], inline: [] };
 function handle(cmd: string, a: Args): unknown {
+  // the phone's backend has no UI state file
+  if (location.pathname.endsWith("mobile.html") && cmd.startsWith("ui_state_"))
+    return Promise.reject(`Command ${cmd} not found`);
   if ((cmd.startsWith("orch_") && cmd !== "orch_workers") || (cmd === "integration_call" && a.method !== "GET"))
     pipelineCalls.push({ cmd, args: structuredClone(a) });
   switch (cmd) {
@@ -1477,7 +1482,8 @@ function handle(cmd: string, a: Args): unknown {
       lastPage = String(a.target);
       const note = vault.noteText(a.target);
       const read = { ...note, modified, ...written.get(String(a.target)), ...written.get(note.path) };
-      return team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      const answer = team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      return readsAfter ? new Promise(done => setTimeout(() => done(answer), readsAfter)) : answer;
     }
     case "property_values":
       return (
@@ -1574,8 +1580,10 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     }
     case "write_note": {
-      // a file changed on disk since the page read it (set with __harness.changeOnDisk): refused unless forced
-      if (diskChanged && !a.force) return Promise.reject("changed");
+      // a file changed on disk since the page read it (its hash, or __harness.changeOnDisk): refused unless forced
+      const held = written.get(String(a.target))?.hash;
+      if (!a.force && (diskChanged || (held && held !== a.expect))) return Promise.reject("changed");
+      if (writeFails) return Promise.reject(writeFails);
       diskChanged = false;
       const hash = `h${++writes}`;
       written.set(String(a.target), { text: String(a.text), hash });
@@ -1730,7 +1738,7 @@ function handle(cmd: string, a: Args): unknown {
       pins[a.key] = structuredClone(a.pin);
       return null;
     case "conversation_answers":
-      return { mode: answerModes[a.key] ?? "", live: true };
+      return { mode: answerModes[a.key] ?? "", live: phoneHosted };
     case "set_conversation_answers":
       answerModes[a.key] = a.mode;
       return null;
@@ -2272,9 +2280,11 @@ function handle(cmd: string, a: Args): unknown {
           .map(x => ({ ...x, at: Math.floor(x.at / 1000) })); // the server's cards carry seconds
       return pending;
     case "answer":
+      if (phoneFails.answer) return Promise.reject(phoneFails.answer);
       pending = pending.filter(x => x.id !== a.id);
       return null;
     case "send":
+      if (phoneFails.send) return new Promise((_, fail) => setTimeout(() => fail(phoneFails.send), 50));
       // a picked vault is one of the vaults here, as the backend checks (policy::picked_vault)
       if (
         a.vault &&
@@ -2537,6 +2547,7 @@ function handle(cmd: string, a: Args): unknown {
       );
       return null;
     case "stop":
+      if (phoneFails.stop) return Promise.reject(phoneFails.stop);
     case "bg":
     case "open_terminal":
     // /share-phone: shared conversations in memory; a conversation about a mail is refused, as the backend does
@@ -3499,11 +3510,15 @@ const fingers: { done: () => void; fail: (why: { code: string; message: string }
   ? []
   : null;
 let phoneOpenMode = ""; // how the phone's open goes (__harness.phoneOpen): "slow" never answers, other text rejects with it
+const phoneFails: Record<string, string> = {}; // why a command does not get through (__harness.phoneFails)
+let phoneHosted = true; // whether the phone follows its conversations through their host (conversation_answers)
 let phoneHistoryFails = ""; // why a transcript does not come, or "slow": after 1.5 s (__harness.phoneHistory)
 let fileFetchFails = ""; // why a conversation's file does not come (file_fetch): "offline", "too big", "not found"
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
 let lastSaved = ""; // the page write_note saved last, which __harness.written gives
+let readsAfter = 0; // ms a note's read takes (__harness.slowReads)
+let writeFails = ""; // why a page's save fails (__harness.failWrites), "" when it works
 let lastPage = ""; // the page read_note last read, which __harness.editOutside changes
 // Tauri gives a drop's position in physical pixels; the harness is given the page's own
 const physical = (at: { x: number; y: number }) => ({ x: at.x * devicePixelRatio, y: at.y * devicePixelRatio });
@@ -3641,6 +3656,8 @@ const harness = {
     return backOurs && !!backButton;
   },
   phoneOpen: (mode: string) => void (phoneOpenMode = mode),
+  phoneFails: (cmd: "send" | "stop" | "answer", why: string) => void (phoneFails[cmd] = why),
+  phoneHosted: (on: boolean) => void (phoneHosted = on),
   phoneHistory: (why: string) => void (phoneHistoryFails = why),
   followupMode: (mode: "ok" | "slow" | "fail") => void (followupMode = mode),
   /** a capture run finished (what capture_vault does): two notes edited, one entry in the Changes feed */
@@ -3666,6 +3683,10 @@ const harness = {
   written: () => (lastSaved ? written.get(lastSaved)?.text : [...written.values()].pop()?.text) ?? null,
   /** someone changed a note on disk: the next save without force is refused */
   changeOnDisk: () => void (diskChanged = true),
+  /** a note's read takes this long from now on (ms) */
+  slowReads: (ms: number) => void (readsAfter = ms),
+  /** a page's saves fail with this error from now on, "" for not any more */
+  failWrites: (why: string) => void (writeFails = why),
   teamComments: () => void (teamComments = true),
   // the page last read changed outside Relay: its text through `edit`, then the file watcher's event (watch.rs)
   editOutside: (find: string, put: string) => {

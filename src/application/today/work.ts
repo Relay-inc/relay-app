@@ -21,16 +21,15 @@ import { useTodayStore } from "./store";
 /** The work in progress now. */
 export function currentWork(now = Date.now()): Work[] {
   const day = new Date(now).setHours(0, 0, 0, 0);
-  const compose = useDetailsStore.getState().compose;
-  const mail = compose ? useMailStore.getState().list?.find(m => mailKey(m) === compose.key) : undefined;
   const recorder = useRecordingStore.getState();
   return workItems({
     reviews: Object.entries(useReviewStore.getState().reviews)
       .filter(([, r]) => r.title)
       .map(([item, r]) => ({ item, title: r.title, project: r.project })),
-    compose: compose
-      ? { mail: compose.key, title: mail?.subject ?? compose.key, project: mail ? mailProject(mail) : null }
-      : null,
+    drafts: Object.keys(useDetailsStore.getState().compose).map(key => {
+      const mail = useMailStore.getState().list?.find(m => mailKey(m) === key);
+      return { mail: key, title: mail?.subject ?? key, project: mail ? mailProject(mail) : null };
+    }),
     meetings: useCalendarStore
       .getState()
       .list.filter(m => Date.parse(m.start) >= day && Date.parse(m.start) < day + 86_400_000)
@@ -79,5 +78,5 @@ export function closeWork(key: string) {
   const target = opened(key);
   if (target.kind !== "work") return;
   if (target.work === "review") discardReview(target.id);
-  if (target.work === "mail") closeCompose();
+  if (target.work === "mail") closeCompose(target.id);
 }

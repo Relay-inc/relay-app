@@ -48,7 +48,7 @@ fn guess_language(text: &str) -> Option<&'static str> {
 
 /// A track's audio at 16 kHz that live transcription has not taken yet: (index of its first sample, the samples).
 type Heard = Arc<Mutex<(usize, Vec<f32>)>>;
-struct Track { stop: Arc<AtomicBool>, level: Arc<AtomicU32>, heard: Heard, done: JoinHandle<Result<(), String>> }
+struct Track { stop: Arc<AtomicBool>, level: Arc<AtomicU32>, lost: Arc<AtomicBool>, heard: Heard, done: JoinHandle<Result<(), String>> }
 /// What live transcription made of the recording so far. `closed` once Stop took it: a call that returns later is
 /// thrown away, the final pass already covers that audio.
 #[derive(Default)]
@@ -69,56 +69,160 @@ struct Session {
     _tap: Option<tap::Tap>,
 }
 
+impl Session {
+    fn halt(&self) {
+        self.ticking.store(false, Relaxed);
+        for (_, t) in &self.tracks { t.stop.store(true, Relaxed); }
+    }
+}
+
 #[derive(Default)]
 pub struct MeetingRec { session: Mutex<Option<Session>> }
 /// Whether a meeting is being recorded now.
 pub fn recording(app: &AppHandle) -> bool { app.state::<MeetingRec>().session.lock().unwrap().is_some() }
 
-/// Records `device` into a mono float WAV at its own rate, on a thread that owns the stream (it may not move threads).
-/// The callback only hands the samples over, the thread writes them and keeps the loudest one for the meter. An output
-/// device records what it plays: cpal opens WASAPI loopback for it on Windows.
-fn track(device: cpal::Device, path: PathBuf) -> Result<Track, String> {
-    let (stop, level, heard) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)), Heard::default());
-    let (stopped, loudest, hearing) = (stop.clone(), level.clone(), heard.clone());
+/// Relay quits while a meeting is recorded: the files are ended, and the next start offers the recording as a kept one.
+pub fn quit(app: &AppHandle) {
+    let Some(session) = app.state::<MeetingRec>().session.lock().unwrap().take() else { return };
+    session.halt();
+    for (_, t) in session.tracks { t.done.join().ok(); }
+}
+
+/// What a stream hands its track: some sound, or None when cpal stopped it (the device went or changed its rate).
+type Sound = Option<Vec<f32>>;
+/// Opens `device` for recording: the stream, what comes out of it and at which rate. The callback only hands the
+/// samples over. An output device records what it plays: cpal opens WASAPI loopback for it on Windows.
+fn open(device: &cpal::Device) -> Result<(cpal::Stream, mpsc::Receiver<Sound>, u32), String> {
+    let config = device.default_input_config().or_else(|e| device.default_output_config().map_err(|_| e)).map_err(|e| denied(e.to_string()))?;
+    if config.sample_format() != cpal::SampleFormat::F32 { return Err(format!("unsupported audio format {}", config.sample_format())); }
+    let channels = config.channels() as usize;
+    let (tx, rx) = mpsc::channel::<Sound>();
+    let gone = tx.clone();
+    let stream = device.build_input_stream(
+        config.config(),
+        move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            tx.send(Some(mono(data, channels))).ok();
+        },
+        move |e| {
+            eprintln!("meeting: {e}");
+            if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) { gone.send(None).ok(); }
+        },
+        None,
+    ).map_err(|e| denied(e.to_string()))?;
+    stream.play().map_err(|e| denied(e.to_string()))?;
+    Ok((stream, rx, config.sample_rate()))
+}
+
+/// A track's file, a mono float WAV at the rate its first stream had, and what goes along with each sample written: the
+/// loudest one for the meter and the live transcription's copy. The header is written every second, so the file opens
+/// after a crash.
+struct Sink { writer: hound::WavWriter<std::io::BufWriter<std::fs::File>>, rate: u32, fit: Option<Down>, down: Down, level: Arc<AtomicU32>, heard: Heard, flushed: Instant }
+impl Sink {
+    fn new(path: &Path, rate: u32, level: Arc<AtomicU32>, heard: Heard) -> Result<Self, String> {
+        let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let writer = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
+        Ok(Sink { writer, rate, fit: None, down: Down::new(rate), level, heard, flushed: Instant::now() })
+    }
+    /// The stream after this comes in at `rate`: resampled to the file's when that is another.
+    fn comes_at(&mut self, rate: u32) { self.fit = (rate != self.rate).then(|| Down::between(rate, self.rate)); }
+    fn push(&mut self, chunk: &[f32]) -> Result<(), String> {
+        let Some(fit) = &mut self.fit else { return self.write(chunk) };
+        let mut fitted = vec![];
+        fit.push(chunk, &mut fitted);
+        self.write(&fitted)
+    }
+    fn write(&mut self, chunk: &[f32]) -> Result<(), String> {
+        // a positive float orders like its bits
+        self.level.fetch_max(chunk.iter().fold(0f32, |a, x| a.max(x.abs())).to_bits(), Relaxed);
+        self.down.push(chunk, &mut self.heard.lock().unwrap().1);
+        chunk.iter().try_for_each(|s| self.writer.write_sample(*s)).map_err(|e| e.to_string())?;
+        if self.flushed.elapsed() >= Duration::from_secs(1) {
+            self.writer.flush().map_err(|e| e.to_string())?;
+            self.flushed = Instant::now();
+        }
+        Ok(())
+    }
+}
+
+/// Records the device `find` gives into `path`, on a thread that owns the stream (it may not move threads). When the
+/// device goes or changes its rate (a headset taken off), the thread asks `find` again until one opens and goes on in
+/// the same file, with silence for the time between: what comes after keeps its time. `lost` is on until then.
+fn track(find: impl Fn() -> Option<cpal::Device> + Send + 'static, path: PathBuf) -> Result<Track, String> {
+    let (stop, level, heard, lost) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)), Heard::default(), Arc::new(AtomicBool::new(false)));
+    let (stopped, loudest, hearing, gone) = (stop.clone(), level.clone(), heard.clone(), lost.clone());
     let (ready, started) = mpsc::channel();
     let done = std::thread::spawn(move || {
-        let opened = (|| {
-            let config = device.default_input_config().or_else(|e| device.default_output_config().map_err(|_| e)).map_err(|e| denied(e.to_string()))?;
-            if config.sample_format() != cpal::SampleFormat::F32 { return Err(format!("unsupported audio format {}", config.sample_format())); }
-            let channels = config.channels() as usize;
-            let spec = hound::WavSpec { channels: 1, sample_rate: config.sample_rate(), bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
-            let writer = hound::WavWriter::create(&path, spec).map_err(|e| e.to_string())?;
-            let (tx, rx) = mpsc::channel::<Vec<f32>>();
-            let stream = device.build_input_stream(
-                config.config(),
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    tx.send(mono(data, channels)).ok();
-                },
-                |e| eprintln!("meeting: {e}"),
-                None,
-            ).map_err(|e| denied(e.to_string()))?;
-            stream.play().map_err(|e| denied(e.to_string()))?;
-            Ok((stream, writer, rx, Down::new(config.sample_rate())))
-        })();
-        let (stream, mut writer, rx, mut down) = match opened {
+        let get = || find().ok_or_else(|| "no microphone".to_string()).and_then(|d| open(&d));
+        let opened = get().and_then(|(stream, rx, rate)| Ok(((stream, rx), Sink::new(&path, rate, loudest, hearing)?)));
+        let (input, mut sink) = match opened {
             Ok(v) => { ready.send(Ok(())).ok(); v }
             Err(e) => { ready.send(Err(e.clone())).ok(); return Err(e); }
         };
-        let mut write = |chunk: Vec<f32>| -> Result<(), String> {
-            // a positive float orders like its bits
-            loudest.fetch_max(chunk.iter().fold(0f32, |a, x| a.max(x.abs())).to_bits(), Relaxed);
-            down.push(&chunk, &mut hearing.lock().unwrap().1);
-            chunk.into_iter().try_for_each(|s| writer.write_sample(s)).map_err(|e| e.to_string())
+        let mut run = || -> Result<(), String> {
+            let mut input = Some(input);
+            let (mut since, mut filled) = (Instant::now(), 0); // when the device went, and the silence written for it
+            while !stopped.load(Relaxed) {
+                if let Some((_, rx)) = &input {
+                    match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(Some(chunk)) => sink.push(&chunk)?,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        _ => { input = None; gone.store(true, Relaxed); (since, filled) = (Instant::now(), 0); }
+                    }
+                    continue;
+                }
+                let again = get();
+                let due = (since.elapsed().as_secs_f64() * sink.rate as f64) as usize;
+                sink.write(&vec![0.0; due - filled])?;
+                filled = due;
+                match again {
+                    Ok((stream, rx, rate)) => { sink.comes_at(rate); input = Some((stream, rx)); gone.store(false, Relaxed); }
+                    Err(_) => std::thread::sleep(Duration::from_millis(500)),
+                }
+            }
+            if let Some((stream, rx)) = input {
+                drop(stream);
+                for chunk in rx.try_iter().flatten() { sink.push(&chunk)?; }
+            }
+            Ok(())
         };
-        while !stopped.load(Relaxed) {
-            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) { write(chunk)?; }
-        }
-        drop(stream);
-        for chunk in rx.try_iter() { write(chunk)?; }
-        writer.finalize().map_err(|e| e.to_string())
+        let ran = run();
+        if ran.is_err() { gone.store(true, Relaxed); } // a full disk: this side is not recorded either
+        ran?;
+        sink.writer.finalize().map_err(|e| e.to_string())
     });
     started.recv().map_err(|e| e.to_string())??;
-    Ok(Track { stop, level, heard, done })
+    Ok(Track { stop, level, lost, heard, done })
+}
+
+/// The sizes in the header of a WAV whose writing never ended (a crash, before the header was written along) filled in:
+/// zero while the samples are there, and nothing opens such a file. Any other file stays as it is.
+fn repair(path: &Path) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let len = f.metadata()?.len();
+    let mut riff = [0; 12];
+    if len < 12 { return Ok(()); }
+    f.read_exact(&mut riff)?;
+    if &riff[..4] != b"RIFF" || &riff[8..] != b"WAVE" { return Ok(()); }
+    let mut at = 12;
+    while at + 8 <= len {
+        let mut head = [0; 8];
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(&mut head)?;
+        let size = u32::from_le_bytes(head[4..].try_into().unwrap()) as u64;
+        if &head[..4] == b"data" {
+            let there = (len - at - 8) & !3; // whole samples: a track's are 4 bytes
+            if size == 0 && there > 0 {
+                f.seek(SeekFrom::Start(at + 4))?;
+                f.write_all(&(there as u32).to_le_bytes())?;
+                f.seek(SeekFrom::Start(4))?;
+                f.write_all(&((at + there) as u32).to_le_bytes())?;
+            }
+            return Ok(());
+        }
+        at += 8 + size + size % 2;
+    }
+    Ok(())
 }
 
 /// Interleaved frames as one channel, their average.
@@ -137,7 +241,8 @@ fn denied(e: String) -> String {
 /// does not drift against the file afconvert makes at Stop. The composer's live text (dictation.rs) uses it too.
 pub(crate) struct Down { step: f64, pos: f64, carry: Vec<f32> }
 impl Down {
-    pub(crate) fn new(rate: u32) -> Self { Down { step: rate as f64 / RATE as f64, pos: 0.0, carry: vec![] } }
+    pub(crate) fn new(rate: u32) -> Self { Self::between(rate, RATE as u32) }
+    fn between(from: u32, to: u32) -> Self { Down { step: from as f64 / to as f64, pos: 0.0, carry: vec![] } }
     pub(crate) fn push(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
         self.carry.extend_from_slice(chunk);
         while self.pos + 1.0 < self.carry.len() as f64 {
@@ -217,17 +322,16 @@ pub fn meeting_record_start(app: AppHandle, state: State<MeetingRec>, language: 
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Some(m) = &meeting { write_meta(&dir, m, language.as_deref())?; }
     if super::permissions::microphone_off() { return Err(MIC_OFF.into()); }
-    let mic = cpal::default_host().default_input_device().ok_or("no microphone")?;
-    let mut tracks = vec![("me", track(mic, dir.join("me.wav"))?)];
+    let mut tracks = vec![("me", track(|| cpal::default_host().default_input_device(), dir.join("me.wav"))?)];
     let (system, why) = match tap::Tap::create() {
-        Ok((tap, device)) => match track(device, dir.join("others.wav")) {
+        Ok((tap, device)) => match track(move || Some(device.clone()), dir.join("others.wav")) {
             Ok(t) => { tracks.push(("others", t)); (Some(tap), None) }
             Err(e) => (None, Some(e)),
         },
         Err(e) => (None, Some(e)),
     };
     let ticking = Arc::new(AtomicBool::new(true));
-    let levels: Vec<_> = tracks.iter().map(|(name, t)| (*name, t.level.clone())).collect();
+    let levels: Vec<_> = tracks.iter().map(|(name, t)| (*name, t.level.clone(), t.lost.clone())).collect();
     let live = Arc::new(Mutex::new(Live { upto: vec![0; tracks.len()], language: Language(language), ..Default::default() }));
     let heard: Vec<Heard> = tracks.iter().map(|(_, t)| t.heard.clone()).collect();
     let (on, listening) = (ticking.clone(), live.clone());
@@ -238,7 +342,9 @@ pub fn meeting_record_start(app: AppHandle, state: State<MeetingRec>, language: 
     let started = Instant::now();
     std::thread::spawn(move || while on.load(Relaxed) {
         let mut tick = json!({ "secs": started.elapsed().as_secs() });
-        for (name, level) in &levels { tick[*name] = json!(f32::from_bits(level.swap(0, Relaxed)).min(1.0)); }
+        for (name, level, _) in &levels { tick[*name] = json!(f32::from_bits(level.swap(0, Relaxed)).min(1.0)); }
+        // the tracks that get nothing now: their device is gone and no other one opened yet
+        tick["lost"] = levels.iter().filter(|(_, _, lost)| lost.load(Relaxed)).map(|(name, ..)| *name).collect();
         {
             let mut l = shown.lock().unwrap();
             if !l.fresh.is_empty() { tick["lines"] = Value::Array(std::mem::take(&mut l.fresh)); }
@@ -257,8 +363,7 @@ pub fn meeting_record_start(app: AppHandle, state: State<MeetingRec>, language: 
 type Done = (Vec<(usize, f32, f32, String)>, Vec<usize>, Language);
 fn end(state: &MeetingRec) -> Result<(PathBuf, Done), String> {
     let session = state.session.lock().unwrap().take().ok_or("not recording")?;
-    session.ticking.store(false, Relaxed);
-    for (_, t) in &session.tracks { t.stop.store(true, Relaxed); }
+    session.halt();
     for (_, t) in session.tracks { t.done.join().map_err(|_| "a recording thread panicked".to_string())??; }
     // the window it is on is worth a few seconds' wait; a stalled call is not, the final pass redoes that audio
     session.listened.recv_timeout(Duration::from_secs(15)).ok();
@@ -465,6 +570,7 @@ fn write_out(app: &AppHandle, dir: &Path, vault: &Path, title: &str, note: Optio
     for (i, name) in ["me", "others"].iter().enumerate() {
         let raw = dir.join(format!("{name}.wav"));
         if !raw.is_file() { continue; }
+        repair(&raw).map_err(|e| e.to_string())?;
         tracks.push((speakers[i], Arc::new(at_16k(dir, name, &raw)?)));
     }
     // named by when the recording started (its folder's name), so a retry later in the day keeps the meeting's time
@@ -955,6 +1061,56 @@ mod tap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A WAV as a crash left it before the header was written along: the samples behind sizes of 0.
+    #[test]
+    fn a_wav_that_was_never_finished_opens_again() {
+        let path = std::env::temp_dir().join(format!("relay-repair-{}.wav", std::process::id()));
+        let samples: Vec<f32> = (0..4800).map(|i| (i as f32 / 20.0).sin() * 0.5).collect();
+        let mut sink = Sink::new(&path, 48_000, Default::default(), Default::default()).unwrap();
+        sink.write(&samples).unwrap();
+        sink.writer.finalize().unwrap();
+        let whole = std::fs::read(&path).unwrap();
+        repair(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), whole, "a finished one is left alone");
+        let data = whole.windows(4).position(|w| w == b"data").unwrap();
+        let mut cut = whole.clone();
+        cut[4..8].fill(0);
+        cut[data + 4..data + 8].fill(0);
+        cut.push(7); // half a sample
+        std::fs::write(&path, &cut).unwrap();
+        repair(&path).unwrap();
+        let read: Vec<f32> = hound::WavReader::open(&path).unwrap().samples::<f32>().map(Result::unwrap).collect();
+        assert_eq!(read, samples);
+        // and by the converter the Mac uses
+        #[cfg(target_os = "macos")]
+        assert!(!at_16k(&std::env::temp_dir(), &format!("relay-repair-{}", std::process::id()), &path).unwrap().is_empty());
+        std::fs::remove_file(std::env::temp_dir().join(format!("relay-repair-{}-16k.wav", std::process::id()))).ok();
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// The header is there while it records, and a stream that opens again at another rate goes on at the file's.
+    #[test]
+    fn a_track_can_be_read_while_it_records_and_keeps_its_rate() {
+        let path = std::env::temp_dir().join(format!("relay-sink-{}.wav", std::process::id()));
+        let heard = Heard::default();
+        let mut sink = Sink::new(&path, 48_000, Default::default(), heard.clone()).unwrap();
+        sink.flushed -= Duration::from_secs(2);
+        sink.push(&vec![0.5; 48_000]).unwrap();
+        assert_eq!(hound::WavReader::open(&path).unwrap().len(), 48_000, "without finalize");
+        sink.comes_at(16_000);
+        for _ in 0..10 { sink.push(&vec![0.25; 1_600]).unwrap(); }
+        sink.comes_at(48_000);
+        sink.push(&vec![0.5; 4_800]).unwrap();
+        sink.writer.finalize().unwrap();
+        let mut wav = hound::WavReader::open(&path).unwrap();
+        assert_eq!(wav.spec().sample_rate, 48_000);
+        let samples: Vec<f32> = wav.samples().map(Result::unwrap).collect();
+        assert!((100_797..=100_800).contains(&samples.len()), "{}", samples.len());
+        assert!(samples[48_000..95_990].iter().all(|s| *s == 0.25));
+        assert!((heard.lock().unwrap().1.len() as i64 - 33_600).abs() < 4, "the live copy follows");
+        std::fs::remove_file(&path).ok();
+    }
 
     #[test]
     fn import_folder_is_named_by_the_meeting_start_and_never_reuses_one() {

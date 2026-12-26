@@ -3,7 +3,7 @@
 // and the `relay-file://` scheme serves the workspace's files to the webview. Never `file://`: WKWebView does not load
 // local files from the app's page, and the scheme only answers for paths inside a workspace (pagefiles::locate).
 
-use crate::pagefiles::{all_files, base, join, locate, lower, make_free, new_file};
+use crate::pagefiles::{all_files, base, join, locate, lower, make_free, new_file, NOT_IN_LINKS};
 use serde_json::{json, Value};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -26,11 +26,15 @@ impl Copied {
     }
 }
 
-/// A file name that is one plain name: the last part, not hidden.
+/// A file name that is one plain name: the last part, not hidden, without what an embed's `![[…]]` cannot hold.
 fn plain(name: &str) -> Result<String, String> {
     let n = name.rsplit('/').next().unwrap_or("").trim();
     if n.is_empty() || n.starts_with('.') { return Err(format!("not a file name: {name:?}")); }
-    Ok(n.to_string())
+    if !n.contains(NOT_IN_LINKS) { return Ok(n.to_string()); }
+    let n = n.replace(NOT_IN_LINKS, " ");
+    let (stem, ext) = split_ext(&n);
+    let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok(format!("{}{}", if stem.is_empty() { "file" } else { &stem }, ext.trim_end()))
 }
 fn split_ext(name: &str) -> (&str, String) {
     match name.rfind('.').filter(|&i| i > 0) {
@@ -85,7 +89,7 @@ pub fn resolve(files: &[String], note_dir: &str, target: &str) -> Option<String>
     [t.clone(), format!("{t}.md")].iter().find_map(|c| {
         let c = lower(c);
         let from_root = files.iter().find(|p| lower(p) == c);
-        let from_note = join(note_dir, &c).and_then(|j| files.iter().find(|p| lower(p) == j));
+        let from_note = join(note_dir, &c).and_then(|j| files.iter().find(|p| lower(p) == lower(&j)));
         let tail = format!("/{c}");
         let by_name = files.iter().filter(|p| lower(p).ends_with(&tail)).min_by_key(|p| p.len());
         from_root.or(from_note).or(by_name).cloned()
@@ -243,6 +247,11 @@ pub fn serve(roots: &[String], uri_path: &str, range: Option<&str>) -> tauri::ht
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_gets_a_name_its_embed_can_hold() {
+        for (name, want) in [("Invoice #12.pdf", "Invoice 12.pdf"), ("[scan] a|b.png", "scan a b.png"), ("#.pdf", "file.pdf"), ("Two  spaces.pdf", "Two  spaces.pdf")] { assert_eq!(plain(name).unwrap(), want); }
+    }
     use std::path::PathBuf;
 
     fn vault(name: &str) -> PathBuf {
@@ -315,6 +324,7 @@ mod tests {
         assert_eq!(resolve(&files, "", "a.png").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "", "Attachments/2026/a.png").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "Deep/Notes", "b.png").as_deref(), Some("Deep/Notes/b.png"));
+        assert_eq!(resolve(&["Files/Cafe\u{301}.png".into()], "", "Caf\u{e9}.png").as_deref(), Some("Files/Cafe\u{301}.png"));
         assert_eq!(resolve(&files, "", "A.PNG").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "", "Plan").as_deref(), Some("Notes/Plan.md"), "the shallowest");
         assert_eq!(resolve(&files, "", "Report v1.2").as_deref(), Some("Docs/Report v1.2.md"));

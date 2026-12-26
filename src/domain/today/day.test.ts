@@ -7,6 +7,7 @@ import {
   owedFrom,
   lanes,
   lengthOf,
+  notesOfDays,
   nowCard,
   pct,
   scale,
@@ -176,6 +177,22 @@ test("an earlier day's meeting note is owed when it has notes and no summary", (
     )!.id,
     "note:Calendar/2026-11-02 Plain.md",
   );
+});
+
+test("the notes of the last days are found by their name, in any folder", () => {
+  const paths = [
+    "Calendar/Meetings/2026/2026-11-02 Northwind sync.md",
+    "Calendar/2026-11-01 Flat.md",
+    "2026-11-02 Root.md",
+    "Calendar/Meetings/2026/2026-10-20 Old.md",
+    "Calendar/Daily/2026/2026-11-02.md",
+    "2026-11-02 Folder/Note.md",
+  ];
+  assert.deepEqual(notesOfDays(paths, ["2026-11-02", "2026-11-01"]), [
+    { path: paths[0], day: "2026-11-02" },
+    { path: paths[1], day: "2026-11-01" },
+    { path: paths[2], day: "2026-11-02" },
+  ]);
 });
 
 const row = (over: Partial<Row> = {}): Row => ({

@@ -329,3 +329,23 @@ test("Show markdown draws the marks again, and switching back hides them", () =>
   assert.ok(!text(view).includes("#") && !text(view).includes("**"));
   view.destroy();
 });
+
+test("a ticked to-do without text keeps the page's formatting", () => {
+  const view = editor("# Title\n- [x] \n- [x]\nSome **bold**");
+  assert.ok(view.contentDOM.querySelector(".cm-h1") && view.contentDOM.querySelector(".cm-strong"));
+  view.destroy();
+  const typed = editor("- [x] a\n\nSome **bold**");
+  typed.dispatch({ changes: { from: 6, to: 7 } });
+  assert.ok(typed.contentDOM.querySelector(".cm-strong"));
+  typed.destroy();
+});
+
+test("double brackets in code are text", () => {
+  const view = editor("```sh\nif [[ -f a.txt ]]; then\n```\n`[[x]]` and [[Note]]");
+  assert.ok(text(view).includes("if [[ -f a.txt ]]; then"), text(view));
+  assert.deepEqual(
+    [...view.contentDOM.querySelectorAll<HTMLElement>("[data-link]")].map(e => e.dataset.link),
+    ["Note"],
+  );
+  view.destroy();
+});

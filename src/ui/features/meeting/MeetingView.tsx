@@ -1,7 +1,13 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { meetingOf } from "../../../domain/navigation/views";
 import { notesIn, stepOf, type Step } from "../../../domain/calendar/meeting-view";
-import { backToToday, loadMeetingNote, meetingById, stageOf } from "../../../application/calendar/meeting-view";
+import {
+  backToToday,
+  loadMeetingNote,
+  meetingById,
+  openMeetingNote,
+  stageOf,
+} from "../../../application/calendar/meeting-view";
 import { useCalendarStore } from "../../../application/calendar/store";
 import { useRecordingStore } from "../../../application/calendar/recording";
 import { useNavigationStore } from "../../../application/navigation/store";
@@ -31,7 +37,7 @@ export function MeetingView({ className = "" }: { className?: string }) {
 
   const load = useEffectEvent((again: boolean) => {
     const found = meetingById(id);
-    if (found) void loadMeetingNote(found, again);
+    if (found) void (again ? loadMeetingNote(found, true) : openMeetingNote(found));
   });
   useEffect(() => load(false), [id]);
   // the recorder writes the language into the note once it knows it: look again now and then while it listens

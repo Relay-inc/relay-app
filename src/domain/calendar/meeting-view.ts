@@ -1,6 +1,7 @@
 import type { Meeting } from "./types";
 import { isPointsHeading } from "./briefing.ts";
 import { meetingDay, type MeetingStage } from "./rules.ts";
+import { sectionBody, sectionSpan } from "./sections.ts";
 
 // The Meeting view's rules: which step it is on, the typed notes (`## Notes` of the meeting note, one timestamped line
 // each, a marker after the time for an action, decision or question), and the note a meeting gets when it has none.
@@ -77,31 +78,24 @@ export const cleanNotes = (notes: string) =>
     .trim();
 
 // ---------- the `## Notes` section of the note
-const NOTES = /^## Notes[ \t]*$/m;
-function notesSpan(text: string) {
-  const heading = NOTES.exec(text);
-  if (!heading) return null;
-  const start = heading.index + heading[0].length;
-  const next = /^#{1,2} /m.exec(text.slice(start));
-  return { start, end: next ? start + next.index : text.length };
-}
 /** The notes in a meeting note; null when it has no `## Notes`. */
 export function notesIn(text: string) {
-  const span = notesSpan(text);
+  const span = sectionSpan(text, "Notes");
   return span ? text.slice(span.start, span.end).trim() : null;
 }
 /** The note with its notes replaced by `body`, the rest as it was. A note without the section gets one before
- *  `## Summary`, else at the end. */
+ *  `## Summary`, else at the end. Headings in `body` become `### ` (sectionBody). */
 export function withNotes(text: string, body: string) {
-  const span = notesSpan(text);
-  const section = `## Notes\n${body.trim()}\n\n`;
+  const span = sectionSpan(text, "Notes");
+  const notes = sectionBody(body);
+  const section = `## Notes\n${notes}\n\n`;
   if (span)
-    return `${text.slice(0, span.start)}\n${body.trim()}\n\n${text.slice(span.end).replace(/^\n+/, "")}`.replace(
+    return `${text.slice(0, span.start)}\n${notes}\n\n${text.slice(span.end).replace(/^\n+/, "")}`.replace(
       /\n+$/,
       "\n",
     );
-  const summary = /^## Summary[ \t]*$/m.exec(text);
-  if (summary) return `${text.slice(0, summary.index)}${section}${text.slice(summary.index)}`;
+  const summary = sectionSpan(text, "Summary");
+  if (summary) return `${text.slice(0, summary.from)}${section}${text.slice(summary.from)}`;
   return `${text.replace(/\n*$/, "\n\n")}${section}`.replace(/\n+$/, "\n");
 }
 

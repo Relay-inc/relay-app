@@ -14,14 +14,18 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   adoptPage,
   openNoteLink,
-  loadPage,
+  keepUnsaved,
   LINE,
   onHeading,
+  pageClosed,
   pageTextIs,
+  readPage,
   savePage,
   takeHeading,
+  unsavedOf,
   watchPage,
   workspacePaths,
+  type PageFile,
 } from "../../../application/navigation/pages";
 import { attachDest, attachPaths, forgetEmbeds } from "../../../application/navigation/embeds";
 import { dropTarget } from "../../../application/conversations/attachments";
@@ -29,6 +33,7 @@ import { dropText, headingAt } from "../../../domain/workspace/embeds";
 import { headAfter, lineChanges, merge3, oneChange } from "../../../domain/workspace/merge";
 import { LOCAL, openSharedPage, type Peer, type SharedPage } from "../../../application/workspace/coedit";
 import { yAnchor, ySpan } from "../../../application/workspace/anchors";
+import { withFrontmatter } from "../../../domain/workspace/properties";
 import { findQuote, type Span } from "../../../domain/workspace/comments";
 import { useT } from "../../hooks/useT";
 import { livePreview, showMarkdown } from "./livePreview";
@@ -46,8 +51,15 @@ import "../../styles/page-editor.css";
 
 const SAVE_AFTER = 1000; // ms after the last keystroke
 
-/** Writes a new head (the page's properties edited) with what is typed in the body: one save, the same hash check. */
-export type HeadWriter = { current: ((head: string) => Promise<void>) | null };
+/** Writes new frontmatter (the page's properties edited) with what is typed in the body: one save, the same hash check. */
+export type HeadWriter = { current: ((yaml: string) => Promise<void>) | null };
+/** What the page around an editor asks of it: save now (`force` over a file that changed: Keep mine), new frontmatter, and
+ *  the file's text in place of what is typed (Reload). */
+type EditorApi = {
+  write: (force?: boolean) => Promise<void>;
+  setProperties: (yaml: string) => Promise<void>;
+  reload: () => Promise<void>;
+};
 /** What a page's comments (ticket 11) ask of its editor, in body offsets: the selection to comment on, an anchor for it
  *  (Yjs relative positions on a shared document, else the offset with the quote), where an anchor is now, the
  *  commented text marked (`active` the open thread's) and a thread's text shown. */
@@ -128,6 +140,7 @@ const outsideMarks = StateField.define<DecorationSet>({
  *  written and a bar offers Reload or Keep mine. */
 export function PageEditor({
   page,
+  file,
   head,
   body,
   headRef,
@@ -136,6 +149,7 @@ export function PageEditor({
   comments,
 }: {
   page: string;
+  file: PageFile; // what `head` and `body` are the text of
   head: string;
   body: string;
   headRef: HeadWriter;
@@ -147,7 +161,7 @@ export function PageEditor({
   const [changed, setChanged] = useState(false);
   const [failed, setFailed] = useState("");
   const [generation, setGeneration] = useState(0); // a Reload makes a fresh editor from the file
-  const save = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const api = useRef<EditorApi | null>(null);
   return (
     <div className="flex flex-col gap-3">
       {changed ? (
@@ -155,16 +169,13 @@ export function PageEditor({
           <span className="flex-1 text-label">{t("page.changedOnDisk")}</span>
           <button
             className="h-7 px-2.5 rounded-md border border-separator hover:bg-fill"
-            onClick={() => {
-              setChanged(false);
-              void loadPage(page).then(() => setGeneration(g => g + 1));
-            }}
+            onClick={() => void api.current?.reload()}
           >
             {t("page.reload")}
           </button>
           <button
             className="h-7 px-2.5 rounded-md bg-accent text-on-accent hover:opacity-90"
-            onClick={() => void save.current(true)}
+            onClick={() => void api.current?.write(true)}
           >
             {t("page.keepMine")}
           </button>
@@ -174,14 +185,20 @@ export function PageEditor({
       <Editor
         key={generation}
         page={page}
+        file={file}
         head={head}
         body={body}
         split={split}
         onPeers={onPeers}
         comments={comments}
-        onReady={(write, setHead) => {
-          save.current = write;
-          headRef.current = setHead;
+        onReady={ready => {
+          api.current = ready;
+          headRef.current = ready?.setProperties ?? null;
+        }}
+        onReload={() => {
+          setChanged(false);
+          setFailed("");
+          setGeneration(g => g + 1);
         }}
         onChanged={setChanged}
         onFailed={setFailed}
@@ -190,16 +207,18 @@ export function PageEditor({
   );
 }
 
-/** The CodeMirror view, made once from the text it was given: later reads of the same page (after a save) must not
- *  reset what is being typed, a Reload gives it a new key. */
+/** The CodeMirror view, made once from the text it was given, or from what was typed here before and never saved: later
+ *  reads of the same page (after a save) must not reset what is being typed, a Reload gives it a new key. */
 function Editor(props: {
   page: string;
+  file: PageFile;
   head: string;
   body: string;
   split: PageSplit;
   onPeers?: (peers: Peer[]) => void;
   comments?: CommentHooks;
-  onReady: (write: (force?: boolean) => Promise<void>, setHead: (head: string) => Promise<void>) => void; // Keep mine, properties
+  onReady: (api: EditorApi | null) => void; // null when it closes
+  onReload: () => void; // the page holds the file's text now: a fresh editor shows it
   onChanged: (changed: boolean) => void;
   onFailed: (error: string) => void;
 }) {
@@ -270,42 +289,63 @@ function Editor(props: {
     apply.current(raw);
   }, [raw]);
   useEffect(() => {
-    const { page, body, split, onReady, onChanged, onFailed, onPeers } = first;
+    const { page, split, onReady, onReload, onChanged, onFailed, onPeers } = first;
+    const kept = unsavedOf(page); // typed when this page was open before, and not in its file
     // a shared document's page (ticket 9): typed into its text after the head, not saved as a file
     let shared: SharedPage | null = null;
     let headLen = 0; // where the body starts in the document's text
     let closed = false;
+    let dropped = false; // Reload: what is typed is not wanted
     const undoHistory = new Compartment();
-    let head = first.head; // a property edited above replaces it
-    let headRead = head; // the head as the file last had it
-    let saved = body;
+    let head = kept?.head ?? first.head; // a property edited above replaces it
+    // the file as this editor last read or wrote it, and its head and body: what a save is checked against
+    let base = kept?.base ?? first.file;
+    let headRead = kept?.headRead ?? head;
+    let saved = kept?.saved ?? first.body;
     let timer = 0;
     let blocked = false; // changed on disk: no autosave until Reload or Keep mine
-    // `dirty`: the head changed, write even when the body did not
-    const write = async (force = false, dirty = false) => {
+    // what this editor opened with, until it read or wrote the file itself: that text in the file is the save of the
+    // editor before it, which went through after this one opened
+    let opened = kept ? kept.head + kept.body : null;
+    const unsaved = () => head !== headRead || view.state.doc.toString() !== saved;
+    // saves and looks at the file run one after another: none sees the file halfway another
+    let turn = Promise.resolve();
+    const inTurn = (job: () => Promise<void>) => (turn = turn.then(job).catch((e: unknown) => onFailed(String(e))));
+    const write = (force = false) => {
       window.clearTimeout(timer);
-      if (shared) return; // the Mac's documents write its file
-      const text = view.state.doc.toString();
-      if ((blocked || (text === saved && !dirty)) && !force) return;
-      try {
-        if ((await savePage(page, head + text, force)) === "changed") {
+      return inTurn(async () => {
+        if (shared || dropped) return; // a shared document's file: the Mac's documents write it
+        if ((blocked || !unsaved()) && !force) return;
+        const nextHead = head;
+        const text = view.state.doc.toString();
+        const file = await savePage(page, nextHead + text, base, force);
+        if (file === "changed") {
           blocked = true;
           onChanged(true);
           return;
         }
+        base = file;
+        headRead = nextHead;
         saved = text;
-        headRead = head;
+        opened = null;
         blocked = false;
         onChanged(false);
         onFailed("");
-      } catch (e) {
-        onFailed(String(e));
-      }
+      });
     };
-    onReady(write, next => {
+    // a change of the text that is not typing: not undone with ⌘Z, not sent back to the shared document
+    const show = (c: { from: number; to: number; insert: string }) => {
+      if (c.from !== c.to || c.insert)
+        view.dispatch({ changes: c, annotations: [fromDoc.of(true), Transaction.addToHistory.of(false)] });
+    };
+    const setProperties = (yaml: string) => {
+      // split again: a title or frontmatter typed in the body since the page opened is part of the head by now
+      const now = split(shared ? shared.text.toString() : head + view.state.doc.toString());
+      const next = withFrontmatter(now.head, yaml);
+      show(oneChange(view.state.doc.toString(), now.body));
       if (shared) {
         const { text } = shared;
-        const c = oneChange(text.toString().slice(0, headLen), next);
+        const c = oneChange(now.head, next);
         text.doc!.transact(() => {
           if (c.to > c.from) text.delete(c.from, c.to - c.from);
           if (c.insert) text.insert(c.from, c.insert);
@@ -316,12 +356,21 @@ function Editor(props: {
         return Promise.resolve();
       }
       head = next;
-      return write(false, true);
-    });
+      return write();
+    };
+    const reload = () =>
+      inTurn(async () => {
+        const file = await readPage(page);
+        if ("err" in file) return onFailed(file.err);
+        dropped = true;
+        adoptPage(page, file);
+        onReload();
+      });
+    onReady({ write, setProperties, reload });
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: body,
+        doc: kept?.body ?? first.body,
         extensions: [
           undoHistory.of(history()),
           drawSelection(),
@@ -476,10 +525,21 @@ function Editor(props: {
     });
     // the file changed outside Relay (Claude, Obsidian, a shared round): merged into what is typed when the two did not
     // change the same lines, else the bar. Not undoable with ⌘Z: it is not the user's edit.
+    // `who` changed it, unknown when the page just opened: then nothing is marked.
     let unmark = 0;
-    const stopWatching = watchPage(page, ({ text: disk, hash, by: who }) => {
-      if (blocked) return; // the bar is up: Reload or Keep mine decides
-      const theirs = split(disk);
+    const look = async (who?: keyof typeof by) => {
+      if (blocked || shared || closed) return; // the bar is up: Reload or Keep mine decides
+      const file = await readPage(page);
+      if ("err" in file || file.hash === base.hash || shared || closed) return; // gone: the next save says so
+      const theirs = split(file.text);
+      if (kept && file.text === opened) {
+        base = file;
+        headRead = kept.head;
+        saved = kept.body;
+        opened = null;
+        adoptPage(page, file);
+        return;
+      }
       const typed = view.state.doc.toString();
       const nextHead = theirs.head === headRead ? head : head === headRead || theirs.head === head ? theirs.head : null;
       const merged = nextHead === null ? null : merge3(saved, typed, theirs.body);
@@ -499,32 +559,38 @@ function Editor(props: {
       saved = theirs.body;
       head = nextHead;
       headRead = theirs.head;
-      adoptPage(page, disk, hash);
+      base = file;
+      opened = null;
+      adoptPage(page, file);
       view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+      if (head !== headRead) void write(); // a property edited here that the file does not have yet
+      if (!who) return;
       const mark = Decoration.line({ class: "cm-outside", attributes: { "data-by": by[who] } });
       const doc = view.state.doc;
       const marks: Range<Decoration>[] = starts.map(at => mark.range(doc.lineAt(Math.min(at, doc.length)).from));
       view.dispatch({ effects: markOutside.of(Decoration.set(marks, true)) });
       window.clearTimeout(unmark);
       unmark = window.setTimeout(() => view.dispatch({ effects: markOutside.of(Decoration.none) }), MARK_FOR);
-      if (head !== theirs.head) void write(false, true); // a property edited here that the file does not have yet
-    });
-    // a shared document's page: bound to its text, the others' cursors shown
-    const fromDocChange = (c: { from: number; to: number; insert: string }) => {
-      if (c.from !== c.to || c.insert)
-        view.dispatch({ changes: c, annotations: [fromDoc.of(true), Transaction.addToHistory.of(false)] });
     };
+    const stopWatching = watchPage(page, who => inTurn(() => look(who)));
+    if (kept) {
+      void inTurn(look); // the file may have changed since: merged, else the bar
+      timer = window.setTimeout(() => void write(), SAVE_AFTER);
+    }
+    // a shared document's page: bound to its text, the others' cursors shown
     if (page.startsWith("/"))
       void openSharedPage(page).then(sp => {
         if (!sp) return;
         if (closed) return sp.close();
         shared = sp;
+        if (kept) keepUnsaved(page, null);
+        onChanged(false);
         stopWatching(); // the Mac's documents take a change of the file in; it comes here as an update
         view.dispatch({ effects: undoHistory.reconfigure([]) });
         const full = sp.text.toString();
         const parts = split(full);
         headLen = parts.head.length;
-        fromDocChange(oneChange(view.state.doc.toString(), parts.body)); // the document may be ahead of the file
+        show(oneChange(view.state.doc.toString(), parts.body)); // the document may be ahead of the file
         if (parts.head !== head) {
           head = headRead = parts.head;
           pageTextIs(page, full);
@@ -533,7 +599,7 @@ function Editor(props: {
           if (e.transaction.origin === LOCAL) return;
           headLen = headAfter(e.changes.delta as { retain?: number; insert?: unknown; delete?: number }[], headLen);
           const now = sp.text.toString();
-          fromDocChange(oneChange(view.state.doc.toString(), now.slice(headLen)));
+          show(oneChange(view.state.doc.toString(), now.slice(headLen)));
           if (now.slice(0, headLen) !== head) {
             head = headRead = now.slice(0, headLen);
             pageTextIs(page, now);
@@ -567,7 +633,21 @@ function Editor(props: {
       onPeers?.([]);
       stopWatching();
       window.clearTimeout(unmark);
-      void write(); // leaving the page saves what was typed
+      onReady(null);
+      // leaving the page saves what was typed; until that went through it is kept, and when it does not, for the next
+      // time the page opens
+      const keep = () => {
+        if (shared) return;
+        const left = !dropped && unsaved();
+        if (left || unsavedOf(page))
+          keepUnsaved(page, left ? { head, body: view.state.doc.toString(), headRead, saved, base } : null);
+      };
+      keep();
+      void write().then(() => {
+        if (shared || dropped) return;
+        keep();
+        pageClosed(page, !unsaved());
+      });
       view.destroy();
     };
   }, [first, label, words, by, format]);

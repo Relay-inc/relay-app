@@ -4,7 +4,7 @@
 // a wrong result. Pure: text in, rows out. The block's text is never rewritten here.
 import { parse } from "yaml";
 import { noteName } from "../navigation/pages.ts";
-import type { Row } from "./rules.ts";
+import { byName, type Row } from "./rules.ts";
 
 /** A filter as written: a statement, or `and`/`or`/`not` over a list of filters. */
 export type BaseFilter = string | { and: BaseFilter[] } | { or: BaseFilter[] } | { not: BaseFilter[] };
@@ -281,7 +281,6 @@ export function cellValues(row: Row, id: string): string[] {
   if (id.startsWith("file.")) return [fileField(row.p, id.slice(5))];
   return row.props[id.replace(/^note\./, "")] ?? [];
 }
-const order = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
 export type Shown = { rows: Row[]; total: number; groups: { value: string; rows: Row[] }[] } | { unsupported: string };
 /** What a view of a base lists on a page: the rows its global and own filters keep, sorted, cut at its limit, in groups
@@ -295,10 +294,10 @@ export function showBase(base: Base, view: BaseView, rows: Row[], here: Here): S
     for (const s of sorts) {
       const [x, y] = [cellValues(a, s.property)[0] ?? "", cellValues(b, s.property)[0] ?? ""];
       if (!x !== !y) return x ? -1 : 1;
-      const c = order(x, y) * (s.direction === "DESC" ? -1 : 1);
+      const c = byName(x, y) * (s.direction === "DESC" ? -1 : 1);
       if (c) return c;
     }
-    return order(a.p, b.p);
+    return byName(a.p, b.p);
   });
   const shown = view.limit ? kept.slice(0, view.limit) : kept;
   const by = view.groupBy;
@@ -309,7 +308,7 @@ export function showBase(base: Base, view: BaseView, rows: Row[], here: Here): S
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const sorted = [...groups].sort(([a], [b]) =>
-    !a !== !b ? (a ? -1 : 1) : order(a, b) * (by.direction === "DESC" ? -1 : 1),
+    !a !== !b ? (a ? -1 : 1) : byName(a, b) * (by.direction === "DESC" ? -1 : 1),
   );
   return { rows: shown, total: kept.length, groups: sorted.map(([value, rows]) => ({ value, rows })) };
 }

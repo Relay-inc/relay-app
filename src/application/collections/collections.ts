@@ -14,6 +14,9 @@ import {
   readProperties,
   setProperty,
   withFrontmatter,
+  withLinks,
+  withValue,
+  type Property,
   type PropertyValue,
 } from "../../domain/workspace/properties";
 import { COLLECTION_VIEW } from "../../domain/navigation/views";
@@ -126,20 +129,24 @@ export async function readCell(path: string, key: string) {
   return readProperties(frontmatterOf(note.text) ?? "")?.find(p => p.key === key) ?? null;
 }
 
-/** Set one property of one note (`null` removes its value): the note is read, only the key's own lines in its
- *  frontmatter are rewritten, and the file is written back unless it changed since the read ("changed" then shows as a
- *  toast and the rows are read again). */
-export async function setCell(path: string, key: string, value: PropertyValue) {
+/** Set one property of one note to what `change` makes of it as the file has it now (null: a toast says it can't be
+ *  edited here): only the key's own lines in the frontmatter are rewritten, and the file is written back unless it
+ *  changed since the read ("changed" then shows as a toast and the rows are read again). */
+async function setCell(
+  path: string,
+  key: string,
+  change: (row: Property | undefined) => { value: PropertyValue } | null,
+) {
   const folder = activeFolder();
   const target = noteTarget(folder, path);
   try {
     const note = (await backend.readNote(target)) as { text: string; hash: string };
     const yaml = frontmatterOf(note.text) ?? "";
-    const next = setProperty(yaml, key, value);
-    if (next === yaml) {
-      if (value !== null) toast(t("coll.cantEdit", { key }));
-      return;
-    }
+    const list = readProperties(yaml);
+    const changed = list && change(list.find(p => p.key === key));
+    if (!changed) return toast(t("coll.cantEdit", { key }));
+    const next = setProperty(yaml, key, changed.value);
+    if (next === yaml) return;
     await backend.writeNote(target, withFrontmatter(note.text, next), note.hash, false);
     await loadRows(folder);
     void loadLinked(folder); // its about: or context: may have changed
@@ -148,8 +155,12 @@ export async function setCell(path: string, key: string, value: PropertyValue) {
     await loadRows(folder);
   }
 }
-/** A card dropped on a lane: the lane's value written to the key. */
-export const moveCard = (path: string, key: string, value: string) => setCell(path, key, value);
+/** One value of a key made another, its other values kept: a text cell, a card dragged from its lane to another. */
+export const setValue = (path: string, key: string, from: string, to: string, link = false) =>
+  setCell(path, key, row => withValue(row, from, to, link));
+/** The notes a key links to, from the listbox of a links cell. */
+export const setLinks = (path: string, key: string, names: string[]) =>
+  setCell(path, key, row => withLinks(row, names));
 
 export const rowsOf = (folder: string): Row[] => st().rows[folder] ?? [];
 export { useCollectionsStore };

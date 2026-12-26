@@ -1,5 +1,5 @@
 import type { Meeting } from "./types";
-import { sectionSpan } from "./wrapup.ts";
+import { sectionSpan } from "./sections.ts";
 import { fill, prompts, untrusted, untrustedNote } from "../../shared/prompts.ts";
 
 // The follow-up mail after a meeting: asked from the accepted summary, addressed to everyone invited, saved as a draft
