@@ -867,7 +867,10 @@ fn tail(s: &str, n: usize) -> String {
 /// The pipeline's check command in the worktree, with the login PATH, output to a file (no pipe to fill up), killed
 /// after CHECKS_TIMEOUT. Err: the end of its output.
 pub fn checks(path: &str, dir: &str, cmd: &str, timeout: std::time::Duration) -> Result<(), String> {
-    let out = std::env::temp_dir().join(format!("relay-checks-{}.log", radix36(now())));
+    // counted, not timed: two that start in the same millisecond would read each other's output
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = std::env::temp_dir().join(format!("relay-checks-{}-{n}.log", std::process::id()));
     let file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
     let mut child = Command::new("/bin/sh").arg("-c").arg(cmd).current_dir(dir).env("PATH", path)
         .stdin(std::process::Stdio::null()).stdout(file.try_clone().map_err(|e| e.to_string())?).stderr(file).spawn().map_err(|e| e.to_string())?;
