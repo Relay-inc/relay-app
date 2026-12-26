@@ -58,7 +58,8 @@ class AnswerReceiver : BroadcastReceiver() {
                     // a message to a conversation that no longer runs: the app starts it again, a notification never does
                     done == "gone" && action == "message" -> PushServiceImpl.post(context, key, "Not sent: open Relay to continue this conversation")
                     // the progress notification goes by itself, with the turn
-                    action == "stop" && (done == "ok" || done == "gone") -> {}
+                    action == "stop" && done == "ok" -> {}
+                    action == "stop" && done == "gone" -> PushServiceImpl.post(context, key, "Nothing to stop: it does not run any more", autoCancel = true)
                     action == "stop" -> PushServiceImpl.post(context, key, "Could not stop: " + done.removePrefix("error: "))
                     // answered elsewhere or ended: nothing left to answer
                     done == "gone" -> manager.cancel(key, 0)
