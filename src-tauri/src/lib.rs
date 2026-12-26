@@ -242,6 +242,10 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("run_setup", ["Set Up Vault…", "Vault instellen…", "Configurer la vault…", "Vault einrichten…"]),
     ("err.no_vault", ["No vault: work-state.md not found in {v}", "Geen vault: work-state.md niet gevonden in {v}",
         "Pas de coffre : work-state.md introuvable dans {v}", "Kein Vault: work-state.md nicht gefunden in {v}"]),
+    ("err.vault_config", ["{v}. Repair the file or put a copy back: until then agents cannot use extensions", "{v}. Herstel het bestand of zet een kopie terug: tot dan kunnen agents geen extensies gebruiken",
+        "{v}. Réparez le fichier ou remettez une copie : d'ici là, les agents ne peuvent pas utiliser les extensions", "{v}. Repariere die Datei oder spiele eine Kopie zurück: Bis dahin können Agents keine Erweiterungen verwenden"]),
+    ("err.damaged", ["Relay could not read a file in its data folder and started without it. It is kept there as {v}", "Relay kon een bestand in zijn gegevensmap niet lezen en is zonder gestart. Het staat er nog als {v}",
+        "Relay n'a pas pu lire un fichier de son dossier de données et a démarré sans lui. Il y est conservé sous le nom {v}", "Relay konnte eine Datei in seinem Datenordner nicht lesen und ist ohne sie gestartet. Sie liegt dort noch als {v}"]),
     ("err.refence_terminals", ["{v} terminal tab(s) run a conversation: close them first, adding a vault or workspace restarts every conversation", "{v} terminaltab(s) draaien een gesprek: sluit ze eerst, een vault of workspace toevoegen herstart elk gesprek",
         "{v} onglet(s) de terminal font tourner une conversation : fermez-les d'abord, ajouter un coffre ou un espace de travail redémarre chaque conversation", "{v} Terminal-Tab(s) führen ein Gespräch aus: schließe sie zuerst, einen Vault oder Workspace hinzuzufügen startet jedes Gespräch neu"]),
     ("err.vault_pick", ["Pick a folder for the vault", "Kies een map voor de vault", "Choisissez un dossier pour le coffre", "Wähle einen Ordner für den Vault"]),
@@ -542,16 +546,20 @@ fn data_dir(app: &AppHandle) -> PathBuf {
 }
 fn pending_dir(app: &AppHandle) -> PathBuf { data_dir(app).join("pending") }
 
+/// A state file whole or not at all: a full disk leaves the old one.
+fn keep(app: &AppHandle, name: &str, text: String) {
+    if let Err(e) = util::write_file(&data_dir(app).join(name), text) { eprintln!("{name}: {e}"); }
+}
 fn save_sids(app: &AppHandle, sids: &HashMap<String, agents::Sess>) {
-    fs::write(data_dir(app).join("sessions.json"), agents::save_sessions(sids)).ok();
+    keep(app, "sessions.json", agents::save_sessions(sids));
 }
 
 fn save_pins(app: &AppHandle, pins: &HashMap<String, Value>) {
-    fs::write(data_dir(app).join("pins.json"), json!(pins).to_string()).ok();
+    keep(app, "pins.json", json!(pins).to_string());
 }
 
 fn save_worktrees(app: &AppHandle, w: &HashMap<String, Vec<String>>) {
-    fs::write(data_dir(app).join("worktrees.json"), json!(w).to_string()).ok();
+    keep(app, "worktrees.json", json!(w).to_string());
 }
 
 /// The user's own login shell, not zsh: a fish or bash user's PATH (npm, Homebrew) lives in that shell's config.
@@ -606,7 +614,7 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     if v.is_empty() { return Err(tr(lang, "err.no_vault_set")); }
     if st["ok"] != true { return Err(tr_v(lang, "err.no_vault", v)); }
     // the first time a vault is used, its .relay/config.json is written from what is detected
-    relay_config::ensure(v, &st["map"]);
+    let config = relay_config::ensure(v, &st["map"]).err();
     types::write_rule(std::path::Path::new(v)); // the vault's Claude rule for its note types, when the registry changed
     let mut snap = snapshot::snapshot(v, &mapped(&st, "workState"), &mapped(&st, "notes"), chrono::Local::now().date_naive(),
         agent_claude::agents_raw(&env_of(app, state, &agent_claude::PROVIDER).env()), &data_dir(app).join("topics.json"), &home())?;
@@ -616,9 +624,9 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     let mut extra = vec![];
     for e in extra_vaults(&s) {
         let es = vault::status(&e, &vault_map(&s, &e));
-        let mut error = None;
+        let mut error;
         if es["ok"] == true {
-            relay_config::ensure(&e, &es["map"]);
+            error = relay_config::ensure(&e, &es["map"]).err().map(|x| tr_v(lang, "err.vault_config", &x));
             types::write_rule(std::path::Path::new(&e));
             match snapshot::vault_projects(&e, &mapped(&es, "workState"), &mapped(&es, "notes")) {
                 Ok((list, _)) => all.extend(list.into_iter().map(|p| (e.clone(), p))),
@@ -647,7 +655,10 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     snap["contexts"] = json!(all_vaults(&s).iter().filter_map(|w| side_for(&s, w).ok().map(|x| (w.clone(), json!(projects::listed(&x))))).collect::<serde_json::Map<_, _>>());
     snap["vault"] = st;
     let (file, _, _) = rem_ctx(app)?;
-    snap["reminders"] = reminders::list(&file, chrono::Local::now().date_naive()).into();
+    let reminders = reminders::list(&file, chrono::Local::now().date_naive());
+    // what could not be read of a vault that is there: said in the window's bar, the rest shows
+    snap["error"] = json!(config.map(|e| tr_v(lang, "err.vault_config", &e)).or(reminders.as_ref().err().cloned()));
+    snap["reminders"] = reminders.unwrap_or_default().into();
     tray::refresh(app); // the file may have changed outside the app
     Ok(snap)
 }
@@ -662,13 +673,14 @@ async fn ui_state_get(app: AppHandle) -> Value {
         .await.ok().flatten().unwrap_or_else(|| json!({}))
 }
 /// The first start with the file: `state` (what the window's localStorage held) becomes the file in one write, so a
-/// reload halfway can never leave half of it. When another window was first, its file stays. The file's content.
+/// reload halfway can never leave half of it. When another window was first, its file stays, and so does one that cannot
+/// be read. The file's content.
 #[tauri::command]
 async fn ui_state_init(app: AppHandle, state: serde_json::Map<String, Value>) -> Result<Value, String> {
     let path = data_dir(&app).join("ui-state.json");
     tauri::async_runtime::spawn_blocking(move || {
         let _one = uistate::lock();
-        if let Some(v) = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { return Ok(v); }
+        if let Some(v) = relay_remote::sync::read_json_state(&path)? { return Ok(v); }
         relay_remote::sync::write_atomic(&path, serde_json::to_string(&state).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
         Ok(Value::Object(state))
     }).await.map_err(|e| e.to_string())?
@@ -735,13 +747,12 @@ async fn favicons(state: State<'_, App>, projects: Value) -> Result<Value, Strin
 fn project_icons(app: AppHandle, state: State<App>) -> Value {
     let (v, map) = { let s = state.settings.lock().unwrap(); let st = vault_of(&s); (st["vault"].as_str().unwrap_or("").to_string(), st["map"].clone()) };
     if v.is_empty() { return json!({}); }
-    relay_config::ensure(&v, &map);
+    relay_config::ensure(&v, &map).ok();
     let projects = state.settings.lock().unwrap()["projects"].as_object().cloned().unwrap_or_default();
     if let Some(moved) = relay_config::migrate_icons(&v, &projects).filter(|m| !m.is_empty()) {
         let mut s = state.settings.lock().unwrap();
         for n in &moved { if let Some(p) = s["projects"][n].as_object_mut() { p.remove("img"); p.remove("icon"); if p.is_empty() { s["projects"].as_object_mut().unwrap().remove(n); } } }
-        fs::write(data_dir(&app).join("settings.json"), serde_json::to_string_pretty(&*s).unwrap()).ok();
-        app.emit("settings-changed", &*s).ok();
+        if let Err(e) = save_settings(&app, &s) { eprintln!("settings.json: {e}"); }
     }
     // each project's icon from its own vault, by its key
     let s = state.settings.lock().unwrap().clone();
@@ -4078,16 +4089,27 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // a damaged one is moved aside, or the first save would write over it, and the user is told below
+            let mut lost: Vec<String> = vec![];
+            fn state_file<T: serde::de::DeserializeOwned + Default>(app: &AppHandle, name: &str, lost: &mut Vec<String>) -> T {
+                let (v, aside) = relay_remote::sync::load_state(&data_dir(app).join(name));
+                lost.extend(aside);
+                v
+            }
+            let _: serde_json::Map<String, Value> = state_file(app.handle(), "ui-state.json", &mut lost); // before a window reads it (ui_state_get)
             windows::open_main(app.handle(), screenshot::target().is_some())?;
-            let sids = agents::load_sessions(&fs::read_to_string(data_dir(app.handle()).join("sessions.json")).unwrap_or_default());
-            let settings = norm(fs::read_to_string(data_dir(app.handle()).join("settings.json")).ok()
-                .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+            let sids = agents::load_sessions(state_file(app.handle(), "sessions.json", &mut lost));
+            let settings = norm(state_file(app.handle(), "settings.json", &mut lost));
             set_cur_lang(ui_lang_of(&settings));
             changes::AUTO_KEEP.store(settings["autoKeepChanges"] == true, std::sync::atomic::Ordering::Relaxed);
             if cfg!(target_os = "macos") { app.set_menu(build_menu(app.handle(), ui_lang_of(&settings), Some(&settings["shortcuts"]))?)?; }
-            let pins = serde_json::from_str(&fs::read_to_string(data_dir(app.handle()).join("pins.json")).unwrap_or_default()).unwrap_or_default();
-            let worktrees = worktrees::load(&fs::read_to_string(data_dir(app.handle()).join("worktrees.json")).unwrap_or_default());
-            let machines = machines::Machines::load(&data_dir(app.handle()))?;
+            let pins = state_file(app.handle(), "pins.json", &mut lost);
+            let worktrees = state_file(app.handle(), "worktrees.json", &mut lost);
+            let machines = machines::Machines::new(&data_dir(app.handle()), state_file(app.handle(), machines::BINDS, &mut lost))?;
+            if !lost.is_empty() && screenshot::target().is_none() {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog().message(tr_v(ui_lang_of(&settings), "err.damaged", &lost.join(", "))).kind(tauri_plugin_dialog::MessageDialogKind::Warning).show(|_| {});
+            }
             app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
             app.manage(pty::Ptys::default());
             app.manage(plugins::Plugins::default());
