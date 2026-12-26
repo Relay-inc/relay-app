@@ -729,7 +729,8 @@ esac; done
     let go = dir.join("go");
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); std::fs::write(go, "").unwrap(); });
     let s = bounce_after(s, Duration::from_millis(1000));
-    until("the tool's answer", &|| dir.join("answer").exists());
+    // the shell makes the file before it writes to it
+    until("the tool's answer", &|| std::fs::read_to_string(dir.join("answer")).is_ok_and(|a| a.ends_with('\n')));
     assert!(std::fs::read_to_string(dir.join("answer")).unwrap().contains("Report received"));
     let now = || laptop.orch(json!({"do": "workers"})).unwrap()["workers"][0].clone();
     let w = now();
