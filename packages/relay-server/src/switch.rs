@@ -8,7 +8,7 @@
 //! said per conversation (`launch`'s `switch`, `proto::Switch`) and what it launched with is kept in `switch.json`, with
 //! the retries that wait, so a restart of the server loses neither. One resend per limit hit: a second refusal stays.
 
-use crate::{accounts, host_cmd, sock_of, stamp, write_private, Server};
+use crate::{accounts, agents, host_cmd, sock_of, stamp, write_private, Server};
 use agent_core::usage::now_ms;
 use agent_core::account::{no_login, pick_account, reset_of, used_up, RESUME};
 use agent_core::{AgentProvider, Event, Parser, Turn};
@@ -18,6 +18,7 @@ use relay_remote::sock::UnixStream;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::thread;
@@ -51,6 +52,8 @@ pub struct State {
     #[serde(skip)] seen: HashMap<String, Value>,
     /// the conversations whose agent is being replaced: an `attach` waits for the new one instead of finding none
     #[serde(skip)] moving: HashSet<String>,
+    /// when a conversation was last stopped by its user: a turn refused before that is not sent again
+    #[serde(skip)] stopped: HashMap<String, Instant>,
 }
 
 /// A login here with its limits as `claude_accounts` reads them (`Limits::json`, Null when not read).
@@ -81,10 +84,18 @@ pub fn plan(logins: &[Login], cur: &str, model: &str, auto: bool, retry: bool, m
 }
 
 impl State {
+    fn stopped_since(&self, key: &str, t: Instant) -> bool { self.stopped.get(key).is_some_and(|s| *s >= t) }
     /// The marks the limits just read make stale go: a reset that passed, a login whose limits read fine again.
     fn refresh(&mut self, logins: &[Login], now: i64) {
         self.marks.retain(|m| m.until > now && !logins.iter().any(|l| l.dir == m.dir && l.limits["ok"] == true && !used_up(&l.limits, &m.model)));
         self.seen = logins.iter().map(|l| (l.dir.clone(), l.limits.clone())).collect();
+    }
+    /// `r` waits for its time, in place of an earlier one of its conversation. False: that was stopped after `since`.
+    fn wait(&mut self, r: Retry, since: Instant) -> bool {
+        if self.stopped_since(&r.key, since) { return false; }
+        self.retries.retain(|x| x.key != r.key);
+        self.retries.push(r);
+        true
     }
     fn mark(&mut self, m: Mark) {
         self.marks.retain(|x| !(x.dir == m.dir && x.model == m.model));
@@ -131,7 +142,7 @@ impl Server {
     fn save_switch(&self, st: &State) {
         if let Err(e) = write_private(&self.data.join("switch.json"), &serde_json::to_string(st).unwrap_or_default()) { eprintln!("relay-server: switch.json: {e}"); }
     }
-    pub(crate) fn load_switch(data: &std::path::Path) -> State {
+    pub(crate) fn load_switch(data: &Path) -> State {
         std::fs::read_to_string(data.join("switch.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     }
     /// Conversation `key` of `agent` moved here.
@@ -145,12 +156,15 @@ impl Server {
         let had = st.launched.remove(key).is_some() | st.arrived.remove(key).is_some() | st.retries.iter().any(|r| r.key == key);
         st.retries.retain(|r| r.key != key);
         st.fired.remove(key);
+        st.stopped.insert(key.into(), Instant::now());
         if had { self.save_switch(&st); }
     }
 
-    /// The turn that waits for a limit's reset is not sent any more (its worker was stopped).
+    /// The conversation was stopped: the turn that waits for a limit's reset is not sent any more, nor one whose limits are
+    /// read or whose login is changed right now.
     pub(crate) fn drop_retry(&self, key: &str) {
         let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+        st.stopped.insert(key.into(), Instant::now());
         if st.retries.iter().any(|r| r.key == key) { st.retries.retain(|r| r.key != key); self.save_switch(&st); }
     }
     /// The logins here with their limits read now (network), the marks that went stale dropped.
@@ -199,7 +213,7 @@ impl Server {
     /// A turn of `key` ended (not one replayed). A turn that went through leaves nothing to retry; a refused one is
     /// handled on a thread (it reads the limits), unless it is the resend's own refusal.
     pub(crate) fn turn_ended(self: &Arc<Self>, key: &str, end: Ended) {
-        {
+        let since = {
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
             let again = st.fired.remove(key);
             if !end.limited {
@@ -207,12 +221,14 @@ impl Server {
                 return;
             }
             if again || !st.launched.contains_key(key) { drop(st); return self.orch_refused(key); }
-        }
+            Instant::now()
+        };
         let (me, key) = (self.clone(), key.to_string());
-        thread::spawn(move || me.on_limit(&key, end));
+        thread::spawn(move || me.on_limit(&key, end, since));
     }
 
-    fn on_limit(self: &Arc<Self>, key: &str, end: Ended) {
+    /// `since`: when the turn was refused; a stop after it leaves nothing to send.
+    fn on_limit(self: &Arc<Self>, key: &str, end: Ended, since: Instant) {
         let Some(rec) = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned() else { return };
         let (agent, model, now) = (agent_registry::get_or_first(Some(&rec.meta.provider)), rec.meta.model.clone(), now_ms());
         // the limits first, so what they say about the refused turn's own login cannot undo the mark
@@ -227,20 +243,18 @@ impl Server {
         eprintln!("relay-server: {} {key} hit its limit on login {cur:?}: {p:?}", stamp());
         match p {
             Plan::Stay => self.orch_refused(key),
-            Plan::Switch(dir) => if let Err(e) = self.move_to(key, &dir, &text) { eprintln!("relay-server: {key}: not moved to login {dir:?}: {e}"); self.orch_refused(key); },
+            Plan::Switch(dir) => if let Err(e) = self.move_to(key, &dir, &text, since) { eprintln!("relay-server: {key}: not moved to login {dir:?}: {e}"); self.orch_refused(key); },
             Plan::Wait { dir, at, known } => {
                 let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
-                st.retries.retain(|r| r.key != key);
-                st.retries.push(Retry { key: key.into(), account: dir, model, at, known, text });
-                self.save_switch(&st);
+                if st.wait(Retry { key: key.into(), account: dir, model, at, known, text }, since) { self.save_switch(&st); }
             }
         }
     }
 
     /// Send `text` as the conversation's next turn on login `dir`: through the running agent when it is on that login,
     /// else the agent restarts there on the same session. Under the conversation's operation, so a launch or a
-    /// stop of it waits.
-    fn move_to(self: &Arc<Self>, key: &str, dir: &str, text: &str) -> Result<(), String> {
+    /// stop of it waits. Not when it was stopped after `since`.
+    fn move_to(self: &Arc<Self>, key: &str, dir: &str, text: &str, since: Instant) -> Result<(), String> {
         // from before the old agent stops until the new one runs: a device that sees the old one end asks again (`wait_moving`)
         self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.insert(key.into());
         let _moving = Moving(self, key.into());
@@ -252,6 +266,7 @@ impl Server {
         let logins = self.logins();
         let login = logins.iter().find(|a| a.dir == dir).ok_or("no such login")?;
         let op = self.sup.op(key);
+        if self.sw.lock().unwrap_or_else(|e| e.into_inner()).stopped_since(key, since) { return Err("stopped meanwhile".into()); }
         if self.busy.lock().unwrap_or_else(|e| e.into_inner()).contains(key) { return Err("a turn runs".into()); }
         let running = broker::load_meta(&broker::meta_path(key)).filter(|m| m.pid != 0 && UnixStream::connect(sock_of(key)).is_ok());
         let mut conn = None;
@@ -289,6 +304,7 @@ impl Server {
         // one resend per limit hit: the next refusal of this conversation stays
         {
             let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+            if st.stopped_since(key, since) { return Err("stopped meanwhile".into()); }
             st.fired.insert(key.into());
             st.retries.retain(|r| r.key != key);
             self.save_switch(&st);
@@ -315,10 +331,22 @@ impl Server {
         while self.sw.lock().unwrap_or_else(|e| e.into_inner()).moving.contains(key) && t.elapsed() < Duration::from_secs(15) { thread::sleep(Duration::from_millis(50)); }
     }
 
+    /// Whether a waiting turn of `key` stays in the list although its time came: its agent has to start in a vault that is locked
+    /// (since a restart, until its laptop connects), or a turn runs, whose end says what becomes of it.
+    fn holds(&self, key: &str) -> bool {
+        if self.busy.lock().unwrap_or_else(|e| e.into_inner()).contains(key) { return true; }
+        let ns = key.split_once(':').map_or("", |x| x.0);
+        if self.mirror.is_open(ns) { return false; }
+        let Some(rec) = self.sw.lock().unwrap_or_else(|e| e.into_inner()).launched.get(key).cloned() else { return false };
+        if agents::kept_apart(agent_registry::get_or_first(Some(&rec.meta.provider))) { return true; }
+        rec.spec.cwd.as_deref().is_some_and(|d| Path::new(d).starts_with(self.mirror.work_of(ns))) && !self.runs(key)
+    }
+
     /// The retries whose time came. A reset that was only a guess is checked against the limits first.
     pub(crate) fn retries_due(self: &Arc<Self>, now: i64) {
         let due: Vec<Retry> = self.sw.lock().unwrap_or_else(|e| e.into_inner()).retries.iter().filter(|r| r.at <= now).cloned().collect();
         for r in due {
+            if self.holds(&r.key) { continue; }
             if !r.known {
                 let (logins, _) = self.logins_for(&r.key, self.agent_for(&r.key), "");
                 if let Some(l) = logins.iter().find(|l| l.dir == r.account).filter(|l| used_up(&l.limits, &r.model)) {
@@ -329,14 +357,20 @@ impl Server {
                     continue;
                 }
             }
-            {
+            let since = {
                 let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
                 if !st.retries.contains(&r) { continue; } // answered by a turn that went through meanwhile
                 st.retries.retain(|x| x.key != r.key);
                 st.marks.retain(|m| !(m.dir == r.account && m.model == r.model));
                 self.save_switch(&st);
+                Instant::now()
+            };
+            if let Err(e) = self.move_to(&r.key, &r.account, &r.text, since) {
+                eprintln!("relay-server: {}: retry not sent: {e}", r.key);
+                self.orch_refused(&r.key);
+                if self.sw.lock().unwrap_or_else(|e| e.into_inner()).stopped_since(&r.key, since) { continue; }
+                self.push_card(&r.key, &format!("{} could not go on after its usage limit", self.agent_for(&r.key).short_name()), None, None);
             }
-            if let Err(e) = self.move_to(&r.key, &r.account, &r.text) { eprintln!("relay-server: {}: retry not sent: {e}", r.key); }
         }
     }
 }
@@ -401,6 +435,55 @@ mod tests {
         assert_eq!(st.marks.iter().map(|m| m.dir.as_str()).collect::<Vec<_>>(), ["/c", ""]);
         st.refresh(&[], NOW + 5000);
         assert!(st.marks.is_empty());
+    }
+
+    fn server(tag: &str) -> (std::path::PathBuf, Arc<Server>) {
+        let d = std::env::temp_dir().join(format!("relay-switch-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        let s = Arc::new(Server::new(&d).unwrap());
+        (d, s)
+    }
+    fn waiting(key: &str) -> Retry { Retry { key: key.into(), account: "".into(), model: "sonnet".into(), at: NOW, known: true, text: "go on".into() } }
+    fn started(s: &Server, key: &str, cwd: &Path) {
+        let meta = Meta { key: key.into(), provider: "claude".into(), model: "sonnet".into(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false };
+        s.note_launch(&meta, &Spec { program: "/nowhere".into(), args: vec![], env: vec![], cwd: Some(cwd.to_string_lossy().into_owned()) }, Switch { auto: true, retry: true }, false);
+    }
+
+    #[test]
+    fn a_stop_cancels_the_turn_that_waits_and_one_on_its_way() {
+        let (d, s) = server("stop");
+        started(&s, "ns:c", &d);
+        let refused = Instant::now();
+        assert!(s.sw.lock().unwrap().wait(waiting("ns:c"), refused));
+        s.drop_retry("ns:c");
+        assert_eq!(Server::load_switch(&d).retries, [], "not after a restart either");
+        // the stop came while the limits were read, or before the agent started on another login
+        assert!(!s.sw.lock().unwrap().wait(waiting("ns:c"), refused));
+        assert_eq!(s.move_to("ns:c", "", "go on", refused), Err("stopped meanwhile".into()));
+        // a turn refused after the stop waits as any
+        assert!(s.sw.lock().unwrap().wait(waiting("ns:c"), Instant::now()));
+        assert!(s.sw.lock().unwrap().wait(waiting("ns:other"), refused));
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn a_waiting_turn_stays_while_the_vault_is_locked_and_one_that_fails_is_said() {
+        use std::io::{Read, Write};
+        let (d, s) = server("locked");
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        crate::push::put(&d, "ns", "phone", &format!("http://{}/up", l.local_addr().unwrap()), None).unwrap();
+        started(&s, "ns:c", &s.mirror.work_of("ns").join("vault"));
+        // this one never started here: it cannot be sent
+        for k in ["ns:c", "ns:gone"] { s.sw.lock().unwrap().wait(waiting(k), Instant::now()); }
+        s.retries_due(NOW);
+        assert_eq!(s.sw.lock().unwrap().retries, [waiting("ns:c")]);
+        let (mut c, _) = l.accept().unwrap();
+        let mut buf = [0u8; 2048];
+        let n = c.read(&mut buf).unwrap();
+        write!(c, "HTTP/1.1 201 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        let said = String::from_utf8_lossy(&buf[..n]).into_owned();
+        assert!(said.contains("Claude could not go on after its usage limit") && said.contains("gone"), "{said}");
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]

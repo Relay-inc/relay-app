@@ -3551,3 +3551,63 @@ fn with_no_login_free_the_turn_waits_for_the_reset_and_survives_a_restart() {
     assert_eq!(retries(), serde_json::json!([]));
     Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
 }
+
+/// The waiting turns in the server's switch.json.
+#[cfg(unix)]
+fn waiting(s: &Server) -> Vec<serde_json::Value> {
+    let saved: serde_json::Value = std::fs::read_to_string(s.data.join("switch.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    saved["retries"].as_array().cloned().unwrap_or_default()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stopped_conversation_does_not_go_on_at_the_reset() {
+    use relay_remote::proto::Switch;
+    let s = start_env("switchstop", 0, vec![("HOME".into(), empty_home("switchstop"))]);
+    signed_in(&s.data.join("claude"));
+    let laptop = paired(&s, "laptop");
+    let spec = limited_agent(&s.data.join("turns.log"));
+    // the Mac's Stop goes to the conversation's host, the phone's to the server
+    for by_host in [true, false] {
+        let c = laptop.launch_switch(&meta("c:1"), &spec, Switch { auto: true, retry: true }).unwrap();
+        let mut n = Numbered::open(&laptop, "c:1");
+        say(&mut n, "write the report");
+        until("no retry was scheduled", || waiting(&s).len() == 1);
+        if by_host { n.command("stop", serde_json::json!({}), true); } else { laptop.kill("c:1", c.agent.id()).unwrap(); }
+        until("the turn still waits", || waiting(&s).is_empty());
+        until("the agent still runs", || laptop.list().unwrap().iter().all(|m| m.pid == 0));
+    }
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_waiting_turn_goes_out_once_the_vault_opens_after_a_restart() {
+    use relay_remote::proto::Switch;
+    let mut s = start_env("switchlocked", 0, vec![("HOME".into(), empty_home("switchlocked"))]);
+    signed_in(&s.data.join("claude"));
+    let laptop = paired(&s, "laptop");
+    let key = "ab".repeat(32);
+    laptop.unlock(&key).unwrap();
+    let log = s.data.join("turns.log");
+    let spec = Spec { cwd: Some(format!("{}/vault", laptop.info().unwrap().work)), ..limited_agent(&log) };
+    let _c = laptop.launch_switch(&meta("c:1"), &spec, Switch { auto: true, retry: true }).unwrap();
+    let mut n = Numbered::open(&laptop, "c:1");
+    say(&mut n, "write the report");
+    until("no retry was scheduled", || waiting(&s).len() == 1);
+    // the machine starts again after the reset, its working copy gone and the laptop asleep
+    s.child.kill().ok();
+    s.child.wait().ok();
+    let file = s.data.join("switch.json");
+    let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    saved["retries"][0]["at"] = serde_json::json!(1);
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let s = restart(s);
+    std::thread::sleep(Duration::from_secs(2));
+    let turns = || std::fs::read_to_string(&log).unwrap().lines().count();
+    assert_eq!((waiting(&s).len(), turns()), (1, 1), "it waits for the vault");
+    laptop.unlock(&key).unwrap();
+    until("the turn was not sent", || turns() == 2);
+    assert!(waiting(&s).is_empty());
+    Command::new("pkill").args(["-9", "-f", &s.agents.to_string_lossy()]).status().ok();
+}

@@ -558,7 +558,13 @@ impl Server {
             }
             // a conversation the user got rid of: its agent stops (when one runs) and its session leaves the list
             "forget" => reply(&mut w, Ok(self.forget(&key(&req["key"])))),
-            "kill" => reply(&mut w, self.sup.kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
+            "kill" => {
+                let k = key(&req["key"]);
+                self.drop_retry(&k);
+                let done = self.sup.kill(&k, req["pid"].as_u64().unwrap_or(0) as u32);
+                self.drop_retry(&k); // again: its turn may have been refused just before it stopped
+                reply(&mut w, done)
+            }
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
                 cards.extend(self.open_cards(ns));
@@ -1150,12 +1156,13 @@ impl Server {
         let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return HostEnd::Old };
         *pid = id.parse().unwrap_or(0);
         for f in sub.connect() { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(false); } }
-        let (mut progressed, mut backlog) = (false, 0);
+        let (mut progressed, mut backlog, mut heard) = (false, 0, true);
         for l in r.lines().map_while(Result::ok) {
             let Ok(f) = rp::Frame::decode(&l) else { continue };
             progressed = true;
             let step = sub.receive(f);
-            for f in step.reply { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(progressed); } }
+            // a host that is gone takes no reply, but its last events, the exit too, are still to be read
+            for f in step.reply { heard = heard && writeln!(w, "{}", f.encode()).is_ok(); }
             if step.reconnect { break; }
             match step.update {
                 Some(rp::Update::State(st)) => { backlog = st[rp::REPLAY_TO].as_u64().unwrap_or(0); self.apply_state(key, sub.epoch(), &st); ready.send(()).ok(); self.push_missed(key); }
@@ -1171,7 +1178,11 @@ impl Server {
                     }
                     // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
                     if let Some(end) = ended { self.turn_ended(key, end); }
-                    if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
+                    if let Some(code) = e["exit"].as_i64() {
+                        // the Mac's Stop goes to the host itself, not through `kill`; the server's own stops (a move, a replacement) are no user's
+                        if e["stopped"].as_str().is_some_and(|by| !by.starts_with(CMD_DEVICE)) { self.drop_retry(key); }
+                        return HostEnd::Exited(code);
+                    }
                 }
                 None => {}
             }
@@ -1597,6 +1608,8 @@ fn mark_gone(key: &str, pid: u32) {
 
 /// How long a command to a host may wait for its result.
 const CMD_WAIT: Duration = Duration::from_secs(5);
+/// How the server's own commands name themselves to a host.
+const CMD_DEVICE: &str = "cmd-";
 /// What a command meant for one epoch gets from a host of another (the host's own word for it, too).
 pub(crate) const EPOCH_CHANGED: &str = "epoch changed";
 
@@ -1620,7 +1633,7 @@ fn host_cmd(key: &str, pid: Option<u32>, epoch: Option<u64>, kind: &str, body: V
     let mut p = first.trim_end().splitn(3, ' ');
     let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return None };
     if pid.is_some_and(|x| id != x.to_string()) { return None; }
-    let mut sub = rp::Subscriber::new(format!("cmd-{}", agent_core::pending::new_id()), true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
+    let mut sub = rp::Subscriber::new(format!("{CMD_DEVICE}{}", agent_core::pending::new_id()), true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
     for f in sub.connect() { writeln!(w, "{}", f.encode()).ok(); }
     let mut body = Some(body);
     while let Some(l) = line(&mut r) {
