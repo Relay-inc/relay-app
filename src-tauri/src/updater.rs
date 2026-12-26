@@ -155,7 +155,7 @@ fn semver_in(line: &str) -> Option<String> {
 /// The version npm calls latest, from the registry. ponytail: a Homebrew cask can trail npm by a day, its Update
 /// then finds nothing newer; ask brew for its own version if that confuses.
 fn npm_latest(pkg: &str) -> Option<String> {
-    let o = Command::new("/usr/bin/curl").args(["-sf", "-m", "10", &format!("https://registry.npmjs.org/{pkg}/latest")]).stdin(Stdio::null()).output().ok()?;
+    let o = crate::platform::curl().args(["-sf", "-m", "10", &format!("https://registry.npmjs.org/{pkg}/latest")]).stdin(Stdio::null()).output().ok()?;
     serde_json::from_slice::<Value>(&o.stdout).ok()?["version"].as_str().map(String::from)
 }
 

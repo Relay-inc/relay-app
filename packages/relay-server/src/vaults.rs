@@ -8,7 +8,7 @@
 //! in the manifest. Every write is a compare-and-swap on the record's etag (sha256 of the file), under a lock per vault.
 
 use crate::channel::Rooms;
-use crate::{clients, device_name, now, save_clients, write_private, Client, CLIENTS};
+use crate::{clients_to_change, device_name, now, save_clients, write_private, Client, CLIENTS};
 use relay_remote::docs::READ_ONLY;
 use relay_remote::members;
 use relay_remote::vault::{epoch, split, MAX_EPOCH, MAX_RECORD};
@@ -72,19 +72,23 @@ pub(crate) fn hex(s: &str, n: usize) -> bool { s.len() == n && s.bytes().all(|b|
 const BOUND: &str = "this note is a shared document now: update Relay to change it";
 pub(crate) fn dir(data: &Path) -> PathBuf { data.join("vaults") }
 
-/// A vault's file, its expired and used-up invites left out. None when there is no such vault.
-fn load(data: &Path, id: &str) -> Option<Vault> {
-    let mut v: Vault = serde_json::from_str(&fs::read_to_string(dir(data).join(id).join("vault.json")).ok()?).ok()?;
+/// A vault's file, its expired and used-up invites left out. None when there is no such vault, an error when its file is
+/// there and cannot be read.
+fn read(data: &Path, id: &str) -> Result<Option<Vault>, String> {
+    let v: Option<Vault> = sync::read_json_state(&dir(data).join(id).join("vault.json")).map_err(|e| format!("workspace {id} on this server: {e}"))?;
     let t = now();
-    v.invites.retain(|i| i.expires > t && i.fails < INVITE_TRIES);
-    Some(v)
+    Ok(v.map(|mut v| { v.invites.retain(|i| i.expires > t && i.fails < INVITE_TRIES); v }))
 }
+fn load(data: &Path, id: &str) -> Option<Vault> { read(data, id).ok().flatten() }
+fn ids(data: &Path) -> impl Iterator<Item = String> { fs::read_dir(dir(data)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok().filter(|n| hex(n, 16))) }
+/// What is wrong with the vaults whose file cannot be read: `all` leaves them out.
+pub(crate) fn damaged(data: &Path) -> Vec<String> { ids(data).filter_map(|id| read(data, &id).err()).collect() }
 fn save(data: &Path, v: &Vault) -> Result<(), String> {
     write_private(&dir(data).join(&v.id).join("vault.json"), &serde_json::to_string_pretty(v).unwrap()).map_err(|e| e.to_string())
 }
 /// Every vault here.
 pub(crate) fn all(data: &Path) -> Vec<Vault> {
-    let mut v: Vec<Vault> = fs::read_dir(dir(data)).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str().filter(|n| hex(n, 16)).and_then(|n| load(data, n))).collect();
+    let mut v: Vec<Vault> = ids(data).filter_map(|id| load(data, &id)).collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
     v
 }
@@ -146,7 +150,7 @@ impl Vaults {
         if !hex(id, 16) || !dir(&self.data).join(id).is_dir() { return Err("no such vault".into()); }
         let l = self.locks.lock().unwrap().entry(id.into()).or_default().clone();
         let _one = l.lock().unwrap_or_else(|e| e.into_inner());
-        f(&mut load(&self.data, id).ok_or("no such vault")?)
+        f(&mut read(&self.data, id)?.ok_or("no such vault")?)
     }
     /// The same for a member, with its role.
     pub(crate) fn with<T>(&self, id: &str, fp: &str, f: impl FnOnce(&mut Vault, &str) -> Result<T, String>) -> Result<T, String> {
@@ -193,7 +197,7 @@ impl Vaults {
     }
     /// A read: the caller must be a member now, the blobs it reads are each written whole (temp file and rename).
     pub(crate) fn member(&self, id: &str, fp: &str) -> Result<Vault, String> {
-        let v = if hex(id, 16) { load(&self.data, id) } else { None };
+        let v = if hex(id, 16) { read(&self.data, id)? } else { None };
         v.filter(|v| v.role(fp).is_some()).ok_or_else(|| "no such vault".into())
     }
 
@@ -261,7 +265,7 @@ impl Vaults {
             // an invite counts only while its maker is still an admin here
             if v.role(&inv.by) != Some("admin") { save(&self.data, v).ok(); return Err("this invite is used, expired or revoked".into()); }
             let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-            let mut list = clients(&self.data);
+            let mut list = clients_to_change(&self.data)?;
             let known = list.iter().find(|c| c.fp == fp).map(|c| c.name.clone());
             let who = known.clone().unwrap_or_else(|| device_name(&list, name, fp));
             match v.members.iter_mut().find(|m| m.fp == fp) {
@@ -306,8 +310,9 @@ impl Vaults {
     fn removed(&self, id: &str, who: &str) -> Result<(), String> {
         self.rooms.kick(id, who);
         let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-        let mut list = clients(&self.data);
-        if list.iter().any(|c| c.fp == who && c.vaults_only) && !all(&self.data).iter().any(|v| v.role(who).is_some()) {
+        let mut list = clients_to_change(&self.data)?;
+        // a vault that cannot be read may still have them: they stay paired
+        if damaged(&self.data).is_empty() && list.iter().any(|c| c.fp == who && c.vaults_only) && !all(&self.data).iter().any(|v| v.role(who).is_some()) {
             list.retain(|c| c.fp != who);
             save_clients(&self.data, &list).map_err(|e| e.to_string())?;
         }
@@ -515,6 +520,7 @@ impl Vaults {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clients;
     use relay_remote::vault::MAX_META;
 
     const ADMIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -716,6 +722,14 @@ mod tests {
         s.remove(OTHER, &id, OTHER).unwrap();
         assert!(clients(&s.data).iter().any(|c| c.fp == OTHER));
         assert!(s.remove(OTHER, &id, OTHER).is_err(), "gone");
+        // a workspace whose file is damaged says so, and nobody is unpaired on the strength of it
+        let file = dir(&s.data).join(&id2).join("vault.json");
+        let whole = fs::read_to_string(&file).unwrap();
+        fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        assert!(s.member(&id2, OTHER).err().unwrap().contains("vault.json is damaged"));
+        s.removed(&id, OTHER).unwrap();
+        assert!(clients(&s.data).iter().any(|c| c.fp == OTHER));
+        fs::write(&file, whole).unwrap();
         // the admin removes it from the last one: no vault left, so no client either
         s.remove(ADMIN, &id2, OTHER).unwrap();
         assert!(!clients(&s.data).iter().any(|c| c.fp == OTHER));

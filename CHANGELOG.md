@@ -16,6 +16,19 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A mistake in a workspace's `.relay/config.json`, a missing comma for example, no longer resets it. Relay leaves the file alone and shows on which line it is damaged. Until it is repaired, agents cannot use extensions (#899).
+- Relay no longer starts empty over a damaged file of its own (conversations, settings, pinned models, worktrees, machines, the sidebar). It keeps the file next to the new one and tells you. These files are now also written whole, so a full disk leaves the old one (#899).
+- Adding a reminder no longer replaces the reminders file when Relay cannot read it. A file with a character in another encoding still shows its reminders (#899).
+- A shared workspace whose sync state is damaged says so instead of bringing deleted files back (#899).
+- relay-server never writes over a damaged list of devices, accounts or members. It says which file is damaged and on which line, and a power cut can no longer leave one empty (#899).
+- Pasting a long text in an embedded terminal no longer freezes Relay when the program there does not read its input (#900).
+- Answering a card and forgetting a machine no longer freeze Relay while they wait for the network. A machine you forget and pair again syncs from the start (#900).
+- A work machine that sleeps no longer delays the cards of your other machines (#900).
+- Archiving a conversation no longer removes a git worktree that another conversation made (#900).
+- A mistyped password while you connect a mail account again no longer removes the one that worked (#900).
+- Relay starts when your shell's profile hangs or an agent's process is stuck: it goes on with the PATH of the time before (#900).
+- An agent that asks about a recording gets the answer from the window that records, also when you last used another one (#900).
+- On Windows the integrations, calendar feeds and version checks can reach their services (#900).
 - A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet (#902).
 - A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in (#902).
 - A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute (#902).
