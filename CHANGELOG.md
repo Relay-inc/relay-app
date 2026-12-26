@@ -25,6 +25,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A page or folder can no longer get a name with #, |, [, ] or ^, which broke every link to it. A file you drop on a page gets a name without them.
 - An Inbox note with a relative link in it can be filed again.
 - Renaming or moving a page also updates its links after a stray backtick, links with encoded letters or parentheses in them, and relative links like `[[../Notes/Plan]]`.
+- Search, backlinks and collections no longer keep an earlier version of a note that was written twice within a second.
+- A link with its own text inside a table counts in backlinks, the graph and collections.
 
 ## [0.0.106] - 2026-12-25
 
