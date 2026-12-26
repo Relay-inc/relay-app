@@ -162,6 +162,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A Claude session followed from the terminal shows the output, images and changes of commands that take longer than two seconds (#910).
 - An OpenCode session from the terminal that stays open no longer has its whole history read again every two seconds (#910).
 - An OpenCode subagent that asks for permission or has a question shows a card, instead of waiting for an answer that never comes (#910).
+- When a server refuses a file halfway, Relay shows the server's reason instead of a broken connection (#911).
+- Stopping a conversation on the server also cancels the message that waits there for your usage limit to reset, so it no longer starts again by itself hours later (#911).
+- A message that waits on the server for your usage limit is no longer lost when the server restarts while your Mac is asleep: it goes out once your Mac connects. When it cannot be sent for another reason, your phone gets a notification (#911).
+- A server with many conversations no longer holds all of them up while a phone opens its list, a sign-in waits for its code, or a command there is slow to answer (#911).
+- An organisation's server keeps answering everyone while the sign-in provider is slow to respond (#911).
 
 ## [0.0.106] - 2026-12-25
 

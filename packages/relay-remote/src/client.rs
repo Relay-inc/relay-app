@@ -180,8 +180,10 @@ impl Client {
                     let alert = proto::read_json(&mut r, MAX_REPLY).err().map(|e| e.to_string()).filter(|e| e.contains("alert"));
                     return Err(alert.unwrap_or_else(|| e.to_string()));
                 }
-                for c in body.iter().flat_map(|b| b.chunks(64 << 10)) { std::io::Write::write_all(&mut w, c).map_err(|e| e.to_string())?; on.moved(c.len()); }
-                let mut v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
+                let sent = body.iter().flat_map(|b| b.chunks(64 << 10)).try_for_each(|c| { std::io::Write::write_all(&mut w, c)?; on.moved(c.len()); Ok::<(), std::io::Error>(()) });
+                let got = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string());
+                // a server that refuses closes before it has all of the body: why is still there to read
+                let mut v = match sent { Ok(()) => got?, Err(e) => got.ok().filter(|v| v["ok"] == false).ok_or(e.to_string())? };
                 if let Some(ch) = v["challenge"].as_str() {
                     me.sign(ch, &req, &mut w)?;
                     v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
@@ -832,6 +834,13 @@ mod tests {
             }
         });
         (addr, seen)
+    }
+    #[test]
+    fn an_upload_refused_halfway_says_why() {
+        let srv = Identity::generate().unwrap();
+        let (addr, _) = canned(&srv, json!({"ok": false, "error": "too big"}));
+        let c = client(&[&addr], &srv);
+        for size in [2, 8 << 20] { assert_eq!(c.attach_put("a.bin", &vec![0; size]).unwrap_err(), "too big", "{size} bytes"); }
     }
     #[test]
     fn a_server_without_revisions_answers_in_full_and_one_with_them_can_say_unchanged() {

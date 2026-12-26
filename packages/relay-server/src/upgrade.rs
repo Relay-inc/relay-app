@@ -228,8 +228,9 @@ pub(crate) fn not_here() -> String {
 const SAID_TTL: Duration = Duration::from_secs(600);
 /// How long an agent's own update may take: it downloads its new build.
 const AGENT_UPDATE_MAX: Duration = Duration::from_secs(240);
-/// Per command line when it was asked last, and what it printed (None: it failed).
-static SAID: Mutex<BTreeMap<String, (Instant, Option<String>)>> = Mutex::new(BTreeMap::new());
+/// Per command line when it was asked last, and what it printed (None: it failed). First: how many times it was emptied.
+type Said = (u64, BTreeMap<String, (Instant, Option<String>)>);
+static SAID: Mutex<Said> = Mutex::new((0, BTreeMap::new()));
 
 /// The version in a CLI's version line: "2.1.289 (Claude Code)" gives 2.1.289 (as the app's updater reads it).
 fn semver_in(line: &str) -> Option<String> {
@@ -252,10 +253,15 @@ fn run(bin: &str, args: &[&str], path: &str, max: Duration) -> Result<(bool, Str
 /// What `bin args` prints there, None when it fails: asked again after SAID_TTL so `info` stays quick.
 pub fn says(bin: &str, args: &[&str], path: &str) -> Option<String> {
     let line = format!("{bin} {}", args.join(" "));
-    let mut kept = SAID.lock().unwrap();
-    if let Some((_, said)) = kept.get(&line).filter(|(at, _)| at.elapsed() < SAID_TTL) { return said.clone(); }
+    let round = {
+        let kept = SAID.lock().unwrap();
+        if let Some((_, said)) = kept.1.get(&line).filter(|(at, _)| at.elapsed() < SAID_TTL) { return said.clone(); }
+        kept.0
+    };
     let said = run(bin, args, path, Duration::from_secs(5)).ok().filter(|(ok, _)| *ok).map(|(_, out)| out);
-    kept.insert(line, (Instant::now(), said.clone()));
+    let mut kept = SAID.lock().unwrap();
+    // asked before an update that ended meanwhile: the old version is not kept
+    if kept.0 == round { kept.1.insert(line, (Instant::now(), said.clone())); }
     said
 }
 /// An agent's version there ("" when `bin` does not run).
@@ -273,7 +279,7 @@ pub fn agent_update(agent: &dyn agent_core::AgentProvider, bin: impl Fn() -> Str
         _ if old.is_empty() => return Err(format!("{} is not installed here", agent.name())),
         _ => run(&old, &["update"], path, AGENT_UPDATE_MAX),
     };
-    SAID.lock().unwrap().clear();
+    { let mut kept = SAID.lock().unwrap(); kept.0 += 1; kept.1.clear(); }
     let (ok, out) = done?;
     let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let tail = lines[lines.len().saturating_sub(6)..].join("\n");
@@ -291,6 +297,15 @@ pub fn restart(data: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_program_does_not_hold_up_what_another_said() {
+        let slow = std::thread::spawn(|| says("/bin/sh", &["-c", "sleep 3; echo slow"], "/usr/bin:/bin"));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(says("/bin/sh", &["-c", "echo quick"], "/usr/bin:/bin").as_deref(), Some("quick\n"));
+        assert!(!slow.is_finished());
+        assert_eq!(slow.join().unwrap().as_deref(), Some("slow\n"));
+    }
     #[test]
     fn commands_follow_the_kept_binary_but_the_frequent_ones() {
         assert!(follows(Some("serve")));

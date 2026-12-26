@@ -305,6 +305,7 @@ pub fn info(data: &Path, path: &str) -> Info {
 /// on; `opens`: a phone's request waiting for that laptop's connection, by token (see share_forward).
 pub struct Server { data: PathBuf, acceptor: Acceptor, fp: String, info: Info, mirror: Arc<mirror::Mirror>, github: Arc<github::Hub>, vaults: vaults::Vaults, slack: Arc<slack::Hub>,
     attached: Mutex<HashMap<String, Vec<String>>>, watching: Mutex<HashSet<String>>, sids: Mutex<HashMap<String, String>>,
+    /// by conversation; "" for a session whose transcript has none, so it is not read again
     titles: Mutex<HashMap<String, String>>, shares: Mutex<HashMap<String, Share>>, opens: Mutex<HashMap<String, Open>>,
     cards: Mutex<HashMap<String, Vec<agent_core::pending::Request>>>, busy: Mutex<HashSet<String>>,
     /// per conversation, the ids of the open cards already pushed (pushed.json): a card the server never saw as a line
@@ -545,32 +546,32 @@ impl Server {
             "repo_push" => reply(&mut w, self.github.push(ns, req["name"].as_str().unwrap_or("")).map(|r| json!({"repo": r}))),
             "repo_snapshot" => reply(&mut w, self.github.snapshot(ns, req["name"].as_str().unwrap_or(""), req["branch"].as_str().unwrap_or("")).map(|s| json!({"snapshot": s}))),
             "list" => {
+                self.read_titles(ns);
                 let mut metas = metas(ns);
-                let sids = self.sids.lock().unwrap();
                 // every conversation's session, running or not: a stopped one is resumed from it
-                let pre = format!("{ns}:");
+                let of = self.sids_of(ns);
                 // a stopped conversation stays in the list, with pid 0 (nothing runs)
-                for k in sids.keys().filter_map(|k| k.strip_prefix(&pre)) {
-                    if !metas.iter().any(|m| m.key == k) {
-                        metas.push(Meta { key: k.into(), provider: self.agent_for(&format!("{pre}{k}")).id().into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false });
+                for k in of.keys() {
+                    if !metas.iter().any(|m| m.key == *k) {
+                        metas.push(Meta { key: k.clone(), provider: self.agent_for(&format!("{ns}:{k}")).id().into(), model: String::new(), effort: String::new(), tainted: false, pid: 0, account: String::new(), turns: 0, hosted: false });
                     }
                 }
-                let of: serde_json::Map<String, Value> = sids.iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), json!(s)))).collect();
-                // a title kept in memory only: after a restart it comes from the session's transcript (once)
-                let mut titles = self.titles.lock().unwrap();
-                for m in &metas {
-                    let k = format!("{ns}:{}", m.key);
-                    if titles.contains_key(&k) { continue; }
-                    if let Some(t) = sids.get(&k).and_then(|sid| self.title_there(ns, &m.provider, sid)) { titles.insert(k, t); }
-                }
-                let named: serde_json::Map<String, Value> = metas.iter().filter_map(|m| titles.get(&format!("{ns}:{}", m.key)).map(|s| (m.key.clone(), json!(s)))).collect();
+                let titles = self.titles.lock().unwrap();
+                let named: serde_json::Map<String, Value> = metas.iter().filter_map(|m| titles.get(&format!("{ns}:{}", m.key)).filter(|t| !t.is_empty()).map(|s| (m.key.clone(), json!(s)))).collect();
+                drop(titles);
                 let mut v = json!({"metas": metas, "sids": of, "titles": named});
                 if parent.is_some() { self.list_shared(ns, &mut v); }
                 reply(&mut w, Ok(v))
             }
             // a conversation the user got rid of: its agent stops (when one runs) and its session leaves the list
             "forget" => reply(&mut w, Ok(self.forget(&key(&req["key"])))),
-            "kill" => reply(&mut w, self.sup.kill(&key(&req["key"]), req["pid"].as_u64().unwrap_or(0) as u32)),
+            "kill" => {
+                let k = key(&req["key"]);
+                self.drop_retry(&k);
+                let done = self.sup.kill(&k, req["pid"].as_u64().unwrap_or(0) as u32);
+                self.drop_retry(&k); // again: its turn may have been refused just before it stopped
+                reply(&mut w, done)
+            }
             "pending" => {
                 let mut cards = agent_core::pending::list(&pending);
                 cards.extend(self.open_cards(ns));
@@ -932,11 +933,42 @@ impl Server {
         Ok((sid, self.mirror.work_of(ns).join("vault").to_string_lossy().into_owned()))
     }
 
-    /// The title of a session here, as its first line gives it.
-    fn title_there(&self, ns: &str, provider: &str, sid: &str) -> Option<String> {
-        let p = agent_registry::get_or_first(Some(provider));
-        if p.id() == agent_claude::PROVIDER.id() { return self.session_find(sid).and_then(|f| transcript_title(&f)); }
-        self.reading(ns, p, "", |env| p.history(env, sid, 0).0).into_iter().find_map(|e| match e { agent_core::Event::User { text, .. } => agent_core::headline(&text), _ => None })
+    /// The title of a session here, as its first line gives it: "" when it has none, None when its transcript is not here
+    /// (the vault is still locked).
+    fn title_there(&self, ns: &str, p: &dyn AgentProvider, sid: &str) -> Option<String> {
+        if p.id() == agent_claude::PROVIDER.id() { return self.session_find(sid).map(|f| transcript_title(&f).unwrap_or_default()); }
+        let items = self.reading(ns, p, "", |env| p.history(env, sid, 0).0);
+        if items.is_empty() { return None; }
+        Some(items.into_iter().find_map(|e| match e { agent_core::Event::User { text, .. } => agent_core::headline(&text), _ => None }).unwrap_or_default())
+    }
+    /// The sessions of a device's conversations, by the app's names: a copy, so nothing waits for what is done with it.
+    fn sids_of(&self, ns: &str) -> HashMap<String, String> {
+        let pre = format!("{ns}:");
+        self.sids.lock().unwrap().iter().filter_map(|(k, s)| k.strip_prefix(&pre).map(|k| (k.to_string(), s.clone()))).collect()
+    }
+    /// A title is kept in memory only: after a restart it comes from the session's transcript, once. That can take seconds, so
+    /// it is read without a lock.
+    fn read_titles(&self, ns: &str) {
+        for (k, sid) in self.sids_of(ns) {
+            let key = format!("{ns}:{k}");
+            if self.titles.lock().unwrap().contains_key(&key) { continue; }
+            let Some(t) = self.title_there(ns, self.agent_for(&key), &sid) else { continue };
+            // one that runs has perhaps said nothing yet: only a stopped one is known to have none
+            if t.is_empty() && self.watching.lock().unwrap().contains(&key) { continue; }
+            self.keep_title(&key, &sid, t);
+        }
+    }
+    /// A title read from session `sid`: not over one the conversation said meanwhile, nor when it was forgotten or has another
+    /// session since.
+    fn keep_title(&self, key: &str, sid: &str, title: String) {
+        let sids = self.sids.lock().unwrap();
+        if sids.get(key).is_some_and(|s| s == sid) { self.titles.lock().unwrap().entry(key.into()).or_insert(title); }
+    }
+    /// The title a conversation itself says: the first one stays, "" (its transcript had none) is none yet.
+    fn say_title(&self, key: &str, title: String) {
+        let mut titles = self.titles.lock().unwrap();
+        let t = titles.entry(key.into()).or_default();
+        if t.is_empty() { *t = title; }
     }
 
     /// An agent's token usage here since `since`, of this device's conversations only: those in its working copy.
@@ -1028,6 +1060,9 @@ impl Server {
             let k = format!("{ns}:{k}");
             self.note_arrival(&k, agent.id());
             self.set_sid(&k, Some(sid));
+            // the transcript that had no title was the one before
+            let mut titles = self.titles.lock().unwrap();
+            if titles.get(&k).is_some_and(|t| t.is_empty()) { titles.remove(&k); }
         }
         Ok(json!({}))
     }
@@ -1128,12 +1163,13 @@ impl Server {
         let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return HostEnd::Old };
         *pid = id.parse().unwrap_or(0);
         for f in sub.connect() { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(false); } }
-        let (mut progressed, mut backlog) = (false, 0);
+        let (mut progressed, mut backlog, mut heard) = (false, 0, true);
         for l in r.lines().map_while(Result::ok) {
             let Ok(f) = rp::Frame::decode(&l) else { continue };
             progressed = true;
             let step = sub.receive(f);
-            for f in step.reply { if writeln!(w, "{}", f.encode()).is_err() { return HostEnd::Dropped(progressed); } }
+            // a host that is gone takes no reply, but its last events, the exit too, are still to be read
+            for f in step.reply { heard = heard && writeln!(w, "{}", f.encode()).is_ok(); }
             if step.reconnect { break; }
             match step.update {
                 Some(rp::Update::State(st)) => { backlog = st[rp::REPLAY_TO].as_u64().unwrap_or(0); self.apply_state(key, sub.epoch(), &st); ready.send(()).ok(); self.push_missed(key); }
@@ -1149,7 +1185,11 @@ impl Server {
                     }
                     // a turn refused for the limit (not one replayed after a reconnect: its moment is long gone)
                     if let Some(end) = ended { self.turn_ended(key, end); }
-                    if let Some(code) = e["exit"].as_i64() { return HostEnd::Exited(code); }
+                    if let Some(code) = e["exit"].as_i64() {
+                        // the Mac's Stop goes to the host itself, not through `kill`; the server's own stops (a move, a replacement) are no user's
+                        if e["stopped"].as_str().is_some_and(|by| !by.starts_with(CMD_DEVICE)) { self.drop_retry(key); }
+                        return HostEnd::Exited(code);
+                    }
                 }
                 None => {}
             }
@@ -1169,7 +1209,7 @@ impl Server {
         drop(busy);
         // from the first state on: a session or title first said while this server was down is in it, not in any live line
         if let Some(sid) = st["sid"].as_str().filter(|s| agent_core::safe_id(s)) { self.set_sid(key, Some(sid)); }
-        if let Some(t) = st["title"].as_str() { self.titles.lock().unwrap().entry(key.into()).or_insert_with(|| t.into()); }
+        if let Some(t) = st["title"].as_str() { self.say_title(key, t.into()); }
         let mut tasks = self.tasks.lock().unwrap_or_else(|e| e.into_inner());
         if st["tasks"].is_null() { tasks.remove(key); } else { tasks.insert(key.into(), st["tasks"].clone()); }
         drop(tasks);
@@ -1230,7 +1270,7 @@ impl Server {
         let s = agent.standing(plain(key), ev);
         if s.session.is_some() { self.set_sid(key, s.session.as_deref()); }
         // the first thing said in it names it in a phone's list
-        if let Some(t) = s.title { self.titles.lock().unwrap().entry(key.into()).or_insert(t); }
+        if let Some(t) = s.title { self.say_title(key, t); }
         let what = if s.card.is_some() { waits(agent) }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
             else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", agent.short_name()) } else { return };
@@ -1247,7 +1287,7 @@ impl Server {
         // tapped on the phone: relay://conversation/<key>, the key without the device's namespace (no content)
         let click = format!("relay://conversation/{}", percent(plain(key)));
         let text = format!("{what} on {}", self.info.host);
-        let title = self.titles.lock().unwrap().get(key).cloned();
+        let title = self.titles.lock().unwrap().get(key).filter(|t| !t.is_empty()).cloned();
         let (data, ns, key, card, said) = (self.data.clone(), ns.to_string(), plain(key).to_string(), card.cloned(), said.map(String::from));
         push::queue(move || {
             push::notify(&data, &ns, &text, &key, card.as_ref(), title.as_deref(), said.as_deref(), &following);
@@ -1575,6 +1615,8 @@ fn mark_gone(key: &str, pid: u32) {
 
 /// How long a command to a host may wait for its result.
 const CMD_WAIT: Duration = Duration::from_secs(5);
+/// How the server's own commands name themselves to a host.
+const CMD_DEVICE: &str = "cmd-";
 /// What a command meant for one epoch gets from a host of another (the host's own word for it, too).
 pub(crate) const EPOCH_CHANGED: &str = "epoch changed";
 
@@ -1598,7 +1640,7 @@ fn host_cmd(key: &str, pid: Option<u32>, epoch: Option<u64>, kind: &str, body: V
     let mut p = first.trim_end().splitn(3, ' ');
     let (Some("p"), Some(id), Some("?")) = (p.next(), p.next(), p.next()) else { return None };
     if pid.is_some_and(|x| id != x.to_string()) { return None; }
-    let mut sub = rp::Subscriber::new(format!("cmd-{}", agent_core::pending::new_id()), true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
+    let mut sub = rp::Subscriber::new(format!("{CMD_DEVICE}{}", agent_core::pending::new_id()), true, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
     for f in sub.connect() { writeln!(w, "{}", f.encode()).ok(); }
     let mut body = Some(body);
     while let Some(l) = line(&mut r) {
@@ -1939,6 +1981,33 @@ mod title_tests {
         assert_eq!(transcript_title(&p).as_deref(), Some("Check the portal redirect"));
         assert_eq!(agent_claude::stream::title_of(&json!({"type": "user", "message": {"content": "x".repeat(100)}})).unwrap().len(), 80);
         fs::remove_file(p).ok();
+    }
+}
+
+#[cfg(test)]
+mod kept_title_tests {
+    use super::*;
+    #[test]
+    fn a_title_read_late_does_not_replace_what_came_meanwhile() {
+        let d = std::env::temp_dir().join(format!("relay-kept-title-{}", std::process::id()));
+        let s = Server::new(&d).unwrap();
+        let title = |k: &str| s.titles.lock().unwrap().get(k).cloned();
+        s.set_sid("ns:a", Some("s1"));
+        s.say_title("ns:a", "Said live".into());
+        s.keep_title("ns:a", "s1", "Read from disk".into());
+        assert_eq!(title("ns:a").as_deref(), Some("Said live"));
+        // another session since, or forgotten
+        s.set_sid("ns:b", Some("s2"));
+        s.keep_title("ns:b", "s1", "Of the old session".into());
+        s.keep_title("ns:c", "s1", "Of a forgotten one".into());
+        assert_eq!((title("ns:b"), title("ns:c")), (None, None));
+        // a transcript without a title is not read again, and the first thing said still names it
+        s.keep_title("ns:b", "s2", String::new());
+        assert_eq!(title("ns:b").as_deref(), Some(""));
+        s.say_title("ns:b", "First".into());
+        s.say_title("ns:b", "Second".into());
+        assert_eq!(title("ns:b").as_deref(), Some("First"));
+        fs::remove_dir_all(d).ok();
     }
 }
 
