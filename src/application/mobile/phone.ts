@@ -216,11 +216,33 @@ const backFollows = () =>
         !!useTodayStore.getState().wrap),
   );
 
+// the messages held while a turn runs, kept like `left`: the phone may stop the app before that turn ends
+const HELD_KEY = "phone-held";
+function keepHeld() {
+  try {
+    const held = heldAgain(JSON.parse(localStorage.getItem(HELD_KEY) ?? "{}"), imageUrl);
+    useConversationsStore.setState(draft => {
+      draft.held = held;
+    });
+  } catch {
+    /* nothing kept that can be read */
+  }
+  useConversationsStore.subscribe((now, before) => {
+    if (now.held === before.held) return;
+    try {
+      localStorage.setItem(HELD_KEY, JSON.stringify(heldToKeep(now.held)));
+    } catch {
+      /* no localStorage: they are there for this run only */
+    }
+  });
+}
+
 /** Start: the language of the phone, the conversations' events, the cards, and what the machine has. */
 export async function bootPhone() {
   const [lang] = navigator.language.split("-");
   setLanguage(isLang(lang) ? lang : "en", navigator.language);
   bootLock();
+  keepHeld();
   // the list first: the selection the desktop keeps (its start view) means nothing here
   show("");
   backend.onAgent((key, event, provider) => {
@@ -686,6 +708,8 @@ async function finishClose() {
     draft.undo = null;
   });
   const failed = await phoneClose(key).then(() => "", text);
+  // what was typed in it goes with it
+  if (!failed && useDraftsStore.getState().typed[key]) typeInto(key, "");
   await refresh();
   // not closed (the Mac does not answer, say): back in the list, with why
   if (failed)
