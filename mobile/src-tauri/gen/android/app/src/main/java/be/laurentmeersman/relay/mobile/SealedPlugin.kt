@@ -14,6 +14,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -76,6 +77,8 @@ class SealedPlugin(private val activity: Activity) : Plugin(activity) {
     fun open(invoke: Invoke) {
         try {
             reply(invoke, Sealed.open(Base64.decode(invoke.parseArgs(SealArgs::class.java).data, Base64.NO_WRAP)))
+        } catch (e: AEADBadTagException) {
+            invoke.reject("not paired yet") // sealed.rs ELSEWHERE
         } catch (e: Exception) {
             invoke.reject("open: ${e.message}")
         }

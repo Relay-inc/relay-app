@@ -149,7 +149,7 @@ fn vault_there(c: &Client) -> Result<String, String> { Ok(format!("{}/vault", c.
 #[tauri::command(async)]
 fn pair(app: AppHandle, line: String, name: String) -> Result<Value, String> {
     let d = dir(&app)?;
-    let mut secrets = sealed::load(&app, &d)?;
+    let mut secrets = sealed::load_to_pair(&app, &d)?;
     let (l, info) = client::pair(&line, &secrets.id, &name).inspect_err(|e| eprintln!("relay: pairing failed: {e}"))?;
     secrets.mirror = l.key.clone();
     secrets.link = l.link.clone();
