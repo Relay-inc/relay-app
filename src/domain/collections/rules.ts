@@ -154,7 +154,8 @@ export function inCollection(row: Row, collection: CollectionId, grouped = false
 const matches = (row: Row, f: Filter) => {
   const values = valuesOf(row, f.key);
   if (f.is !== undefined) return values.some(v => same(v, f.is!));
-  return values.some(v => (!f.from || v >= f.from) && (!f.to || v <= f.to));
+  // the day alone: a date with a time is on its day
+  return values.some(v => (!f.from || v.slice(0, 10) >= f.from) && (!f.to || v.slice(0, 10) <= f.to));
 };
 
 function linkedTest(rows: Row[], f: Filter, collection: CollectionId) {
