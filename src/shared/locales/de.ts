@@ -1311,6 +1311,9 @@ export default {
   "today.prsCount": "{n} PRs",
   "review.titleOf": "Review {title}",
   "review.group": "{n} PRs eines Tickets",
+  "review.moved":
+    "Seit du das gelesen hast, kamen neue Commits dazu. Der Diff und deine Kommentare sind jetzt aktuell und nichts wurde gepostet: Sieh noch einmal nach und sende dann ab.",
+  "review.loose": "Ihre Zeile ist weg, darum kommen sie in die Zusammenfassung:",
   "review.partly": "Auf {n} PR(s) gepostet; der Rest schlug fehl: {error}",
   "today.assignee": "Zugewiesen an",
   "today.unassigned": "Niemand",

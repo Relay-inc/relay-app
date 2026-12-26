@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- A pull request review is posted on the commit you read. When new commits came in, nothing is posted: the review shows the new diff, moves your comments along with their lines and asks you to look again.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

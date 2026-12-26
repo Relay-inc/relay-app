@@ -658,14 +658,15 @@ export const githubPrFiles = (repo: string, number: number) =>
     "github_pr_files",
     { repo, number },
   );
-/** Post a review on GitHub: only after the user confirmed it. */
+/** Post a review on GitHub: only after the user confirmed it. `head`: the commit it is about, else the newest. */
 export const githubPrReview = (
   repo: string,
   number: number,
   event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
   body: string,
   comments: { path: string; line: number; side: "LEFT" | "RIGHT"; body: string }[],
-) => invoke<void>("github_pr_review", { repo, number, event, body, comments });
+  head?: string,
+) => invoke<void>("github_pr_review", { repo, number, event, body, comments, head });
 /** Merge a PR with the repo's own merge method: only from a phone's confirmed tap (application/pipeline/phone-work.ts). */
 export const githubPrMerge = (repo: string, number: number, head?: string) =>
   invoke<void>("github_pr_merge", { repo, number, head });

@@ -17,7 +17,7 @@ const fail = (id: string, error: unknown) =>
     draft.err[id] = String(error);
   });
 
-export async function loadPr(id: string, pr: PR, again = false) {
+export async function loadPr(id: string, pr: Pick<PR, "repo" | "number">, again = false) {
   if (useDetailsStore.getState().pr[id] && !again) return;
   try {
     const detail = await backend.githubPr(pr.repo, pr.number);

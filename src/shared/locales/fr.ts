@@ -1314,6 +1314,9 @@ export default {
   "today.prsCount": "{n} PR",
   "review.titleOf": "Revue {title}",
   "review.group": "{n} PR d'un même ticket",
+  "review.moved":
+    "De nouveaux commits sont arrivés depuis votre lecture. Le diff et vos commentaires sont maintenant à jour et rien n’a été publié : relisez, puis envoyez.",
+  "review.loose": "Leur ligne a disparu, ils iront donc dans le résumé :",
   "review.partly": "Publiée sur {n} PR ; le reste a échoué : {error}",
   "today.assignee": "Assigné à",
   "today.unassigned": "Personne",

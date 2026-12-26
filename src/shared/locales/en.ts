@@ -1292,6 +1292,9 @@ const en = {
   "today.prsCount": "{n} PRs",
   "review.titleOf": "Review {title}",
   "review.group": "{n} PRs of one ticket",
+  "review.moved":
+    "New commits came in since you read this. The diff and your comments are up to date with them now, and nothing was posted: look again, then submit.",
+  "review.loose": "Their line is gone, so they go in the summary:",
   "review.partly": "Posted on {n} PR(s); the rest failed: {error}",
   "today.assignee": "Assignee",
   "today.unassigned": "Nobody",

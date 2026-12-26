@@ -1301,6 +1301,9 @@ export default {
   "today.prsCount": "{n} PR's",
   "review.titleOf": "Review {title}",
   "review.group": "{n} PR's van één ticket",
+  "review.moved":
+    "Er kwamen nieuwe commits bij sinds je dit las. De diff en je opmerkingen zijn nu bijgewerkt en er is niets geplaatst: kijk opnieuw en verstuur dan.",
+  "review.loose": "Hun regel is weg, dus ze gaan mee in de samenvatting:",
   "review.partly": "Geplaatst op {n} PR('s); de rest mislukte: {error}",
   "today.assignee": "Toegewezen aan",
   "today.unassigned": "Niemand",

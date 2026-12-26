@@ -89,6 +89,7 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
       marks.set(key, [...(marks.get(key) ?? []), f]);
     }
   const comments = r.comments.filter(c => file && c.pr === file.pr && c.path === file.path);
+  const loose = r.comments.filter(c => !c.line);
   // a finding and its line point at each other: the same number on both, hover one to light up the other
   const numberOf = new Map(r.findings.map((f, i) => [f.id, i + 1]));
   const go = (f: (typeof r.findings)[number]) => {
@@ -158,6 +159,11 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
         </button>
       </div>
 
+      {r.moved ? (
+        <div role="status" className="flex-none px-4 py-2 bg-accent-soft border-b border-separator text-[13px]">
+          {t("review.moved")}
+        </div>
+      ) : null}
       <div className="relative flex-1 min-h-0 grid grid-cols-[var(--reviewFiles-w)_minmax(0,1fr)_var(--reviewSide-w)]">
         <ColumnResize column="reviewFiles" />
         <ColumnResize column="reviewSide" />
@@ -454,6 +460,24 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
             <span className="text-[11px] font-semibold tracking-[0.06em] uppercase text-tertiary">
               {t("review.yours", { n: r.comments.length })}
             </span>
+            {loose.length ? (
+              <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto text-[13px]">
+                <span className="text-xs text-secondary">{t("review.loose")}</span>
+                {loose.map(c => (
+                  <div key={c.id} className="flex items-start gap-2">
+                    <span className="flex-1 min-w-0 whitespace-pre-wrap break-words select-text">
+                      <span className="font-mono text-[11px] text-tertiary">{c.path.split("/").pop()}</span> {c.body}
+                    </span>
+                    <button
+                      className="text-xs text-secondary cursor-pointer hover:text-label"
+                      onClick={() => removeComment(id, c.id)}
+                    >
+                      {t("today.remove")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <textarea
               value={r.body}
               onChange={e => setBody(id, e.target.value)}

@@ -3527,12 +3527,18 @@ fn merge_flag(repo: &Value) -> Result<&'static str, String> {
     if on("allow_squash_merge") { Ok("--squash") } else if on("allow_merge_commit") { Ok("--merge") } else if on("allow_rebase_merge") { Ok("--rebase") } else { Err("the repo allows no merge method".into()) }
 }
 
+/// A commit the webview names must be a whole hash.
+fn commit_ok(head: &Option<String>) -> Result<(), String> {
+    if head.as_ref().is_some_and(|h| h.len() != 40 || !h.bytes().all(|b| b.is_ascii_hexdigit())) { return Err("not a commit".into()); }
+    Ok(())
+}
+
 /// Merge a PR with gh and the repo's own merge method: only from a phone's confirmed tap (share.rs `work`, after the
 /// runner checked that the PR is a pipeline's, with green checks) or an agent's `relay pr.merge` the user said yes to.
 /// `head`: the commit they saw, GitHub refuses when the PR is at another by then. gh refuses what the repo's rules refuse.
 #[tauri::command]
 async fn github_pr_merge(state: State<'_, App>, repo: String, number: u32, head: Option<String>) -> Result<(), String> {
-    if head.as_ref().is_some_and(|h| h.len() != 40 || !h.bytes().all(|b| b.is_ascii_hexdigit())) { return Err("not a commit".into()); }
+    commit_ok(&head)?;
     let (owner, name) = repo_parts(&repo)?;
     let slug = format!("{owner}/{name}");
     let v: Value = serde_json::from_str(&gh(&state, &["api", &format!("repos/{slug}")])?).map_err(|e| format!("gh: {e}"))?;
@@ -3544,8 +3550,10 @@ async fn github_pr_merge(state: State<'_, App>, repo: String, number: u32, head:
 
 /// Post a review on a PR: the verdict, the summary and the line comments. Only after the user
 /// confirmed it: in the review screen's dialog, or on the card of an agent's `relay pr.review`.
+/// `head`: the commit they read, the review is posted on that one (without it GitHub takes the newest).
 #[tauri::command]
-async fn github_pr_review(state: State<'_, App>, repo: String, number: u32, event: String, body: String, comments: Vec<Value>) -> Result<(), String> {
+async fn github_pr_review(state: State<'_, App>, repo: String, number: u32, event: String, body: String, comments: Vec<Value>, head: Option<String>) -> Result<(), String> {
+    commit_ok(&head)?;
     let (owner, name) = repo_parts(&repo)?;
     if !["APPROVE", "REQUEST_CHANGES", "COMMENT"].contains(&event.as_str()) { return Err(format!("unknown review event {event}")); }
     if body.len() > 65_000 || comments.len() > 100 { return Err("review too large".into()); }
@@ -3556,7 +3564,9 @@ async fn github_pr_review(state: State<'_, App>, repo: String, number: u32, even
         let text = c["body"].as_str().filter(|b| !b.trim().is_empty() && b.len() <= 65_000).ok_or("comment text")?;
         Ok(json!({ "path": path, "line": line, "side": side, "body": text }))
     }).collect::<Result<Vec<_>, &str>>()?;
-    let input = json!({ "event": event, "body": body, "comments": comments }).to_string();
+    let mut input = json!({ "event": event, "body": body, "comments": comments });
+    if let Some(h) = head { input["commit_id"] = h.into(); }
+    let input = input.to_string();
     let bin = in_path(&state, "gh").ok_or_else(|| trc("err.no_gh"))?;
     let mut child = Command::new(bin).args(["api", "-X", "POST", &format!("repos/{owner}/{name}/pulls/{number}/reviews"), "--input", "-"])
         .env("PATH", &state.path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
