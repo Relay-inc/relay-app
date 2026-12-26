@@ -1794,7 +1794,7 @@ mod tests {
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
-    /// Two spellings of one name are one file on a Mac's disk (two on Linux): only the content written last comes back,
+    /// Two spellings of one name are one file on a Mac's disk (two on Linux and Windows): only the content written last comes back,
     /// under the name the app wrote, and nothing is removed where they are two files.
     #[test]
     fn two_sealed_spellings_of_one_file_keep_the_newest_content() {
@@ -1812,8 +1812,8 @@ mod tests {
             m.open.lock().unwrap().clear();
             fs::remove_dir_all(m.work_of("dev")).unwrap();
             fs::create_dir_all(m.work_of("dev")).unwrap();
-            fs::write(m.work_of("dev").join("Probe"), "").unwrap();
-            let one = same_file(&m.work_of("dev").join("Probe"), &m.work_of("dev").join("probe"));
+            fs::write(m.work_of("dev").join("\u{E9}"), "").unwrap();
+            let one = same_file(&m.work_of("dev").join("\u{E9}"), &m.work_of("dev").join("e\u{301}"));
             m.unlock("dev", &hex(&RAW)).unwrap();
             let want = if newest == composed { "composed" } else { "split" };
             assert_eq!(fs::read_to_string(m.work_of("dev").join("vault").join(newest)).unwrap(), want);
