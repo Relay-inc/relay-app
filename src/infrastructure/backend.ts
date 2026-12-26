@@ -1000,6 +1000,7 @@ export type RecordingTick = {
   lines?: LiveLine[];
   upto?: number;
   live?: boolean;
+  lost?: string[]; // the tracks ("me", "others") that get nothing now: their device went
 };
 /** Starts recording the microphone and, when macOS allows it, what the Mac plays (`system`, else `why` not). */
 export const meetingRecordStart = (

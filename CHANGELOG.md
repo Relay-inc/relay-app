@@ -31,6 +31,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - You can type a folder with a space in its name as the destination of an Inbox note.
 - A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first.
 - A Trello card shows its due date in your own time zone.
+- A meeting recording survives when Relay crashes, quits or updates in the middle of it: the kept recording can be transcribed again, also one an earlier version left behind. Settings › Updates does not install while a meeting is being recorded.
+- When your microphone disappears during a recording (a headset that disconnects), Relay goes on with the microphone that is there, and says so in the recording bar while there is none.
 
 ## [0.0.106] - 2026-12-25
 

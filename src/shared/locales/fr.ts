@@ -2958,6 +2958,8 @@ export default {
   "rec.noModelStart": "Téléchargez d'abord le modèle vocal pour les réunions dans Réglages › Voix, puis enregistrez.",
   "rec.micOff":
     "Relay ne peut pas utiliser le micro. Activez Accès au microphone et Autoriser les applications de bureau à accéder à votre microphone dans Paramètres › Confidentialité et sécurité › Microphone, puis enregistrez à nouveau.",
+  "rec.lostMe": "Votre micro a disparu : votre côté n'est pas enregistré tant que Relay n'en retrouve pas un.",
+  "rec.lostOthers": "Le son de l'appel n'est pas enregistré pour le moment : Relay continue d'essayer de le reprendre.",
   "rec.retry": "Réessayer",
   "rec.keepOpen": "Laissez l'ordinateur ouvert jusqu'à la fin de la transcription : en veille, elle s'arrête.",
   "rec.kept": "Un enregistrement de {time} n'a jamais été transcrit.",

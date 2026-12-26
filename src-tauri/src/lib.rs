@@ -215,6 +215,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("about", ["About Relay", "Over Relay", "À propos de Relay", "Über Relay"]),
     ("check_updates", ["Check for Updates…", "Zoek naar updates…", "Rechercher des mises à jour…", "Nach Updates suchen…"]),
     ("upd.nothing", ["No update to install, check again first.", "Geen update om te installeren, zoek eerst opnieuw.", "Aucune mise à jour à installer, vérifiez d'abord à nouveau.", "Kein Update zum Installieren, zuerst erneut suchen."]),
+    ("upd.recording", ["A meeting is being recorded: install the update when it is done.", "Er wordt een meeting opgenomen: installeer de update als die klaar is.", "Une réunion est en cours d'enregistrement : installez la mise à jour quand elle est terminée.", "Eine Besprechung wird aufgenommen: installiere das Update, wenn sie vorbei ist."]),
     ("upd.dev", ["A development build does not update itself.", "Een ontwikkelbuild werkt zichzelf niet bij.", "Une version de développement ne se met pas à jour.", "Ein Entwicklungsbuild aktualisiert sich nicht selbst."]),
     ("upd.agentManual", ["Relay cannot tell how this program was installed: update it the way you installed it.", "Relay kan niet zien hoe dit programma geïnstalleerd is: werk het bij zoals je het installeerde.", "Relay ne sait pas comment ce programme a été installé : mettez-le à jour comme vous l'avez installé.", "Relay erkennt nicht, wie dieses Programm installiert wurde: aktualisiere es so, wie du es installiert hast."]),
     ("hide", ["Hide Relay", "Verberg Relay", "Masquer Relay", "Relay ausblenden"]),
@@ -4245,7 +4246,7 @@ pub fn run() {
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
+            tauri::RunEvent::Exit => { meeting::quit(app); slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }

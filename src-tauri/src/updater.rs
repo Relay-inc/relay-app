@@ -67,7 +67,7 @@ async fn find(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, S
     // what quitting does happens here first (the installer then closes the brokers and relay-server it finds
     // running from relay.exe, docs/development.md › Releasing for Windows)
     let h = app.clone();
-    let mut builder = app.updater_builder().on_before_exit(move || { crate::quit(&h); crate::pty::kill_all(&h); crate::plugins::kill_all(&h); })
+    let mut builder = app.updater_builder().on_before_exit(move || { crate::meeting::quit(&h); crate::quit(&h); crate::pty::kill_all(&h); crate::plugins::kill_all(&h); })
         .header("Accept", "application/vnd.github.raw").map_err(|e| e.to_string())?;
     // the repo is public: without gh (or its login) the check goes anonymous
     if let Ok(token) = crate::gh(&app.state::<crate::App>(), &["auth", "token"]) {
@@ -93,10 +93,11 @@ pub fn updates_status(app: AppHandle) -> Value {
 pub async fn updates_check(app: AppHandle) -> Value { check(&app).await }
 
 /// Download the found update, its progress as "update-progress" `{done, total}` (bytes, total null when unknown),
-/// install it and restart.
+/// install it and restart. Not while a meeting is recorded: the restart would cut it off.
 #[tauri::command]
 pub async fn updates_install(app: AppHandle) -> Result<(), String> {
     if cfg!(debug_assertions) { return Err(crate::trc("upd.dev")); }
+    if crate::meeting::recording(&app) { return Err(crate::trc("upd.recording")); }
     let update = PENDING.lock().unwrap().clone().ok_or_else(|| crate::trc("upd.nothing"))?;
     install(&app, &update).await?;
     app.request_restart(); // through RunEvent::Exit, so quit() runs as on Cmd-Q
