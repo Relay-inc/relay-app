@@ -72,6 +72,14 @@ compose down -v >/dev/null 2>&1
 "$dir/backup.sh" restore "$tmp/backup.tar.gz"
 "$dir/backup.sh" restore "$tmp/backup.tar.gz" 2>/dev/null && fail "a restore over an identity went through without --force"
 pass "a second restore over that identity is refused without --force"
+head -c 2000 "$tmp/backup.tar.gz" > "$tmp/cut.tar.gz"
+"$dir/backup.sh" restore "$tmp/cut.tar.gz" --force 2>/dev/null && fail "a backup that was cut short went over the server"
+generation() { compose run --rm --no-deps -T --entrypoint cat relay-server /home/relay/data/generation; }
+before=$(generation)
+[ -n "$before" ] || fail "no generation after a restore"
+"$dir/backup.sh" restore "$tmp/backup.tar.gz" --force
+[ "$(generation)" != "$before" ] || fail "a second restore kept the generation"
+pass "a damaged backup changes nothing, --force replaces the server and names a new generation"
 compose up -d --wait --wait-timeout 240 >"$tmp/up.log" 2>&1 || fail "not healthy after the restore: $(tail -3 "$tmp/up.log")"
 [ "$(compose exec -T relay-server relay-server info | sed -n 's/^fingerprint //p')" = "$fp" ] || fail "another certificate after the restore"
 pass "same certificate after the restore"

@@ -112,8 +112,7 @@ pub struct Sess { pub provider: String, pub sid: String, pub account: String, pu
 
 /// sessions.json: `{key: "<sid>"}` is Claude's on its own account (every file from before the providers),
 /// `{key: {provider, sid, account?, vault?}}` the rest. Those stay strings, so an older build still reads the file.
-pub fn load_sessions(raw: &str) -> HashMap<String, Sess> {
-    let m: Map<String, Value> = serde_json::from_str(raw).unwrap_or_default();
+pub fn load_sessions(m: Map<String, Value>) -> HashMap<String, Sess> {
     m.into_iter().filter_map(|(k, v)| match v {
         Value::String(sid) => Some((k, Sess { provider: FIRST.into(), sid, ..Default::default() })),
         Value::Object(o) => Some((k, Sess { provider: o.get("provider")?.as_str()?.into(), sid: o.get("sid")?.as_str()?.into(),
@@ -145,7 +144,7 @@ mod tests {
     use super::*;
     #[test]
     fn sessions_json_stays_readable_both_ways() {
-        let m = load_sessions(r#"{"c:1": "36099ce4-d17c", "p": {"provider": "codex", "sid": "abc"}, "w": {"provider": "claude", "sid": "d1", "account": "/h/.claude-work"}, "v": {"provider": "claude", "sid": "d2", "vault": "/h/shared"}, "bad": 3}"#);
+        let m = load_sessions(serde_json::from_str(r#"{"c:1": "36099ce4-d17c", "p": {"provider": "codex", "sid": "abc"}, "w": {"provider": "claude", "sid": "d1", "account": "/h/.claude-work"}, "v": {"provider": "claude", "sid": "d2", "vault": "/h/shared"}, "bad": 3}"#).unwrap());
         assert_eq!(m["c:1"], Sess { provider: "claude".into(), sid: "36099ce4-d17c".into(), ..Default::default() });
         assert_eq!(m["p"].provider, "codex");
         assert_eq!(m["w"].account, "/h/.claude-work");
@@ -156,7 +155,6 @@ mod tests {
         assert_eq!(back["p"], json!({"provider": "codex", "sid": "abc"}));
         assert_eq!(back["w"], json!({"provider": "claude", "sid": "d1", "account": "/h/.claude-work"}));
         assert_eq!(back["v"], json!({"provider": "claude", "sid": "d2", "vault": "/h/shared"}));
-        assert!(load_sessions("").is_empty());
     }
     #[test]
     fn settings_fill_in_claude() {

@@ -240,6 +240,8 @@ pub struct Reader { shared: Arc<Shared>, tcp: TcpStream, raw: Vec<u8> }
 impl Reader {
     /// A read that waits longer than `d` fails, for a peer that may go silent.
     pub fn set_read_timeout(&self, d: Duration) -> io::Result<()> { self.tcp.set_read_timeout(Some(d)) }
+    /// Reads wait as long as it takes again.
+    pub fn wait_forever(&self) -> io::Result<()> { self.tcp.set_read_timeout(None) }
 }
 impl Read for Reader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {

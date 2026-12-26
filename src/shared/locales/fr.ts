@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Supprimer",
   "pages.trashedShared": "{name} est supprimé pour tous dans {workspace}",
   "pages.noLinks": "Aucun lien vers lui à mettre à jour.",
+  "pages.badName": "Les liens ne fonctionnent pas avec # | [ ] ou ^ dans un nom.",
   "pages.openChats": "Une conversation qui le modifie encore le recréera à l'ancien emplacement.",
   "pages.newPage": "Nouvelle page",
   "pages.newFolder": "Nouveau dossier",
@@ -607,6 +608,7 @@ export default {
   "kb.buildRunning": "L'agent construit",
   "pl.hidden": "Masquer les commentaires au client",
   "pl.hiddenHelp": "Les commentaires de Relay restent internes, hors du portail client de Productive.",
+  "pl.fullAll": "{n} agents tournent, le maximum de l'orchestrateur : lancez celui-ci quand l'un d'eux a fini.",
   "pl.error": "Pipeline du tableau {project} : {error}",
   "pl.noBoard": "aucun tableau lié à ce projet",
   "pl.noColumn": "une colonne de la pipeline n'est plus sur le tableau, vérifiez Réglages › Projets",
@@ -615,7 +617,7 @@ export default {
   "pl.unclear":
     "Pas pris : un agent devrait deviner ici. Répondez à ces questions sur le ticket, puis remettez-le dans {column}.\n\n{questions}",
   "pl.usedUp":
-    "{project} : le forfait Claude est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
+    "{project} : le forfait de son agent est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
   "pl.stalled":
     "{project} : les trois derniers passages d'agent se sont terminés sans PR, le pipeline ne prend plus de nouveaux tickets. Regardez les tickets de la colonne d'entrée ; en remettre un ou en lancer un vous-même relance le pipeline.",
   "pl.picked": "Pris par Relay : un agent construit ceci sur la branche {branch}.",

@@ -115,7 +115,7 @@ pub fn read_local(root: &Path, rel: &str) -> Vec<Entry> {
 /// One entry added to a note of this Mac's own.
 pub fn add_local(root: &Path, rel: &str, key: &str, mut v: Value) -> Result<(), String> {
     let path = file(root, rel);
-    let mut all: Vec<Value> = crate::util::read_json(&path);
+    let mut all: Vec<Value> = relay_remote::sync::read_json_state(&path)?.unwrap_or_default();
     v["id"] = json!(key);
     all.push(v);
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
