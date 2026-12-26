@@ -148,6 +148,10 @@ pub struct Worker {
     /// what happens to it is that machine's to say: the app's record follows it (see synced).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// up to when the comments on its PR were read (ms), so that what is written while it works is read after; None: its
+    /// end, as before there was this
+    #[serde(default)]
+    pub pr_read: Option<i64>,
     /// its last words when it ended without a report on a machine: the coordinator hears them later
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
@@ -176,6 +180,7 @@ pub enum Destination { #[default] Coordinator, Ticket, Thread, Waiting }
 impl Worker {
     /// It works again.
     fn reopen(&mut self) {
+        if self.pr.is_some() { self.pr_read = self.pr_read.or(self.ended); }
         self.state = "running".into();
         self.ended = None;
     }
@@ -1193,7 +1198,7 @@ pub fn adopt(host: &Handle, key: &str) -> Result<Option<Worker>, String> {
     let at = now();
     Ok(update(host, key, |x| {
         if x.state == "running" { return; }
-        x.state = "done".into(); x.ended = Some(at); x.board = Some(format!("done:{at}"));
+        x.state = "done".into(); x.ended = Some(at); x.pr_read = None; x.board = Some(format!("done:{at}"));
         x.pr = Some(pr); x.pr_error = None;
         if !x.trees.is_empty() { x.trees = all; }
     }).filter(|x| x.state == "done"))
@@ -1665,6 +1670,8 @@ pub fn restart(host: &Handle, worker: &str) -> Result<Worker, String> {
     let route = (w.destination() != Destination::Ticket).then(|| (w.origin(), w.destination()));
     start(host, Some(w.title), Some(w.task), w.project, w.repo, w.agent, Some(w.model).filter(|m| !m.is_empty()), None, route)
 }
+/// The comments on a worker's PR were read up to `at` (ms) and went to it.
+pub fn set_pr_read(host: &Handle, worker: &str, at: i64) { update(host, worker, |w| w.pr_read = Some(at)); }
 /// A pipeline worker's ticket changed since it started: the ticket as it reads now becomes its task, which its review
 /// judges the work against from then on.
 pub fn retask(host: &Handle, worker: &str, task: String) -> Result<(), String> {

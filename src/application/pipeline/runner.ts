@@ -9,6 +9,7 @@ import {
   adoptDue,
   boardMove,
   columnOf,
+  commentsSince,
   finished,
   movedOn,
   EMPTY_PIPELINE,
@@ -31,6 +32,7 @@ import {
   preflightOf,
   prsOf,
   pushAgain,
+  readUpTo,
   ready,
   reposFor,
   retask,
@@ -481,9 +483,9 @@ export const openPipelineLink = (url: string) => url.startsWith("https://") && b
 // what the backend answered, in the store now: its `orch` event comes later, and the next pass must not count a new
 // worker as missing (a second claim) or a worker sent feedback as still in review (the feedback twice)
 const adopt = (w: Worker | null) => w && onOrchEvent({ type: "worker", worker: w });
-async function sendWorker(w: Worker, text: string, task: string | null = null) {
-  await backend.orchMessage(w.key, text, task);
-  adopt({ ...w, task: task ?? w.task, state: "running", ended: null });
+async function sendWorker(w: Worker, text: string, task: string | null = null, read: number | null = null) {
+  await backend.orchMessage(w.key, text, task, read);
+  adopt({ ...w, task: task ?? w.task, state: "running", ended: null, pr_read: read ?? w.pr_read ?? w.ended });
 }
 
 const everyWorker = () => Object.values(useOrchestratorStore.getState().workers).sort((a, b) => a.at - b.at);
@@ -573,7 +575,7 @@ async function runOne(project: string, p: Pipeline) {
   // PRs in review: merged, closed, or comments for the worker
   for (const w of workersOf(allWorkers(), project).filter(inReview)) {
     const prs = await backend.orchPr(w.key).catch(() => null);
-    const r = prs && reviewAll(prs, w.ended ?? 0);
+    const r = prs && reviewAll(prs, commentsSince(w));
     if (!r) continue;
     const id = ticketOf(w)!.card;
     const links = prsOf(w).join("\n");
@@ -602,7 +604,7 @@ async function runOne(project: string, p: Pipeline) {
       // changed the ticket meanwhile (a ticket that cannot be read stays too)
       const view = await viewOf(b, id).catch(() => null);
       const text = fill(prompts.pipeline.reviewComments, { pr: prsOf(w).join(", "), text: r.text });
-      await sendWorker(w, text, view && retask(w.task, view, w.at));
+      await sendWorker(w, text, view && retask(w.task, view, w.at), readUpTo(prs, commentsSince(w)));
       await move(b, id, p.busy);
       await comment(b, id, t("pl.feedback"));
       note(project, `${refOf(w)}: review comments on its PR, Relay sent them to its agent`);
@@ -670,7 +672,7 @@ async function resume(b: Board, id: string, worker: Worker, why: string) {
   await move(b, id, b.p.busy);
   const view = await viewOf(b, id);
   const prs = inReview(worker) ? await backend.orchPr(worker.key).catch(() => null) : null;
-  const r = prs && reviewAll(prs, worker.ended ?? 0);
+  const r = prs && reviewAll(prs, commentsSince(worker));
   const said =
     r?.kind === "feedback" ? fill(prompts.pipeline.reviewComments, { pr: prsOf(worker).join(", "), text: r.text }) : "";
   const news = view ? briefOf(view, worker.ended ?? 0) : "";
@@ -684,6 +686,7 @@ async function resume(b: Board, id: string, worker: Worker, why: string) {
       news: news && untrusted("ticket", news),
     }),
     task,
+    prs && readUpTo(prs, commentsSince(worker)),
   );
   await comment(b, id, t("pl.resumed"));
 }

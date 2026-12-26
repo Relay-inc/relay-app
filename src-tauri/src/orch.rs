@@ -107,6 +107,7 @@ pub fn set_post(app: &AppHandle, key: &str, on: bool) -> Option<Worker> { relay_
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> { relay_orch::dispatch_ticket(&host(app), title, task, project, model, pipe) }
 pub fn pipe_say(app: &AppHandle, project: &str, t: &str) -> Result<(), String> { relay_orch::pipe_say(&host(app), project, t) }
 pub fn pipe_reset(app: &AppHandle, project: &str, t: &str) -> Result<(), String> { relay_orch::pipe_reset(&host(app), project, t) }
+pub fn set_pr_read(app: &AppHandle, worker: &str, at: i64) { relay_orch::set_pr_read(&host(app), worker, at) }
 pub fn pipe_message(app: &AppHandle, worker: &str, t: &str) -> Result<(), String> { relay_orch::pipe_message(&host(app), worker, t) }
 pub fn pr_status(app: &AppHandle, key: &str) -> Result<Value, String> { relay_orch::pr_status(&host(app), key) }
 pub fn adopt(app: &AppHandle, key: &str) -> Result<Option<Worker>, String> { relay_orch::adopt(&host(app), key) }

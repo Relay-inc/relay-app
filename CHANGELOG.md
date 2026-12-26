@@ -25,6 +25,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Workers start from the newest commits on GitHub, also in a pipeline without a base branch, and a slow connection no longer holds up the other workers.
 - The orchestrator's limit on workers at once holds when several start together, and a pipeline's ticket that has to wait for room stays in the pick column.
 - An automation that starts on a GitHub event tries again when another worker is in the way or its run could not start, and says which event it was.
+- Review comments written while the agent works on earlier ones reach it after that run.
 
 ## [0.0.106] - 2026-12-25
 

@@ -2069,11 +2069,13 @@ async fn cloudbuild_detect(state: State<'_, App>, project: String, extra: Option
     tauri::async_runtime::spawn_blocking(move || integration_cloudbuild::detect::detect(&dirs)).await.map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>) -> Result<(), String> {
+async fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>, read: Option<i64>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         // the new task first: the round this message starts is reviewed against it
         if let Some(t) = task { orch::retask(&app, &key, t)?; }
-        orch::pipe_message(&app, &key, &text)
+        orch::pipe_message(&app, &key, &text)?;
+        if let Some(at) = read { orch::set_pr_read(&app, &key, at); }
+        Ok(())
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
