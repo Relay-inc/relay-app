@@ -452,6 +452,18 @@ fn a_restart_goes_on_with_a_validation() {
 }
 
 #[test]
+fn a_worker_that_cannot_start_has_ended() {
+    let b = Board::new("nostart", "");
+    *b.fake.broken.lock().unwrap() = true;
+    assert_eq!(b.dispatch("").unwrap().state, "silent");
+    b.turn_ends();
+    assert_eq!(b.w().state, "silent");
+    relay_orch::pipe_message(&b.host, &b.key, "Try again").unwrap();
+    assert_eq!(b.w().state, "silent");
+    assert_eq!(std::fs::read_to_string(b.root.join("orch-queue.json")).unwrap(), "[]");
+}
+
+#[test]
 fn someone_elses_commits_on_the_branch_are_never_pushed_away() {
     let b = Board::new("foreign", "");
     b.commit(&b.tree(), "a");
@@ -487,6 +499,20 @@ fn someone_elses_commits_on_the_branch_are_never_pushed_away() {
 }
 
 #[test]
+fn a_new_worker_starts_from_what_the_remote_has_now() {
+    let b = Board::new("fresh", "");
+    b.git(".", &["clone", "-q", "hub/acme/shop.git", "theirs"]);
+    b.commit("theirs", "new");
+    b.git("theirs", &["push", "-q", "origin", "main"]);
+    b.git("shop", &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    let w = b.dispatch("").unwrap();
+    assert!(PathBuf::from(w.worktree.unwrap()).join("new").exists());
+    std::fs::remove_dir_all(b.root.join("hub")).unwrap();
+    b.dispatch("").unwrap();
+    assert!(b.fake.turns.lock().unwrap().last().unwrap().1.contains("could not fetch shop"));
+}
+
+#[test]
 fn damaged_records_are_kept_aside_and_restrict() {
     let b = Board::new("damaged", "");
     let aside = |name: &str| std::fs::read_dir(&b.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{name}.damaged-"))).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<Vec<_>>();
@@ -502,4 +528,13 @@ fn damaged_records_are_kept_aside_and_restrict() {
     assert!(relay_orch::load(&b.host).is_empty() && aside("orch").is_empty());
     b.dispatch("").unwrap();
     assert_eq!((relay_orch::load(&b.host).len(), aside("orch")), (1, vec!["[{\"key\"".to_string()]));
+}
+
+#[test]
+fn starts_at_the_same_moment_keep_to_the_limit() {
+    let b = Board::new("limit", "");
+    let started = std::thread::scope(|s| (0..14).map(|_| s.spawn(|| b.dispatch("").map_err(|e| assert!(e.contains("the limit is 12"), "{e}")).is_ok())).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count());
+    let all = relay_orch::load(&b.host);
+    let keys: std::collections::HashSet<&str> = all.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!((started, all.len(), keys.len()), (11, 12, 12), "with the one that ran");
 }

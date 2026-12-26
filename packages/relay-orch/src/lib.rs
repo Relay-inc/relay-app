@@ -1259,11 +1259,6 @@ fn mark(host: &Handle, key: &str) {
     write_json(&host.data().join("orch-tainted.json"), &m);
 }
 
-fn running(host: &Handle) -> usize {
-    let procs = host.processes();
-    load(host).iter().filter(|w| w.state == "running" && w.machine.is_none() && procs.iter().any(|(k, _)| *k == w.key)).count()
-}
-
 fn dispatch(host: &Handle, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, model: Option<String>) -> Result<Value, String> {
     let agent = provider(host, COORD).id().to_string();
     let there = host.settings()["orch"]["machine"].as_str().filter(|m| !m.is_empty()).map(String::from);
@@ -1433,6 +1428,10 @@ fn route_of(pipe: Option<&Pipe>, asked: Option<(Origin, Destination)>) -> Result
     }
 }
 
+/// How a start that has to wait for another worker says so (automations.rs tries those again).
+pub(crate) const AFTER_ONE: &str = "wait for a report or stop one";
+pub(crate) const AFTER_ITS: &str = "dispatch this after its report";
+
 /// `route`: where the run comes from and where its end goes, None for the default (see route_of).
 #[allow(clippy::too_many_arguments)]
 fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Option<String>, repo: Option<String>, agent: String, model: Option<String>, pipe: Option<Pipe>, route: Option<(Origin, Destination)>) -> Result<Worker, String> {
@@ -1441,32 +1440,43 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
     let (origin, destination) = route_of(pipe.as_ref(), route)?;
     let scheduled = origin.kind == OriginKind::Schedule;
     let max = host.settings()["orch"]["max"].as_u64().map(|m| m as usize).unwrap_or(MAX_DEFAULT);
-    let n = running(host);
-    if n >= max { return Err(format!("{n} workers are running, the limit is {max}: wait for a report or stop one")); }
-    let key = format!("{WORKER_PREFIX}{}", radix36(now()));
-    // the checks and the save under one lock: two dispatches in one turn run at once and must not both pass
-    let guard = host.lock();
     let mut project = project;
     // the coordinator's one repo, or the pipeline's repos with their checks
     let given = match &pipe { Some(p) => p.repos.clone(), None => repo.map(|path| vec![RepoIn { path, checks: String::new() }]).unwrap_or_default() };
-    let (mut branch, mut made) = (None::<String>, Vec::<Tree>::new());
+    let mut repos: Vec<(String, String)> = vec![];
     for g in given {
-        let undo = |made: &[Tree], b: &Option<String>| if let Some(b) = b { drop_trees(made, b) };
-        let (r, owner) = match repo_project(&vault, &g.path, |v| host.repo_projects(v)) { Ok(x) => x, Err(e) => { undo(&made, &branch); return Err(e) } };
-        if project.as_ref().is_some_and(|p| p != &owner) { undo(&made, &branch); return Err(format!("{r} belongs to project {owner}, not {}", project.unwrap())); }
+        let (r, owner) = repo_project(&vault, &g.path, |v| host.repo_projects(v))?;
+        if project.as_ref().is_some_and(|p| p != &owner) { return Err(format!("{r} belongs to project {owner}, not {}", project.unwrap())); }
         project = Some(owner);
-        if made.iter().any(|t| t.repo == r) { continue; }
+        if !repos.iter().any(|(x, _)| *x == r) { repos.push((r, g.checks)); }
+    }
+    let room = |all: &[Worker]| {
+        let n = all.iter().filter(|w| w.state == "running" && w.machine.is_none()).count();
+        if n >= max { Err(format!("{n} workers are running, the limit is {max}: {AFTER_ONE}")) } else { Ok(()) }
+    };
+    room(&load(host))?;
+    // it starts from what the remote has now; before the lock, a slow connection holds nobody else. A server fetched its
+    // clone just before (Host::checkout)
+    let stale: Vec<&str> = if host.away() { vec![] } else { repos.iter().filter(|(r, _)| fetch(host, r).map_err(|e| eprintln!("orch: {e}")).is_err()).map(|(r, _)| name(r)).collect() };
+    // the checks, the save and its first turn under one lock: two dispatches in one turn run at once and must not both pass
+    let guard = host.lock();
+    let all = load(host);
+    room(&all)?;
+    // its start in milliseconds, or the next free one: two can start in the same
+    let key = (now()..).map(|n| format!("{WORKER_PREFIX}{}", radix36(n))).find(|k| !all.iter().any(|w| w.key == *k)).unwrap();
+    let (mut branch, mut made) = (None::<String>, Vec::<Tree>::new());
+    for (r, checks) in repos.iter().cloned() {
+        let undo = |made: &[Tree], b: &Option<String>| if let Some(b) = b { drop_trees(made, b) };
         // a pipeline's workers each have their own worktree, the pipeline itself limits how many run
         if pipe.is_none() {
-            if let Some(w) = holder(&load(host), None, Some(&r), None) {
-                return Err(format!("{} is already working in {r}: dispatch this after its report", w.key));
+            if let Some(w) = holder(&all, None, Some(&r), None) {
+                return Err(format!("{} is already working in {r}: {AFTER_ITS}", w.key));
             }
         }
         let from = pipe.as_ref().and_then(|p| p.base.as_deref());
-        if from.is_some() { git_with(&r, &host.git_env(), &["fetch", "-q", "origin"]); } // a pipeline starts from what the remote has now
         match add_worktree(&r, &title, &key[WORKER_PREFIX.len()..], from) {
             Ok((dir, b, sha, bb)) => { let bb = pipe.as_ref().and_then(|p| p.into.clone()).unwrap_or(bb);
-                made.push(Tree { repo: r, worktree: dir, start: sha, base: bb, checks: g.checks, ..Default::default() }); branch = Some(b); }
+                made.push(Tree { repo: r, worktree: dir, start: sha, base: bb, checks, ..Default::default() }); branch = Some(b); }
             Err(e) => { undo(&made, &branch); return Err(e) }
         }
     }
@@ -1474,8 +1484,8 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
     let (worktree, repo, start, base_branch) = (first.as_ref().map(|t| t.worktree.clone()), first.as_ref().map(|t| t.repo.clone()), first.as_ref().map(|t| t.start.clone()), first.as_ref().map(|t| t.base.clone()));
     let asks = origin.kind == OriginKind::Thread && origin.reference["parent"].is_null();
     if let (Some(p), None, false) = (&project, &repo, asks) {
-        if let Some(w) = holder(&load(host), None, None, Some(p)) {
-            return Err(format!("{} is already working in project {p}: dispatch this after its report, or give it a repo", w.key));
+        if let Some(w) = holder(&all, None, None, Some(p)) {
+            return Err(format!("{} is already working in project {p}: {AFTER_ITS}, or give it a repo", w.key));
         }
     }
     let w = Worker { key: key.clone(), project: project.clone(), title: title.clone(), task: task.clone(), repo: repo.clone(), worktree: worktree.clone(), branch: branch.clone(),
@@ -1483,11 +1493,6 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
         base: snapshot(&vault, &host.shared(&vault).files, &made.iter().map(|t| t.repo.as_str()).collect::<Vec<_>>()).into_iter().chain(start.map(|s| ("start".to_string(), s))).collect(), reported: false, model: model.clone().unwrap_or_default(), agent,
         base_branch, ticket: pipe.as_ref().map(|p| p.ticket.clone()), validate: pipe.as_ref().map(|p| p.validate.clone()),
         trees: if pipe.is_some() { made.clone() } else { vec![] }, origin: Some(origin), destination: Some(destination), ..Default::default() };
-    let mut all = load(host);
-    all.push(w.clone());
-    save(host, &all);
-    drop(guard);
-    host.emit(json!({"type": "worker", "worker": w}));
     let o = w.origin();
     let brief = if asks { thread_brief(&o.reference, project.as_deref(), &task) } else {
         let from = if pipe.is_some() { "A ticket from the project's board, picked up by Relay's board pipeline." }
@@ -1497,6 +1502,7 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
         let mut brief = format!("{PREFIX}{from}\n\n");
         if let Some(p) = &project { brief += &format!("Project: \"{p}\". Read its project note first.\n"); }
         brief += &repos_brief(&made, branch.as_deref().unwrap_or(""));
+        if !stale.is_empty() { brief += &format!("Relay could not fetch {} just now: this starts from what was fetched last, which may be behind the remote.\n", stale.join(", ")); }
         if let Some(p) = &pipe { brief += &pipe_brief(p, &made); }
         brief += &format!("\n{}", if pipe.is_some() { prompt::untrusted("ticket", &task) } else { task.clone() });
         brief
@@ -1504,8 +1510,15 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
     // a ticket is a stranger's text, like mail, and so is a guest's Slack message: the worker is marked as holding it
     // Ask Relay's message is someone else's too
     let taint = pipe.is_some() || guest(&o) || o.reference["shortcut"] == true || tainted(host, COORD);
-    inject(host, &key, &format!("{}: {title}", project.as_deref().unwrap_or("Algemeen")), &brief, model.as_deref().unwrap_or(""), taint)?;
-    Ok(w)
+    let mut all = all;
+    all.push(w.clone());
+    save(host, &all);
+    enqueue(host, Queued { key: key.clone(), name: format!("{}: {title}", project.as_deref().unwrap_or("Algemeen")), model: model.unwrap_or_default(), taint, text: brief });
+    drop(guard);
+    host.emit(json!({"type": "worker", "worker": w}));
+    flush(host, &key);
+    // one that could not start has ended already
+    Ok(worker_of(host, &key).unwrap_or(w))
 }
 
 /// The first turn of a thread's conversation: who asks where (the line the webview shows as theirs), their message as

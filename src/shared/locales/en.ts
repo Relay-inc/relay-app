@@ -594,6 +594,7 @@ const en = {
   "kb.buildRunning": "Agent building",
   "pl.hidden": "Hide comments from the client",
   "pl.hiddenHelp": "Relay's ticket comments stay internal, out of Productive's client portal.",
+  "pl.fullAll": "{n} agents are running, the most the orchestrator runs at once: start this one when one is done.",
   "pl.error": "Board pipeline {project}: {error}",
   "pl.noBoard": "no board linked to this project",
   "pl.noColumn": "a column of the pipeline is no longer on the board, check Settings › Projects",

@@ -22,6 +22,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A worker you stop stays stopped, also when Relay is checking or pushing its work at that moment or a message still waited for it.
 - Commits someone else pushed to an agent's pull request branch are never pushed away: the agent takes them in first.
 - The orchestrator's and the automations' records survive a full disk or a crash while they are saved, and a damaged file is kept next to the new one instead of overwritten.
+- Workers start from the newest commits on GitHub, also in a pipeline without a base branch, and a slow connection no longer holds up the other workers.
+- The orchestrator's limit on workers at once holds when several start together, and a pipeline's ticket that has to wait for room stays in the pick column.
 
 ## [0.0.106] - 2026-12-25
 

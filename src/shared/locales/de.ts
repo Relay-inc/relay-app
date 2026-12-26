@@ -602,6 +602,8 @@ export default {
   "kb.buildRunning": "Agent baut",
   "pl.hidden": "Kommentare vor dem Kunden verbergen",
   "pl.hiddenHelp": "Relays Ticket-Kommentare bleiben intern, außerhalb des Kundenportals von Productive.",
+  "pl.fullAll":
+    "Es laufen {n} Agents, so viele wie der Orchestrator zugleich startet: starte dieses, sobald einer fertig ist.",
   "pl.error": "Board-Pipeline {project}: {error}",
   "pl.noBoard": "kein Board mit diesem Projekt verknüpft",
   "pl.noColumn": "eine Spalte der Pipeline ist nicht mehr auf dem Board, prüfe Einstellungen › Projekte",

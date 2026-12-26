@@ -508,6 +508,7 @@ test("byRelay: every comment Relay puts on a ticket, in every language; a person
   const toasts = [
     "pl.error",
     "pl.full",
+    "pl.fullAll",
     "pl.noBoard",
     "pl.noColumn",
     "pl.noRepos",

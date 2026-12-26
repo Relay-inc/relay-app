@@ -53,7 +53,7 @@ import { storage } from "../../infrastructure/storage";
 import { isPrimary } from "../../infrastructure/window";
 import { t, tn } from "../../shared/i18n";
 import { digestRows, digestSig, digestText, ignoredText, safeRef, waiting } from "../../domain/pipeline/digest";
-import { pipeKey } from "../../domain/orchestrator/rules";
+import { pipeKey, runsHere, workersLeft } from "../../domain/orchestrator/rules";
 import { notify } from "../conversations/events";
 import { provider as providerOf } from "../../shared/plugins";
 import { ctxOf } from "../board/ctx";
@@ -215,6 +215,7 @@ export function buildTicket(ref: BoardRef, card: Pick<Card, "id" | "title" | "nu
     const last = mine.filter(w => ticketOf(w)?.card === card.id).pop();
     if (last?.state === "running") return;
     if (last && last.board !== "merged") await resume(b, card.id, last, "You were asked to continue on this ticket.");
+    else if (left() <= 0) return toast(t("pl.fullAll", { n: everyWorker().filter(runsHere).length }));
     else await claim(b, project, card as Card, true);
   }).catch(e => toast(t("pl.error", { project: "", error: String((e as Error)?.message ?? e) })));
 }
@@ -489,6 +490,9 @@ const everyWorker = () => Object.values(useOrchestratorStore.getState().workers)
 // the workers the pipeline works with: an ignored ticket's are left out of every pass and the panel until it is unignored
 const allWorkers = () => everyWorker().filter(w => !ignoredWorker(w));
 
+/** How many more workers the orchestrator may run now, of every pipeline and the coordinator together. */
+const left = () => workersLeft(everyWorker(), settings().orch?.max);
+
 type Board = { project: string; prov: BoardProvider; ref: BoardRef; group: string; columns: Column[]; p: Pipeline };
 
 /** A pipeline's board, its columns checked. */
@@ -612,7 +616,8 @@ async function runOne(project: string, p: Pipeline) {
   const kept = bouncedOf(project).filter(e => cards.some(c => c.id === e.id && col(c) === p.input));
   if (kept.length !== bouncedOf(project).length) setBounced(project, kept);
   const { fresh, resume: back } = picks(live, col, p, mine);
-  let room = Math.max(1, p.parallel) - mine.filter(w => w.state === "running").length;
+  // what the pipeline may run, within what the orchestrator may: a ticket that has to wait stays in the pick column
+  let room = Math.min(Math.max(1, p.parallel) - mine.filter(w => w.state === "running").length, left());
   if (room <= 0 || (!fresh.length && !back.length)) return;
   // a run on a spent plan would only stall: wait until the limits read again
   if (usedUp(await backend.usageLimits().catch(() => []), "claude")) return hold(project, "pl.usedUp");

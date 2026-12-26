@@ -600,6 +600,7 @@ export default {
   "kb.buildRunning": "Agent bouwt",
   "pl.hidden": "Commentaar verbergen voor de klant",
   "pl.hiddenHelp": "Relays commentaar op tickets blijft intern, buiten het klantenportaal van Productive.",
+  "pl.fullAll": "Er draaien {n} agents, het maximum van de orchestrator: start dit zodra er een klaar is.",
   "pl.error": "Bordpipeline {project}: {error}",
   "pl.noBoard": "geen bord gekoppeld aan dit project",
   "pl.noColumn": "een kolom van de pipeline staat niet meer op het bord, kijk Instellingen › Projecten na",

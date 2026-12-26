@@ -607,6 +607,7 @@ export default {
   "kb.buildRunning": "L'agent construit",
   "pl.hidden": "Masquer les commentaires au client",
   "pl.hiddenHelp": "Les commentaires de Relay restent internes, hors du portail client de Productive.",
+  "pl.fullAll": "{n} agents tournent, le maximum de l'orchestrateur : lancez celui-ci quand l'un d'eux a fini.",
   "pl.error": "Pipeline du tableau {project} : {error}",
   "pl.noBoard": "aucun tableau lié à ce projet",
   "pl.noColumn": "une colonne de la pipeline n'est plus sur le tableau, vérifiez Réglages › Projets",
