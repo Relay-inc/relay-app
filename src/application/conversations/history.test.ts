@@ -8,7 +8,16 @@ import { build, type Rolldown } from "vite";
 
 // history.ts bundled on its own, with its real store and rules: what else it calls in the app does nothing here
 const quiet = /^(\.\/(events|chats|images|selectors)|\.\.\/navigation\/(store|requests))$/;
-const names = ["flush", "notify", "saveChats", "imageUrl", "lastAi", "useNavigationStore", "request"];
+const names = [
+  "flush",
+  "notify",
+  "saveChats",
+  "imageUrl",
+  "releaseReplaced",
+  "lastAi",
+  "useNavigationStore",
+  "request",
+];
 const [bundle] = (await build({
   configFile: false,
   logLevel: "error",
