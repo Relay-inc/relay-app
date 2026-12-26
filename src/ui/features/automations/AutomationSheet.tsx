@@ -13,6 +13,7 @@ import { useConversationsStore } from "../../../application/conversations/store"
 import { agentOf, onAgents } from "../../../application/agents/agents";
 import { projectsByLabel } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 
 const KINDS: TriggerKind[] = ["hourly", "daily", "weekdays", "weekly", "cron"];
@@ -115,6 +116,7 @@ export function AutomationSheet({
     setBusy(false);
   };
   const title = t(isNew ? "auto.new" : "auto.edit");
+  const dialog = useDialog<HTMLFormElement>(title, closeSheet);
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -123,15 +125,11 @@ export function AutomationSheet({
       }}
     >
       <form
-        role="dialog"
-        aria-label={title}
-        className="w-170 max-w-[calc(100vw-48px)] max-h-[calc(100vh-48px)] overflow-auto flex flex-col px-6 pt-5 pb-4 bg-bg border border-separator rounded-[14px] shadow-lg text-sm text-label"
+        {...dialog}
+        className="outline-0 w-170 max-w-[calc(100vw-48px)] max-h-[calc(100vh-48px)] overflow-auto flex flex-col px-6 pt-5 pb-4 bg-bg border border-separator rounded-[14px] shadow-lg text-sm text-label"
         onSubmit={e => {
           e.preventDefault();
           void save();
-        }}
-        onKeyDown={e => {
-          if (e.key === "Escape") closeSheet();
         }}
       >
         <h2 className="m-0 mb-1 text-lg font-semibold">{title}</h2>

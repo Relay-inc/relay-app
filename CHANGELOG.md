@@ -145,6 +145,17 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - On Windows a page's pictures and audio, a plugin's view and an Artifact's local page load, and reloading the window no longer asks to open a link (#908).
 - A backup of relay-server that is interrupted starts the server again (#908).
 - Checks of two workers that start at the same moment no longer mix up their output, and an automation's precheck neither (#908).
+- A pull request review is posted on the commit you read. When new commits came in, nothing is posted: the review shows the new diff, moves your comments along with their lines and asks you to look again (#909).
+- "Approve and merge" on the phone merges only what the phone showed: when the pull request got new commits, it says so and merges nothing. A fix as large as the previous one now also refreshes the diff (#909).
+- The Git drawer stays on the project you opened while a commit or push of another one still runs, and each project keeps its own commit message (#909).
+- The Git drawer shows the diff of a file with a space or an accent in its name, whatever your own git settings for diffs are, and no longer ends a diff with a line that is not in the file (#909).
+- The Git drawer has a push button on a repo with commits that are not pushed: after a Commit, or when the push of Commit & Push failed. The commit message clears once the commit is made (#909).
+- A file that changed again after you ticked it in the Git drawer shows a half tick, since a commit takes the older version. Click it to stage everything (#909).
+- Space presses the button that has the focus, and typing with a dialog open stays in that dialog instead of landing in the message field behind it (#909).
+- One Escape does one thing: closing a menu or a dialog no longer also closes the drawer, leaves the page or starts stopping the turn, and Escape closes the dialog for moving a project to another workspace (#909).
+- Dialogs keep Tab inside, take the focus when they open and give it back, and are announced to a screen reader. The buttons on a sidebar row can be reached with Tab, and the arrow keys work in its right-click menu (#909).
+- Words typed in quick capture while a note is being saved stay in the field (#909).
+- A project that cannot be deleted completely comes back from the trash instead of losing only its folder (#909).
 
 ## [0.0.106] - 2026-12-25
 

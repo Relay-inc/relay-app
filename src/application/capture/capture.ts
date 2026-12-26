@@ -52,7 +52,8 @@ export async function save() {
   try {
     await backend.quickCaptureSave(text);
     set(draft => {
-      draft.text = "";
+      // what was typed while it was written stays
+      if (draft.text.startsWith(text)) draft.text = draft.text.slice(text.length).trimStart();
       draft.saved = true;
     });
     // long enough to see the check draw in (ui/styles/delight.css) before the window goes

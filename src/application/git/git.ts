@@ -13,6 +13,11 @@ import type { GitCommit } from "../../domain/git/graph";
 const st = () => useGitStore.getState();
 const set = useGitStore.setState;
 
+/** The conversation and project the drawer shows, and whether it still shows them after a wait. */
+type Where = { key: string; project: string };
+const where = (): Where => ({ key: st().key, project: st().project });
+const shows = (at: Where) => st().key === at.key && st().project === at.project;
+
 export async function loadGit(key: string, project: string) {
   const fresh = st().key !== key || st().project !== project;
   set(draft => {
@@ -32,9 +37,9 @@ export async function loadGit(key: string, project: string) {
   });
   try {
     const repos = await backend.gitRepos(key, project);
-    if (st().key === key) set(draft => void (draft.repos = repos));
+    if (shows({ key, project })) set(draft => void (draft.repos = repos));
   } catch (err) {
-    if (st().key === key) set(draft => void (draft.err = String(err)));
+    if (shows({ key, project })) set(draft => void (draft.err = String(err)));
   }
   await loadLog();
 }
@@ -107,29 +112,30 @@ export function followGit(key: string, project: string, busy: boolean) {
   if (st().key !== key || st().project !== project || !busy) void loadGit(key, project);
 }
 
-/** A git command in `repo`: its error stays under the repo, the drawer loads again after it either way. False when
- *  it failed. */
-async function act(repo: string, run: () => Promise<unknown>) {
+/** A git command in `repo` of the conversation and project it started in: its error stays under the repo, the drawer
+ *  loads again after it either way, unless it shows another project by then. False when it failed. */
+async function act(repo: string, run: (key: string, project: string) => Promise<unknown>, at = where()) {
   let ok = true;
-  const { key, project } = st();
   set(draft => {
     draft.running = repo;
     delete draft.errs[repo];
   });
   try {
-    await run();
+    await run(at.key, at.project);
   } catch (err) {
     ok = false;
-    set(draft => void (draft.errs[repo] = String(err)));
+    if (shows(at)) set(draft => void (draft.errs[repo] = String(err)));
   }
-  set(draft => void (draft.running = ""));
-  await loadGit(key, project);
+  set(draft => {
+    if (draft.running === repo) draft.running = "";
+  });
+  if (shows(at)) await loadGit(at.key, at.project);
   return ok;
 }
 
-/** The checkbox: a staged file is unstaged, any other staged. */
+/** The checkbox: a staged file is unstaged, any other staged, also one that changed again after it was. */
 export const toggleStaged = (repo: string, file: GitFile) =>
-  act(repo, () => backend.gitStage(st().key, st().project, repo, [file.path], !file.staged));
+  act(repo, (key, project) => backend.gitStage(key, project, repo, [file.path], !file.staged || file.partial));
 
 /** A repo folded to its header, or a group of its files ("repo\nchanges"), or open again. */
 export const toggleFold = (what: string) => set(draft => void (draft.folded[what] = !draft.folded[what]));
@@ -141,16 +147,17 @@ export function discardFile() {
   const [repo, path] = st().discard.split("\n");
   set(draft => void (draft.discard = ""));
   if (st().open === `${repo}\n${path}`) openFile("", "");
-  return act(repo, () => backend.gitDiscard(st().key, st().project, repo, path));
+  return act(repo, (key, project) => backend.gitDiscard(key, project, repo, path));
 }
 
-export const setMessage = (text: string) => set(draft => void (draft.message = text));
+export const setMessage = (text: string, project = st().project) => set(draft => void (draft.messages[project] = text));
 
 /** The repos with something staged: a commit goes to each of them. */
 export const stagedRepos = (repos: GitRepo[] | null) => (repos ?? []).filter(r => r.files.some(f => f.staged));
 
 /** One commit message for what is staged over every repo, written by the model the app writes with (ai_write). */
 export async function suggestMessage(repos: GitRepo[]) {
+  const at = where();
   set(draft => {
     draft.suggesting = true;
     draft.err = "";
@@ -161,25 +168,38 @@ export async function suggestMessage(repos: GitRepo[]) {
       fill(prompts.git.commitMessage, { untrusted: untrustedNote(["diff"]) }),
       untrusted("diff", diff),
     );
-    set(draft => void (draft.message = text.trim()));
+    setMessage(text.trim(), at.project);
   } catch (err) {
-    set(draft => void (draft.err = String(err)));
+    if (shows(at)) set(draft => void (draft.err = String(err)));
   }
   set(draft => void (draft.suggesting = false));
 }
 
 /** The one message committed in every repo with something staged, one repo after the other, each pushed when asked.
- *  The message stays until every commit went through, so a failed repo can go again with it. */
+ *  The message stays until every commit went through, so a failed repo can go again with it; a push that failed has
+ *  its own button (pushRepo). */
 export async function commitStaged(repos: string[], push: boolean) {
-  const message = st().message.trim();
-  let ok = true;
+  const at = where();
+  const typed = st().messages[at.project] ?? "";
+  let commits = 0;
   for (const repo of repos)
-    ok = (await act(repo, () => backend.gitCommit(st().key, st().project, repo, message, push))) && ok;
-  if (ok) set(draft => void (draft.message = ""));
+    await act(
+      repo,
+      async (key, project) => {
+        await backend.gitCommit(key, project, repo, typed.trim());
+        commits++;
+        if (push) await backend.gitPush(key, project, repo);
+      },
+      at,
+    );
+  if (commits === repos.length && st().messages[at.project] === typed) setMessage("", at.project);
 }
 
+/** Push the commits the repo's branch is ahead with: after a Commit, or a push that failed. */
+export const pushRepo = (repo: string) => act(repo, (key, project) => backend.gitPush(key, project, repo));
+
 /** Pull the repo from its upstream, fast-forward only: git's error under the repo when it went its own way. */
-export const pullRepo = (repo: string) => act(repo, () => backend.gitPull(st().key, st().project, repo));
+export const pullRepo = (repo: string) => act(repo, (key, project) => backend.gitPull(key, project, repo));
 
 /** The repos a commit would take an agent's half-done work in: a running conversation of the project works there (a
  *  tool call names the checkout), or the open conversation runs and made that worktree. */
