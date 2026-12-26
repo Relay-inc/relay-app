@@ -17,6 +17,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - Settings › Updates on Windows no longer shows an error after a release that has no Windows installer: Relay stays on the newest version that has one, and says so when it is up to date. A PC gets this with its next update.
+- The Artifact drawer's This Mac view shows the page again instead of an empty frame.
+- On Windows a page's pictures and audio, a plugin's view and an Artifact's local page load, and reloading the window no longer asks to open a link.
+- A backup of relay-server that is interrupted starts the server again, and restoring with `--force` really replaces what is in the volume: records made after the backup no longer stay behind. A file that is not a whole backup is refused first.
 
 ## [0.0.106] - 2026-12-25
 

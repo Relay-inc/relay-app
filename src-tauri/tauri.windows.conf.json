@@ -9,7 +9,10 @@
         "minHeight": 600,
         "dragDropEnabled": true
       }
-    ]
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://relay-file.localhost; media-src 'self' http://relay-file.localhost; connect-src ipc: http://ipc.localhost; frame-src http://relay-plugin.localhost http://relay-artifact.localhost"
+    }
   },
   "bundle": {
     "windows": {
