@@ -22,7 +22,7 @@ import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { useNavigationStore } from "../navigation/store";
 import { addTerminal } from "../terminals/terminals";
-import { select, toast, hideToast, closeProjectPanel } from "../navigation/navigation";
+import { select, toast, hideToast, closeProjectPanel, openDrawer } from "../navigation/navigation";
 import { request } from "../navigation/requests";
 import { chatAgent, chatCaps, chatTextOnly, picks } from "../agents/agents";
 import { saveMainSettings, settings } from "../settings/settings";
@@ -748,9 +748,7 @@ export function openTerminal(external = false) {
   if (external || !project)
     backend.openTerminal(key, null, name, project, (!project && cs().chats[key]?.vault) || null);
   else {
-    useNavigationStore.setState(draft => {
-      draft.drawer = "terminal";
-    });
+    openDrawer("terminal");
     addTerminal(project, { key, name, title: label(key) }).catch(e => toast(String(e)));
   }
   set(draft => {
