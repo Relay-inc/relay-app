@@ -210,9 +210,15 @@ pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Res
     let s = |k: &str| req[k].as_str().unwrap_or("");
     // the name too, so a Mac that pastes an invite says whose it is before it logs in
     if op == "team_info" { let t = load(data); return Ok(json!({"team": true, "name": t.name, "sso": t.sso})); }
+    // before the lock: checking a token may fetch the provider's keys, which takes seconds
+    let signed = if op == "team_login" && !req["invite"].is_string() {
+        let sso = load(data).sso.ok_or("this server takes invite links only")?;
+        let signed = crate::oidc::check(&sso, server, fp, s("id_token"), s("salt"))?;
+        Some((sso, signed))
+    } else { None };
     let _t = TEAM.lock().unwrap_or_else(|e| e.into_inner());
     let mut t = load(data);
-    if op == "team_login" { return login(vaults, &mut t, server, fp, req); }
+    if op == "team_login" { return login(vaults, &mut t, server, fp, req, signed); }
     let me = t.who(fp)?;
     let out = match op {
         "team_me" => {
@@ -318,9 +324,9 @@ pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Res
 }
 
 /// A device logs in: with an invite (`invite`, `proof` of its code over both certificates) or an ID token (`id_token`,
-/// `salt`, checked against the provider set here). The account must be there and on. The device becomes a session of
+/// `salt`, checked against the provider set here: `signed`, with the provider it was checked against). The account must be there and on. The device becomes a session of
 /// it, and a vault-only client here.
-fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value) -> Result<Value, String> {
+fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value, signed: Option<(Sso, crate::oidc::Signed)>) -> Result<Value, String> {
     let data = vaults.data();
     let who = if let Some(id) = req["invite"].as_str() {
         if !hex(id, 16) { return Err("bad invite".into()); }
@@ -332,8 +338,8 @@ fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value) -> 
         }
         t.invites.remove(i).email
     } else {
-        let sso = t.sso.clone().ok_or("this server takes invite links only")?;
-        let signed = crate::oidc::check(&sso, server, fp, req["id_token"].as_str().unwrap_or(""), req["salt"].as_str().unwrap_or(""))?;
+        // the provider may have been changed or taken away since
+        let (_, signed) = signed.filter(|(sso, _)| t.sso.as_ref() == Some(sso)).ok_or("the organisation's sign-in just changed: try again")?;
         // Entra: the sign-in name is the address, the user is `oid`, bound to the account at its first Entra login
         if !signed.oid.is_empty() {
             let a = t.accounts.iter_mut().find(|a| a.email == signed.email).ok_or_else(|| format!("{} has no account on this server: ask an admin to invite you", signed.email))?;
@@ -438,6 +444,16 @@ mod tests {
         assert!(login(&ms, "", &|c| entra_claims(c, TENANT)).is_ok());
         let other = |c: &mut Value| { entra_claims(c, TENANT); c["oid"] = json!("ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"); };
         assert!(login(&ms, "", &other).unwrap_err().contains("another Microsoft account"));
+        // the token is checked without the lock, which a slow provider would hold up for everyone
+        let held = TEAM.lock().unwrap_or_else(|e| e.into_inner());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (d2, dev2) = (d.clone(), dev.clone());
+        std::thread::spawn(move || tx.send(op(&Vaults::new(&d2, SERVER), SERVER, &dev2, "team_login", &json!({"id_token": "x", "salt": "5".repeat(64)})).is_err()));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)), Ok(true));
+        drop(held);
+        // the provider changed between the check and the lock
+        let signed = crate::oidc::Signed { email: "ann@example.com".into(), name: String::new(), oid: String::new() };
+        assert!(super::login(&v, &mut load(&d), SERVER, &dev, &json!({}), Some((sso("https://idp.before.test"), signed))).unwrap_err().contains("just changed"));
         std::fs::remove_dir_all(&d).ok();
     }
     /// The organisation's name: set by `relay-server team --name`, changed by an organisation admin and by nobody else,
