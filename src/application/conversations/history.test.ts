@@ -18,11 +18,11 @@ const [bundle] = (await build({
       name: "history-alone",
       enforce: "pre",
       resolveId(id, importer) {
-        if (id.endsWith("/both")) return "\0both";
+        if (/[\\/]both$/.test(id)) return "\0both";
         return quiet.test(id) && importer?.endsWith("history.ts") ? "\0quiet" : null;
       },
       load(id) {
-        const here = JSON.stringify(import.meta.dirname).slice(1, -1);
+        const here = import.meta.dirname.replaceAll("\\", "/");
         if (id === "\0both") return `export * from "${here}/history.ts"; export * from "${here}/store.ts";`;
         return id === "\0quiet" ? names.map(name => `export const ${name} = () => {};`).join("\n") : null;
       },
