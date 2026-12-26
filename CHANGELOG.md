@@ -16,23 +16,23 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- A message that could not be sent is no longer lost: it is back in the field with its pictures and files, or, when you typed something new meanwhile, it stays above the composer as not sent, for you to send, edit or clear. Relay never sends it again by itself. On the phone, New, Capture and Share stay open with the reason.
-- The phone keeps your drafts and the messages held for the next turn when Android closes the app. After a restart, held messages wait until you send them.
-- Sharing into a conversation from the phone leaves the draft and the photos there alone.
-- A first message for which Relay asks the project stays in the field until you answer, so it is not lost when you open another conversation first.
-- Stop says so when it did not get through, and the conversation goes on in view. "Send now" on a held message waits for the stop, so the message no longer reaches the turn that is being stopped.
-- After a lost connection, a message that waited for the agent no longer shows twice, held messages go out when the turn turns out to be over, and an answer that was being written stays.
-- A terminal conversation no longer shows its whole transcript twice.
-- Coming back to a conversation on the phone no longer shows what was said meanwhile twice.
-- An answer to a card on the phone that waits for the connection says so on the card, and your last answer counts when you change your mind meanwhile.
-- A card you just answered no longer comes back for a moment.
-- A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again.
-- Stop in the phone's progress notification also stops a conversation shared from your Mac, and says so when there was nothing to stop.
-- Typing in a conversation on the phone pauses the microphone, so what you type is no longer overwritten.
-- After a wrap-up that failed in part, the phone can send the steps that failed again, without repeating those that worked.
-- A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app.
-- Reading a conversation with pictures again no longer uses more memory each time.
-- An agent hears in neutral English that you skipped its question or denied a request.
+- A message that could not be sent is no longer lost: it is back in the field with its pictures and files, or, when you typed something new meanwhile, it stays above the composer as not sent, for you to send, edit or clear. Relay never sends it again by itself. On the phone, New, Capture and Share stay open with the reason (#907).
+- The phone keeps your drafts and the messages held for the next turn when Android closes the app. After a restart, held messages wait until you send them (#907).
+- Sharing into a conversation from the phone leaves the draft and the photos there alone (#907).
+- A first message for which Relay asks the project stays in the field until you answer, so it is not lost when you open another conversation first (#907).
+- Stop says so when it did not get through, and the conversation goes on in view. "Send now" on a held message waits for the stop, so the message no longer reaches the turn that is being stopped (#907).
+- After a lost connection, a message that waited for the agent no longer shows twice, held messages go out when the turn turns out to be over, and an answer that was being written stays (#907).
+- A terminal conversation no longer shows its whole transcript twice (#907).
+- Coming back to a conversation on the phone no longer shows what was said meanwhile twice (#907).
+- An answer to a card on the phone that waits for the connection says so on the card, and your last answer counts when you change your mind meanwhile (#907).
+- A card you just answered no longer comes back for a moment (#907).
+- A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again (#907).
+- Stop in the phone's progress notification also stops a conversation shared from your Mac, and says so when there was nothing to stop (#907).
+- Typing in a conversation on the phone pauses the microphone, so what you type is no longer overwritten (#907).
+- After a wrap-up that failed in part, the phone can send the steps that failed again, without repeating those that worked (#907).
+- A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app (#907).
+- Reading a conversation with pictures again no longer uses more memory each time (#907).
+- An agent hears in neutral English that you skipped its question or denied a request (#907).
 
 ## [0.0.106] - 2026-12-25
 
