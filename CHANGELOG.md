@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again.
 - Stop in the phone's progress notification also stops a conversation shared from your Mac, and says so when there was nothing to stop.
 - A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app.
 - An agent hears in neutral English that you skipped its question or denied a request.

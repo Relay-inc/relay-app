@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import java.io.File
@@ -54,9 +55,12 @@ class AnswerReceiver : BroadcastReceiver() {
             try {
                 val done = Answer.of(context, key, card, action, text)
                 val manager = NotificationManagerCompat.from(context)
+                // the words stay on it, to say again; off the lock screen, like all that is said
+                fun failed(why: String, actions: List<NotificationCompat.Action> = emptyList()) =
+                    PushServiceImpl.post(context, key, why, actions = actions, said = if (text.isEmpty()) "" else "$why\n$text")
                 when {
                     // a message to a conversation that no longer runs: the app starts it again, a notification never does
-                    done == "gone" && action == "message" -> PushServiceImpl.post(context, key, "Not sent: open Relay to continue this conversation")
+                    done == "gone" && action == "message" -> failed("Not sent: open Relay to continue this conversation")
                     // the progress notification goes by itself, with the turn
                     action == "stop" && done == "ok" -> {}
                     action == "stop" && done == "gone" -> PushServiceImpl.post(context, key, "Nothing to stop: it does not run any more", autoCancel = true)
@@ -64,7 +68,9 @@ class AnswerReceiver : BroadcastReceiver() {
                     // answered elsewhere or ended: nothing left to answer
                     done == "gone" -> manager.cancel(key, 0)
                     done == "ok" -> PushServiceImpl.post(context, key, when (action) { "allow" -> "Allowed"; "deny" -> "Denied"; "message" -> "Sent"; else -> "Answered" }, autoCancel = true)
-                    else -> PushServiceImpl.post(context, key, "Could not answer: " + done.removePrefix("error: "))
+                    // with the buttons it had, or its Reply
+                    else -> failed("Could not answer: " + done.removePrefix("error: "),
+                        PushServiceImpl.actions(context, key, if (action == "reply") "question" else "tool", card, emptyList()))
                 }
             } finally {
                 // the card is answered or gone: the widgets count again
