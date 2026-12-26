@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting one of My points in a meeting's briefing no longer empties the point after it, and a point with a dollar sign in it is kept as typed.
+- Text with headings pasted into a meeting's notes no longer stops them from saving or doubles a part of them. The headings become smaller ones in the note; what is in a code block stays as pasted.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

@@ -13,6 +13,7 @@ import {
   meetingStage,
 } from "../../domain/calendar/rules";
 import { cleanNotes, newMeetingNote, notesIn, toggleTask, withNotes } from "../../domain/calendar/meeting-view";
+import { sectionBody } from "../../domain/calendar/sections";
 import type { Meeting } from "../../domain/calendar/types";
 import { digestOf } from "../../domain/today/day";
 import * as backend from "../../infrastructure/backend";
@@ -141,7 +142,7 @@ export function saveNotes(meeting: Meeting, typed: string, force = false) {
     }
   };
   const write = async () => {
-    const body = cleanNotes(typed);
+    const body = sectionBody(cleanNotes(typed));
     for (let tries = 0; tries < 2; tries++) {
       const note = await noteFor(meeting);
       const theirs = notesIn(note.text) ?? "";
@@ -150,7 +151,7 @@ export function saveNotes(meeting: Meeting, typed: string, force = false) {
         theirs === body && eventOf(note.text) ? note.text : withEvent(withNotes(note.text, body), meeting.id);
       try {
         const { hash } = text === note.text ? note : await backend.writeNote(note.path, text, note.hash, false);
-        base.set(meeting.id, body);
+        base.set(meeting.id, notesIn(text) ?? "");
         remember(meeting, { path: note.path, text, hash });
         return set(draft => void (draft.conflict = false));
       } catch (error) {

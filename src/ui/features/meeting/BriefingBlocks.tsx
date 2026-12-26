@@ -143,7 +143,8 @@ export function BriefingBlocks({ meeting, shaped }: { meeting: Meeting; shaped: 
       <h2 className={H2}>{t("meet.brief.points")}</h2>
       <div className="flex flex-col gap-1.5 text-sm">
         {shaped.points.map((point, i) => (
-          <label key={point.n} className="flex items-center gap-2.25">
+          // the text is in the key: a point that takes another's place gets an input of its own, not the old one's text
+          <label key={`${point.n}:${point.text}`} className="flex items-center gap-2.25">
             <input
               type="checkbox"
               checked={point.done}
