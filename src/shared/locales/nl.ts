@@ -1888,6 +1888,7 @@ export default {
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch neemt iTerm, WezTerm, dan Terminal.",
   "act.conversations": "Gesprekken",
+  "act.comments": "Opmerkingen bij pagina's",
   "act.pages": "Pagina's",
   "act.today": "Vandaag",
   "act.meetings": "Vergaderingen",

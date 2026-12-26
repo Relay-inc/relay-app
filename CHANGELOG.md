@@ -27,6 +27,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys.
 - A tracker's form keeps what you typed when saving it fails.
 - The phone pairing code in Settings is renewed before it expires, also after you were on another page.
+- Settings › Privacy & access lists every tool agents can use: Notion, Buddy, Cloud Build, Aikido and comments on pages were missing.
 
 ## [0.0.106] - 2026-12-25
 
