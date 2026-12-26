@@ -93,6 +93,12 @@ export const digestOf = (text: string | null): Digest => ({
   content: !!text && (!!notesIn(text)?.trim() || !!transcriptIn(text)),
   followed: !!text && followedUp(text),
 });
+/** The notes named after one of these days (`2026-11-02 Northwind sync.md`), in whatever folder they are kept. */
+export const notesOfDays = (paths: Iterable<string>, days: string[]) =>
+  [...paths].flatMap(path => {
+    const day = /(?:^|\/)(\d{4}-\d\d-\d\d) [^/]*$/.exec(path)?.[1];
+    return day && days.includes(day) ? [{ path, day }] : [];
+  });
 /** A meeting's note as an owed wrap-up of an earlier day: `day` is its date (YYYY-MM-DD), from its file name. Null when
  *  it is no meeting note, has its summary, or has nothing to wrap up. */
 export function owedFrom(path: string, text: string, day: string): Owed | null {

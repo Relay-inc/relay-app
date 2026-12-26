@@ -1,11 +1,12 @@
 import { useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { CardChoice, Pending } from "../../domain/conversations/types";
 import type { PickKind } from "../../domain/agents/types";
 import type { AnswerMode } from "../../domain/settings/accounts";
 import { conversationAnswers, setConversationAnswers } from "../../application/settings/agents-page";
 import { ago } from "../../domain/mobile/rules";
 import { inherited, picks, setPick } from "../../application/agents/agents";
-import { backCloses, pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
+import { answerCard, backCloses, pair, scanToPair, usePhoneStore } from "../../application/mobile/phone";
 import { useVoiceStore } from "../../application/mobile/voice";
 import { agent } from "../../shared/plugins";
 import { useDerived } from "../hooks/useDerived";
@@ -112,6 +113,19 @@ export function PickPill({ kind, chat, disabled = false }: { kind: PickKind; cha
       ) : null}
     </span>
   );
+}
+
+/** Answer a card with its buttons: `busy` while it goes, and `err` why it did not (it goes out once the conversation is
+ *  reached again, say), which the card shows. */
+export function useAnswerCard(card: Pending) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pick = async (choice: CardChoice) => {
+    setBusy(true);
+    setErr(await answerCard(card, choice).then(() => "", String));
+    setBusy(false);
+  };
+  return { busy, err, pick };
 }
 
 /** How the conversation answers its own questions while nobody is there, as the Mac's "…" has it: read when the

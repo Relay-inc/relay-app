@@ -1,6 +1,6 @@
 # The gates on every PR and on main, on macOS and on Windows. Two jobs per system, side by side: the frontend's types,
 # tests, lint (layer boundaries included), the React Compiler compiling every component, formatting and the build, and
-# the Rust side building.
+# the Rust side building and tested. On Linux only relay-server and what it is made of, which is what ships there.
 name: checks
 on:
   pull_request:
@@ -10,6 +10,9 @@ on:
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# the actions are pinned to a commit: a tag can be moved to other code
+permissions:
+  contents: read
 jobs:
   frontend:
     strategy:
@@ -20,11 +23,11 @@ jobs:
     steps:
       # Windows would check out with CRLF line endings, which Prettier refuses
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -38,18 +41,21 @@ jobs:
       # the phone app tapped through in the runner's Chrome; harness/lib.mjs knows where it is on a Mac only
       - run: node harness/phone-flows.mjs
         if: runner.os == 'macOS'
+      # nothing of a real person in the vaults every new user gets, and their hooks and scripts work
+      - run: python3 scripts/check-default-vault.py
+        if: runner.os == 'macOS'
   rust:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       # The fixtures the tests read stay LF on Windows too
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Tauri wants the frontend's folder to exist. The frontend job does the real build.
-      - run: mkdir dist && touch dist/index.html
+      - run: mkdir dist mobile/dist && touch dist/index.html mobile/dist/index.html
         shell: bash
       - run: rustup update stable --no-self-update
       # The runner image in the key: an image with a new MSVC left a cmake build's (whisper.cpp's) cached CMakeCache.txt pointing at the
@@ -57,15 +63,23 @@ jobs:
       # The runner's ImageVersion is a machine variable, which the env context in an expression does not see
       - run: echo "IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
         shell: bash
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ env.IMAGE_VERSION }}
-      # relay-mobile is the phone app. On Windows the app's unit tests build but do not run yet (the ones that make a
-      # symlink or read a Unix file mode are cfg(unix)), relay-server's unit tests run, its e2e tests build, and the update
-      # test runs (spawn-and-exit and the data folder's lock). The other e2e tests need a shell, sh stand-ins for claude or
-      # git, so they are only built there.
+      # macOS runs every test but the one that times a search: a shared runner is too slow for its bound. Metal is linked
+      # weakly because the SDK can be newer than the runner's macOS, and the tests then stop on a missing symbol at start.
+      # relay-mobile is the phone app, checked for the Mac: the phones' own targets need their SDKs
       - if: runner.os == 'macOS'
-        run: cargo check --workspace --exclude relay-mobile --all-targets
+        run: |
+          cargo test --workspace --exclude relay-mobile -- --skip find_answers_within_150_ms
+          cargo check -p relay-mobile
+        env:
+          RUSTFLAGS: -C link-arg=-Wl,-weak_framework,Metal
+      - if: runner.os == 'Linux'
+        run: cargo test -p relay-server -p relay-remote -p agent-core
+      # On Windows the app's unit tests build but do not run yet (the ones that make a symlink or read a Unix file mode are
+      # cfg(unix)), relay-server's unit tests run, its e2e tests build, and the update test runs (spawn-and-exit and the
+      # data folder's lock). The other e2e tests need a shell, sh stand-ins for claude or git, so they are only built there.
       - if: runner.os == 'Windows'
         run: cargo check --workspace --exclude relay-mobile
       - if: runner.os == 'Windows'

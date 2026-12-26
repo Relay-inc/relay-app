@@ -115,7 +115,7 @@ export type SettingsState = {
     host: HostStatus | null; // this Mac as a machine, null until read
     hostLine: string; // the pairing line made for another Mac
     hostError: string;
-    phone: Record<string, PhonePairing | null>; // per machine: the pairing made for a phone, until closed
+    phone: Record<string, (PhonePairing & { at: number }) | null>; // per machine: the pairing made for a phone, and when, until closed
     setupFolder: string; // where the machine keeps relay-server's folders, as typed in the setup section
     // GitHub and the repos on each machine, read with the page's slow poll and after each action
     github: Record<string, MachineGithub | null>;

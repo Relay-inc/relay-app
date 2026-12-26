@@ -128,7 +128,12 @@ const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
   "conversation.stop": call => {
     const { key } = changing(cs(), snap(), call);
     if (cs().status[key] !== "busy") throw new Error("it is not working");
-    return { shown: { conversation: label(key) }, run: () => stopChat(key) };
+    return {
+      shown: { conversation: label(key) },
+      run: async () => {
+        if (!(await stopChat(key))) throw new Error("it could not be stopped");
+      },
+    };
   },
   "conversation.rename": call => {
     const { key } = changing(cs(), snap(), call, true);

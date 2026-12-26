@@ -81,6 +81,7 @@ const IPC_INIT = overrides => {
   let real = null;
   let order = null; // the fixture's conversation order (the mock seeds localStorage before the app's first call)
   const wrapped = async (cmd, args, options) => {
+    if (window.__refuse?.[cmd]) throw window.__refuse[cmd]; // a scenario makes the backend refuse this command
     order ??= Object.keys(JSON.parse(localStorage.getItem("chats") || "{}"));
     const result = await real(cmd, args, options);
     if (overrides.agents && cmd === "agents_status") {
@@ -1374,6 +1375,202 @@ const SCENARIOS = {
         ),
     );
   },
+  // a page changed on disk while another one was open: opened again it takes the change in before anything typed is saved
+  async pageReopen(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    const open = async name => {
+      await page.locator(`[data-project="${name}"]`).click();
+      await page.locator("header, h1", { hasText: name }).first().waitFor();
+      await page.locator(".cm-content").waitFor();
+    };
+    const editor = () => page.locator(".cm-content").textContent();
+    const type = async text => {
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Meta+End");
+      await page.keyboard.type(text);
+    };
+    const outside = (find, put) =>
+      page.evaluate(
+        async ([target, find, put]) => {
+          await window.__TAURI_INTERNALS__.invoke("read_note", { target });
+          window.__harness.editOutside(find, put);
+        },
+        [NOTE, find, put],
+      );
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    const saved = async re => {
+      for (let i = 0; i < 20 && !re.test(await written()); i++) await page.waitForTimeout(200);
+      return re.test(await written());
+    };
+    const shows = text =>
+      page
+        .locator(".cm-content", { hasText: text })
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    await open("Northwind Portal");
+    await open("Beacon Billing");
+    await outside("- [ ] First open loop", "- [ ] First open loop, by Claude");
+    await open("Northwind Portal");
+    s.check("the page opens with the file's text", await shows("First open loop, by Claude"));
+    await type("\nMy line");
+    s.check("and a save keeps it", await saved(/First open loop, by Claude[\s\S]*My line/));
+    // typed before the fresh read arrived
+    await open("Beacon Billing");
+    await outside("- [ ] Second open loop", "- [ ] Second open loop, by Claude");
+    await page.evaluate(() => window.__harness.slowReads(700));
+    await open("Northwind Portal");
+    await type("\nEarly line");
+    s.check("typed over the old text", !(await editor()).includes("Second open loop, by Claude"));
+    s.check("the change comes in under it", await shows("Second open loop, by Claude"));
+    s.check("both are saved", await saved(/Second open loop, by Claude[\s\S]*Early line/));
+    await page.evaluate(() => window.__harness.slowReads(0));
+    // an older version restored from the history shows in the page
+    await page.getByRole("button", { name: "History" }).click();
+    await page.getByRole("button", { name: /Ben Lauwers/ }).click();
+    await page.getByRole("button", { name: "Restore this version" }).click();
+    await page.locator(".cm-content").waitFor();
+    for (let i = 0; i < 20 && (await editor()).includes("Early line"); i++) await page.waitForTimeout(100);
+    s.check("a restored version shows", !(await editor()).includes("Early line"));
+    await type("\nAfter it");
+    s.check("and is what a save adds to", (await saved(/After it/)) && !/Early line/.test(await written()));
+  },
+
+  // what is typed in a page that can't be saved (the file changed on the same line, or the save fails) is there again
+  // when the page is
+  async pageUnsaved(s) {
+    await s.load();
+    const { page } = s;
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    const open = async name => {
+      await page.locator(`[data-project="${name}"]`).click();
+      await page.locator("header, h1", { hasText: name }).first().waitFor();
+      await page.locator(".cm-content").waitFor();
+    };
+    const editor = () => page.locator(".cm-content").textContent();
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    const bar = () =>
+      page
+        .getByText("Keep mine")
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    const today = async () => {
+      await page.locator(".cm-line", { hasText: "Second open loop" }).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" today");
+    };
+    const told = () =>
+      page
+        .getByText("are not saved")
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    await open("Northwind Portal");
+    await today();
+    await page.evaluate(() => window.__harness.editOutside("- [ ] Second open loop", "- [ ] Second open loop, moved"));
+    s.check("the bar shows", await bar());
+    await open("Beacon Billing");
+    s.check("leaving says it is not saved", await told());
+    s.check("and did not write over the file", !/today/.test(await written()));
+    await open("Northwind Portal");
+    s.check("the typed text is there again", (await editor()).includes("Second open loop today"));
+    s.check("with the choice", await bar());
+    await page.waitForTimeout(1300);
+    s.check("the file waits for it", !/today/.test(await written()));
+    await page.getByText("Keep mine").click();
+    for (let i = 0; i < 20 && !/today/.test(await written()); i++) await page.waitForTimeout(100);
+    s.check("Keep mine saves it", /Second open loop today/.test(await written()));
+    // Reload drops it for good
+    await page.keyboard.press("Escape");
+    await open("Beacon Billing");
+    await open("Northwind Portal");
+    await today();
+    await page.evaluate(() => window.__harness.editOutside("- [ ] Second open loop", "- [ ] Second open loop, again"));
+    await bar();
+    await page.getByRole("button", { name: "Reload", exact: true }).click();
+    await page.locator(".cm-content", { hasText: "Second open loop, again" }).waitFor({ timeout: 3000 });
+    await open("Beacon Billing");
+    await open("Northwind Portal");
+    s.check("Reload takes the file's text", !(await editor()).includes("today today"));
+    // a save that fails
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Meta+End");
+    await page.evaluate(() => window.__harness.failWrites("Permission denied"));
+    await page.keyboard.type("\nKept line");
+    await open("Beacon Billing");
+    s.check("a failed save is told too", await told());
+    await page.evaluate(() => window.__harness.failWrites(""));
+    await open("Northwind Portal");
+    s.check("its text is there again", (await editor()).includes("Kept line"));
+    for (let i = 0; i < 20 && !/Kept line/.test(await written()); i++) await page.waitForTimeout(200);
+    s.check("and saves now", /Second open loop, again[\s\S]*Kept line/.test(await written()));
+  },
+  // a note with Windows line endings: only read, it is not written; a property changed, it keeps its endings
+  async pageLineEndings(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    await page.evaluate(
+      path => window.__harness.setNote(path, "---\r\ntype: Product\r\n---\r\n\r\nOne line\r\nAnother\r\n"),
+      NOTE,
+    );
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Another" }).waitFor();
+    await page.locator('[data-project="Beacon Billing"]').click();
+    await page.locator(".cm-content", { hasText: "First open loop" }).waitFor();
+    const writes = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "write_note").length);
+    s.check("a page only read is not written", (await writes()) === 0);
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Another" }).click();
+    await page.keyboard.press("Meta+End");
+    await page.keyboard.type("Typed");
+    for (let i = 0; i < 20 && !(await writes()); i++) await page.waitForTimeout(200);
+    s.check(
+      "a save keeps the line endings",
+      (await page.evaluate(() => window.__harness.written())) ===
+        "---\r\ntype: Product\r\n---\r\n\r\nOne line\r\nAnother\r\nTyped",
+    );
+  },
+  // list properties YAML reads as numbers or nothing show; a title typed in a new page stays one when a property is added
+  async pageHeads(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    await page.evaluate(path => window.__harness.setNote(path, "---\nyears:\n  - 2024\n  -\n---\n\nText\n"), NOTE);
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Text" }).waitFor({ timeout: 4000 });
+    s.check("a number in a list shows", await page.getByRole("button", { name: "Remove: 2024" }).isVisible());
+    await page.locator('[data-project="Beacon Billing"]').click();
+    await page.locator(".cm-content", { hasText: "First open loop" }).waitFor();
+    await page.evaluate(path => window.__harness.setNote(path, ""), NOTE);
+    await page.locator('[data-project="Northwind Portal"]').click();
+    for (let i = 0; i < 20 && (await page.locator(".cm-content").textContent()); i++) await page.waitForTimeout(100);
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("# Plan");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Some text");
+    for (let i = 0; i < 20 && !/Some text/.test(await written()); i++) await page.waitForTimeout(200);
+    await page.getByRole("button", { name: "Add property" }).click();
+    const other = page.getByRole("button", { name: "Other", exact: true });
+    if (await other.isVisible()) await other.click();
+    await page.locator('input[name="key"]').fill("status");
+    await page.locator('input[name="key"]').press("Enter");
+    for (let i = 0; i < 20 && !/status:/.test(await written()); i++) await page.waitForTimeout(200);
+    s.check("the title is in the file once", (await written()) === "---\nstatus:\n---\n# Plan\nSome text");
+  },
   async pageBlocks(s) {
     await s.load();
     const { page } = s;
@@ -2555,6 +2752,8 @@ const SCENARIOS = {
     await s.load({ path: "/settings.html" });
     const { page } = s;
     await click(navButton(page, "Privacy & access"), 300);
+    s.check("Notion has a row", (await page.locator("#acc-notion").count()) === 1);
+    s.check("so does a tool the page does not know", (await page.locator("#acc-newtool").count()) === 1);
     await click(byText(page, "Productive"), 400);
     s.check("actions listed", await waitText(page, "Create a task in a project's task list."));
     await visible(page.locator("select#act-create_task"))
@@ -2581,6 +2780,87 @@ const SCENARIOS = {
       "entries",
       sets.map(c => c.args),
     );
+  },
+
+  // the settings window while the settings change outside it, and a save the backend refuses
+  async settingsFollow(s) {
+    await s.load({ path: "/settings.html", fixture: "calendar" });
+    const { page } = s;
+    const refuse = (cmd, why) => page.evaluate(([cmd, why]) => (window.__refuse = { [cmd]: why }), [cmd, why]);
+    const last = async () => (await s.calls("set_settings")).at(-1)?.args;
+    const automation = { "Northwind Portal": [{ id: "a1", name: "Morning check" }] };
+    // the main window makes an automation while this one is open
+    await page.evaluate(automations => window.__harness.changeSettings({ automations }), automation);
+    await click(navButton(page, "Automation"), 300);
+    await click(page.locator("#awake"), 300);
+    let sent = await last();
+    s.check(
+      "a save keeps what the main window saved since",
+      JSON.stringify(sent?.settings.automations) === JSON.stringify(automation) && sent.settings.keepAwake === false,
+    );
+    s.check(
+      "and says what it was made from",
+      sent?.base?.keepAwake !== false && JSON.stringify(sent?.base?.automations) === JSON.stringify(automation),
+    );
+    // two changes in one breath: the second is made from the first
+    await click(navButton(page, "General"), 300);
+    await page.evaluate(() => {
+      const views = [...document.querySelectorAll('input[id^="sb-"]')].filter(x => x.id !== "sb-more" && x.checked);
+      for (const view of views.slice(0, 2)) view.click();
+    });
+    await settle(page, 300);
+    s.check("a quick second change keeps the first", (await last())?.settings.sidebar?.hidden?.length === 2);
+    await click(navButton(page, "Automation"), 300);
+    await refuse("set_settings", "No vault: /Volumes/Gone");
+    const was = await page.locator("#awake").isChecked();
+    await click(page.locator("#awake"), 300);
+    s.check("a refused save puts the switch back", (await page.locator("#awake").isChecked()) === was);
+    s.check("and says why", (await page.getByRole("alert").textContent().catch(() => "")) === "No vault: /Volumes/Gone");
+    await refuse("set_action_config", "config.json is not valid JSON");
+    await click(navButton(page, "Privacy & access"), 300);
+    s.check("the message goes with its page", (await page.getByRole("alert").count()) === 0);
+    await click(page.locator("#acc-calendar"), 300);
+    s.check("agents' access is still on", await page.locator("#acc-calendar").isChecked());
+    s.check("a folded tool says why", await hasText(page, "config.json is not valid JSON"));
+    await page.evaluate(() => (window.__refuse = {}));
+    // Calendar disconnected, then one of its two calendars removed: it stays off
+    await page.evaluate(() => {
+      const calendar = { on: false, feeds: [{ email: "one@example.com" }, { email: "two@example.com" }] };
+      window.__harness.changeSettings({ calendar });
+    });
+    await click(navButton(page, "Integrations"), 300);
+    await click(page.getByRole("complementary").getByRole("button", { name: /^Calendar/ }), 300);
+    await click(visible(button(page, "Remove")).first(), 300);
+    sent = await last();
+    s.check(
+      "a calendar that goes leaves Calendar off",
+      sent?.settings.calendar?.on === false && sent.settings.calendar.feeds.length === 1,
+    );
+    // Escape in an open menu is the menu's
+    const closes = async () => (await s.calls()).filter(c => c.cmd === "plugin:window|close").length;
+    await click(page.getByRole("complementary").getByRole("button", { name: /^Mail/ }), 300);
+    await click(visible(button(page, "+ Add account")).first(), 200);
+    s.check("the menu is open", await hasText(page, "Gmail"));
+    await page.keyboard.press("Escape");
+    s.check("Escape closes the menu, not the window", (await closes()) === 0);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    s.check("a second one closes the window", (await closes()) === 1);
+  },
+
+  // turning an account off cannot be undone for its devices: it asks first
+  async orgTurnOff(s) {
+    await s.load({ path: "/settings.html", fixture: "team" });
+    const { page } = s;
+    await click(visible(button(page, "Servers")).first(), 300);
+    const row = page.getByRole("listitem").filter({ hasText: "sam@example.com" });
+    const off = async () =>
+      (await s.calls("team_call")).filter(c => c.args.req?.op === "team_account" && c.args.req.off).length;
+    await click(row.getByRole("button", { name: /^More/ }), 200);
+    await click(row.getByRole("button", { name: "Turn off" }), 200);
+    s.check("it asks first", (await off()) === 0 && (await row.getByText(/Signs out its/).count()) === 1);
+    await click(row.getByRole("button", { name: "Turn off", exact: true }), 300);
+    s.check("then turns it off", (await off()) === 1);
   },
 
   // Claude Code's logins: an extra config folder per account (settings.agents.providers.claude), all through set_settings

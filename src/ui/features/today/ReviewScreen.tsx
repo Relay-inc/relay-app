@@ -19,6 +19,7 @@ import {
   takeFinding,
   useReviewStore,
   type Finding,
+  type Review,
   type Verdict,
 } from "../../../application/today/review";
 import { useDetailsStore } from "../../../application/today/details";
@@ -28,6 +29,7 @@ import { timeOf } from "../../../application/calendar/calendar";
 import { agent } from "../../../shared/plugins";
 import { writeAgents } from "../../../application/agents/agents";
 import { agreed, finder } from "../../../domain/pull-requests/findings";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 import { Glyph } from "../../components/Glyph";
 import { Icon } from "../../components/Icon";
@@ -89,6 +91,7 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
       marks.set(key, [...(marks.get(key) ?? []), f]);
     }
   const comments = r.comments.filter(c => file && c.pr === file.pr && c.path === file.path);
+  const loose = r.comments.filter(c => !c.line);
   // a finding and its line point at each other: the same number on both, hover one to light up the other
   const numberOf = new Map(r.findings.map((f, i) => [f.id, i + 1]));
   const go = (f: (typeof r.findings)[number]) => {
@@ -158,6 +161,11 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
         </button>
       </div>
 
+      {r.moved ? (
+        <div role="status" className="flex-none px-4 py-2 bg-accent-soft border-b border-separator text-[13px]">
+          {t("review.moved")}
+        </div>
+      ) : null}
       <div className="relative flex-1 min-h-0 grid grid-cols-[var(--reviewFiles-w)_minmax(0,1fr)_var(--reviewSide-w)]">
         <ColumnResize column="reviewFiles" />
         <ColumnResize column="reviewSide" />
@@ -454,6 +462,24 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
             <span className="text-[11px] font-semibold tracking-[0.06em] uppercase text-tertiary">
               {t("review.yours", { n: r.comments.length })}
             </span>
+            {loose.length ? (
+              <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto text-[13px]">
+                <span className="text-xs text-secondary">{t("review.loose")}</span>
+                {loose.map(c => (
+                  <div key={c.id} className="flex items-start gap-2">
+                    <span className="flex-1 min-w-0 whitespace-pre-wrap break-words select-text">
+                      <span className="font-mono text-[11px] text-tertiary">{c.path.split("/").pop()}</span> {c.body}
+                    </span>
+                    <button
+                      className="text-xs text-secondary cursor-pointer hover:text-label"
+                      onClick={() => removeComment(id, c.id)}
+                    >
+                      {t("today.remove")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <textarea
               value={r.body}
               onChange={e => setBody(id, e.target.value)}
@@ -485,38 +511,45 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
         </aside>
       </div>
 
-      {r.confirm ? (
-        // the design's dialog: small, over the screen; only a click on the backdrop closes it
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]"
-          onClick={e => e.target === e.currentTarget && !r.busy && askConfirm(id, false)}
-        >
-          <div className="w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl">
-            <div className="flex items-center gap-2.5">
-              <span className="grid place-items-center size-7.5 rounded-lg bg-fill-2 text-soon">
-                <Icon name="bell" className="glyph size-4" />
-              </span>
-              <b className="text-[15px] font-semibold">{t("review.confirmTitle")}</b>
-            </div>
-            <span className="text-[13px] leading-relaxed text-secondary">
-              {t("review.confirmBody", {
-                pr: prs.map(pr => `${pr.repo} #${pr.number}`).join(", "),
-                verdict: t(`review.verdict.${r.verdict}`),
-                n: r.comments.length,
-              })}
-            </span>
-            {r.err ? <div className="err-box">{r.err}</div> : null}
-            <div className="flex justify-end gap-2 mt-1">
-              <button className="btn cursor-pointer" disabled={r.busy} onClick={() => askConfirm(id, false)}>
-                {t("review.cancel")}
-              </button>
-              <button className="btn btn-primary cursor-pointer" disabled={r.busy} onClick={() => submitReview(id)}>
-                {r.busy ? t("today.saving") : t("review.post")}
-              </button>
-            </div>
-          </div>
+      {r.confirm ? <ConfirmDialog id={id} r={r} /> : null}
+    </div>
+  );
+}
+
+/** The design's dialog before a review is posted: small, over the screen; a click on the backdrop or Escape closes it. */
+function ConfirmDialog({ id, r }: { id: string; r: Review }) {
+  const { t } = useT();
+  const cancel = () => !r.busy && askConfirm(id, false);
+  const dialog = useDialog<HTMLDivElement>(t("review.confirmTitle"), cancel);
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]"
+      onClick={e => e.target === e.currentTarget && cancel()}
+    >
+      <div {...dialog} className="outline-0 w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl">
+        <div className="flex items-center gap-2.5">
+          <span className="grid place-items-center size-7.5 rounded-lg bg-fill-2 text-soon">
+            <Icon name="bell" className="glyph size-4" />
+          </span>
+          <b className="text-[15px] font-semibold">{t("review.confirmTitle")}</b>
         </div>
-      ) : null}
+        <span className="text-[13px] leading-relaxed text-secondary">
+          {t("review.confirmBody", {
+            pr: r.prs.map(pr => `${pr.repo} #${pr.number}`).join(", "),
+            verdict: t(`review.verdict.${r.verdict}`),
+            n: r.comments.length,
+          })}
+        </span>
+        {r.err ? <div className="err-box">{r.err}</div> : null}
+        <div className="flex justify-end gap-2 mt-1">
+          <button className="btn cursor-pointer" disabled={r.busy} onClick={cancel}>
+            {t("review.cancel")}
+          </button>
+          <button className="btn btn-primary cursor-pointer" disabled={r.busy} onClick={() => submitReview(id)}>
+            {r.busy ? t("today.saving") : t("review.post")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

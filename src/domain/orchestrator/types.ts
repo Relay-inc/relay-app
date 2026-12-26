@@ -45,6 +45,8 @@ export type Worker = {
   pr?: string | null;
   pr_error?: string | null;
   board?: string | null;
+  /** up to when the comments on its PR were read (ms), null until some went to it, or 0: then its end counts */
+  pr_read?: number | null;
   /** while Relay validates a pipeline worker's done: "checks" or "review" (it still counts as running) */
   phase?: string | null;
   rounds?: number;

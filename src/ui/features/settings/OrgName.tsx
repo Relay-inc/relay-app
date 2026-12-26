@@ -48,7 +48,11 @@ export function OrgName({ team }: { team: TeamServer }) {
         autoFocus
         value={typed}
         onChange={e => setTyped(e.target.value)}
-        onKeyDown={e => e.key === "Escape" && setTyped(null)}
+        onKeyDown={e => {
+          if (e.key !== "Escape") return;
+          e.preventDefault(); // the window closes on an Escape nobody took
+          setTyped(null);
+        }}
       />
       <button type="submit" className={buttonClass("primary")} disabled={busy}>
         {t("srv.save")}

@@ -145,6 +145,7 @@
       "git_log",
       "git_show",
       "git_pull",
+      "git_push",
       "file_roots",
       "list_dir",
       "read_file_text",

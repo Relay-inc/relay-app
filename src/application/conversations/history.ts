@@ -10,6 +10,8 @@ import {
   trackTimes,
   doneText,
   push,
+  settleWaiting,
+  unwritten,
   withLive,
 } from "../../domain/conversations/events";
 import { UNTITLED } from "../../domain/conversations/rules";
@@ -19,7 +21,7 @@ import * as backend from "../../infrastructure/backend";
 import { useNavigationStore } from "../navigation/store";
 import { request } from "../navigation/requests";
 import { useConversationsStore } from "./store";
-import { imageUrl } from "./images";
+import { imageUrl, releaseReplaced } from "./images";
 import { saveChats } from "./chats";
 import { lastAi } from "./selectors";
 import { flush, notify } from "./events";
@@ -31,8 +33,11 @@ const set = useConversationsStore.setState;
 
 /** A terminal conversation: first the whole transcript, then only what was added since the last read. */
 export async function tailTerm(key: string): Promise<boolean> {
-  const transcript = await backend.historySid(termSid(key), cs().termOffset[key] ?? 0);
-  const fresh = cs().termOffset[key] === undefined;
+  const from = cs().termOffset[key];
+  const transcript = await backend.historySid(termSid(key), from ?? 0);
+  // another read got here first: what this one holds is on screen already, the next one goes on from there
+  if (cs().termOffset[key] !== from) return false;
+  const fresh = from === undefined;
   const added = toItems(transcript.items, imageUrl, t);
   set(draft => {
     draft.termOffset[key] = transcript.next;
@@ -91,12 +96,16 @@ async function readHistory(key: string, shown: Set<Item>) {
   });
   const history = await backend.history(key);
   flush();
-  const since = (cs().messages[key] ?? []).filter(item => !shown.has(item));
-  const items = withLive(toItems(history, imageUrl, t), since);
+  const before = cs().messages[key] ?? [];
+  const read = toItems(history, imageUrl, t);
+  const last = before.filter(item => shown.has(item));
+  const since = before.filter(item => !shown.has(item));
+  const items = withLive(read, [...unwritten(read, last, cs().status[key] === "busy"), ...since]);
   const context = contextOf(history, cs().chats[key]?.window);
   let retitled = false;
   set(draft => {
     draft.messages[key] = items;
+    settleWaiting(draft, key, read);
     draft.partial.delete(key);
     draft.loading.delete(key); // with its messages: that is how the phone knows they came
     if (context) draft.context[key] = context;
@@ -107,6 +116,7 @@ async function readHistory(key: string, shown: Set<Item>) {
       retitled = true;
     }
   });
+  releaseReplaced([...before, ...read], items);
   if (retitled) saveChats();
 }
 
@@ -177,9 +187,13 @@ async function finishOutsideTurn(key: string) {
   notify(key, lastAi(key));
 }
 /** What a turn running outside the app added to its transcript since the last read. */
-export async function tailOutside(key: string) {
+export async function tailOutside(key: string): Promise<void> {
   const { sid, provider } = cs().sidOf[key];
-  const transcript = await backend.historySid(sid, cs().outside[key], provider);
+  const from = cs().outside[key];
+  const transcript = await backend.historySid(sid, from, provider);
+  if (!(key in cs().outside)) return;
+  // another read got here first: read on from where it ended, this one may be the turn's last
+  if (cs().outside[key] !== from) return tailOutside(key);
   const added = toItems(transcript.items as AgentEvent[], imageUrl, t);
   set(draft => {
     draft.outside[key] = transcript.next;
