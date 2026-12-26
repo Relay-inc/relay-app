@@ -23,6 +23,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Notes with Windows line endings keep their one set of properties when Relay sets a project's state, repairs a card or files a note.
 - The project table and the notes Repair changes are never left half written, and an edit someone else made at that moment is kept.
 - A page or folder can no longer get a name with #, |, [, ] or ^, which broke every link to it. A file you drop on a page gets a name without them.
+- An Inbox note with a relative link in it can be filed again.
 
 ## [0.0.106] - 2026-12-25
 
