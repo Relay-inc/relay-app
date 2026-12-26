@@ -1607,6 +1607,7 @@ export default {
   "note.startedBy": "Gestartet vom Agenten von „{title}“",
   "note.movedTo": "Verschoben nach {name}. Die nächste Nachricht geht dort weiter.",
   "note.stopped": "Gestoppt.",
+  "note.notStopped": "Nicht gestoppt, es arbeitet weiter: {error}",
   "note.phoneShared":
     "Mit deinem Telefon geteilt: Es läuft hier weiter, auf diesem Mac, solange Relay offen ist. /unshare-phone beendet das.",
   "note.phoneUnshared": "Nicht mehr mit deinem Telefon geteilt.",
@@ -2397,6 +2398,8 @@ export default {
   "queue.label": "In der Warteschlange · wird gesendet, wenn {agent} fertig ist",
   "queue.labelPhone": "{n} in der Warteschlange · zum Bearbeiten tippen",
   "queue.stopped": "Nicht gesendet: gestoppt, bevor {agent} das las",
+  "queue.unsent": "Nicht gesendet: senden, bearbeiten oder leeren",
+  "queue.notSent": "Nicht gesendet",
   "queue.sendNow": "Jetzt senden",
   "queue.edit": "Bearbeiten",
   "queue.remove": "Entfernen",

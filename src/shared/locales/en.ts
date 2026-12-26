@@ -1584,6 +1584,7 @@ const en = {
   "note.startedBy": "Started by the agent of “{title}”",
   "note.movedTo": "Moved to {name}. The next message goes on there.",
   "note.stopped": "Stopped.",
+  "note.notStopped": "Not stopped, it works on: {error}",
   "note.phoneShared":
     "Shared with your phone: it goes on here, on this Mac, while Relay is open. /unshare-phone stops it.",
   "note.phoneUnshared": "No longer shared with your phone.",
@@ -2363,6 +2364,8 @@ const en = {
   "queue.label": "Queued · sent when {agent} finishes",
   "queue.labelPhone": "{n} queued · tap one to edit",
   "queue.stopped": "Not sent: stopped before {agent} read these",
+  "queue.unsent": "Not sent: send, edit or clear these",
+  "queue.notSent": "Not sent",
   "queue.sendNow": "Send now",
   "queue.edit": "Edit",
   "queue.remove": "Remove",

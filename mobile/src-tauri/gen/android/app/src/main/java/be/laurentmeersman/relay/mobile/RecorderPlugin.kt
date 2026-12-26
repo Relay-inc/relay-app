@@ -33,11 +33,12 @@ class RecorderPlugin(private val activity: Activity) : Plugin(activity) {
         }
         if (Recorder.recording) { invoke.reject("busy"); return }
         try {
-            ContextCompat.startForegroundService(activity, Intent(activity, RecorderService::class.java))
+            // first what can fail: Android ends an app that stops its service before that came to the foreground
             Recorder.begin(activity)
+            ContextCompat.startForegroundService(activity, Intent(activity, RecorderService::class.java))
             invoke.resolve(status())
         } catch (e: Exception) {
-            activity.stopService(Intent(activity, RecorderService::class.java))
+            Recorder.end()
             invoke.reject(e.message ?: "unavailable")
         }
     }
