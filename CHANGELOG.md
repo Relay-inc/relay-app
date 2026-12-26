@@ -16,21 +16,21 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet.
-- A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in.
-- A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute.
-- A file on your Mac is no longer deleted when an agent on the server makes it bigger than the sync limit, or when the server cannot read its sealed copy.
-- After a relay-server is restored from a backup, Relay deletes nothing and keeps both versions of a file that differs. Update Relay on every Mac before you restore.
-- `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails.
-- One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds.
-- Turning off your last plugin no longer leaves a sync error on a paired machine.
-- A big shared workspace uses far less data and battery while nothing changes in it.
-- Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart.
-- Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since.
-- A conversation on the server no longer stalls while a notification to your phone is slow to go out.
-- A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account.
-- A conversation no longer hangs when an agent or a tool writes a byte that is not valid text.
-- A server with a very long conversation stays quick for your other devices: it reads only what was added to it.
+- A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet (#902).
+- A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in (#902).
+- A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute (#902).
+- A file on your Mac is no longer deleted when an agent on the server makes it bigger than the sync limit, or when the server cannot read its sealed copy (#902).
+- After a relay-server is restored from a backup, Relay deletes nothing and keeps both versions of a file that differs. Update Relay on every Mac before you restore (#902).
+- `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails (#902).
+- One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds (#902).
+- Turning off your last plugin no longer leaves a sync error on a paired machine (#902).
+- A big shared workspace uses far less data and battery while nothing changes in it (#902).
+- Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart (#902).
+- Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since (#902).
+- A conversation on the server no longer stalls while a notification to your phone is slow to go out (#902).
+- A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account (#902).
+- A conversation no longer hangs when an agent or a tool writes a byte that is not valid text (#902).
+- A server with a very long conversation stays quick for your other devices: it reads only what was added to it (#902).
 
 ## [0.0.106] - 2026-12-25
 
