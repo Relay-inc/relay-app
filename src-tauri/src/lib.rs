@@ -4058,9 +4058,11 @@ fn open_settings_window(app: AppHandle, tab: Option<String>) { open_settings(&ap
 /// vite server. Any other localhost port is a local service a mail link must not reach without asking.
 fn nav_internal(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "tauri" | "ipc" | "about")
-        // a plugin's view loads in its sandboxed frame from the scheme plugins.rs serves (without this the navigation is
-        // dropped and the frame stays an empty page)
-        || (url.scheme() == "relay-plugin" && url.host_str() == Some("localhost"))
+        // a plugin's view and an Artifact's local page load in their sandboxed frames from the schemes plugins.rs and
+        // artifact.rs serve (without this the navigation is dropped and the frame stays an empty page)
+        || (matches!(url.scheme(), "relay-plugin" | "relay-artifact") && url.host_str() == Some("localhost"))
+        // Windows: the app's own page has this address there, a reload passes here. WebView2 does not ask for a frame
+        || (cfg!(windows) && url.origin().ascii_serialization() == "http://tauri.localhost")
         || (cfg!(debug_assertions) && url.scheme() == "http" && url.host_str() == Some("localhost") && url.port() == Some(1420))
 }
 
@@ -4509,9 +4511,18 @@ mod mail_tests {
     #[test]
     fn only_the_apps_own_pages_navigate() {
         let ok = |u: &str| super::nav_internal(&u.parse().unwrap());
-        for u in ["tauri://localhost/index.html", "http://localhost:1420/", "about:srcdoc", "about:blank", "ipc://localhost/x", "relay-plugin://localhost/garmin/3"] { assert!(ok(u), "{u}"); }
+        for u in ["tauri://localhost/index.html", "http://localhost:1420/", "about:srcdoc", "about:blank", "ipc://localhost/x", "relay-plugin://localhost/garmin/3", "relay-artifact://localhost/tmp/page.html?theme=dark"] { assert!(ok(u), "{u}"); }
         for u in ["https://example.com/", "http://localhost.evil.com/", "http://localhost:1420@evil.com/", "http://localhost:4600/", "http://127.0.0.1:1420/",
-                  "asset://localhost/x", "data:text/html,<b>x</b>", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "relay-plugin://evil.com/x"] { assert!(!ok(u), "{u}"); }
+                  "asset://localhost/x", "data:text/html,<b>x</b>", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "relay-plugin://evil.com/x", "relay-artifact://evil.com/x",
+                  "https://tauri.localhost/", "http://tauri.localhost:4600/", "http://tauri.localhost.evil.com/", "http://x.tauri.localhost/"] { assert!(!ok(u), "{u}"); }
+        assert_eq!(ok("http://tauri.localhost/settings.html"), cfg!(windows));
+    }
+    #[test]
+    fn windows_has_the_same_policy_with_its_own_addresses() {
+        let csp = |conf: &str| serde_json::from_str::<serde_json::Value>(conf).unwrap()["app"]["security"]["csp"].as_str().unwrap().to_string();
+        let mut mac = csp(include_str!("../tauri.conf.json"));
+        for scheme in ["relay-file", "relay-plugin", "relay-artifact"] { mac = mac.replace(&format!("{scheme}:"), &format!("http://{scheme}.localhost")); }
+        assert_eq!(csp(include_str!("../tauri.windows.conf.json")), mac);
     }
     #[test]
     fn old_mail_settings_heal_and_bad_ones_fail() {

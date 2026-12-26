@@ -673,6 +673,7 @@ const machineRepos = structuredClone(vault.machineGit.repos);
 const thumb = `data:image/png;base64,${pngBase64(100, 100, "#dfe7f7", "#2f6fdb")}`;
 const calls: Call[] = [];
 const unmocked = new Set<string>();
+let hostOn = false;
 const sidKeys = () =>
   Object.fromEntries(conv.conversations.map(c => [c.key, { provider: c.provider, sid: conv.sidOf(c.key) }]));
 const terminalAgents = () => [
@@ -912,7 +913,14 @@ function handle(cmd: string, a: Args): unknown {
         setTimeout(() => resolve({ branch: "relay/server", dir: `/Users/demo/Code/${a.name}` }), 600),
       );
     case "host_status": // fixture "github": a development build, This Mac cannot be a machine; else switched off
-      return { supported: fixture !== "github", on: false, running: false, ram: false, fingerprint: "", clients: [] };
+      return { supported: fixture !== "github", on: hostOn, running: hostOn, ram: false, fingerprint: "", clients: [] };
+    case "host_set":
+      hostOn = a.on;
+      return { supported: true, on: hostOn, running: hostOn, ram: false, fingerprint: "", clients: [] };
+    case "host_pair":
+      return `relay://join?server=192.168.1.2:47800&fp=${"0f9534960dd3570a".padEnd(64, "0")}&code=${"c".repeat(32)}`;
+    case "retry_cancel":
+      return null;
     // shared vaults on a relay-server (src-tauri/src/shared_vaults.rs), fixture "shared"
     case "shared_vaults_status":
       return structuredClone(sharedStatus);
@@ -1195,6 +1203,31 @@ function handle(cmd: string, a: Args): unknown {
     case "set_machines_default":
       settings = { ...settings, machines_default: a.id };
       return null;
+    case "set_machine_mirror":
+      settings = {
+        ...settings,
+        machines: settings.machines.map((m: { id: string }) =>
+          m.id === a.id ? { ...m, mirror: { exclude: a.exclude, every: a.every } } : m,
+        ),
+      };
+      return null;
+    case "machine_forget":
+      settings = { ...settings, machines: settings.machines.filter((m: { id: string }) => m.id !== a.id) };
+      return null;
+    case "machine_pair": {
+      const fp = String(a.line).match(/fp=([0-9a-f]{64})/)?.[1];
+      if (!fp) return Promise.reject("That is not a pairing line");
+      const machine = {
+        id: fp.slice(0, 12),
+        name: a.name || "server",
+        host: "192.168.1.2",
+        port: 47800,
+        fp,
+        ...(a.sharedOnly ? { sharedOnly: true } : {}),
+      };
+      settings = { ...settings, machines: [...settings.machines.filter((m: { fp: string }) => m.fp !== fp), machine] };
+      return machine;
+    }
     case "machines_list":
       if (machineDown)
         return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false, runs: ["claude", "codex"] }];

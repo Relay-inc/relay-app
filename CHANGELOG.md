@@ -140,6 +140,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app (#907).
 - Reading a conversation with pictures again no longer uses more memory each time (#907).
 - An agent hears in neutral English that you skipped its question or denied a request (#907).
+- Settings › Updates on Windows no longer shows an error after a release that has no Windows installer: Relay stays on the newest version that has one, and says so when it is up to date. A PC gets this with its next update (#908).
+- The Artifact drawer's This Mac view shows the page again instead of an empty frame (#908).
+- On Windows a page's pictures and audio, a plugin's view and an Artifact's local page load, and reloading the window no longer asks to open a link (#908).
+- A backup of relay-server that is interrupted starts the server again (#908).
+- Checks of two workers that start at the same moment no longer mix up their output, and an automation's precheck neither (#908).
 
 ## [0.0.106] - 2026-12-25
 
