@@ -601,7 +601,11 @@ const flows = {
 const errors = [];
 page.on("pageerror", error => errors.push(`page error: ${error.message}`));
 // the harness's clock catches what a timer throws and only logs it
-page.on("console", message => message.type() === "error" && errors.push(`console error: ${message.text()}`));
+page.on("console", message => {
+  const { url } = message.location();
+  // the system Chrome (CI) asks for an icon, which the phone app's page does not have
+  if (message.type() === "error" && !url.endsWith("/favicon.ico")) errors.push(`console error: ${message.text()} ${url}`);
+});
 const broken = async () => {
   const unmocked = await page.evaluate(() => [...(window.__harness?.unmocked ?? [])]);
   return [...errors.splice(0), ...unmocked.map(cmd => `${cmd} has no answer in mock-backend.ts`)];
