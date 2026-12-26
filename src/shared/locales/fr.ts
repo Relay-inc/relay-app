@@ -1602,6 +1602,7 @@ export default {
   "note.startedBy": "Démarrée par l'agent de « {title} »",
   "note.movedTo": "Déplacée vers {name}. Le prochain message continue là-bas.",
   "note.stopped": "Arrêté.",
+  "note.notStopped": "Pas arrêté, le travail continue : {error}",
   "note.phoneShared":
     "Partagée avec votre téléphone : elle continue ici, sur ce Mac, tant que Relay est ouvert. /unshare-phone arrête le partage.",
   "note.phoneUnshared": "N'est plus partagée avec votre téléphone.",

@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- Stop says so when it did not get through, and the conversation goes on in view. "Send now" on a held message waits for the stop, so the message no longer reaches the turn that is being stopped.
 - After a lost connection, a message that waited for the agent no longer shows twice, held messages go out when the turn turns out to be over, and an answer that was being written stays.
 - A terminal conversation no longer shows its whole transcript twice.
 - Coming back to a conversation on the phone no longer shows what was said meanwhile twice.

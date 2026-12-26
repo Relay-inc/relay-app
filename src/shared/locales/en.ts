@@ -1579,6 +1579,7 @@ const en = {
   "note.startedBy": "Started by the agent of “{title}”",
   "note.movedTo": "Moved to {name}. The next message goes on there.",
   "note.stopped": "Stopped.",
+  "note.notStopped": "Not stopped, it works on: {error}",
   "note.phoneShared":
     "Shared with your phone: it goes on here, on this Mac, while Relay is open. /unshare-phone stops it.",
   "note.phoneUnshared": "No longer shared with your phone.",

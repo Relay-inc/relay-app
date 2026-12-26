@@ -342,6 +342,12 @@ function takeTyped() {
 /** Send `forced`, or what is typed in the open conversation with its images and files. `to` sends to a conversation
  *  that is not open (Cmd-K) with its own: the composer, its attachments and the view stay as they are. */
 export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], toFiles: string[] = []): Promise<void> {
+  // the turn before is being stopped: this one goes after that, and stays typed until then
+  const before = selected();
+  if (stopping.has(to ?? before)) {
+    await stopping.get(to ?? before);
+    if (!to && selected() !== before) return forced === undefined ? undefined : sendMsg(forced, before);
+  }
   // Relay's own commands, typed in the open conversation: handled here, the agent never hears them
   const share = forced === undefined && !to ? phoneCommand(drafts().typed[selected()] ?? "") : null;
   if (share !== null) {
@@ -443,30 +449,55 @@ export const closeBtw = (key: string) =>
   set(draft => {
     delete draft.btw[key];
   });
-/** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or clears it. */
-export const stopChat = (key = selected()) => {
-  backend.stop(key);
+// the stops on their way, per conversation: whether each went through
+const stopping = new Map<string, Promise<boolean>>();
+/** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or
+ *  clears it. Resolves false when the stop did not get through: the turn goes on, with why. */
+export function stopChat(key = selected()): Promise<boolean> {
+  if (!stopping.has(key))
+    stopping.set(
+      key,
+      stop(key).finally(() => stopping.delete(key)),
+    );
+  return stopping.get(key)!;
+}
+async function stop(key: string) {
+  flush();
+  // idle at once: the agent's exit then ends no turn, so it is no interruption
+  set(draft => {
+    draft.status[key] = "idle";
+  });
+  const why = await backend.stop(key).then(() => "", String);
   flush();
   set(draft => {
+    if (why) {
+      draft.status[key] = draft.queued[key] ? "busy" : "idle";
+      push(draft, key, { kind: "err", text: t("note.notStopped", { error: why }) });
+      return;
+    }
     releaseWaiting(draft, key);
     draft.queued[key] = 0;
     draft.status[key] = "idle";
     push(draft, key, { kind: "note", text: t("note.stopped") });
   });
-};
+  return !why;
+}
 /** Sign the conversation's agent in: the backend runs the agent's own login and answers once it is done. */
 export const signIn = (key: string) => backend.agentLogin(key);
 
 // ---------- the messages held while a turn runs, in the open conversation
-/** Stops the turn and sends this held message as the next one; the others stay held. */
-export function sendHeldNow(index: number) {
+/** Stops the turn and, once it stopped, sends this held message as the next one; the others stay held, and all of them
+ *  when it could not be stopped. */
+export async function sendHeldNow(index: number) {
   const key = selected();
   const item = cs().held[key]?.[index];
-  if (!item) return;
+  if (!item || !(await stopChat(key))) return;
+  // edited or removed meanwhile, or another one went first
+  const at = cs().held[key]?.indexOf(item) ?? -1;
+  if (at < 0 || cs().status[key] === "busy") return;
   set(draft => {
-    takeHeld(draft, key, index);
+    takeHeld(draft, key, at);
   });
-  stopChat();
   void sendHeld(key, [item]);
 }
 /** Back into the field, with its pictures and files; what is typed there already follows it. */

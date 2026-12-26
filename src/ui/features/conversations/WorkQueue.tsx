@@ -48,7 +48,7 @@ export function WorkingRow({ phone = false, className = "" }: { phone?: boolean;
         <button
           className="group -my-2 -mr-2 ml-auto grid size-11 flex-none place-items-center border-0 bg-transparent"
           aria-label={t("phone.stop")}
-          onClick={() => stopChat()}
+          onClick={() => void stopChat()}
         >
           <span className="grid size-6.5 place-items-center rounded-full border border-separator-strong">
             <span className="size-2 rounded-[2px] bg-tertiary" />
@@ -58,7 +58,7 @@ export function WorkingRow({ phone = false, className = "" }: { phone?: boolean;
         <button
           className="ml-auto flex h-6 items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-xs text-tertiary hover:bg-fill-2"
           title={t("work.stopHelp")}
-          onClick={() => stopChat()}
+          onClick={() => void stopChat()}
         >
           <Icon name="stop" className="size-2.5" />
           {t("wait.stop")}
@@ -127,7 +127,7 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
               {busy ? (
                 <button
                   className={`${pill} ${phone ? "min-h-11 bg-transparent px-1" : "h-6 px-2.5"}`}
-                  onClick={() => sendHeldNow(i)}
+                  onClick={() => void sendHeldNow(i)}
                 >
                   {phone ? (
                     <span className="rounded-full bg-accent-soft px-3 py-1.5 text-[13px] font-semibold">
