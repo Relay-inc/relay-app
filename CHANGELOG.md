@@ -16,6 +16,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A message that could not be sent is no longer lost: it is back in the field with its pictures and files, or, when you typed something new meanwhile, it stays above the composer as not sent, for you to send, edit or clear. Relay never sends it again by itself. On the phone, New, Capture and Share stay open with the reason.
+- Sharing into a conversation from the phone leaves the draft and the photos there alone.
 - A first message for which Relay asks the project stays in the field until you answer, so it is not lost when you open another conversation first.
 - Stop says so when it did not get through, and the conversation goes on in view. "Send now" on a held message waits for the stop, so the message no longer reaches the turn that is being stopped.
 - After a lost connection, a message that waited for the agent no longer shows twice, held messages go out when the turn turns out to be over, and an answer that was being written stays.

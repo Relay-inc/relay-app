@@ -26,10 +26,13 @@ import {
   widgetMeetingSet,
   widgetSet,
 } from "../../infrastructure/mobile";
-import { answer, sendMsg, setTyped } from "../conversations/actions";
+import { answer, sendFromSheet, sendMsg, typeInto } from "../conversations/actions";
 import { buzz, slide } from "../motion";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
+import { imageUrl } from "../conversations/images";
+import { useDraftsStore } from "../conversations/drafts";
+import { heldAgain, heldToKeep } from "../../domain/conversations/queue";
 import { pollPending } from "../conversations/polls";
 import { show, showAgent, zoom } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
@@ -587,9 +590,8 @@ export function stopPhoneTask(id: string) {
   });
 }
 
-/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). `title` is what
- *  it is called until the machine names it (the message's start). */
-export async function startConversation(text: string, title = text) {
+// a new conversation, keyed the way the desktop keys one (c:<time>). `title` is what it is called until the machine names it
+function newConversation(title: string) {
   const key = `c:${Date.now().toString(36)}`;
   set(draft => {
     draft.named[key] = title.split(/\s+/).join(" ").slice(0, 80);
@@ -597,18 +599,28 @@ export async function startConversation(text: string, title = text) {
   useAgentsStore.setState(draft => {
     draft.of[key] = draft.status.default;
   });
+  return key;
+}
+/** Start a conversation with its first message, which is its title until the machine names it. */
+export async function startConversation(text: string) {
+  const key = newConversation(text);
   await openConversation(key, false);
-  setTyped(text);
-  await sendMsg();
+  await sendMsg(text, key);
 }
 
-/** A first message into a new conversation (`where` null, `title` what it is called until the machine names it) or
- *  into one of the list, which opens. */
+/** What the New sheet begins with: the first message of a conversation that could not start, which no list has. */
+export function unstarted() {
+  const { list } = usePhoneStore.getState();
+  const typed = Object.entries(useDraftsStore.getState().typed);
+  return typed.find(([key, text]) => text.trim() && key.startsWith("c:") && !list.some(c => c.key === key));
+}
+
+/** A sheet's message into a new conversation (`where` null, `title` what it is called until the machine names it) or
+ *  into one of the list, which opens once it went; what is typed or attached there stays. Rejects with why it did not go. */
 export async function deliver(message: string, title: string, where: string | null) {
-  if (where === null) return startConversation(message, title);
-  await openConversation(where, true);
-  setTyped(message);
-  await sendMsg();
+  const key = where ?? newConversation(title);
+  await sendFromSheet(key, message);
+  void openConversation(key, true);
 }
 
 /** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else

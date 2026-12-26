@@ -2358,6 +2358,8 @@ const en = {
   "queue.label": "Queued · sent when {agent} finishes",
   "queue.labelPhone": "{n} queued · tap one to edit",
   "queue.stopped": "Not sent: stopped before {agent} read these",
+  "queue.unsent": "Not sent: send, edit or clear these",
+  "queue.notSent": "Not sent",
   "queue.sendNow": "Send now",
   "queue.edit": "Edit",
   "queue.remove": "Remove",

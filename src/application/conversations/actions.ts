@@ -10,7 +10,7 @@ import {
   waitsForPickup,
 } from "../../domain/conversations/rules";
 import { push, releaseWaiting } from "../../domain/conversations/events";
-import { hold, joinHeld, takeHeld, type Held } from "../../domain/conversations/queue";
+import { goesNext, hold, joinHeld, takeHeld, type Held } from "../../domain/conversations/queue";
 import { outgoing, planSend, refusesImages, sendRequest } from "../../domain/conversations/send";
 import { fileName } from "../../domain/conversations/files";
 import { WAIT, isView } from "../../domain/navigation/views";
@@ -246,22 +246,28 @@ function generateTitle(key: string, typedTitle: string, text: string) {
 // up (a message sent during a turn often joins it): until then the message waits below the conversation
 function queueMessage(key: string, text: string, images: Img[], files: string[]) {
   flush();
+  const item: Item = {
+    kind: "me",
+    text,
+    at: Date.now(),
+    ...(images.length ? { imgs: images.map(image => image.url) } : {}),
+    ...(files.length ? { files } : {}),
+  };
   set(draft => {
-    const item: Item = {
-      kind: "me",
-      text,
-      at: Date.now(),
-      ...(images.length ? { imgs: images.map(image => image.url) } : {}),
-      ...(files.length ? { files } : {}),
-    };
     if (waitsForPickup(chatCaps(key))) (draft.waiting[key] ||= []).push(item);
     else push(draft, key, item);
     draft.status[key] = "busy";
     draft.queued[key] = (draft.queued[key] || 0) + 1;
   });
   if (key === selected()) request("scroll-bottom");
+  return item;
 }
-async function deliver(key: string, text: string, images: Img[], files: string[]) {
+// the messages on their way, per conversation: the end of a turn heard meanwhile is an older one's
+const sending = new Map<string, number>();
+// to the agent. Resolves with why it did not go, "" when it did: then nothing of it stays in the conversation, and the
+// caller has the words
+async function transmit(key: string, text: string, images: Img[], files: string[]): Promise<string> {
+  const item = queueMessage(key, text, images, files);
   // a message sent before the limit reset replaces the retry waiting for it
   if (cs().retries[key]) backend.retryCancel(key);
   const conversation = cs().chats[key];
@@ -274,6 +280,7 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
     });
     saveChats();
   }
+  sending.set(key, (sending.get(key) ?? 0) + 1);
   try {
     if ((images.length || files.length) && refusesImages(chatTextOnly(key), text))
       throw new Error("This command does not accept attachments.");
@@ -303,16 +310,56 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
       });
       saveChats();
     }
+    return "";
   } catch (error) {
+    const waits = cs().waiting[key]?.indexOf(item) ?? -1;
+    const shows = cs().messages[key]?.indexOf(item) ?? -1;
+    // the transcript has it: only the answer that it arrived was lost
+    if (waits < 0 && shows < 0 && waitsForPickup(chatCaps(key))) return "";
     set(draft => {
-      // it never reached the agent: it shows where it was sent, with why
-      const item = draft.waiting[key]?.pop();
-      if (item) push(draft, key, item);
-      push(draft, key, { kind: "err", text: String(error) });
+      if (waits >= 0) draft.waiting[key].splice(waits, 1);
+      if (shows >= 0) draft.messages[key].splice(shows, 1);
+      if (tookMail && draft.chats[key]) draft.chats[key].mail = conversation?.mail;
       draft.queued[key] = Math.max(0, (draft.queued[key] || 1) - 1);
       draft.status[key] = draft.queued[key] ? "busy" : "idle";
     });
+    if (tookMail) saveChats();
+    return String(error);
+  } finally {
+    const left = sending.get(key)! - 1;
+    if (left) sending.set(key, left);
+    else sending.delete(key);
   }
+}
+async function deliver(key: string, text: string, images: Img[], files: string[]) {
+  const why = await transmit(key, text, images, files);
+  if (why) giveBack(key, { text, imgs: images, files }, why);
+}
+// a message that did not go is the user's again: in the composer, or, with something new there, held until the user
+// says so. Never sent again by itself: one that timed out may have arrived
+function giveBack(key: string, item: Held, why: string) {
+  const { typed, attached, files } = drafts();
+  const free = !typed[key]?.trim() && !attached[key]?.length && !files[key]?.length;
+  if (free) intoComposer(key, item);
+  set(draft => {
+    if (!free) (draft.held[key] ||= []).unshift({ ...item, wait: true });
+    push(draft, key, { kind: "err", text: why });
+  });
+}
+// a message into the field of its conversation, with its pictures and files; what is typed there already follows it
+function intoComposer(key: string, item: Held) {
+  typeInto(key, [item.text, drafts().typed[key]].filter(Boolean).join("\n\n"));
+  setDrafts(draft => {
+    if (item.imgs.length) (draft.attached[key] ??= []).push(...item.imgs);
+    if (item.files.length) draft.files[key] = [...new Set([...(draft.files[key] ?? []), ...item.files])];
+  });
+}
+/** A message from a sheet that stays open until it went: rejects with why it did not, and leaves the words to the sheet. */
+export async function sendFromSheet(key: string, text: string) {
+  await stopping.get(key);
+  if (cs().status[key] === "busy") return set(draft => hold(draft, key, { text, imgs: [], files: [] }));
+  const why = await transmit(key, text, [], []);
+  if (why) throw why;
 }
 // The first start on a machine of a conversation whose project has a repo: that repo is cloned there, or fetched, before
 // the message goes (a clone may take minutes), and its start gives the agent the folder. Once per conversation and run,
@@ -394,23 +441,27 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
     });
   // a turn is running: Relay holds the message, the agent hears it when the turn ends
   if (cs().status[key] === "busy") return set(draft => hold(draft, key, { text, imgs: images, files }));
-  queueMessage(key, text, images, files);
   await deliver(key, text, images, files);
 }
 // the held messages go to the agent as one message, the next turn
 async function sendHeld(key: string, items: Held[]) {
   const { text, images, files } = joinHeld(items);
-  queueMessage(key, text, images, files);
   await deliver(key, text, images, files);
 }
 /** A turn ended: what was held in the meantime is its successor. */
 export function sendQueued(key: string) {
   const items = cs().held[key];
-  if (!items?.length) return;
+  // one on its way starts a turn of its own: that one's end sends these
+  if (!goesNext(items) || sending.has(key)) return;
   set(draft => {
-    delete draft.held[key];
+    const stay = items.filter(item => item.wait);
+    if (stay.length) draft.held[key] = stay;
+    else delete draft.held[key];
   });
-  void sendHeld(key, items);
+  void sendHeld(
+    key,
+    items.filter(item => !item.wait),
+  );
 }
 // `/btw`: the question goes to the agent's side channel at once, also while a turn runs. Its card keeps the earlier
 // pairs of the aside, which go along as history; nothing of it reaches the conversation
@@ -509,11 +560,7 @@ export function editHeld(index: number) {
   set(draft => {
     takeHeld(draft, key, index);
   });
-  typeInto(key, [item.text, drafts().typed[key]].filter(Boolean).join("\n\n"));
-  setDrafts(draft => {
-    if (item.imgs.length) (draft.attached[key] ??= []).push(...item.imgs);
-    if (item.files.length) draft.files[key] = [...new Set([...(draft.files[key] ?? []), ...item.files])];
-  });
+  intoComposer(key, item);
 }
 export function removeHeld(index: number) {
   const key = selected();

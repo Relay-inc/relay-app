@@ -2395,6 +2395,8 @@ export default {
   "queue.label": "En file d'attente · envoyé quand {agent} a terminé",
   "queue.labelPhone": "{n} en file d'attente · touchez pour modifier",
   "queue.stopped": "Non envoyé : arrêté avant que {agent} le lise",
+  "queue.unsent": "Non envoyé : envoyez, modifiez ou effacez ces messages",
+  "queue.notSent": "Non envoyé",
   "queue.sendNow": "Envoyer maintenant",
   "queue.edit": "Modifier",
   "queue.remove": "Supprimer",

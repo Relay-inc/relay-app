@@ -2389,6 +2389,8 @@ export default {
   "queue.label": "In der Warteschlange · wird gesendet, wenn {agent} fertig ist",
   "queue.labelPhone": "{n} in der Warteschlange · zum Bearbeiten tippen",
   "queue.stopped": "Nicht gesendet: gestoppt, bevor {agent} das las",
+  "queue.unsent": "Nicht gesendet: senden, bearbeiten oder leeren",
+  "queue.notSent": "Nicht gesendet",
   "queue.sendNow": "Jetzt senden",
   "queue.edit": "Bearbeiten",
   "queue.remove": "Entfernen",

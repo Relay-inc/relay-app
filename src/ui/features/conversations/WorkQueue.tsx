@@ -90,7 +90,9 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
         <span className="min-w-0 flex-1 truncate">
           {busy
             ? t(phone ? "queue.labelPhone" : "queue.label", { n: held.length, agent: name })
-            : t("queue.stopped", { agent: name })}
+            : held.some(item => item.wait)
+              ? t("queue.unsent")
+              : t("queue.stopped", { agent: name })}
         </span>
         {busy || phone ? null : (
           <>
@@ -124,6 +126,9 @@ export function QueueStack({ phone = false }: { phone?: boolean }) {
               ) : (
                 <span className="min-w-0 flex-1 truncate text-sm">{text}</span>
               )}
+              {busy && item.wait ? (
+                <span className="flex-none text-xs font-medium text-late">{t("queue.notSent")}</span>
+              ) : null}
               {busy ? (
                 <button
                   className={`${pill} ${phone ? "min-h-11 bg-transparent px-1" : "h-6 px-2.5"}`}
