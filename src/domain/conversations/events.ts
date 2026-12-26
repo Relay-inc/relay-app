@@ -6,6 +6,7 @@ import { FILE_TOOLS } from "../git/git.ts";
 import { cleanCommands } from "./commands.ts";
 import { splitFiles } from "./files.ts";
 import { isRelayTurn } from "../orchestrator/rules.ts";
+import { goesNext } from "./queue.ts";
 import { applyTasks, endTask } from "./tasks.ts";
 
 // The agent processes' events (normalised by their provider, packages/agent-core) as a reducer over the conversations
@@ -222,6 +223,8 @@ export function applyAgentEvent(
         state.queued[key] = 0;
         delete state.taken[key];
         state.status[key] = "idle";
+        // that end sends what was held for it, as one that was heard does
+        if (goesNext(state.held[key])) return [{ kind: "send-held", key }];
       }
       return [];
     case "text":
@@ -301,6 +304,8 @@ function draftNote(saved: EventOf<"draft_saved">, t: Translate) {
 }
 
 function onToolCall(state: ConversationsState, key: string, call: EventOf<"tool_call">, now: number): Effect[] {
+  // a replay after a reconnect: the transcript read meanwhile has it
+  if (call.id && state.messages[key]?.some(item => item.id === call.id)) return [];
   push(state, key, toolItem(call.id, call.name, call.input, "run", now));
   // Claude Code's Artifact tool opens a page "for the user" only in its own terminal UI: under Relay it does
   // nothing, so Relay shows the page itself, in the Design drawer
@@ -385,7 +390,7 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
   // a turn that ended after a stop was over already: what is held then stays held
   const ran = state.status[key] === "busy";
   finishTurnInQueue(state, key);
-  const next = ran && end.ok && !state.queued[key] && !!state.held[key]?.length;
+  const next = ran && end.ok && !state.queued[key] && goesNext(state.held[key]);
   if (!end.ok) {
     const login = needsLogin(end.error);
     // the agent says the same in a message of its own: the card stands for both
@@ -522,6 +527,41 @@ export function withLive(read: Item[], since: Item[]): Item[] {
     ...read.map(item => (item.id && newer.get(item.id)) || item),
     ...since.slice(since.map(holds).lastIndexOf(true) + 1),
   ];
+}
+
+// whether a transcript has a message sent from here. It may carry more in front (mail text), and the same words may have
+// been said before: one written well before this was sent is not it (the machine's clock may differ a little)
+const wrote = (read: Item[], sent: Item) => {
+  const text = sent.text.trim();
+  return read.some(
+    x =>
+      x.kind === "me" &&
+      (text ? x.text.trim().endsWith(text) : !x.text.trim()) &&
+      (x.at ?? Infinity) > (sent.at ?? 0) - 60_000,
+  );
+};
+
+/** What `shown` (the conversation when its transcript was asked for) ends on that the transcript does not have yet: the
+ *  message just sent, or, while a turn runs (`busy`), the answer being streamed: its next piece would start in the middle. */
+export function unwritten(read: Item[], shown: Item[], busy: boolean): Item[] {
+  const last = shown[shown.length - 1];
+  if (last?.kind === "me") return wrote(read, last) ? [] : [last];
+  return busy && last?.kind === "ai" && !read.some(x => x.kind === "ai" && x.text.startsWith(last.text)) ? [last] : [];
+}
+
+/** The messages waiting for their pickup that a transcript just read has: the turn took them up unheard, so they show in
+ *  the conversation only and that turn's end answers them too. */
+export function settleWaiting(
+  state: Pick<ConversationsState, "waiting" | "taken" | "status">,
+  key: string,
+  read: Item[],
+) {
+  const waiting = state.waiting[key] ?? [];
+  const left = waiting.filter(item => !wrote(read, item));
+  if (left.length === waiting.length) return;
+  if (state.status[key] === "busy") state.taken[key] = (state.taken[key] || 0) + waiting.length - left.length;
+  if (left.length) state.waiting[key] = left;
+  else delete state.waiting[key];
 }
 
 /** How full the context was at the end of a transcript. */

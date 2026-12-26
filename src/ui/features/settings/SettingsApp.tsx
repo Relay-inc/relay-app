@@ -18,7 +18,7 @@ import { ShortcutsPage } from "./ShortcutsPage";
 import { UpdatesPage } from "./UpdatesPage";
 import { VaultPage } from "./VaultPage";
 import { VoicePage } from "./VoicePage";
-import { BETA_PILL } from "./blocks";
+import { BETA_PILL, ERROR_MESSAGE } from "./blocks";
 
 /** The settings window, laid out like bb's: the pages in a sidebar on the left, the shown page on the right. Every
  *  page stays mounted and only the shown one takes part in the column, so what is typed survives switching pages, and
@@ -29,6 +29,10 @@ export function SettingsApp() {
   const picked = useSettingsStore(s => s.tab);
   const vaultStatus = useSettingsStore(s => s.vaultStatus);
   const settings = useSettingsStore(s => s.settings);
+  // a save that failed says so on whatever page it was; Vault and Projects have a place for it of their own
+  const failed = useSettingsStore(s =>
+    s.message && !s.message.ok && s.tab !== "vault" && s.tab !== "projects" ? s.message.text : "",
+  );
   // Organisations and servers: the organisation, its tab and the workspace open there after the page's name
   const crumb = useSettingsStore(s => (s.tab === "servers" ? serversCrumb() : ""));
   if (!vaultStatus) return null;
@@ -125,6 +129,11 @@ export function SettingsApp() {
           </div>
           {tab === "servers" && <ServersView className="flex-1" />}
         </div>
+        {failed && (
+          <p role="alert" className={`${ERROR_MESSAGE} sticky bottom-0 border-t border-s-seam bg-s-bg px-8 py-3`}>
+            {failed}
+          </p>
+        )}
       </section>
     </div>
   );

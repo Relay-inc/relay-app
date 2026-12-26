@@ -73,8 +73,9 @@ fn incoming(v: &Value) -> Option<Incoming> {
             let e = &p["event"];
             let kind = match e["type"].as_str()? {
                 "app_mention" => Kind::Mention,
-                // a person's own message only: no bot (the reply Relay posts in #711 comes back as one), no edit or delete
-                "message" if e["channel_type"] == "im" && e["bot_id"].is_null() && e["subtype"].is_null() => Kind::DirectMessage,
+                // a person's own message only: no bot (the reply Relay posts in #711 comes back as one), no edit or delete;
+                // one with an attachment has the subtype file_share
+                "message" if e["channel_type"] == "im" && e["bot_id"].is_null() && (e["subtype"].is_null() || e["subtype"] == "file_share") => Kind::DirectMessage,
                 // the panel (the DM's Messages tab), not the app's Home tab
                 "app_home_opened" if e["tab"] == "messages" => Kind::Opened,
                 _ => return None,
@@ -263,6 +264,8 @@ mod tests {
         assert_eq!(i.payload["event"]["text"], "<@B> hi");
         let (_, i) = parse(r#"{"envelope_id":"e2","type":"events_api","payload":{"event":{"type":"message","channel_type":"im","channel":"D1","user":"U1"}}}"#);
         assert_eq!(i.unwrap().kind, Kind::DirectMessage);
+        let (_, i) = parse(r#"{"envelope_id":"e6","type":"events_api","payload":{"event":{"type":"message","subtype":"file_share","channel_type":"im","channel":"D1","user":"U1","files":[{"name":"error.png"}]}}}"#);
+        assert_eq!(i.expect("a DM with a screenshot").kind, Kind::DirectMessage);
         let (_, i) = parse(r#"{"envelope_id":"e4","type":"events_api","payload":{"event":{"type":"app_home_opened","tab":"messages","channel":"D1","user":"U1"}}}"#);
         let i = i.unwrap();
         assert_eq!((i.kind, i.channel.as_str()), (Kind::Opened, "D1"));

@@ -96,7 +96,9 @@ def structure(root):
         if r.returncode != 0:
             problems.append(f"{script} --selftest failed: {(r.stderr or r.stdout).strip().splitlines()[-1:]}")
     r = subprocess.run([sys.executable, os.path.join(root, "System", "scripts", "build-index.py"), "--check"], capture_output=True, text=True)
-    if r.returncode != 0:
+    # the index holds the day it was made, which is not a change
+    changed = [l for l in r.stdout.splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---") and not l[1:].startswith("- **Date:**")]
+    if changed or (r.returncode and not r.stdout.strip()):
         problems.append("work-state.md is out of date, run System/scripts/build-index.py in the template")
     return problems
 

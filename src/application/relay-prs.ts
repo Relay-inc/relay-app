@@ -60,7 +60,7 @@ export const PR_WRITES: Record<string, (call: RelayCall) => Change | Promise<Cha
     return {
       shown: { ...named(ref, pr.title), verdict, body, comments, commit },
       run: async () => {
-        await backend.githubPrReview(ref.repo, ref.number, eventOf(verdict), body, comments);
+        await backend.githubPrReview(ref.repo, ref.number, eventOf(verdict), body, comments, commit);
         void loadPrs();
         return "posted";
       },

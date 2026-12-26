@@ -3,7 +3,7 @@ import type { Message } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { useSettingsStore } from "./store";
-import { commit, save } from "./window";
+import { save, store } from "./window";
 
 // Settings for Buddy: the region and the token on its page in Integrations, the Buddy project per vault project in
 // Settings › Projects. The token goes to the keychain (vault-app.buddy/token) and never comes back.
@@ -20,7 +20,7 @@ export async function saveBuddy(host: string, token: string): Promise<Message> {
       draft.integrations.tokens.buddy = hasToken;
     });
     const next = { ...current(), integrations: { ...current().integrations, buddy: { on: true, host } } };
-    commit(await backend.setSettings(next));
+    await store(next);
     const workspaces = workspacesOf(await get("/workspaces"));
     return { text: t("bd.connected", { list: workspaces.join(", ") || "–" }), ok: true };
   } catch (error) {

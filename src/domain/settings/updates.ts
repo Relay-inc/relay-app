@@ -25,9 +25,10 @@ export type AgentUpdate = {
   command: string | null;
 };
 
-/** The releases after this version, newest first: what installing the update brings. */
-export const releasesSince = (status: UpdatesStatus) =>
-  status.releases.filter(r => newerVersion(r.version, status.version));
+/** The releases after this version up to the update, newest first: what installing it brings. A release without a
+ *  Windows installer is newer than the update a Windows PC gets. */
+export const releasesSince = ({ version, latest, releases }: UpdatesStatus) =>
+  releases.filter(r => newerVersion(r.version, version) && !(latest && newerVersion(r.version, latest)));
 
 /** An installed agent npm has a newer version of. */
 export const agentBehind = (a: AgentUpdate) => !!a.installed && !!a.latest && newerVersion(a.latest, a.installed);

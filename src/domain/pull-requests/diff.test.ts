@@ -11,6 +11,7 @@ test("a patch as lines with their old and new numbers", () => {
     ["@", "ctx:10:10:a", "del:11:-:b", "add:-:11:B", "add:-:12:C", "ctx:12:13:c"],
   );
   assert.deepEqual(parsePatch(null), []);
+  assert.deepEqual(parsePatch(`${patch}\n`), lines);
 });
 
 test("a comment goes on the new line, or the old one for a removed line; only lines in the patch", () => {

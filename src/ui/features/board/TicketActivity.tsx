@@ -34,10 +34,15 @@ export function TicketActivity({
     box.current.setSelectionRange(caretAfter.current, caretAfter.current);
     caretAfter.current = null;
   }, [text]);
+  const [sending, setSending] = useState(false);
   const send = async () => {
+    if (sending || !text.trim()) return;
     // only who is still named in the text
     const mentions = picked.filter(p => text.includes(`@${p.name}`));
-    if (text.trim() && (await onComment(text, mentions))) {
+    setSending(true);
+    const sent = await onComment(text, mentions);
+    setSending(false);
+    if (sent) {
       setText("");
       setPicked([]);
     }
@@ -104,6 +109,7 @@ export function TicketActivity({
           ref={box}
           className="flex-1 min-w-0 border-0 outline-none bg-transparent text-sm text-label resize-none p-0"
           rows={1}
+          readOnly={sending}
           placeholder={people.length ? t("kb.commentPhMention") : t("kb.commentPh")}
           value={text}
           onChange={e => {
@@ -136,7 +142,8 @@ export function TicketActivity({
           }}
         />
         <button
-          className="h-7 px-3 rounded-[7px] border-0 bg-fill-2 text-secondary text-xs font-medium hover:text-label"
+          className="h-7 px-3 rounded-[7px] border-0 bg-fill-2 text-secondary text-xs font-medium hover:text-label disabled:opacity-50"
+          disabled={sending}
           onClick={send}
         >
           {t("kb.comment")}

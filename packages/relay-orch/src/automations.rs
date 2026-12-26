@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-use crate::{checks, gh_repo, is_worker, load as workers, now, read_json, start_routed, worker_of, Destination, Handle, Origin, OriginKind, Worker};
+use crate::{checks, gh_repo, write_json, AFTER_ITS, AFTER_ONE, is_worker, load as workers, now, read_json, start_routed, worker_of, Destination, Handle, Origin, OriginKind, Worker};
 
 /// The precheck's limit.
 const PRECHECK_S: u64 = 60;
@@ -35,6 +35,8 @@ const RUNS_KEPT: usize = 50;
 const POLL_MS: i64 = 120_000;
 /// Events remembered per automation, so one starts it once.
 const SEEN_KEPT: usize = 500;
+/// Times an event is tried again when its run cannot start; one that only waits for another worker is not counted.
+const TRIES: u32 = 10;
 /// Events named in a run's prompt.
 const EVENTS_NAMED: usize = 20;
 
@@ -279,13 +281,16 @@ struct Kept {
     seen: Option<Vec<String>>,
     #[serde(default)]
     polled: i64,
+    /// how often the events there now were tried without a run
+    #[serde(default)]
+    tries: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     error: String,
 }
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn file(host: &Handle) -> std::path::PathBuf { host.data().join("automations.json") }
 fn load(host: &Handle) -> HashMap<String, Kept> { read_json(file(host)) }
-fn save(host: &Handle, k: &HashMap<String, Kept>) { std::fs::write(file(host), serde_json::to_string(k).unwrap_or_default()).ok(); }
+fn save(host: &Handle, k: &HashMap<String, Kept>) { write_json(&file(host), k); }
 fn change<T>(host: &Handle, id: &str, f: impl FnOnce(&mut Kept) -> T) -> T {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = load(host);
@@ -348,7 +353,7 @@ pub fn tick_at(host: &Handle, t: i64) {
         let next = change(host, &id, |k| {
             // off, new or with another trigger: nothing from before counts
             if !beta || a["on"] != true || machine_of(a).is_some() || k.handled == 0 || k.trigger != a["trigger"] {
-                (k.handled, k.trigger, k.seen, k.polled) = (t, a["trigger"].clone(), None, 0);
+                (k.handled, k.trigger, k.seen, k.polled, k.tries) = (t, a["trigger"].clone(), None, 0, 0);
                 if machine_of(a).is_none() { k.error.clear(); } // else the machine's to say
                 return Do::Nothing;
             }
@@ -370,7 +375,7 @@ pub fn tick_at(host: &Handle, t: i64) {
         let (host, project, a) = (host.clone(), project.clone(), a.clone());
         match next {
             Do::Nothing => {}
-            Do::Fire(at) => { std::thread::spawn(move || run(&host, &project, &a, true, at, &[])); }
+            Do::Fire(at) => { std::thread::spawn(move || { run(&host, &project, &a, true, at, &[]); }); }
             Do::Look(seen) => { std::thread::spawn(move || look(&host, &project, &a, seen, t)); }
         }
     }
@@ -387,17 +392,25 @@ fn look(host: &Handle, project: &str, a: &Value, seen: Option<Vec<String>>, at: 
     // the app's repo is a checkout, a server's its GitHub name
     let slug = if repo.starts_with('/') || repo.contains('\\') || repo.contains(':') { gh_repo(repo) } else { Some(repo.to_string()).filter(|r| !r.is_empty()) };
     let said = slug.ok_or_else(|| "no GitHub repo set".to_string()).and_then(|slug| Ok(events(trigger, &slug, &host.github(&event_path(trigger, &slug)?)?)));
-    let (new, error) = match said {
-        Err(e) => (vec![], e),
+    let (new, ids, error) = match said {
+        Err(e) => (vec![], vec![], e),
         Ok(there) => {
+            let ids: Vec<String> = seen.as_ref().map(|old| there.iter().map(|x| x.0.clone()).filter(|id| !old.contains(id)).collect()).unwrap_or_default();
             let (new, keep) = fresh(trigger, there, seen);
             // edited or switched off while GitHub was asked: that look was for what it was
             if !change(host, id, |k| { let same = k.trigger == *trigger && k.polled == at; if same { k.seen = Some(keep); } same }) { return; }
-            (new, String::new())
+            (new, ids, String::new())
         }
     };
     if change(host, id, |k| std::mem::replace(&mut k.error, error.clone()) != error) { host.ran(id); }
-    if !new.is_empty() { run(host, project, a, true, at, &new); }
+    if new.is_empty() { return; }
+    let got = run(host, project, a, true, at, &new);
+    change(host, id, |k| {
+        k.tries = match got { Got::Failed => k.tries + 1, Got::Waits => k.tries, Got::Done => 0 };
+        // no run came of them: news again at the next look, unless that keeps failing
+        if got == Got::Done || k.tries >= TRIES || k.trigger != *trigger { k.tries = 0; return; }
+        if let Some(seen) = &mut k.seen { seen.retain(|s| !ids.contains(s)); }
+    });
 }
 
 /// The previous run's start as `@last` reads it (RFC 3339, local offset); a first run looks back a day.
@@ -408,25 +421,34 @@ fn still_running(host: &Handle, kept: &Kept) -> bool {
     kept.runs.iter().rev().find_map(|r| r.worker.as_ref()).is_some_and(|k| worker_of(host, k).is_some_and(|w| w.state == "running"))
 }
 
+/// What came of a run: it started or the precheck said no, another worker is in the way, or it could not start.
+#[derive(Clone, Copy, PartialEq)]
+enum Got { Done, Waits, Failed }
 /// One run: the precheck (unless run by hand), then a worker. `at`: the fire time, or now for Run now. `events`: the
 /// addresses of what happened.
-fn run(host: &Handle, project: &str, a: &Value, precheck: bool, at: i64, events: &[String]) {
+fn run(host: &Handle, project: &str, a: &Value, precheck: bool, at: i64, events: &[String]) -> Got {
     let id = a["id"].as_str().unwrap_or_default();
     let (kept, zone) = (load(host).remove(id).unwrap_or_default(), host.zone());
     let last = last_of(&kept.runs, at, &zone);
     let record = |r: Run| { change(host, id, |k| k.runs.push(r)); host.ran(id); };
-    let ended = |result: &str, summary: String| record(Run { at, result: Some(result.into()), summary, ..Default::default() });
-    if still_running(host, &kept) { return ended("skipped", "The previous run still runs.".into()); }
+    let ended = |got: Got, result: &str, mut summary: String| {
+        if !events.is_empty() { summary += &format!(" ({})", events.iter().take(EVENTS_NAMED).cloned().collect::<Vec<_>>().join(", ")); }
+        // the same events tried again with the same end: said once
+        let again = !events.is_empty() && kept.runs.last().is_some_and(|r| r.worker.is_none() && r.result.as_deref() == Some(result) && r.summary == summary);
+        if !again { record(Run { at, result: Some(result.into()), summary, ..Default::default() }); }
+        got
+    };
+    if still_running(host, &kept) { return ended(Got::Waits, "skipped", "The previous run still runs.".into()); }
     // an agent switched off since: a failed run says so, it never quietly runs on another with other permissions
     let agent = a["agent"].as_str().unwrap_or("").to_string();
-    if !agent.is_empty() && !host.agent_on(&agent) { return ended("failed", format!("{agent} is switched off in Settings › Agents")); }
-    let repo = match a["repo"].as_str().filter(|r| !r.is_empty()).map(|r| host.checkout(r)).transpose() { Ok(r) => r, Err(e) => return ended("failed", e) };
+    if !agent.is_empty() && !host.agent_on(&agent) { return ended(Got::Failed, "failed", format!("{agent} is switched off in Settings › Agents")); }
+    let repo = match a["repo"].as_str().filter(|r| !r.is_empty()).map(|r| host.checkout(r)).transpose() { Ok(r) => r, Err(e) => return ended(Got::Failed, "failed", e) };
     let check = a["precheck"].as_str().unwrap_or("").trim();
     if precheck && !check.is_empty() {
-        let dir = match repo.clone().map(Ok).unwrap_or_else(|| host.vault()) { Ok(d) => d, Err(e) => return ended("skipped", e) };
+        let dir = match repo.clone().map(Ok).unwrap_or_else(|| host.vault()) { Ok(d) => d, Err(e) => return ended(Got::Failed, "skipped", e) };
         if let Err(out) = checks(&host.path(), &dir, &fill_last(check, &last), std::time::Duration::from_secs(PRECHECK_S)) {
             let line = out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-            return ended("skipped", if line.is_empty() { "Precheck: no.".into() } else { format!("Precheck: {line}") });
+            return ended(Got::Done, "skipped", if line.is_empty() { "Precheck: no.".into() } else { format!("Precheck: {line}") });
         }
     }
     let name = a["name"].as_str().unwrap_or("Automation");
@@ -437,8 +459,9 @@ fn run(host: &Handle, project: &str, a: &Value, precheck: bool, at: i64, events:
     let agent = if agent.is_empty() { crate::FIRST.to_string() } else { agent };
     let origin = Origin { kind: OriginKind::Schedule, reference: json!(id) };
     match start_routed(host, title, task, project.to_string(), repo, agent, model, origin, Destination::Waiting) {
-        Ok(w) => record(Run { at, worker: Some(w.key), ..Default::default() }),
-        Err(e) => ended("failed", e),
+        Ok(w) => { record(Run { at, worker: Some(w.key), ..Default::default() }); Got::Done }
+        Err(e) if [AFTER_ITS, AFTER_ONE].iter().any(|w| e.contains(w)) => ended(Got::Waits, "failed", e),
+        Err(e) => ended(Got::Failed, "failed", e),
     }
 }
 

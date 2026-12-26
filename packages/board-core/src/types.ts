@@ -85,8 +85,8 @@ export interface CardDetail<D = any> {
    * composer's text, "attach" with picked files. A comment carries the people picked with @ in `mentions` (their
    * "@name" is in the text); a provider that knows mentions writes them its way, the others leave the text as typed.
    * `hidden`: the comment is internal, kept from the client (Productive's client portal); a provider without clients
-   * ignores it. */
-  act?(ctx: Ctx, ref: BoardRef, id: string, action: string, input: { value: string; files: File[]; mentions?: Opt[]; hidden?: boolean }): Promise<D>;
+   * ignores it. Rejects only when the write itself failed: null is done, but the card could not be read again. */
+  act?(ctx: Ctx, ref: BoardRef, id: string, action: string, input: { value: string; files: File[]; mentions?: Opt[]; hidden?: boolean }): Promise<D | null>;
 }
 
 /** A field of the provider's config in Settings › Integrations, stored as integrations.<id>.<key> (a string).

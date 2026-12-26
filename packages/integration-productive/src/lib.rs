@@ -72,11 +72,24 @@ fn me(cfg: &Value) -> Result<String, String> {
 }
 /// A JSON:API list as `{id, <attrs>…}` rows.
 fn rows(v: &Value, attrs: &[&str]) -> Value {
-    v["data"].as_array().map(|d| d.iter().map(|r| {
+    list(v, |r| {
         let mut o = json!({ "id": r["id"] });
         for a in attrs { o[*a] = r["attributes"][*a].clone(); }
         o
-    }).collect()).unwrap_or_default()
+    })
+}
+/// A JSON:API list, each record through `row`. When there are more pages it says so, or a part passes for the whole.
+fn list(v: &Value, row: impl Fn(&Value) -> Value) -> Value {
+    let l: Value = v["data"].as_array().map(|d| d.iter().map(row).collect()).unwrap_or_default();
+    match (v["meta"]["current_page"].as_u64(), v["meta"]["total_pages"].as_u64()) {
+        (Some(p), Some(n)) if n > 1 => json!({ "page": p, "pages": n, "note": "this is one page of the list: read the others with page=N", "rows": l }),
+        _ => l,
+    }
+}
+const PAGE: (&str, &str) = ("page?", "page number, for a list of more than 200");
+/// The page of a list that `PAGE` asks for.
+fn page(a: &Value) -> Result<String, String> {
+    Ok(match arg(a, "page") { Some(_) => format!("&page[number]={}", arg_ok(a, "page", digits)?), None => String::new() })
 }
 /// The `included` record a relationship of the main record points at.
 fn inc<'a>(v: &'a Value, rel: &str) -> &'a Value {
@@ -109,10 +122,10 @@ const CATEGORIES: [&str; 4] = ["", "not started", "started", "closed"];
 const TASK_INCLUDE: &str = "?include=project,workflow_status,assignee";
 
 const ACTIONS: &[Action] = &[
-    read("projects", "Active projects you can see.", &[],
-        |_, _| get("/projects?filter[status]=1&page[size]=200".into()), |v| rows(v, &["name", "project_number"])),
-    read("task_lists", "Open task lists of a project, where a new task goes.", &[("project", "project id")],
-        |_, a| get(format!("/task_lists?filter[project_id]={}&filter[status]=1&page[size]=200", arg_ok(a, "project", digits)?)), |v| rows(v, &["name"])),
+    read("projects", "Active projects you can see.", &[PAGE],
+        |_, a| get(format!("/projects?filter[status]=1&page[size]=200{}", page(a)?)), |v| rows(v, &["name", "project_number"])),
+    read("task_lists", "Open task lists of a project, where a new task goes.", &[("project", "project id"), PAGE],
+        |_, a| get(format!("/task_lists?filter[project_id]={}&filter[status]=1&page[size]=200{}", arg_ok(a, "project", digits)?, page(a)?)), |v| rows(v, &["name"])),
     read("search", "Search tasks by text (title or number), up to 20. Closed tasks are included, see 'closed'.", &[("query", "search text"), ("project?", "project id")],
         |_, a| {
             let p = match arg(a, "project") { Some(_) => format!("&filter[project_id]={}", arg_ok(a, "project", digits)?), None => String::new() };
@@ -140,16 +153,16 @@ const ACTIONS: &[Action] = &[
             Some(w) => get(format!("/workflow_statuses?filter[workflow_id]={w}&page[size]=200")).map(Some),
             None => Err("this project has no workflow".into()),
         }),
-    read("people", "People on a project, for assigning.", &[("project", "project id")],
-        |_, a| get(format!("/people?filter[project_id]={}&filter[status]=1&page[size]=200", arg_ok(a, "project", digits)?)),
-        |v| v["data"].as_array().map(|d| d.iter().map(|r| json!({ "id": r["id"], "name": person(&r["attributes"]) })).collect()).unwrap_or_default()),
-    read("comments", "The comments on a task; bodies are HTML.", &[("task", "task id")],
-        |_, a| get(format!("/comments?filter[task_id]={}&include=creator&page[size]=200", arg_ok(a, "task", digits)?)),
-        |v| v["data"].as_array().map(|d| d.iter().map(|r| {
+    read("people", "People on a project, for assigning.", &[("project", "project id"), PAGE],
+        |_, a| get(format!("/people?filter[project_id]={}&filter[status]=1&page[size]=200{}", arg_ok(a, "project", digits)?, page(a)?)),
+        |v| list(v, |r| json!({ "id": r["id"], "name": person(&r["attributes"]) }))),
+    read("comments", "The comments on a task; bodies are HTML.", &[("task", "task id"), PAGE],
+        |_, a| get(format!("/comments?filter[task_id]={}&include=creator&page[size]=200{}", arg_ok(a, "task", digits)?, page(a)?)),
+        |v| list(v, |r| {
             let by = r["relationships"]["creator"]["data"].clone();
             let who = v["included"].as_array().and_then(|i| i.iter().find(|x| x["type"] == by["type"] && x["id"] == by["id"])).map_or(&Value::Null, |x| &x["attributes"]);
             json!({ "id": r["id"], "by": person(who), "date": r["attributes"]["created_at"], "body": r["attributes"]["body"] })
-        }).collect()).unwrap_or_default()),
+        })),
     write("create_task", "Create a task in a project's task list.",
         &[("project", "project id"), ("task_list", "task list id"), ("title", "task title"), ("description?", "body, HTML"), ("assignee?", "person id, or 'me'")],
         |cfg, a| {
@@ -201,12 +214,12 @@ const ACTIONS: &[Action] = &[
         |_, a| post("/task_dependencies", json!({ "data": { "type": "task_dependencies", "attributes": { "type_id": 1 },
             "relationships": { "task": rel("tasks", &arg_ok(a, "blocker", digits)?), "dependent_task": rel("tasks", &arg_ok(a, "blocked", digits)?) } } })),
         created),
-    read("services", "The services (budget lines) of a project that time can be booked on.", &[("project", "project id")],
-        |_, a| get(format!("/services?filter[project_id]={}&page[size]=200", arg_ok(a, "project", digits)?)), |v| rows(v, &["name"])),
-    read("time_entries", "Your time entries between two dates (inclusive). time is in minutes.", &[("after", "YYYY-MM-DD"), ("before", "YYYY-MM-DD")],
-        |cfg, a| get(format!("/time_entries?filter[person_id]={}&filter[after]={}&filter[before]={}&page[size]=200", me(cfg)?, arg_ok(a, "after", iso_date)?, arg_ok(a, "before", iso_date)?)),
-        |v| v["data"].as_array().map(|d| d.iter().map(|r| json!({ "id": r["id"], "date": r["attributes"]["date"], "time": r["attributes"]["time"],
-            "note": r["attributes"]["note"], "service": r["relationships"]["service"]["data"]["id"] })).collect()).unwrap_or_default()),
+    read("services", "The services (budget lines) of a project that time can be booked on.", &[("project", "project id"), PAGE],
+        |_, a| get(format!("/services?filter[project_id]={}&page[size]=200{}", arg_ok(a, "project", digits)?, page(a)?)), |v| rows(v, &["name"])),
+    read("time_entries", "Your time entries between two dates (inclusive). time is in minutes.", &[("after", "YYYY-MM-DD"), ("before", "YYYY-MM-DD"), PAGE],
+        |cfg, a| get(format!("/time_entries?filter[person_id]={}&filter[after]={}&filter[before]={}&page[size]=200{}", me(cfg)?, arg_ok(a, "after", iso_date)?, arg_ok(a, "before", iso_date)?, page(a)?)),
+        |v| list(v, |r| json!({ "id": r["id"], "date": r["attributes"]["date"], "time": r["attributes"]["time"],
+            "note": r["attributes"]["note"], "service": r["relationships"]["service"]["data"]["id"] }))),
     write("add_time", "Book time on a service for you.", &[("service", "service id"), ("date", "YYYY-MM-DD"), ("minutes", "duration in minutes"), ("note?", "what was done"), ("task?", "task id")],
         |cfg, a| {
             let minutes: u32 = arg_ok(a, "minutes", digits)?.parse().ok().filter(|m| (1..=1440).contains(m)).ok_or("'minutes' must be 1 to 1440")?;
@@ -277,6 +290,12 @@ mod tests {
         assert!((act("add_time").build)(&json!({ "org": "1", "user": "" }), &json!({ "service": "9", "date": "2026-10-01", "minutes": "90" })).unwrap_err().contains("user ID"));
         assert!((act("task_lists").build)(&cfg, &json!({ "project": "3" })).unwrap().url.ends_with("filter[project_id]=3&filter[status]=1&page[size]=200"));
         assert_eq!((act("projects").out)(&json!({ "data": [{ "id": "3", "attributes": { "name": "P", "project_number": "12", "x": 1 } }] })), json!([{ "id": "3", "name": "P", "project_number": "12" }]));
+        // a list of more than one page says so, and the next page can be asked for
+        let hours = json!({ "data": [{ "id": "1", "attributes": { "time": 60 } }], "meta": { "current_page": 1, "total_pages": 3 } });
+        let out = (act("time_entries").out)(&hours);
+        assert_eq!((out["pages"].clone(), out["rows"][0]["time"].clone()), (json!(3), json!(60)));
+        let next = (act("time_entries").build)(&cfg, &json!({ "after": "2026-10-01", "before": "2026-12-31", "page": 2 })).unwrap();
+        assert!(next.url.ends_with("&page[size]=200&page[number]=2"), "{}", next.url);
         let s = (act("search").build)(&cfg, &json!({ "query": "fix & ship", "project": "3" })).unwrap();
         assert!(s.url.ends_with("/tasks?filter[query]=fix%20%26%20ship&filter[project_id]=3&page[size]=20"), "{}", s.url);
         assert!((act("search").build)(&cfg, &json!({ "query": "x", "project": "3&a" })).is_err() && (act("task").build)(&cfg, &json!({ "task": "1/x" })).is_err());

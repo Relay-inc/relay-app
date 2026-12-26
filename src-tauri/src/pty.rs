@@ -5,12 +5,15 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
 /// `agent`: the shell runs a conversation's agent, started with that conversation's fence (lib.rs `refence` stops it).
-struct Pty { master: Box<dyn MasterPty + Send>, writer: Box<dyn Write + Send>, child: Box<dyn Child + Send + Sync>, agent: bool }
+/// `input`: what is typed or pasted, written on a thread of its own: a program that does not read its input stops the
+/// write after about 1 KB, and only that terminal waits then.
+struct Pty { master: Box<dyn MasterPty + Send>, input: Sender<Vec<u8>>, child: Box<dyn Child + Send + Sync>, agent: bool }
 #[derive(Default)]
 pub struct Ptys { map: Mutex<HashMap<u32, Pty>>, next: AtomicU32 }
 impl Ptys {
@@ -60,9 +63,11 @@ pub fn pty_spawn(app: AppHandle, state: State<super::App>, ptys: State<Ptys>, pr
     cmd.env("PATH", &state.path);
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let (input, typed) = channel::<Vec<u8>>();
+    std::thread::spawn(move || { for b in typed { if writer.write_all(&b).and_then(|()| writer.flush()).is_err() { return; } } });
     let id = ptys.next.fetch_add(1, Ordering::Relaxed) + 1;
-    ptys.map.lock().unwrap().insert(id, Pty { master: pair.master, writer, child, agent });
+    ptys.map.lock().unwrap().insert(id, Pty { master: pair.master, input, child, agent });
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
         while let Ok(n) = reader.read(&mut buf) {
@@ -80,7 +85,7 @@ pub fn pty_spawn(app: AppHandle, state: State<super::App>, ptys: State<Ptys>, pr
 
 #[tauri::command]
 pub fn pty_write(ptys: State<Ptys>, id: u32, data: String) {
-    if let Some(p) = ptys.map.lock().unwrap().get_mut(&id) { p.writer.write_all(data.as_bytes()).and_then(|_| p.writer.flush()).ok(); }
+    if let Some(p) = ptys.map.lock().unwrap().get(&id) { p.input.send(data.into_bytes()).ok(); }
 }
 
 #[tauri::command]

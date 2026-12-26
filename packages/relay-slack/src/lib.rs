@@ -169,6 +169,19 @@ fn pick(mut all: Vec<Value>, before: &str) -> Vec<Value> {
     all.split_off(n.saturating_sub(THREAD_MAX))
 }
 
+/// The public and private channels the bot is in, as [{id, name}], every page of users.conversations.
+pub fn channels(bot: &str) -> Result<Vec<Value>, String> {
+    let (mut list, mut cursor) = (Vec::new(), String::new());
+    loop {
+        let mut p = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")];
+        if !cursor.is_empty() { p.push(("cursor", &cursor)); }
+        let v = call(bot, "users.conversations", &p)?;
+        list.extend(v["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})));
+        cursor = v["response_metadata"]["next_cursor"].as_str().unwrap_or("").to_string();
+        if cursor.is_empty() { return Ok(list); }
+    }
+}
+
 /// Whether an interaction is a click on "Ask Relay" (a message shortcut).
 pub fn is_ask(payload: &Value) -> bool { payload["type"] == "message_action" && payload["callback_id"] == ASK }
 
@@ -220,9 +233,19 @@ fn answer(body: &[u8]) -> Result<Value, String> {
     if v["ok"] == true { Ok(v) } else { Err(v["error"].as_str().unwrap_or("unknown_error").to_string()) }
 }
 
+/// Whether a failed call surely did nothing, so sending it again can't post twice: Slack refused it for the rate, or
+/// curl never got a connection (6 no host, 7 no connection, 35 no TLS). Not a timeout: the post may be there.
+pub fn never_sent(error: &str) -> bool { error == "ratelimited" || ["curl: (6)", "curl: (7)", "curl: (35)"].iter().any(|c| error.contains(c)) }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_call_that_did_nothing_is_sent_again() {
+        for e in ["ratelimited", "slack.com: curl: (6) Could not resolve host: slack.com", "slack.com: curl: (7) Failed to connect to slack.com port 443"] { assert!(never_sent(e), "{e}"); }
+        for e in ["slack.com: curl: (28) Operation timed out after 20001 milliseconds", "slack.com: curl: (56) Recv failure", "channel_not_found", "slack.com: not a JSON answer"] { assert!(!never_sent(e), "{e}"); }
+    }
 
     #[test]
     fn ask_relay_answers_only_through_slacks_own_hooks() {
