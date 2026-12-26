@@ -158,7 +158,7 @@ function readForm(provider: BoardProvider, form: BoardForm) {
   }
   return { config, secrets };
 }
-// saves the token and the config, then one call to the provider to show they work together
+// saves the token and the config, then one call to the provider to show they work together. Whether it was saved
 async function saveBoard(provider: BoardProvider, config: IntegrationConfig, secrets: Record<string, string> = {}) {
   try {
     for (const [account, token] of Object.entries(secrets)) {
@@ -169,20 +169,25 @@ async function saveBoard(provider: BoardProvider, config: IntegrationConfig, sec
       draft.tokens[provider.id] = hasToken;
     });
     await store({ ...current(), integrations: { ...current().integrations, [provider.id]: config } });
-    const test = await provider.settings.test(ctxOf(provider, current().integrations));
-    said(provider, { text: test, ok: true });
+  } catch (error) {
+    said(provider, fail(error));
+    return false;
+  }
+  try {
+    said(provider, { text: await provider.settings.test(ctxOf(provider, current().integrations)), ok: true });
   } catch (error) {
     said(provider, fail(error));
   }
+  return true;
 }
 /** Save the provider's form. Afterwards the form shows what is stored: the secrets are emptied, the rest follows the
- *  saved config. Secrets the provider refuses as typed stay, with the reason. */
+ *  saved config. Secrets the provider refuses as typed stay, with the reason, and so does all of it when saving fails. */
 export async function saveBoardForm(provider: BoardProvider) {
   const { config, secrets } = readForm(provider, st().integrations.form);
   const wrong = provider.settings.check?.(secrets);
   if (wrong) return said(provider, { text: pt(provider, wrong), ok: false });
   said(provider, { text: t("int.busy"), ok: true });
-  await saveBoard(provider, config, secrets);
+  if (!(await saveBoard(provider, config, secrets))) return;
   change(draft => {
     for (const id of Object.keys(draft.form))
       if (id === `tok-${provider.id}` || id.startsWith(`f-${provider.id}-`)) delete draft.form[id];
