@@ -157,8 +157,8 @@ export function BriefingBlocks({ meeting, shaped }: { meeting: Meeting; shaped: 
               aria-label={t("meet.brief.point")}
               className={`flex-1 min-w-0 bg-transparent outline-0 ${point.done ? "text-secondary line-through" : ""}`}
               onBlur={e => {
-                if (e.currentTarget.value !== point.text)
-                  void changeBriefing(meeting, b => editPoint(b, point.n, e.currentTarget.value));
+                const text = e.currentTarget.value; // read now: the event is over when the note was read
+                if (text !== point.text) void changeBriefing(meeting, b => editPoint(b, point.n, text));
               }}
               onKeyDown={e => {
                 const text = e.currentTarget.value;
