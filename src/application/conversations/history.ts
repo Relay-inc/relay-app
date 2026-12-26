@@ -8,6 +8,8 @@ import {
   trackTimes,
   doneText,
   push,
+  settleWaiting,
+  unwritten,
   withLive,
 } from "../../domain/conversations/events";
 import { UNTITLED } from "../../domain/conversations/rules";
@@ -89,12 +91,16 @@ async function readHistory(key: string, shown: Set<Item>) {
   });
   const history = await backend.history(key);
   flush();
-  const since = (cs().messages[key] ?? []).filter(item => !shown.has(item));
-  const items = withLive(toItems(history, imageUrl, t), since);
+  const before = cs().messages[key] ?? [];
+  const read = toItems(history, imageUrl, t);
+  const last = before.filter(item => shown.has(item));
+  const since = before.filter(item => !shown.has(item));
+  const items = withLive(read, [...unwritten(read, last, cs().status[key] === "busy"), ...since]);
   const context = contextOf(history, cs().chats[key]?.window);
   let retitled = false;
   set(draft => {
     draft.messages[key] = items;
+    settleWaiting(draft, key, read);
     draft.partial.delete(key);
     draft.loading.delete(key); // with its messages: that is how the phone knows they came
     if (context) draft.context[key] = context;
