@@ -12,6 +12,8 @@ export const withFiles = (text: string, paths: string[]) =>
   paths.length
     ? `${text}${text ? "\n\n" : ""}${FILES_OPEN}\nAttached files, read them from these paths:\n${paths.join("\n")}\n${FILES_CLOSE}`
     : text;
+/** A text another agent wrote, without the markers: only what the user attached reads as attached. */
+export const noMarkers = (text: string) => text.replace(/<(\/?relay-files)>/g, "‹$1›");
 /** A sent text split back into what was typed and the attached paths. */
 export function splitFiles(text: string): { text: string; files: string[] } {
   const found = text.match(FILES_RE);
@@ -47,12 +49,15 @@ export const attachedIn = (items: Item[] | undefined) => (items ?? []).flatMap(i
 // a path that steps out of where it starts (`..`) or is not absolute never counts as attached
 const plain = (path: string) => path.startsWith("/") && !/(^|\/)\.\.?(\/|$)/.test(path);
 /** True when a permission card only asks to read what the user attached in that conversation: Read of an attached
- *  file, or Read, Glob or Grep inside an attached folder. Those go through without a card: the drop was the ask. */
+ *  file, or Read, Glob or Grep inside an attached folder. Those go through without a card: the drop was the ask. The whole
+ *  disk (`/`) is never one. */
 export function readsAttached(request: Pending, attached: string[]) {
   if (!["Read", "Glob", "Grep"].includes(request.tool_name)) return false;
   const path = request.input?.file_path ?? request.input?.path;
   if (!path || !plain(path)) return false;
-  return attached.some(file => plain(file) && (path === file || path.startsWith(file.replace(/\/+$/, "") + "/")));
+  return attached.some(
+    file => plain(file) && /[^/]/.test(file) && (path === file || path.startsWith(file.replace(/\/+$/, "") + "/")),
+  );
 }
 
 /** A file of a conversation as its Files list shows it: where it came from, when (its item's `at`), a sent file's

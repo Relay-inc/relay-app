@@ -1513,8 +1513,8 @@ fn start(host: &Handle, title: Option<String>, task: Option<String>, project: Op
         brief
     };
     // a ticket is a stranger's text, like mail, and so is a guest's Slack message: the worker is marked as holding it
-    // Ask Relay's message is someone else's too
-    let taint = pipe.is_some() || guest(&o) || o.reference["shortcut"] == true || tainted(host, COORD);
+    // Ask Relay's message is someone else's too, and so is what others wrote in the thread before the mention (`others`)
+    let taint = pipe.is_some() || guest(&o) || o.reference["shortcut"] == true || o.reference["others"] == true || tainted(host, COORD);
     let mut all = all;
     all.push(w.clone());
     save(host, &all);
@@ -1558,7 +1558,9 @@ pub fn start_thread(host: &Handle, title: String, text: String, project: Option<
     start(host, Some(title), Some(text), project, None, String::new(), None, None, Some((origin, Destination::Thread)))
 }
 /// A later message in the thread: the next turn of its conversation, with where the workers it dispatched stand.
-pub fn thread_say(host: &Handle, key: &str, text: &str) -> Result<(), String> {
+/// `others`: `text` holds what others wrote in the thread since.
+pub fn thread_say(host: &Handle, key: &str, text: &str, others: bool) -> Result<(), String> {
+    if others { mark(host, key); }
     let all = load(host);
     let w = all.iter().find(|w| w.key == key).ok_or_else(|| format!("no worker {key}"))?;
     let mut t = slack_turn(&w.origin().reference, text);
@@ -1666,8 +1668,9 @@ pub fn ask_report(host: &Handle, worker: &str) -> Result<(), String> {
 pub fn restart(host: &Handle, worker: &str) -> Result<Worker, String> {
     let w = load(host).into_iter().find(|w| w.key == worker).ok_or_else(|| format!("no worker {worker}"))?;
     if let Some(m) = &w.machine { return there(host, m, json!({"do": "restart", "worker": worker})); }
-    // where it came from and goes to stays, except a ticket's: without its pipeline it is the coordinator's
-    let route = (w.destination() != Destination::Ticket).then(|| (w.origin(), w.destination()));
+    // without its pipeline a ticket's text would run as the coordinator's own task
+    if w.destination() == Destination::Ticket { return Err(format!("{worker} works on a ticket: move the ticket back on its board to start it again")); }
+    let route = Some((w.origin(), w.destination()));
     start(host, Some(w.title), Some(w.task), w.project, w.repo, w.agent, Some(w.model).filter(|m| !m.is_empty()), None, route)
 }
 /// The comments on a worker's PR were read up to `at` (ms) and went to it.
@@ -1692,7 +1695,7 @@ pub fn send_to(host: &Handle, worker: &str, full: &str, t: &str) -> Result<(), S
 }
 /// `send_to` for a worker of this Mac. `ready`, under the lock: whether it still goes, and what else changes on the record.
 fn send_here(host: &Handle, worker: &str, full: &str, ready: impl FnOnce(&mut Worker) -> bool) -> Result<(), String> {
-    let coord = tainted(host, COORD);
+    let strange = tainted(host, worker) || tainted(host, COORD);
     {
         let _g = host.lock();
         let mut all = load(host);
@@ -1709,7 +1712,7 @@ fn send_here(host: &Handle, worker: &str, full: &str, ready: impl FnOnce(&mut Wo
         let w = x.clone();
         // the record and its turn together: a worker that runs without a process has one waiting (see recover). The turn
         // first, for a turn end that reads both meanwhile
-        enqueue(host, Queued { key: worker.into(), name: format!("{}: {}", w.project.as_deref().unwrap_or("Algemeen"), w.title), model: w.model.clone(), taint: w.ticket.is_some() || guest(&w.origin()) || coord, text: full.into() });
+        enqueue(host, Queued { key: worker.into(), name: format!("{}: {}", w.project.as_deref().unwrap_or("Algemeen"), w.title), model: w.model.clone(), taint: w.ticket.is_some() || guest(&w.origin()) || strange, text: full.into() });
         save(host, &all);
         host.emit(json!({"type": "worker", "worker": w}));
     }

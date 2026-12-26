@@ -1012,7 +1012,7 @@ mod tests {
     /// another hash, and a member the list did not hold then gets none.
     #[test]
     fn a_rotated_key_is_taken_only_as_the_member_list_names_it() {
-        use crate::members::{self, Entry as E, List};
+        use crate::members::{self, Entry as E};
         let v = "0123456789abcdef";
         let (mut a, mut b) = (Keys::from(VaultKey::generate()), Keys::from(VaultKey::generate()));
         a.ensure();

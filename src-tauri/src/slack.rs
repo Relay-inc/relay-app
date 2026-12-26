@@ -273,11 +273,12 @@ fn asked(app: &AppHandle, i: Incoming) {
     let turn = turn(format!("{}:{thread}", i.channel));
     let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
     // what was said in the thread before this message: a mention in a channel thread only (a DM's messages all come)
-    let context = |follow_up: bool| -> String {
-        if i.kind != Kind::Mention || thread == ts { return String::new(); }
+    // and whether someone else than who asks wrote in it: that text is a stranger's to the agent
+    let context = |follow_up: bool| -> (String, bool) {
+        if i.kind != Kind::Mention || thread == ts { return Default::default(); }
         match via.thread(&i.channel, &thread, &ts) {
-            Ok(m) => earlier(&m, bot, follow_up),
-            Err(e) => { log(app, &format!("thread of {} not read: {e}{}", i.channel, if e == "missing_scope" { " (update the Slack app's manifest and reinstall it)" } else { "" })); String::new() }
+            Ok(m) => (earlier(&m, bot, follow_up), others(&m, bot, &i.user)),
+            Err(e) => { log(app, &format!("thread of {} not read: {e}{}", i.channel, if e == "missing_scope" { " (update the Slack app's manifest and reinstall it)" } else { "" })); Default::default() }
         }
     };
     // Slack shows the conversation as working (until post_answer), in the panel and in a channel's thread; false when
@@ -289,13 +290,14 @@ fn asked(app: &AppHandle, i: Incoming) {
             log(app, &format!("refused {name}'s follow-up in {}: the conversation runs with the owner's permissions", i.channel));
             return say(&trc("slack.ownThread"));
         }
-        let text = with_context(&context(true), &name, &asked);
-        if let Err(e) = orch::thread_say(app, &key, &text) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
+        let (earlier, others) = context(true);
+        let text = with_context(&earlier, &name, &asked);
+        if let Err(e) = orch::thread_say(app, &key, &text, others) { log(app, &format!("follow-up failed: {e}")); say(&trc_v("slack.failed", &e)); }
         else { busy(); }
         return;
     }
     let channel = &s["slackChannels"][&i.channel];
-    let earlier = context(false);
+    let (earlier, others) = context(false);
     // the project: the channel's in the channel map; in the panel the one of the channel the person is looking at;
     // else the one project the question names, or the thread before it (two or more: the agent works it out)
     let project = channel["project"].as_str().map(String::from)
@@ -310,7 +312,7 @@ fn asked(app: &AppHandle, i: Incoming) {
         .and_then(|v| v["permalink"].as_str().map(String::from))
         .unwrap_or_else(|| format!("slack://channel?team={}&id={}", s["slack"]["team"]["id"].as_str().or(i.payload["team_id"].as_str()).unwrap_or(""), i.channel));
     let reference = json!({"channel": i.channel, "channelName": channel["name"], "dm": i.kind == Kind::DirectMessage, "thread": thread,
-        "user": i.user, "name": name, "me": me, "link": link, "post": true});
+        "user": i.user, "name": name, "me": me, "link": link, "post": true, "others": others});
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
     let text = with_context(&earlier, &name, &asked);
     if i.kind == Kind::DirectMessage { if let Err(e) = via.title(&i.channel, &thread, &title) { log(app, &format!("panel title in {}: {e}", i.channel)); } }
@@ -368,6 +370,8 @@ fn earlier(m: &[Value], bot: &str, follow_up: bool) -> String {
         })
         .collect::<Vec<_>>().join("\n")
 }
+/// Whether the thread holds a message of someone else than `asker` and Relay itself.
+fn others(m: &[Value], bot: &str, asker: &str) -> bool { m.iter().any(|x| x["user"] != asker && (bot.is_empty() || x["user"] != bot)) }
 /// The message as the agent gets it: the thread before it, when there is any, then the question.
 fn with_context(earlier: &str, name: &str, text: &str) -> String {
     if earlier.is_empty() { return text.to_string(); }
@@ -713,6 +717,8 @@ mod tests {
         assert_eq!(earlier(&thread, "B1", true), "Sam: not tagged", "a follow-up: since the bot's last post, the tagged ones come themselves");
         assert_eq!(earlier(&thread[..3], "B1", true), "");
         assert_eq!(earlier(&[], "B1", false), "");
+        let said = |u: &str| json!({"user": u, "text": "x"});
+        assert!(!others(&[said("U1"), said("B1")], "B1", "U1") && others(&[said("U1"), said("U2")], "B1", "U1"));
         assert_eq!(with_context("", "Kristof", "can you answer?"), "can you answer?");
         assert_eq!(with_context("Kristof: Which Node?", "Kristof", "can you answer?"),
             "Earlier in this Slack thread, oldest first:\nKristof: Which Node?\n\nKristof tagged you with:\ncan you answer?");

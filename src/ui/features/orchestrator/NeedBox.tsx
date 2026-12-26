@@ -19,7 +19,8 @@ export function NeedBox({ worker, need, large = false }: { worker: Worker; need:
       ? need.options.map(label => ({ label, go: () => answerWorker(worker.key, label) }))
       : [
           { label: t("orch.askReport"), go: () => askReport(worker.key) },
-          { label: t("orch.restart"), go: () => restartWorker(worker.key) },
+          // a ticket's worker starts again through its board, with the pipeline's rules
+          ...(worker.ticket ? [] : [{ label: t("orch.restart"), go: () => restartWorker(worker.key) }]),
         ];
   const sendOwn = () => {
     if (!own.trim()) return;

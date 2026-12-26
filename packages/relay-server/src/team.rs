@@ -27,6 +27,8 @@ const INVITE_SECS: u64 = 7 * 24 * 3600;
 const INVITE_TRIES: u32 = 5;
 /// The roles in a workspace.
 const ROLES: [&str; 3] = ["admin", "member", "reader"];
+/// A role's place in ROLES: the lower, the more it may.
+fn rank(r: &str) -> usize { ROLES.iter().position(|x| *x == r).unwrap_or(ROLES.len()) }
 /// What a device with an account may ask besides a shared vault's ops (lib.rs VAULT_OPS).
 pub const OPS: &[&str] = &["team_me", "team_name", "team_create", "team_invite", "team_invite_revoke", "team_member", "team_overview", "team_account", "team_sso", "team_logout",
     "slack_listen", "slack_claim", "slack_post", "slack_update", "slack_channels", "slack_thread", "slack_status", "slack_title", "slack_prompts", "slack_bot", "slack_bot_manifest", "slack_bot_set", "slack_bot_unset"];
@@ -161,6 +163,9 @@ pub fn convert(vaults: &Vaults, fp: &str, req: &Value) -> Result<Value, String> 
     let me = list.iter().find(|c| c.fp == fp).ok_or("not paired")?;
     let admin = all.iter().all(|v| v.members.iter().any(|m| m.fp == fp && m.role == "admin"));
     if me.parent.is_some() || !admin || (all.is_empty() && me.vaults_only) { return Err("only an admin of every workspace here makes it an organisation".into()); }
+    // a device paired with a code runs its conversations here and keeps its mirror here: an organisation has neither, so
+    // only such a device gives them up, not a colleague who administers the workspaces
+    if me.vaults_only && list.iter().any(|c| !c.vaults_only && c.parent.is_none()) { return Err("someone's own device runs its conversations on this server: only that device makes it an organisation".into()); }
     if req["check"] == true {
         let ws: Vec<Value> = all.iter().map(|v| json!({"id": v.id, "name": v.name,
             "members": v.members.iter().map(|m| json!({"fp": m.fp, "name": m.name, "role": m.role})).collect::<Vec<_>>()})).collect();
@@ -181,7 +186,6 @@ pub fn convert(vaults: &Vaults, fp: &str, req: &Value) -> Result<Value, String> 
         vaults.check_keys(&v.id, &k)?;
         rings.insert(v.id.clone(), k.recovery());
     }
-    let rank = |r: &str| ROLES.iter().position(|x| *x == r).unwrap_or(ROLES.len());
     let mut t = Team { name, ..Default::default() };
     for e in emails.values() { t.ensure(e); }
     t.accounts.iter_mut().filter(|a| a.email == owner).for_each(|a| a.admin = true);
@@ -265,7 +269,11 @@ pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Res
                 if !me.admin { return Err("only an organisation admin makes one".into()); }
                 t.accounts.iter_mut().filter(|a| a.email == who).for_each(|a| a.admin = true);
             }
-            if let Some(w) = t.workspaces.get_mut(vault) { w.members.insert(who.clone(), role.into()); }
+            // a member there keeps the higher role: an invite never takes rights away, `team_member` does
+            if let Some(w) = t.workspaces.get_mut(vault) {
+                let has = w.members.entry(who.clone()).or_insert_with(|| role.into());
+                if rank(role) < rank(has) { *has = role.into(); }
+            }
             if me.admin || new { t.invite(&who) } else { json!({"email": who, "added": true}) }
         }
         "team_invite_revoke" => {
@@ -547,6 +555,24 @@ mod tests {
         assert_eq!(op(&v, SERVER, &owner, "team_me", &json!({})).unwrap()["admin"], true);
         assert!(crate::vaults::all(&d)[0].invites.is_empty(), "its invite links went");
         assert!(go(&owner, req(&k.to_hex(), both)).unwrap_err().contains("already"));
+        std::fs::remove_dir_all(&d).ok();
+    }
+    #[test]
+    fn a_colleague_who_administers_the_workspaces_does_not_take_over_a_server_with_someones_conversations() {
+        let d = std::env::temp_dir().join(format!("relay-team-takeover-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        let v = Vaults::new(&d, SERVER);
+        let (owner, bob) = ("a".repeat(64), "b".repeat(64));
+        let dev = |fp: &str, only: bool| Client { name: "mac".into(), fp: fp.into(), added: 1, parent: None, vaults_only: only };
+        save_clients(&d, &[dev(&owner, false), dev(&bob, true)]).unwrap();
+        let id = v.create(&owner, "laptop", "Notes").unwrap()["vault"]["id"].as_str().unwrap().to_string();
+        let i = v.invite(&owner, &id, "admin", &"ab".repeat(32), 0).unwrap();
+        v.join(&bob, &id, i["invite"]["id"].as_str().unwrap(), "bob-mac", &tls::proof(i["invite"]["code"].as_str().unwrap(), &bob, SERVER)).unwrap();
+        assert!(convert(&v, &bob, &json!({"check": true})).unwrap_err().contains("only that device"));
+        // the workspaces' own devices alone: an admin of them all may
+        save_clients(&d, &[dev(&owner, true), dev(&bob, true)]).unwrap();
+        assert!(convert(&v, &bob, &json!({"check": true})).is_ok());
         std::fs::remove_dir_all(&d).ok();
     }
     #[test]

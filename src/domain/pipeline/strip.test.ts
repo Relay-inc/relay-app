@@ -196,18 +196,34 @@ test("comments: what people wrote since the run ended, bots and approvals left o
     reviews: [
       {
         author: { login: "sam" },
+        authorAssociation: "MEMBER",
         body: "Please rename",
         state: "CHANGES_REQUESTED",
         submittedAt: "2026-11-01T10:00:00Z",
       },
-      { author: { login: "sam" }, body: "", state: "APPROVED", submittedAt: "2026-11-01T11:00:00Z" },
+      {
+        author: { login: "sam" },
+        authorAssociation: "MEMBER",
+        body: "",
+        state: "APPROVED",
+        submittedAt: "2026-11-01T11:00:00Z",
+      },
       { author: { login: "ci[bot]" }, body: "Report", state: "COMMENTED", submittedAt: "2026-11-01T10:00:00Z" },
     ],
     comments: [
-      { author: { login: "alex" }, body: "Nit", createdAt: "2026-11-01T10:30:00Z" },
-      { author: { login: "alex" }, body: "Old", createdAt: "2026-10-01T10:30:00Z" },
+      { author: { login: "alex" }, authorAssociation: "MEMBER", body: "Nit", createdAt: "2026-11-01T10:30:00Z" },
+      { author: { login: "alex" }, authorAssociation: "MEMBER", body: "Old", createdAt: "2026-10-01T10:30:00Z" },
     ],
-    inline: [{ user: { login: "alex" }, body: "Here", path: "a.ts", line: 3, created_at: "2026-11-01T12:00:00Z" }],
+    inline: [
+      {
+        user: { login: "alex" },
+        author_association: "MEMBER",
+        body: "Here",
+        path: "a.ts",
+        line: 3,
+        created_at: "2026-11-01T12:00:00Z",
+      },
+    ],
   };
   const since = Date.parse("2026-10-31T00:00:00Z");
   assert.equal(newComments([pr], since), 3);

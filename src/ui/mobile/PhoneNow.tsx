@@ -7,7 +7,7 @@ import { buzz, slide } from "../../application/motion";
 import { closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { openReview, useWorkStore } from "../../application/mobile/work";
 import { canMerge, shortPr } from "../../domain/mobile/work";
-import { describe } from "../components/PermissionCard";
+import { describe } from "../components/tool-change";
 import { nameOf } from "../../shared/plugins";
 import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";

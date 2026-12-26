@@ -173,18 +173,19 @@ pub struct OneShot<'a> {
 }
 /// The one-shot `claude -p` command for `o`, without stdio (the caller sets those): on the subscription
 /// (ANTHROPIC_API_KEY removed), on the env's account, with the login PATH, and with the fence of `env.grants`
-/// (its denies, and no hooks or auto memory when fenced) when the call may read the vault.
+/// (its denies besides DENIED, and no hooks or auto memory when fenced) when the call may read the vault.
 pub fn oneshot(env: &Env, o: OneShot) -> Command {
     let mut cmd = Command::new(env.bin);
     cmd.arg("-p");
     if let Some(sid) = o.fork_of { cmd.args(["--resume", sid, "--fork-session"]); }
     if let Some(m) = o.model { cmd.args(["--model", m]); }
+    // before a flag without values: a list takes every argument up to the next flag, the prompt too
+    cmd.arg("--disallowedTools").args(DENIED).args(&env.grants.deny);
     cmd.arg("--no-session-persistence");
     if !o.own_settings { cmd.args(["--setting-sources", ""]); }
     cmd.args(["--strict-mcp-config", "--tools"]);
     if o.tools.is_empty() { cmd.arg(""); } else { cmd.args(o.tools); }
     if !o.allowed.is_empty() { cmd.arg("--allowedTools").args(o.allowed); }
-    if !env.grants.deny.is_empty() { cmd.arg("--disallowedTools").args(&env.grants.deny); }
     // in a shared vault no hook runs here either, as in the conversation it belongs to
     if env.grants.fenced { cmd.args(["--settings", fenced_settings()]); }
     if let Some(s) = o.system { cmd.args(["--system-prompt", s]); }
@@ -732,18 +733,18 @@ done
         let cwd = |c: &Command| c.get_current_dir().map(|d| d.to_path_buf());
         let e = env(&p);
         let c = oneshot(&e, OneShot { model: Some("haiku"), system: Some("sys"), prompt: Some("hi"), ..Default::default() });
-        assert_eq!(args(&c), ["-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--system-prompt", "sys", "hi"]);
+        assert_eq!(args(&c), ["-p", "--model", "haiku", "--disallowedTools", "mcp__claude_ai_Gmail__*", "Bash(himalaya*)", "Edit(./.relay/**)", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--system-prompt", "sys", "hi"]);
         assert_eq!(cwd(&c), Some(std::env::temp_dir()));
         assert!(c.get_envs().any(|(k, v)| k == "ANTHROPIC_API_KEY" && v.is_none()) && c.get_envs().any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && v.is_none()));
         let c = oneshot(&e, OneShot { cwd: Some("/repo"), tools: &["Read", "Bash"], allowed: &["Read", "Bash(git diff:*)"], system: Some("sys"), prompt: Some("hi"), ..Default::default() });
-        assert_eq!(args(&c), ["-p", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "Read", "Bash", "--allowedTools", "Read", "Bash(git diff:*)", "--system-prompt", "sys", "hi"]);
+        assert_eq!(args(&c), ["-p", "--disallowedTools", "mcp__claude_ai_Gmail__*", "Bash(himalaya*)", "Edit(./.relay/**)", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "Read", "Bash", "--allowedTools", "Read", "Bash(git diff:*)", "--system-prompt", "sys", "hi"]);
         assert_eq!(cwd(&c), Some(PathBuf::from("/repo")));
         // a job in the vault: own settings, a fork, the fence's denies and settings, on another account
         let grants = Grants { deny: vec!["Read(//x/**)".into()], fenced: true, ..Default::default() };
         let opts = json!({"account": "/Users/me/.claude-work"});
         let c = oneshot(&Env { grants: &grants, opts: &opts, ..e }, OneShot { cwd: Some("/v"), model: Some("sonnet"), tools: &["Read", "Edit"], allowed: &["Read", "Edit"], own_settings: true, fork_of: Some("ab-1"), ..Default::default() });
-        assert_eq!(args(&c), ["-p", "--resume", "ab-1", "--fork-session", "--model", "sonnet", "--no-session-persistence", "--strict-mcp-config", "--tools", "Read", "Edit",
-            "--allowedTools", "Read", "Edit", "--disallowedTools", "Read(//x/**)", "--settings", fenced_settings()]);
+        assert_eq!(args(&c), ["-p", "--resume", "ab-1", "--fork-session", "--model", "sonnet", "--disallowedTools", "mcp__claude_ai_Gmail__*", "Bash(himalaya*)", "Edit(./.relay/**)", "Read(//x/**)", "--no-session-persistence", "--strict-mcp-config", "--tools", "Read", "Edit",
+            "--allowedTools", "Read", "Edit", "--settings", fenced_settings()]);
         assert!(c.get_envs().any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && v.is_some_and(|v| v == "/Users/me/.claude-work")));
     }
     #[test]

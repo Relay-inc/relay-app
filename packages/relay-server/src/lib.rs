@@ -111,9 +111,10 @@ pub struct Client { pub name: String, pub fp: String, pub added: u64, #[serde(de
     #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub vaults_only: bool }
 
 /// What a linked device may ask: its conversations and their cards, and opening the mirror with the key it was given.
-/// Not the mirror's files, moving sessions or pairing further devices; the server updated only to an official release
+/// Not `launch`, whose request names the program to run (`start` builds the command here), nor the mirror's files,
+/// moving sessions or pairing further devices; the server updated only to an official release
 /// (`update_release`), which the phone of the server's owner may ask.
-const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "launch", "attach", "start", "session", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release", "claude_accounts"];
+const LINKED_OPS: &[&str] = &["info", "unlock", "list", "kill", "forget", "close", "pending", "answer", "history", "agent_history", "exists", "attach", "start", "session", "push_put", "attach_put", "file_get", "work_get", "work_cmd", "today_get", "today_cmd", "update_release", "claude_accounts"];
 /// What a vault-only device may ask: its shared vaults, nothing else. It never runs agents, reads a mirror or pairs
 /// further devices, and makes no vaults of its own. `pair` with a code from the owner makes it a full device.
 const VAULT_OPS: &[&str] = &["pair", "vault_info", "vault_invite", "vault_invite_revoke", "vault_join", "vault_remove", "vault_manifest",
@@ -360,6 +361,11 @@ impl Server {
         for e in clients_to_change(data).err().into_iter().chain(team::load_to_change(data).err()).chain(vaults::damaged(data)) { eprintln!("relay-server: {e}"); }
         let id = identity(data)?;
         let (info, mirror) = (info(data, &login_path()), mirror::Mirror::new(data));
+        #[cfg(target_os = "macos")]
+        {
+            let m = mirror.clone();
+            ramdisk::before_eject(move || m.close_all());
+        }
         let github = github::Hub::new(mirror.clone(), &info.host);
         // every login's transcript folder links to the devices' sealed sessions from the first unlock on
         mirror.set_projects(accounts::list().iter().map(|a| a.path.join("projects")).collect());
@@ -401,7 +407,8 @@ impl Server {
         let m6 = me.clone();
         thread::spawn(move || loop { thread::sleep(Duration::from_secs(10)); m6.orch_tick(); });
         for tcp in listener.incoming() {
-            let Ok(tcp) = tcp else { continue };
+            // out of file descriptors: asking again at once would only spin until some connection ends
+            let Ok(tcp) = tcp else { thread::sleep(Duration::from_millis(200)); continue };
             let me = me.clone();
             thread::spawn(move || { if let Err(e) = me.conn(tcp) { eprintln!("relay-server: {e}"); } });
         }
@@ -417,8 +424,11 @@ impl Server {
         let allow: Arc<dyn Fn(&str) -> bool + Send + Sync> = Arc::new(move |fp: &str| fp == own || clients(&data).iter().any(|c| c.fp == fp) || pairing(&data).is_some() || vaults::invite_open(&data) || team::open(&data));
         let (duplex, fp) = self.acceptor.accept(tcp, HANDSHAKE, allow).map_err(|e| io::Error::other(format!("{peer}: {e}")))?;
         let (r, mut w) = duplex.split();
+        // a device sends its request right after the handshake; only past it may the connection idle for days
+        r.set_read_timeout(HANDSHAKE)?;
         let mut r = BufReader::new(r);
         let req = proto::read_json(&mut r, MAX_LINE)?;
+        r.get_ref().wait_forever()?;
         let me = clients(&self.data).into_iter().find(|c| c.fp == fp);
         let op = req["op"].as_str().unwrap_or("");
         if fp == self.fp { return reply(&mut w, if op == "health" { Ok(json!({"version": upgrade::VERSION})) } else { Err("only health with the server's own certificate".into()) }); }
@@ -754,6 +764,7 @@ impl Server {
         let op = req["op"].as_str().unwrap_or("");
         let Some(me) = clients(&self.data).into_iter().find(|c| c.fp == fp) else { return bang(&mut w, "not paired") };
         if let Some(e) = self.vaults_wall(Some(&me), fp, op) { return bang(&mut w, &e); }
+        if linked && !LINKED_OPS.contains(&op) { return bang(&mut w, &format!("{op:?} is not allowed from a linked device")); }
         // a phone's conversation that its laptop shares is reached through the laptop, every line signed: on a connection of
         // its own (share_forward); `shared` sends the app there
         if linked && op == "attach" && self.is_shared(ns, req["key"].as_str().unwrap_or("")) { return bang(&mut w, "shared"); }
@@ -1744,6 +1755,7 @@ pub fn launch_agent(args: &[String]) -> String {
   <key>ProgramArguments</key><array>{args}</array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>4096</integer></dict>
   <key>StandardErrorPath</key><string>/tmp/relay-server.err</string>
 </dict></plist>
 "#)

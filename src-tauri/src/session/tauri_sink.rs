@@ -5,7 +5,7 @@ use super::{account::limit_key, pipe, reconnect, release, Feed};
 use crate::{agents, broker, home, orch, pending_dir, retry, save_sids, save_worktrees, unlinked_repos, App};
 use agent_core::{pending, AgentProvider};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// `hosted`: followed through its host, whose state counts the turn (`state`), not the lines.
@@ -131,14 +131,18 @@ impl Sink for TauriSink {
         if exited && self.hosted && super::server_switches(&self.app.state::<App>(), &self.key) && super::follow_moved(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
         if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
-        // its host's cards are nobody's truth any more
-        if self.hosted {
-            self.app.state::<App>().machines.unhost(&self.key);
-            for id in dropped(&pending::list(&self.pending), &self.key, &[]) { pending::discard(&self.pending, &id); }
-        }
+        if self.hosted { self.app.state::<App>().machines.unhost(&self.key); }
+        // a server's cards stay while its agent may still go on there
+        if exited || self.hosted || self.app.state::<App>().machines.bind_of(&self.key).is_none() { drop_cards(&self.pending, &self.key); }
         if orch::is_worker(&self.key) { orch::exited(&self.app, &self.key); }
         self.emit(json!({"type": "exit"}));
     }
+}
+
+/// The agent's open cards of conversation `key` go with its process: the next one may count its requests from 1 again
+/// (Antigravity), and would take the answer to an old card for its own.
+pub(super) fn drop_cards(pending: &Path, key: &str) {
+    for id in dropped(&pending::list(pending), key, &[]) { pending::discard(pending, &id); }
 }
 
 /// The cards in the folder (`folder`, as listed) of conversation `key` that its host's state (`open`) dropped: only the ones

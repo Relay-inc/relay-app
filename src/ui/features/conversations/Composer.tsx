@@ -375,7 +375,7 @@ export function Composer({ className }: { className: string }) {
     if (isKey(e.nativeEvent, "chat.send") && !e.nativeEvent.isComposing) {
       e.preventDefault();
       // nothing to send: Enter allows the permission card that waits, as its button shows
-      if (!e.repeat && !typed.trim() && !attached.length && allowOnlyCard()) return;
+      if (!e.repeat && !typed.trim() && !attached.length && !files.length && allowOnlyCard()) return;
       sendMsg();
     }
   };

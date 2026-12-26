@@ -82,7 +82,8 @@ static OPEN: std::sync::LazyLock<Mutex<Approvals>> = std::sync::LazyLock::new(De
 /// Edit, Write and Bash in the worker's worktree, a guest's dispatch of worktree work: what Slack may allow.
 /// `dispatcher`: the card is from a guest's thread conversation; `trees`: the worktrees of a guest's dispatched worker.
 fn approvable(card: &Request, dispatcher: bool, trees: &[String]) -> bool {
-    if card.kind == "question" { return false; }
+    // the DM shows all of it, or Slack does not allow it
+    if card.kind == "question" || shown(card).chars().count() > MAX_CODE { return false; }
     let i = &card.input;
     let path = |k: &str| i[k].as_str().is_some_and(|p| path_inside(p, trees));
     match card.tool_name.as_str() {
@@ -135,8 +136,25 @@ fn bash_inside(cmd: &str, trees: &[String]) -> bool {
 /// Slack's three escapes, for text people did not write as mrkdwn.
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") }
 fn cut(s: &str, max: usize) -> String { if s.chars().count() <= max { s.into() } else { format!("{}…", s.chars().take(max).collect::<String>()) } }
+/// How much of a request a DM shows: a Slack section holds 3000 characters, escapes included.
+const MAX_CODE: usize = 1500;
 /// Code in a DM: escaped, and its fence kept closed.
-fn code(s: &str) -> String { format!("```{}```", esc(&cut(s, 1500)).replace("```", "'''")) }
+fn code(s: &str) -> String { format!("```{}```", esc(&cut(s, MAX_CODE)).replace("```", "'''")) }
+/// What a request would run or change, whole: the task, the command, or the file and what goes in and out of it.
+fn shown(card: &Request) -> String {
+    let i = &card.input;
+    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let edit = |e: &Value| format!("- {}\n+ {}", s(e, "old_string").replace('\n', "\n- "), s(e, "new_string").replace('\n', "\n+ "));
+    match card.tool_name.as_str() {
+        "mcp__relay-orch__dispatch" => s(i, "task"),
+        "Bash" => s(i, "command"),
+        "Edit" => format!("{}\n{}", s(i, "file_path"), edit(i)),
+        "MultiEdit" => format!("{}\n{}", s(i, "file_path"), i["edits"].as_array().into_iter().flatten().map(edit).collect::<Vec<_>>().join("\n")),
+        "Write" => format!("{}\n{}", s(i, "file_path"), s(i, "content")),
+        "NotebookEdit" => format!("{}\n{}", s(i, "notebook_path"), s(i, "new_source")),
+        _ => i.to_string(),
+    }
+}
 
 /// What the card asks, as the DM's mrkdwn: who asked where, then the exact tool and what it would run or change.
 fn what(card: &Request, r: &Value) -> String {
@@ -147,11 +165,9 @@ fn what(card: &Request, r: &Value) -> String {
     let body = match card.tool_name.as_str() {
         "mcp__relay-orch__dispatch" => {
             let repo = i["repo"].as_str().unwrap_or("").trim_end_matches('/').rsplit('/').next().unwrap_or("");
-            format!("{}\n>{}\n{}", trc_v("slack.dm.dispatch", &esc(repo)), esc(&cut(i["title"].as_str().unwrap_or(""), 200)), code(i["task"].as_str().unwrap_or("")))
+            format!("{}\n>{}\n{}", trc_v("slack.dm.dispatch", &esc(repo)), esc(&cut(i["title"].as_str().unwrap_or(""), 200)), code(&shown(card)))
         }
-        "Bash" => format!("Bash\n{}", code(i["command"].as_str().unwrap_or(""))),
-        t @ ("Edit" | "Write" | "MultiEdit" | "NotebookEdit") => format!("{t}\n{}", code(i["file_path"].as_str().or(i["notebook_path"].as_str()).unwrap_or(""))),
-        t => format!("{}\n{}", esc(t), code(&i.to_string())),
+        t => format!("{}\n{}", esc(t), code(&shown(card))),
     };
     format!("{head}\n{body}")
 }
@@ -350,6 +366,12 @@ mod tests {
             format!("cd {w} && git --git-dir=/r/.git log"), format!("cd {w} && ls\nrm -rf /"), format!("cd {w} && cat \\/etc/passwd")] {
             assert!(!approvable(&card("Bash", json!({"command": c})), false, &trees), "{c}");
         }
+        // more than the DM shows: only Relay, where all of it is
+        let long = "x".repeat(MAX_CODE);
+        assert!(!approvable(&card("Bash", json!({"command": format!("cd {w} && echo {long}; pnpm test")})), false, &trees));
+        assert!(!approvable(&card("Edit", json!({"file_path": format!("{w}/src/a.ts"), "old_string": "a", "new_string": long})), false, &trees));
+        assert!(!approvable(&card("mcp__relay-orch__dispatch", json!({"task": format!("{long}y"), "repo": "/r/app"})), true, &[]));
+        assert_eq!(shown(&card("Edit", json!({"file_path": "/w/a.ts", "old_string": "a\nb", "new_string": "c"}))), "/w/a.ts\n- a\n- b\n+ c");
         // anything else: mail, relay's tools, a question, Full access (a mode change is never a tool Slack allows)
         assert!(!approvable(&card("mcp__relay-mail__save_draft", json!({})), false, &trees));
         assert!(!approvable(&card("mcp__relay-orch__report", json!({})), false, &trees));

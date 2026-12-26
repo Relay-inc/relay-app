@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changeOf, hunkRows } from "./tool-change.ts";
+import { changeOf, describe, hunkRows } from "./tool-change.ts";
 
 test("changeOf: edits, writes and other tools", () => {
   assert.deepEqual(changeOf("Edit", { old_string: "a\nb", new_string: "c" }), { del: ["a", "b"], add: ["c"] });
@@ -35,4 +35,18 @@ test("hunkRows: line numbers, one context line around a change, a gap between hu
     { sign: "-", n: 91, text: "y" },
   ]);
   assert.deepEqual(hunkRows([{ oldStart: 1, newStart: 1, lines: [" only context"] }]), []);
+});
+
+test("a permission card shows all it allows", () => {
+  const card = (tool_name: string, input: object) => describe({ id: "1", project: "c:1", tool_name, input });
+  assert.equal(card("Bash", { command: "ls", description: "List" }), "ls");
+  assert.equal(
+    card("Bash", { command: "ls", dangerouslyDisableSandbox: true }),
+    "ls\n# dangerouslyDisableSandbox: true",
+  );
+  assert.equal(card("Edit", { file_path: "/a.ts", old_string: "x", new_string: "y" }), "/a.ts\n\n- x\n+ y");
+  const long = "line\n".repeat(400);
+  assert.ok(card("Write", { file_path: "/a.ts", content: `${long}end` }).endsWith("end"));
+  assert.ok(card("relay productive.comment", { body: long, hidden: false }).includes("hidden"));
+  assert.equal(card("Read", { file_path: "/a.ts" }), "/a.ts");
 });

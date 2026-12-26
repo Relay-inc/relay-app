@@ -362,13 +362,13 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
         Run::SendFile => send_file(app, key, &provider, args),
         Run::Window if it.write => {
             // what a tainted conversation starts or writes to holds that text too (the window marks the conversation)
-            if let (true, Some(to)) = (crate::orch::tainted(app, key), args["key"].as_str().filter(|_| it.id == "send")) { taint(app, to); }
+            if let (true, Some(to)) = (crate::orch::tainted(app, key), board_core::arg(args, "key").filter(|_| it.id == "send")) { taint(app, &to); }
             Ok(in_window(app, key, action, args, false, &shown)?["result"].take())
         }
         Run::Window => {
             let mut answer = in_window(app, key, action, args, false, &shown)?;
             // that text is about to enter this session, as for a mail it reads itself
-            if answer["mail"] == true || args["key"].as_str().is_some_and(|k| crate::orch::tainted(app, k)) {
+            if answer["mail"] == true || board_core::arg(args, "key").is_some_and(|k| crate::orch::tainted(app, &k)) {
                 if !mail_allowed(&provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
                 taint(app, key);
             }
@@ -404,6 +404,8 @@ fn refused(it: &Item, known: bool, shared: impl Fn() -> bool) -> Option<&'static
     // the user's conversations: the window gives the caller those of its own workspace, so the caller must be proven
     if matches!(it.run, Run::Window) && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
     if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
+    // a page's comments and a sent file go by the workspace of the conversation that asks, so that one is no mere name
+    if matches!(it.run, Run::Comments | Run::SendFile) && !known { return Some(NOT_TRACED); }
     // the user's day and pull requests are of every workspace: neither read nor changed from a shared one
     if matches!(it.ext, "today" | "meeting" | "pr") && shared() { return Some(SHARED_NO_DAY); }
     None
@@ -466,10 +468,8 @@ fn gone(c: &UnixStream) -> bool {
 
 fn mail(app: &AppHandle, key: &str, provider: &str, name: &str, args: &Value) -> Result<Value, String> {
     let st = app.state::<crate::App>();
-    // mail text is about to enter this session, as for relay-mail
-    if name != "save_draft" {
-        if let Some(p) = st.procs.lock().unwrap().get_mut(key).filter(|p| !p.tainted) { p.mark_tainted(); }
-    }
+    // mail text is about to enter this session, as for relay-mail: its record keeps the mark after this process
+    if name != "save_draft" { taint(app, key); }
     let mut args = args.clone();
     for k in ["limit", "index"] { if let Some(n) = args[k].as_str().and_then(|s| s.parse::<u64>().ok()) { args[k] = json!(n); } }
     let (accts, default) = { let s = st.settings.lock().unwrap(); (crate::mail::accounts(&s["mail"]), s["mail"]["account"].as_str().unwrap_or("").to_string()) };
@@ -803,7 +803,8 @@ mod tests {
         }
         // writing to the user and the other actions are as before
         assert_eq!(refused(it("reminders", true), false, || true), None);
-        assert_eq!(refused(it("comments", false), false, || false), None);
+        assert_eq!(refused(it("comments", false), false, || false), Some(NOT_TRACED));
+        assert_eq!(refused(it("comments", false), true, || true), None);
     }
     #[test]
     fn cli_arguments() {

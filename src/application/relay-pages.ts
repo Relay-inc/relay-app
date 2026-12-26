@@ -82,7 +82,8 @@ export const PAGE_WRITES: Record<string, (call: RelayCall) => Promise<Change>> =
       shown: {
         name,
         ...(template && { template }),
-        folder: within || "/",
+        // a type with a folder of its own puts the page there (templates.rs)
+        folder: `${within || "/"}${template ? `, or where ${template} pages go in this workspace` : ""}`,
         ...(project && { project: projectName(project.name) }),
       },
       run: async () =>

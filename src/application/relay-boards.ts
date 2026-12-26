@@ -151,7 +151,13 @@ export const BOARD_WRITES: Record<string, (call: RelayCall) => Change | Promise<
     const column = wanted ? pick("column", columns, wanted) : columns[0];
     if (!column) throw new Error("that board has no columns");
     return {
-      shown: { tracker: tracker.name, column: column.name, title, ...(description && { description }) },
+      shown: {
+        tracker: tracker.name,
+        board: linked(call).find(l => boardName(l.ref) === boardName(ref))?.project ?? boardName(ref),
+        column: column.name,
+        title,
+        ...(description && { description }),
+      },
       run: async () => {
         const input = { title, description, column: column.id, group: group || undefined };
         const made = await tracker.create!(ctx, ref, input);

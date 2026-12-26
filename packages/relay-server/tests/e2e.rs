@@ -1106,6 +1106,11 @@ fn a_linked_device_shares_its_devices_conversations_and_nothing_more() {
 
     // conversations only: not the mirror, not the server, no further devices
     for e in [phone.wipe().err(), phone.pair_device().err(), phone.update("0", b"x", None).err()] { assert!(e.unwrap().contains("not allowed from a linked device")); }
+    // nor a program of its own choice, on a connection and on a stream of its session
+    let sh = || (meta("p:9"), spec(&tmp));
+    assert!(phone.launch(&sh().0, &sh().1).err().unwrap().contains("not allowed from a linked device"));
+    assert!(phone.launch_host(&sh().0, &sh().1, Default::default()).err().unwrap().contains("not allowed from a linked device"));
+    assert!(phone.session_streams().is_some(), "that one went over the session");
     let out = bin().args(["clients"]).env("RELAY_SERVER_DATA", &s.data).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("linked to laptop"));
 
@@ -3046,6 +3051,8 @@ fn a_team_server_logs_in_with_invites_and_keeps_roles() {
     assert!(added["code"].is_null() && added["added"] == true, "{added}");
     assert!(ann.call(json!({"op": "team_invite", "email": "cy@example.com", "vault": w2, "role": "reader"})).unwrap()["code"].is_string());
     assert!(ann.call(json!({"op": "team_invite", "email": "cy@example.com"})).unwrap_err().contains("organisation admin"));
+    // an invite of someone who is a member already takes no rights away: the only admin stays admin
+    ann.call(json!({"op": "team_invite", "email": "ann@example.com", "vault": w2, "role": "reader"})).unwrap();
     // the last admin stays
     assert!(ann.call(json!({"op": "team_member", "vault": w2, "email": "ann@example.com", "role": "member"})).unwrap_err().contains("without an admin"));
     // turned off: every device of the account is out at once

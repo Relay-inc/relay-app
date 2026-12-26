@@ -184,6 +184,14 @@ impl Mirror {
         });
         m
     }
+    /// The working copy was on a RAM disk that is not there any more (ejected): its folder is one on the disk, where the
+    /// plaintext never goes.
+    fn ram_gone(&self) -> bool { self.in_ram && !on_ram(&self.work) }
+    /// Before the RAM disk goes: seal what changed since the last round, then lock every mirror.
+    pub fn close_all(&self) {
+        self.flush_all();
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
     fn store(&self, ns: &str) -> PathBuf { self.data.join("mirror").join(ns) }
     /// The working copy of a device, where its agents run (`<work>/<root>`).
     pub fn work_of(&self, ns: &str) -> PathBuf { self.work.join(ns) }
@@ -232,6 +240,7 @@ impl Mirror {
     /// folders (a copy that is not this store's). A working copy that survived keeps its newer edits. The marker is
     /// written last: a copy without it is never flushed.
     fn load(&self, ns: &str, o: &mut Open, clear: bool) -> Result<(), String> {
+        if self.ram_gone() { return Err("the RAM disk of the working copy is gone: restart relay-server".into()); }
         let store = self.store(ns);
         fs::remove_file(self.work_of(ns).join(MARKER)).ok();
         o.tails.clear();
@@ -613,7 +622,10 @@ impl Mirror {
         if !self.marked(ns, o) {
             eprintln!("relay-server: the working copy of {ns} has no marker of this store: restoring it from the sealed store");
             let clear = self.foreign_marker(ns, &o.id);
-            if let Err(e) = self.load(ns, o, clear) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
+            if let Err(e) = self.load(ns, o, clear) {
+                eprintln!("relay-server: rebuilding the working copy of {ns}: {e}");
+                if self.ram_gone() { open.remove(ns); return; } // locked: nothing may write into what is a folder on disk now
+            }
             o.hold.clear();
             o.gone.clear(); // the two looks of a delete are consecutive rounds with the marker in place
             return;
@@ -893,6 +905,24 @@ mod tests {
         v
     }
 
+    /// In RAM once, and now a plain folder: a round locks the mirror and writes no plaintext there, nor does an unlock.
+    #[test]
+    fn an_ejected_ram_disk_gets_no_plaintext() {
+        let mut m = mirror("ejected");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "a.md", b"secret", 0, None).unwrap();
+        m.flush("dev");
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.in_ram = true;
+        m.flush("dev");
+        assert!(!m.is_open("dev") && !m.work_of("dev").join("vault/a.md").exists());
+        assert!(m.unlock("dev", &hex(&RAW)).unwrap_err().contains("RAM disk"));
+        assert!(!m.work_of("dev").join("vault/a.md").exists());
+        // back in RAM (here: not asked for), the store gives it back
+        m.in_ram = false;
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(fs::read(m.work_of("dev").join("vault/a.md")).unwrap(), b"secret");
+    }
     #[test]
     fn unlocks_at_the_same_time_convert_once() {
         let m = Arc::new(mirror("concurrent"));

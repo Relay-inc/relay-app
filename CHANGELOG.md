@@ -169,6 +169,22 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An organisation's server keeps answering everyone while the sign-in provider is slow to respond (#911).
 - Relay on a new phone, or installed again, asks to pair instead of saying the server cannot be reached. Android no longer backs up or moves its data, which only opens on the phone that made it (#913).
 - The phone app asks the server nothing while it is in the background and no agent works in the open conversation, and a server that does not answer is no longer asked again before the last try ended (#913).
+- A permission card shows everything it allows: the change of an edit, the whole new file or text, what else a command asks for, and the rule "Always allow" keeps (#914).
+- A card of an agent that stopped goes with it, so an answer never reaches the agent's next request (#914).
+- Enter with only files attached sends them, it no longer allows the card that waits (#914).
+- Allowing "stop" or "throw away" a recording only counts for the recording the card named (#914).
+- A conversation that read your mail with `relay` stays marked after its agent stops, and its text only goes to agents that may hold mail (#914).
+- A message from another conversation no longer counts as files you attached (#914).
+- The board pipeline only passes on PR comments of people with rights on the repo (#914).
+- A ticket's agent starts again from its board, not as a task of the orchestrator (#914).
+- Slack only offers Allow for a request its message shows in full (#914).
+- Relay's jobs on your notes keep to the agent's permissions of the vault, and take what a note says as text (#914).
+- A phone starts only agents on a server, never a program of its own choice (#914).
+- A server with someone's own conversations becomes an organisation only from their own device, an invite never lowers a member's role, and a workspace admin only installs a newer Relay (#914).
+- A server closes connections that never ask anything, and stops trying hard when it has none left to give (#914).
+- Stopping relay-server on a Mac first locks the working copy, so nothing of it lands on the disk (#914).
+- With the whole app locked, a phone's notification takes no reply; a link from another app or web page no longer starts a recording or voice mode (#914).
+- The card for a new ticket names its board, and the one for a page from a template says where it can land (#914).
 
 ## [0.0.106] - 2026-12-25
 
