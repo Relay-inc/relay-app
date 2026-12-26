@@ -1,8 +1,10 @@
 import { t } from "../../shared/i18n";
+import { produce } from "immer";
 import type { AgentEvent } from "../../domain/agents/types";
 import type { Item } from "../../domain/conversations/types";
 import {
   adoptOwnedTurns,
+  attachLate,
   contextOf,
   toItems,
   trackTimes,
@@ -40,7 +42,10 @@ export async function tailTerm(key: string): Promise<boolean> {
   set(draft => {
     draft.termOffset[key] = transcript.next;
     if (fresh) draft.messages[key] = added;
-    else if (added.length) draft.messages[key].push(...added);
+    else {
+      attachLate(draft.messages[key] ?? [], transcript.items, imageUrl);
+      if (added.length) draft.messages[key].push(...added);
+    }
   });
   return fresh || added.length > 0;
 }
@@ -193,12 +198,15 @@ export async function tailOutside(key: string): Promise<void> {
   set(draft => {
     draft.outside[key] = transcript.next;
     trackTimes(draft, key, transcript.items);
+    attachLate(draft.messages[key] ?? [], transcript.items, imageUrl);
     if (added.length) draft.messages[key].push(...added);
   });
 }
 
-/** A subagent's transcript from byte offset `from` as items, and where to continue (its page follows it). */
+/** A subagent's transcript from byte offset `from` as items, and where to continue (its page follows it). `late` gives
+ *  the items shown before it the results that came in this piece. */
 export async function readAgent(key: string, id: string, from: number) {
   const transcript = await backend.agentHistory(key, id, from);
-  return { items: toItems(transcript.items, imageUrl, t), next: transcript.next };
+  const late = (shown: Item[]) => produce(shown, draft => attachLate(draft, transcript.items, imageUrl));
+  return { items: toItems(transcript.items, imageUrl, t), next: transcript.next, late };
 }

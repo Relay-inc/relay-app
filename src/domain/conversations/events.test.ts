@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { produce, enableMapSet } from "immer";
 import {
   applyAgentEvent,
+  attachLate,
   contextOf,
   learnWindow,
   settleWaiting,
@@ -388,6 +389,29 @@ test("a transcript's tool step shows the images its result held", () => {
   );
   assert.deepEqual(items[0].imgs, ["image/png;AA=="]);
   assert.equal(items[1].output, "a.md");
+});
+
+test("a result read in a later piece than its call lands on that call, and only a command's shows as output", () => {
+  const shown = toItems(
+    [
+      { type: "tool_call", id: "t1", name: "Bash", input: { command: "make" } },
+      { type: "tool_call", id: "t2", name: "Read", input: { file_path: "/v/shot.png" } },
+    ],
+    () => "",
+    t,
+  );
+  const later: Parameters<typeof toItems>[0] = [
+    { type: "tool_output", id: "t1", text: "built" },
+    { type: "tool_images", id: "t2", images: [{ media_type: "image/png", data: "AA==" }] },
+    { type: "tool_output", id: "t2", text: "the file" },
+    { type: "tool_output", id: "gone", text: "x" },
+  ];
+  assert.deepEqual(
+    toItems(later, () => "", t),
+    [],
+  );
+  attachLate(shown, later, (mt, data) => `${mt};${data}`);
+  assert.deepEqual([shown[0].output, shown[1].output, shown[1].imgs], ["built", undefined, ["image/png;AA=="]]);
 });
 
 // two messages sent to Claude Code, neither read yet

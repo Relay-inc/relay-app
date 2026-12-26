@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for `opencode serve` in the bridge test (src/lib.rs): prints the listening line, checks the password,
 has no session ses_gone, makes ses_new1, and answers a prompt with an event of another session, an echo of what it
-got and a permission request; a permission reply is echoed too. Anything else is a 404."""
+got and a permission request of a subagent's session and of its own; a permission reply is echoed too. Anything else is a 404."""
 import base64, json, os, queue, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -51,6 +51,8 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/session/ses_new1/prompt_async":
             events.put({"type": "echo", "properties": {"sessionID": "ses_other"}})
             events.put({"type": "echo", "properties": {"sessionID": "ses_new1", "seen": list(seen), "body": body, "auth": ok, "ask": ASK}})
+            events.put({"type": "permission.asked", "properties": {"id": "per_child", "sessionID": "ses_child", "permission": "bash",
+                        "patterns": ["make"], "metadata": {"command": "make"}, "always": []}})
             events.put({"type": "permission.asked", "properties": {"id": "per_1", "sessionID": "ses_new1", "permission": "bash",
                         "patterns": ["ls"], "metadata": {"command": "ls"}, "always": ["ls *"]}})
             self.reply(204)
@@ -58,7 +60,7 @@ class H(BaseHTTPRequestHandler):
             command_allowed.set()
             events.put({"type": "command.allowed", "properties": {"sessionID": "ses_new1"}})
             self.reply(200, True)
-        elif self.path == "/permission/per_1/reply":
+        elif self.path in ("/permission/per_1/reply", "/permission/per_child/reply"):
             events.put({"type": "reply", "properties": {"sessionID": "ses_new1", "seen": seen[-1], "body": body}})
             self.reply(200, True)
         else:

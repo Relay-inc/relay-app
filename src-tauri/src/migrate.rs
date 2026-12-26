@@ -67,7 +67,7 @@ fn through_link(vault: &Path, p: &Path) -> bool {
 
 /// The project's row in a work-state table: the line whose first cell is `[[name]]` or `name`.
 pub fn row_of(work_state: &str, name: &str) -> Option<String> {
-    let row = Regex::new(&format!(r"^\| (?:\[\[{0}(?:\|[^\]]*)?\]\][^|]*|{0}) \| ", regex::escape(name))).unwrap();
+    let row = Regex::new(&format!(r"^\|\s*(?:\[\[{0}(?:\|[^\]]*)?\]\][^|]*|{0})\s*\|", regex::escape(name))).unwrap();
     fs::read_to_string(work_state).ok()?.lines().find(|l| row.is_match(l)).map(String::from)
 }
 /// `text` with `line` added to the table under the `## ctx` or `### ctx` heading, or under a new heading at the end.
@@ -102,9 +102,10 @@ pub fn as_card(text: &str, ctx: &str, row: Option<&str>, today: &str) -> String 
     let last = Some(cell(2)).filter(|d| date.is_match(d)).unwrap_or_else(|| today.to_string());
     let index: String = cell(3).replace(['|', '"'], "'").chars().take(160).collect();
     let status = Some(cell(1)).filter(|s| !s.is_empty()).unwrap_or_else(|| "Active".into());
+    let nl = crate::vault::eol(text);
     let (fm, body) = match crate::vault::split(text) {
         Some((fm, body)) => (fm.to_string(), body.to_string()),
-        None => (String::new(), format!("\n{text}")),
+        None => (String::new(), format!("{nl}{text}")),
     };
     let mut lines: Vec<String> = vec![];
     let mut skip_list = false;
@@ -120,7 +121,7 @@ pub fn as_card(text: &str, ctx: &str, row: Option<&str>, today: &str) -> String 
     if !has("last", &lines) { add.push(format!("last: {last}")); }
     if !has("index", &lines) { add.push(format!("index: \"{index}\"")); }
     lines.splice(0..0, add);
-    format!("---\n{}\n---{body}", lines.join("\n"))
+    format!("---{nl}{}{nl}---{body}", lines.join(nl))
 }
 
 /// What moving project `name` from `from` to context `ctx` of `to` would write. `filter`: what may go into the target
@@ -203,14 +204,13 @@ impl Plan {
                 if fs::symlink_metadata(d).is_ok() { return Err(format!("{} appeared meanwhile", d.display())); }
                 if *s == self.note && self.to_card {
                     let text = fs::read_to_string(s).map_err(|e| e.to_string())?;
-                    fs::write(d, as_card(&text, &self.context, self.row.as_deref(), today)).map_err(|e| e.to_string())?;
+                    crate::util::write_file(d, as_card(&text, &self.context, self.row.as_deref(), today))?;
                 } else { fs::copy(s, d).map_err(|e| e.to_string())?; }
                 written.push(d);
             }
             if !self.to_card {
                 let line = self.row.clone().unwrap_or_else(|| format!("| [[{}]] | Active | {today} |  |", self.name));
-                let text = fs::read_to_string(&to.work_state).map_err(|e| e.to_string())?;
-                fs::write(&to.work_state, add_row(&text, &self.context, &line)).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&to.work_state), |text| Ok(add_row(text, &self.context, &line)))?;
             }
             Ok(())
         })();
@@ -228,8 +228,7 @@ impl Plan {
         for d in dirs { fs::remove_dir(d).ok(); }
         if !self.from_card {
             if let Some(line) = &self.row {
-                let text = fs::read_to_string(&from.work_state).map_err(|e| e.to_string())?;
-                fs::write(&from.work_state, drop_row(&text, line)).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&from.work_state), |text| Ok(drop_row(text, line)))?;
             }
         }
         crate::relay_config::drop_project_entries(&from.vault, &self.name)

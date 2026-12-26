@@ -3,7 +3,7 @@
 //! `claude --help`, Claude Code 2.1.332). Sign-in and the switch are kept by claude itself (its credential store and
 //! its settings), so a conversation started afterwards has them; a running one keeps the servers it has.
 
-use crate::{control_cmd, on_account, account};
+use crate::control_cmd;
 use agent_core::{Env, Probe};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -24,9 +24,7 @@ pub fn run(env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
 }
 
 fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
-    let mut cmd = control_cmd(env);
-    on_account(&mut cmd, account(env));
-    let c = p.start(cmd)?;
+    let c = p.start(control_cmd(env))?;
     ask(p, c, "init", json!({"subtype": "initialize"}))?;
     let server = op["server"].as_str().unwrap_or_default();
     match op["op"].as_str().unwrap_or_default() {

@@ -4,9 +4,9 @@ import type { Addr, How, Original } from "../../domain/mail/reply";
 import { makeStore } from "../make-store";
 import { storage } from "../../infrastructure/storage";
 
-/** Keep the reply being written (or forget it, null). */
-export const keepCompose = (compose: Compose | null) =>
-  storage.set(COMPOSE, compose && { ...compose, busy: "", err: "" });
+/** Keep the replies being written, what runs is not. */
+export const keepCompose = (compose: DetailsState["compose"]) =>
+  storage.set(COMPOSE, Object.fromEntries(Object.entries(compose).map(([key, c]) => [key, atRest(c)])));
 
 /** A mail of a thread as the backend's thread tool gives it. */
 export type ThreadMail = { id: string; from: Addr[]; date: string; subject: string; untrusted_mail: string };
@@ -30,14 +30,19 @@ type DetailsState = {
   thread: Record<string, ThreadMail[]>; // per mail key
   original: Record<string, Original>; // per mail key: what a reply needs
   quick: Record<string, string[]>; // per mail key: Claude's quick replies
-  compose: Compose | null;
+  compose: Record<string, Compose>; // per mail key: the reply being written under it
   picking: string; // the PR (url) whose ticket is being chosen by hand, "" for none
   linking: string; // the PR (url) whose repo or board is being linked on Today, "" for none
   err: Record<string, string>; // per item: why its detail did not load
 };
-// the reply being written is kept in Relay's store until it is saved or discarded (what runs is not)
+// the replies being written are kept in Relay's store until they are saved or discarded
 const COMPOSE = "todayCompose";
-const keptCompose = storage.get<Compose | null>(COMPOSE, null);
+const atRest = (compose: Compose): Compose => ({ ...compose, busy: "", err: "" });
+function keptCompose(): DetailsState["compose"] {
+  const kept = storage.get<Compose | DetailsState["compose"]>(COMPOSE, {});
+  // before each mail had its own there was one, kept as itself
+  return typeof kept.key === "string" ? { [kept.key]: kept as Compose } : (kept as DetailsState["compose"]);
+}
 export const useDetailsStore = makeStore<DetailsState>(() => ({
   tab: {},
   pop: "",
@@ -46,7 +51,7 @@ export const useDetailsStore = makeStore<DetailsState>(() => ({
   thread: {},
   original: {},
   quick: {},
-  compose: keptCompose ? { ...keptCompose, busy: "", err: "" } : null,
+  compose: keptCompose(),
   picking: "",
   linking: "",
   err: {},

@@ -17,13 +17,14 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 const KEEP_MS: i64 = 30 * 86_400_000;
 /// ponytail: a bigger note is neither read before a job nor recorded; a diff view of it would not be readable anyway
 const MAX_BYTES: u64 = 1 << 20;
 
-/// The vault's notes before a job: path (relative) -> text.
-pub type Snap = HashMap<String, String>;
+/// The vault's notes before a job: path (relative) -> text, and when the reading began.
+pub struct Snap { at: Instant, notes: HashMap<String, String> }
 
 /// Settings › General › Keep vault changes automatically (`autoKeepChanges`): a new entry comes in kept, under
 /// Reviewed, instead of waiting for Keep. Set by lib.rs at start and on every settings save.
@@ -31,14 +32,14 @@ pub static AUTO_KEEP: AtomicBool = AtomicBool::new(false);
 
 // read-modify-write of an entry's file: one at a time
 static LOCK: Mutex<()> = Mutex::new(());
-// notes the app's own editor saved: path -> hash of the text it wrote. A job that ran meanwhile did not write those
+// notes the app's own editor saved: path -> when, and the text it wrote. A job that ran meanwhile did not write those
 // (the editor merges outside changes), so they are not its changes: Undo would take typed text away.
-static TYPED: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Default::default);
+static TYPED: LazyLock<Mutex<HashMap<PathBuf, (Instant, String)>>> = LazyLock::new(Default::default);
 
 /// A page's save (`write_note`) wrote this note: the job running now is not its author.
-pub fn typed(file: &Path, hash: &str) {
+pub fn typed(file: &Path, text: &str) {
     let file = crate::vault::canon_path(file);
-    TYPED.lock().unwrap().insert(file, hash.to_string());
+    TYPED.lock().unwrap().insert(file, (Instant::now(), text.to_string()));
 }
 
 /// `path` is a note of the workspace `root`: relative, nothing hidden, a .md file that exists.
@@ -51,22 +52,24 @@ fn dir(root: &Path) -> PathBuf { root.join(".relay").join("changes") }
 
 /// The vault's markdown as it is now (what `pagefiles::all_files` lists: nothing hidden, so not `.relay` either).
 pub fn snap(root: &Path) -> Snap {
-    crate::pagefiles::all_files(root).into_iter().filter(|p| p.ends_with(".md"))
+    let at = Instant::now();
+    let notes = crate::pagefiles::all_files(root).into_iter().filter(|p| p.ends_with(".md"))
         .filter(|p| fs::metadata(root.join(p)).is_ok_and(|m| m.len() <= MAX_BYTES))
-        .filter_map(|p| Some((p.clone(), fs::read_to_string(root.join(&p)).ok()?))).collect()
+        .filter_map(|p| Some((p.clone(), fs::read_to_string(root.join(&p)).ok()?))).collect();
+    Snap { at, notes }
 }
 
-/// The entry a job left, written; None when it changed no note. `before` is `snap` from before the job.
+/// The entry a job left, written; None when it changed no note. `before` is `snap` from before the job. A note the
+/// editor saved while the job ran counts from its last save: what was typed is not the job's, Undo keeps it.
 pub fn record(root: &Path, before: &Snap, source: &str, subject: &str, reason: &str) -> Result<Option<String>, String> {
-    let after = snap(root);
-    let typed = TYPED.lock().unwrap().clone();
+    let (since, before, after) = (before.at, &before.notes, snap(root).notes);
+    let typed: HashMap<PathBuf, String> = TYPED.lock().unwrap().iter().filter(|(_, (at, _))| *at >= since).map(|(p, (_, text))| (p.clone(), text.clone())).collect();
     let mut files: Vec<Value> = vec![];
     let mut paths: Vec<&String> = before.keys().chain(after.keys().filter(|p| !before.contains_key(*p))).collect();
     paths.sort();
     for p in paths {
-        let (b, a) = (before.get(p), after.get(p));
+        let (b, a) = (typed.get(&root.join(p)).or(before.get(p)), after.get(p));
         if b == a { continue; }
-        if a.is_some_and(|a| typed.get(&root.join(p)).is_some_and(|h| *h == crate::vault::text_hash(a))) { continue; }
         files.push(json!({"path": p, "before": b, "after": a, "state": "open"}));
     }
     write_entry(root, source, subject, reason, files, AUTO_KEEP.load(Ordering::Relaxed))
@@ -278,7 +281,7 @@ mod tests {
         let d = vault("keep");
         let before = snap(&d);
         fs::write(d.join("Projects/Beacon.md"), "typed in the editor\n").unwrap();
-        typed(&d.join("Projects/Beacon.md"), &crate::vault::text_hash("typed in the editor\n"));
+        typed(&d.join("Projects/Beacon.md"), "typed in the editor\n");
         fs::write(d.join("Projects/Findings.md"), "by the job\n").unwrap();
         let id = record(&d, &before, "capture", "x", "").unwrap().unwrap();
         let e = &list(&d)[0];
@@ -286,6 +289,28 @@ mod tests {
         keep(&d, &id, None).unwrap();
         assert_eq!(list(&d)[0]["files"][0]["state"], "kept");
         assert!(undo(&d, &id, "Projects/Findings.md").is_err());
+    }
+
+    #[test]
+    fn text_typed_while_the_job_ran_stays_after_undo() {
+        let d = vault("typed");
+        let note = d.join("Projects/Beacon.md");
+        let mine = "## Decisions\n- old decision\n\nMy own paragraph.\n";
+        typed(&note, "saved long before the job\n");
+        let before = snap(&d);
+        fs::write(&note, mine).unwrap();
+        typed(&note, mine);
+        fs::write(&note, format!("{mine}Summary by the job.\n")).unwrap();
+        fs::write(d.join("Projects/Findings.md"), "by the job\n").unwrap();
+        let id = record(&d, &before, "action:summarise", "Beacon", "").unwrap().unwrap();
+        assert!(matches!(undo(&d, &id, "Projects/Beacon.md").unwrap(), Undone::Done));
+        assert_eq!(read(&d, "Projects/Beacon.md"), mine);
+        // a save from before the job is not what the job started from
+        typed(&d.join("Projects/Findings.md"), "an older save\n");
+        let before = snap(&d);
+        fs::write(d.join("Projects/Findings.md"), "by a second job\n").unwrap();
+        record(&d, &before, "capture", "x", "").unwrap().unwrap();
+        assert!(list(&d).iter().any(|e| e["files"][0]["before"] == "by the job\n"));
     }
 
     #[test]
@@ -341,7 +366,7 @@ mod tests {
         assert!(d.join(&entry).is_file() && read(&d, &entry).contains("zebraquartz"));
         // the Pages tree, a move's link rewrite and the next job's snapshot
         assert!(crate::pagefiles::all_files(&d).iter().all(|p| !p.starts_with(".relay")));
-        assert!(snap(&d).keys().all(|p| !p.starts_with(".relay")));
+        assert!(snap(&d).notes.keys().all(|p| !p.starts_with(".relay")));
         // ⌘K's names and content, the related notes, the index
         let root = crate::vault::canon(d.to_str().unwrap());
         let db = d.join("index");

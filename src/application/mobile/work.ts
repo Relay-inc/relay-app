@@ -149,8 +149,8 @@ export async function askChange(pr: WorkPr) {
  *  the PR is the pipeline's and green. */
 export async function mergePr(pr: WorkPr) {
   if (!(await mayApprove())) return false;
-  if (!(await command({ op: "merge", project: pr.project, repo: pr.repo, number: pr.number }, `merge:${pr.id}`)))
-    return false;
+  const cmd = { op: "merge", project: pr.project, repo: pr.repo, number: pr.number, head: pr.head };
+  if (!(await command(cmd, `merge:${pr.id}`))) return false;
   closeReview();
   return true;
 }

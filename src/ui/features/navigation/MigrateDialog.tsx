@@ -3,6 +3,7 @@ import { migrate, migratePreview, shownUnder, type MigratePlan } from "../../../
 import { useConversationsStore } from "../../../application/conversations/store";
 import { hasStarted } from "../../../domain/conversations/rules";
 import { projectName, vaultName } from "../../../application/workspace/vault";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 
 const SELECT = "h-8 px-2 rounded-md border border-separator-strong bg-bg text-sm min-w-0";
@@ -69,6 +70,7 @@ export function MigrateDialog({
     plan.repos ? tn("mig.repos", plan.repos) : "",
     plan.scratch ? tn("mig.scratch", plan.scratch) : "",
   ];
+  const dialog = useDialog<HTMLDivElement>(t(`mig.${mode}Title`, { name, target }), onClose);
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -77,9 +79,8 @@ export function MigrateDialog({
       }}
     >
       <div
-        role="dialog"
-        aria-label={t(`mig.${mode}Title`, { name, target })}
-        className="w-120 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
+        {...dialog}
+        className="outline-0 w-120 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
       >
         <h2 className="text-base font-semibold">{t(`mig.${mode}Title`, { name, target })}</h2>
         {plan && plan.contexts.length > 1 ? (

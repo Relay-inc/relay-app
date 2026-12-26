@@ -53,6 +53,7 @@ type RecordingState = {
   kept: string[]; // the recordings a failure kept, newest first: still there after a restart
   lines: LiveLine[]; // what live transcription heard so far, the latest ones
   upto: number; // seconds of the recording it transcribed
+  lost: "" | "me" | "others"; // the track that gets nothing now, its device went (the microphone first)
   live: boolean; // false once the model stalled: the rest is transcribed after Stop
 };
 export const useRecordingStore = makeStore<RecordingState>(() => ({
@@ -73,6 +74,7 @@ export const useRecordingStore = makeStore<RecordingState>(() => ({
   kept: [],
   lines: [],
   upto: 0,
+  lost: "",
   live: true,
 }));
 const set = (patch: Partial<RecordingState>) => useRecordingStore.setState(patch);
@@ -95,6 +97,7 @@ export async function startRecording(id: string, fallback?: Meeting) {
     retry: "",
     lines: [],
     upto: 0,
+    lost: "",
     live: true,
   });
   openMeetingView(meeting);
@@ -104,7 +107,9 @@ export async function startRecording(id: string, fallback?: Meeting) {
     const language = meetingLanguage(note?.text ?? null, meetingSpoken(voiceOf(settings().voice)));
     const { id, title, start, end, people, join } = meeting;
     const { system, why } = await meetingRecordStart(
-      ({ secs, me = 0, others = 0, lines, upto, live }) =>
+      ({ secs, me = 0, others = 0, lines, upto, live, lost: gone = [] }) => {
+        const lost = gone.includes("me") ? "me" : gone.includes("others") ? "others" : "";
+        if (lost && lost !== rec().lost) toast(t(lost === "me" ? "rec.lostMe" : "rec.lostOthers"));
         set({
           secs,
           me,
@@ -112,8 +117,10 @@ export async function startRecording(id: string, fallback?: Meeting) {
           heard: rec().heard || others > 0,
           ...(lines?.length ? { lines: [...rec().lines, ...lines].sort((a, b) => a.at - b.at) } : {}),
           ...(upto !== undefined ? { upto } : {}),
+          lost,
           ...(live === false ? { live: false } : {}),
-        }),
+        });
+      },
       language,
       { id, title, start, end, people, join },
     );

@@ -31,7 +31,7 @@ pub fn session(sid: &str, name: &str, updated_s: i64) -> Value {
 pub fn sessions_of(rows: &[Value]) -> Vec<Value> {
     rows.iter().filter_map(|r| {
         let sid = r["id"].as_str().filter(|s| agent_core::safe_id(s))?;
-        let name = ["title", "preview", "first_user_message"].iter().filter_map(|k| r[*k].as_str()).map(|s| s.trim()).find(|s| !s.is_empty()).unwrap_or("");
+        let name = ["title", "preview", "first_user_message"].iter().filter_map(|k| r[*k].as_str()).map(|s| agent_core::envelope::strip(s.trim()).trim()).find(|s| !s.is_empty()).unwrap_or("");
         Some(session(sid, &name.lines().next().unwrap_or("").chars().take(80).collect::<String>(), r["updated_at"].as_i64().unwrap_or(0)))
     }).collect()
 }
@@ -49,6 +49,8 @@ mod tests {
         assert_eq!(s[0], json!({"id": "019a0000-aaaa-7000-8000-000000000001", "sessionId": "019a0000-aaaa-7000-8000-000000000001",
             "name": "Inbox opruimen", "kind": "interactive", "status": "idle", "updatedAt": 1790755300000i64}));
         assert_eq!(s[1]["name"], "Wat staat er open?"); // no title: the first message
+        let wrapped = agent_core::envelope::wrap("Relay", "", "waarom?");
+        assert_eq!(sessions_of(&[json!({"id": "a-1", "title": wrapped})])[0]["name"], "waarom?", "without Relay's project line");
         assert!(threads_sql("/Users/me/it's_v", "").contains("(cwd = '/Users/me/it''s_v' or cwd like '/Users/me/it''s\\_v/%' escape '\\')"));
         assert!(threads_sql("/tmp/v", "/private/tmp/v").contains("or cwd = '/private/tmp/v' or"));
 

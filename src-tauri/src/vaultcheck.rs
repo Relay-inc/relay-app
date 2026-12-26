@@ -179,7 +179,7 @@ fn fm_has(fm: &str, key: &str) -> bool {
     lines.next().is_some_and(|l| l.trim_start().strip_prefix("- ").is_some_and(|i| !i.trim().is_empty()))
 }
 /// (line, target) of every [[link]], ![[embed]] and local ](link) of a note, outside code fences.
-// ponytail: a line scanner (no markdown parser): inline code spans and %-escapes other than %20 are not understood.
+// ponytail: a line scanner (no markdown parser): inline code spans are not understood.
 fn links(text: &str) -> Vec<(usize, String)> {
     let (mut out, mut fenced) = (vec![], false);
     for (i, l) in text.lines().enumerate() {
@@ -189,7 +189,7 @@ fn links(text: &str) -> Vec<(usize, String)> {
         for c in crate::pagefiles::MDLINK.captures_iter(l) {
             let d = c[1].trim_matches(['<', '>']);
             if d.contains("://") || d.starts_with("mailto:") || d.starts_with('#') { continue; }
-            out.push((i + 1, d.split('#').next().unwrap_or(d).replace("%20", " ")));
+            out.push((i + 1, crate::attach::pct_decode(d.split('#').next().unwrap_or(d))));
         }
     }
     out
@@ -198,12 +198,12 @@ fn links(text: &str) -> Vec<(usize, String)> {
 fn key_of(t: &str) -> String {
     let mut t = t.trim().trim_start_matches('/');
     while let Some(r) = t.strip_prefix("./").or_else(|| t.strip_prefix("../")) { t = r; }
-    let t = t.to_lowercase();
+    let t = crate::pagefiles::lower(t);
     t.strip_suffix(".md").map(String::from).unwrap_or(t)
 }
 /// A file's path as keys: "a/B.md" is "a/b" and "b", "a/p.png" is "a/p.png" and "p.png".
 fn keys_of(p: &str) -> Vec<String> {
-    let k = if p.ends_with(".md") { key_of(p) } else { p.to_lowercase() };
+    let k = if p.ends_with(".md") { key_of(p) } else { crate::pagefiles::lower(p) };
     let mut out = vec![k.clone()];
     out.extend(k.match_indices('/').map(|(i, _)| k[i + 1..].to_string()));
     out
@@ -281,20 +281,14 @@ pub fn repair(side: &Side, starter: &Starter, ids: &[String], today: &str) -> Re
                 projects::write_new(&at, &projects::rule_text(&dir, &f.context))?;
             }
             "context_heading" => {
-                let text = fs::read_to_string(&side.work_state).map_err(|e| e.to_string())?;
-                fs::write(&side.work_state, projects::add_context(&text, &f.context, &projects::listed(side))).map_err(|e| e.to_string())?;
+                crate::vault::edit(Path::new(&side.work_state), |text| Ok(projects::add_context(text, &f.context, &projects::listed(side))))?;
             }
             "context_mismatch" => for p in &f.paths {
-                let text = fs::read_to_string(vault.join(p)).map_err(|e| e.to_string())?;
-                fs::write(vault.join(p), projects::set_field(&text, "context", &format!("\"[[{}]]\"", f.context))).map_err(|e| e.to_string())?;
+                crate::vault::edit(&vault.join(p), |text| Ok(projects::set_field(text, "context", &format!("\"[[{}]]\"", f.context))))?;
             },
-            "card_fields" => {
-                let mut text = fs::read_to_string(&at).map_err(|e| e.to_string())?;
-                for k in &f.paths {
-                    text = projects::set_field(&text, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today });
-                }
-                fs::write(&at, text).map_err(|e| e.to_string())?;
-            }
+            "card_fields" => crate::vault::edit(&at, |text| Ok(f.paths.iter().fold(text.to_string(), |text, k| {
+                projects::set_field(&text, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today })
+            })))?,
             _ => continue,
         }
         done += 1;

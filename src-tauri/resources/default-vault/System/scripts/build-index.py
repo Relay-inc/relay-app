@@ -108,7 +108,7 @@ def load_cards(vault):
     cards, warnings, known = [], [], contexts(vault)
     for p in card_paths(vault):
         rel = os.path.relpath(p, vault)
-        fm = frontmatter(open(p, encoding="utf-8").read())
+        fm = frontmatter(open(p, encoding="utf-8", errors="replace").read())
         name = os.path.splitext(os.path.basename(p))[0]
         status, last = scalar(fm, "status", rel, warnings), scalar(fm, "last", rel, warnings)
         if not status:
@@ -123,8 +123,12 @@ def load_cards(vault):
         idx = " ".join(scalar(fm, "index", rel, warnings).replace("|", "/").split())
         if len(idx) > MAX_INDEX:
             warnings.append(f"{rel}: index is {len(idx)} characters (max {MAX_INDEX})")
-        if not re.match(r"^\d{4}-\d\d-\d\d$", last):
-            warnings.append(f"{rel}: last missing or not YYYY-MM-DD, skipped")
+        try:
+            if not re.match(r"^\d{4}-\d\d-\d\d$", last):
+                raise ValueError
+            dt.date.fromisoformat(last)
+        except ValueError:
+            warnings.append(f"{rel}: last missing or not a YYYY-MM-DD date, skipped")
             continue
         repos = fm.get("repos") if isinstance(fm.get("repos"), list) else []
         cards.append(dict(name=name, rel=rel, ctx=ctx, status=status, last=last, index=idx, repos=repos))
@@ -190,8 +194,12 @@ def selftest():
         w("Contexts/Personal/Projects/Old/Old.md", '---\ncontext: "[[Personal]]"\nstatus: Active\nindex: Old.\nlast: 2026-08-31\n---\n')
         w("Contexts/Work/Projects/W/W.md", '---\ncontext: "[[Work]]"\nstatus: Blocked\nindex: Wait.\nlast: 2026-08-01\n---\n')
         w("Contexts/Personal/Projects/L/L.md", '---\ncontext:\n  - "[[Personal]]"\nstatus: Active\nindex: List.\nlast: 2026-09-02\n---\n')
+        w("Contexts/Work/Projects/X/X.md", '---\ncontext: "[[Work]]"\nstatus: Active\nindex: No such day.\nlast: 2026-02-30\n---\n')
+        with open(os.path.join(v, "Contexts/Work/Projects/W/W.md"), "ab") as f:
+            f.write(b"\xff not UTF-8\n")
         files, warns, cards = build(v, "2026-09-30")
-        assert warns == ["Contexts/Personal/Projects/L/L.md: context is a list, using the first item"], warns
+        assert sorted(warns) == ["Contexts/Personal/Projects/L/L.md: context is a list, using the first item",
+                                 "Contexts/Work/Projects/X/X.md: last missing or not a YYYY-MM-DD date, skipped"], warns
         warns.clear()
         ws = files[os.path.join(v, "System/rules/core/work-state.md")]
         assert [c["name"] for c in cards] == ["L", "North", "Old", "A", "B", "W"], cards
