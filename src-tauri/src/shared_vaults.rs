@@ -225,7 +225,9 @@ pub fn real_path(p: &str) -> Result<String, String> {
 /// its whole round: a slow server holds up only that vault (each round runs on a thread of its own, lib.rs), and a
 /// leave of it waits for the round to end.
 #[derive(Default)]
-struct One { walker: Walker, allowed: Vec<String>, moved: Vec<(String, String)> }
+struct One { walker: Walker, allowed: Vec<String>, moved: Vec<(String, String)>,
+    /// the server's revision the last round ended on with nothing left to do or to say, and the filter it ran with
+    rev: Option<(String, String)> }
 /// `live`: each vault's live channel, kept open next to the rounds (keep_live).
 #[derive(Default)]
 /// `live`: each vault's channel and the key epoch it was started with: a newer key starts it again.
@@ -260,18 +262,20 @@ impl Hub {
         // the user's own moves count for this round only, also when it fails: a later one may meet another server
         // side by then, where they count as any delete
         let moved = std::mem::take(&mut one.moved);
-        let mut st = Status { at: chrono::Utc::now().timestamp(), ..Default::default() };
-        match load_key(data, &v.id).and_then(|k| Ok((k, filter(Path::new(&v.folder))?))) {
+        // the role saved with the vault, until the server says it: a key check that fails lets no reader write
+        let mut st = Status { at: chrono::Utc::now().timestamp(), reader: v.role == "reader", ..Default::default() };
+        match load_key(data, &v.id).and_then(|k| Ok((k, filter(Path::new(&v.folder))?, crate::mirror::read_base(&base_path(data, &v.id))?))) {
             Err(e) => st.errors.push(e),
-            Ok((key, mut f)) => {
+            Ok((key, mut f, base)) => {
                 let stamp = chrono::Local::now().format("%Y-%m-%d %H%M").to_string();
                 let cutoff = (chrono::Local::now() - chrono::Duration::days(TRASH_DAYS)).format("%Y-%m-%d").to_string();
                 for e in std::fs::read_dir(trash(data, &v.id)).into_iter().flatten().flatten() {
                     if e.file_name().to_string_lossy().as_ref() < cutoff.as_str() { std::fs::remove_dir_all(e.path()).ok(); }
                 }
                 std::fs::create_dir_all(&v.folder).ok();
-                let base: Manifest = crate::util::read_json(base_path(data, &v.id));
-                let remote = client(v, me).sealed(&v.id, key.clone());
+                let at = base_path(data, &v.id);
+                let last = one.rev.take();
+                let mut remote = client(v, me).sealed(&v.id, key.clone());
                 // the keys first: a new one taken, the members pinned, this Mac's keys sent, a due rotation made
                 // (admin); every change saved before anything goes on (docs/workspaces.md, Key rotation)
                 match remote.keep_keys(&|k| save_key(data, &v.id, k)) {
@@ -305,6 +309,9 @@ impl Hub {
                 st.warnings.extend(docs.take_warnings());
                 f.prefixes.extend(docs.excluded(&f));
                 remote.know(&base);
+                // another filter plans other paths: the revision holds for the one it was taken with
+                let ran = format!("{f:?}");
+                remote = remote.since(last.filter(|(_, with)| *with == ran).map(|(rev, _)| rev), sync::generation(&at));
                 // a note that stopped being a document here (deleted, moved away) leaves its file record from before it
                 // was one on the server: it reads as deleted here, so the round deletes it instead of pulling it back on
                 // every Mac. Still bound (only who bound it, or an admin, lets go): left alone until it is not.
@@ -333,8 +340,10 @@ impl Hub {
                 // files still under an older key, sealed again under the newest
                 // ponytail: 100 a round, a big workspace takes a few rounds after a rotation
                 if r.errors.is_empty() && !st.reader { remote.reseal(100); }
+                let theirs = remote.list_warnings();
+                if [&r.errors, &r.held, &r.unsent, &r.names, &theirs].iter().all(|l| l.is_empty()) && !looked && !r.restored { one.rev = remote.rev().map(|rev| (rev, ran)); }
                 // a record written with a member list this Mac's does not hold: held back from it, or a fork
-                for w in remote.list_warnings() { if !st.warnings.contains(&w) { st.warnings.push(w); } }
+                for w in theirs { if !st.warnings.contains(&w) { st.warnings.push(w); } }
                 // a round that failed (the server out of reach) keeps what the user let through for the next one
                 if !r.errors.is_empty() { one.allowed = allowed.clone(); }
                 // the workspace's notes made documents, SEED a round, on an admin's Mac once an admin turned it on: only
@@ -347,7 +356,8 @@ impl Hub {
                 // a write refused because the note became a document on another Mac meanwhile: the next round takes it
                 let r = sync::Report { errors: r.errors.into_iter().map(|e| if e.contains("shared document now") { format!("{}: this note became a shared document; Relay takes it on its next round", e.split(':').next().unwrap_or("")) } else { e }).collect(), ..r };
                 // the next round plans against this base: one not written is an error, not a quiet success
-                if next != base { if let Err(e) = write_base(data, &v.id, &next) { st.errors.push(format!("base: {e}")); } }
+                let saved = if next != base { write_base(data, &v.id, &next) } else { Ok(()) };
+                if let Err(e) = saved.and_then(|_| if r.restored { sync::keep_generation(&at, &remote.gen()).map_err(|e| e.to_string()) } else { Ok(()) }) { st.errors.push(format!("base: {e}")); }
                 st = Status { pushed: r.pushed.len() + r.deleted_remote.len(), pulled: r.pulled.len() + r.deleted_local.len(),
                     conflicts: r.conflicts, errors: [r.errors, st.errors].concat(), held: r.held, names: r.names, bad: remote.bad().len(), unsent: r.unsent.len(), ..st };
             }
@@ -486,7 +496,8 @@ impl Hub {
         let one = self.one(id);
         let _one = one.lock().unwrap();
         if let Some(s) = self.status.lock().unwrap().get_mut(id) { s.held.retain(|h| !seen.contains(h)); }
-        let Some(mut base) = std::fs::read_to_string(base_path(data, id)).ok().and_then(|s| serde_json::from_str::<Manifest>(&s).ok()) else { return Ok(()) };
+        let mut base = crate::mirror::read_base(&base_path(data, id))?;
+        if base.is_empty() { return Ok(()); }
         for h in seen { base.remove(h); }
         write_base(data, id, &base)
     }
@@ -496,6 +507,7 @@ impl Hub {
         let _one = one.lock().unwrap();
         std::fs::remove_file(key_path(data, id)).ok();
         std::fs::remove_file(base_path(data, id)).ok();
+        std::fs::remove_file(base_path(data, id).with_extension("gen")).ok();
         std::fs::remove_dir_all(trash(data, id)).ok();
         // the documents dropped first: a live update waits for this lock (with_vault), so none is still at work
         self.docs.lock().unwrap().remove(id);

@@ -516,9 +516,10 @@ export const orchDispatchTicket = (a: {
   plan: boolean;
   skill: string;
 }) => invoke<Worker>("orch_dispatch_ticket", a);
-/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it) */
-export const orchMessage = (key: string, text: string, task: string | null = null) =>
-  invoke<void>("orch_message", { key, text, task });
+/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it).
+ *  `read`: up to when (ms) the comments on its PR are in `text`, so the next look takes only later ones */
+export const orchMessage = (key: string, text: string, task: string | null = null, read: number | null = null) =>
+  invoke<void>("orch_message", { key, text, task, read });
 /** Every automation with its project, next run and runs (automations.rs). */
 export const automations = () => invoke<Listed[]>("automations");
 /** Run now: at once, without the precheck. */
@@ -622,7 +623,7 @@ export const setMachineHosts = (id: string, hosts: string[]) => invoke("set_mach
 /** The last sync round of a machine's mirror, null before the first. */
 export const mirrorStatus = (id: string) => invoke<MirrorStatus | null>("mirror_status", { id });
 /** The deletes a machine's mirror holds back go through in its next round. */
-export const mirrorAllowDeletes = (id: string) => invoke("mirror_allow_deletes", { id });
+export const mirrorAllowDeletes = (id: string, paths: string[]) => invoke("mirror_allow_deletes", { id, paths });
 /** Or are undone: the next round copies those files back. */
 export const mirrorRestoreHeld = (id: string) => invoke("mirror_restore_held", { id });
 /** Where the running round of a machine's mirror is, null between rounds. */
