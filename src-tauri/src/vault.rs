@@ -41,27 +41,30 @@ fn rel(root: &Path, p: &Path) -> String {
     r.to_string_lossy().into_owned()
 }
 
-/// Breadth-first walk over the files, shallowest first, until `f` returns true. Skips hidden folders,
-/// archives and node_modules, does not follow symlinks (no loops), and stops after a few thousand folders.
-fn walk(root: &Path, mut f: impl FnMut(&Path, &str) -> bool) -> Option<PathBuf> {
+/// Breadth-first walk over a workspace's files, shallowest first, until `f` returns true. Skips hidden folders,
+/// archives and node_modules, does not follow symlinks (no loops).
+fn walk(root: &Path, f: impl FnMut(&Path, &str) -> bool) -> Option<PathBuf> { walk_to(root, usize::MAX, usize::MAX, f) }
+/// The same, at most `deep` folders down and `most` folders in all.
+fn walk_to(root: &Path, deep: usize, most: usize, mut f: impl FnMut(&Path, &str) -> bool) -> Option<PathBuf> {
     let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0)]);
     let mut seen = 0;
     while let Some((dir, depth)) = queue.pop_front() {
         seen += 1;
-        if seen > 5000 { return None; }
+        if seen > most { return None; }
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         let mut subs = vec![];
         for e in rd.flatten() {
             let (n, Ok(ft)) = (e.file_name().to_string_lossy().into_owned(), e.file_type()) else { continue };
             if ft.is_file() && f(&e.path(), &n) { return Some(e.path()); }
-            if ft.is_dir() && depth < 6 && !n.starts_with('.') && !["node_modules", "_archive"].contains(&n.as_str()) { subs.push(e.path()); }
+            if ft.is_dir() && depth < deep && !n.starts_with('.') && !["node_modules", "_archive"].contains(&n.as_str()) { subs.push(e.path()); }
         }
         subs.sort();
         queue.extend(subs.into_iter().map(|p| (p, depth + 1)));
     }
     None
 }
-fn scan(root: &Path, name: &str) -> Option<PathBuf> { walk(root, |_, n| n == name) }
+/// A file by its name in any folder the user picked, which may be a whole disk: hence the limits.
+fn scan(root: &Path, name: &str) -> Option<PathBuf> { walk_to(root, 6, 5000, |_, n| n == name) }
 
 /// Every note in the vault, relative to it, so a conversation only links what is there.
 pub fn notes(vault: &str) -> (String, Vec<String>) {
@@ -73,7 +76,7 @@ pub fn notes(vault: &str) -> (String, Vec<String>) {
 }
 
 /// A note a conversation points at, as (path relative to the vault, its text). `target` is a path,
-/// relative to the vault or absolute, with or without `.md`, or a bare wikilink name found by `scan`.
+/// relative to the vault or absolute, with or without `.md`, or a bare wikilink name found by `walk`.
 /// Only markdown files inside the vault (symlinks resolved) are read, so a link cannot reach ~/.ssh.
 pub fn note(vault: &str, target: &str) -> Option<(String, String)> {
     let root = PathBuf::from(canon(vault));
@@ -81,7 +84,7 @@ pub fn note(vault: &str, target: &str) -> Option<(String, String)> {
     if t.is_empty() { return None; }
     let md = if t.ends_with(".md") { t.to_string() } else { format!("{t}.md") };
     let p = [t, md.as_str()].iter().map(|c| root.join(c)).find(|p| p.is_file())
-        .or_else(|| if t.contains('/') { None } else { scan(&root, &md) })?;
+        .or_else(|| if t.contains('/') { None } else { walk(&root, |_, n| n == md) })?;
     let real = fs::canonicalize(p).ok()?;
     if !real.starts_with(&root) || real.extension()? != "md" || fs::metadata(&real).ok()?.len() > 2_000_000 { return None; }
     Some((rel(&root, &real), fs::read_to_string(&real).ok()?))
@@ -331,6 +334,16 @@ pub(crate) fn unquote(v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_in_a_deep_folder_is_listed_and_opened() {
+        let d = tmp("deep");
+        put(&d, "1/2/3/4/5/6/7/8/Deep.md", "deep");
+        put(&d, "1/_archive/Old.md", "");
+        put(&d, "node_modules/x/README.md", "");
+        assert_eq!(notes(&d.to_string_lossy()).1, ["1/2/3/4/5/6/7/8/Deep.md"]);
+        assert_eq!(note(&d.to_string_lossy(), "Deep").unwrap().1, "deep");
+    }
 
     #[test]
     fn an_edit_never_writes_over_someone_elses() {
