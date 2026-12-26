@@ -334,3 +334,17 @@ export const canPhoneShare = (
   orch: boolean,
   machine: boolean,
 ) => !!chat && !chat.fromMail && !terminal && !orch && !machine;
+
+type Suggestion = {
+  type?: string;
+  mode?: string;
+  directories?: string[];
+  rules?: { toolName: string; ruleContent?: string }[];
+};
+/** What "Always allow" stores, a line each: the rules, folders or mode the agent suggested. */
+export const rulesOf = (request: Pick<Pending, "suggestions">) =>
+  ((request.suggestions ?? []) as Suggestion[]).flatMap(s =>
+    s.rules
+      ? s.rules.map(rule => (rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName))
+      : (s.directories ?? [s.mode ?? s.type ?? ""]),
+  );

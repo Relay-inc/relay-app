@@ -8,7 +8,8 @@ import { Icon } from "./Icon";
 import { Highlighted } from "./Highlighted";
 import { Markdown } from "./Markdown";
 import { QuestionText } from "./QuestionText";
-import { isQuestion } from "../../domain/conversations/rules";
+import { isQuestion, rulesOf } from "../../domain/conversations/rules";
+import { describe } from "./tool-change";
 
 // ---------- Enter allows a permission card, but only when it is the one card on screen that can be allowed: with two
 // (the Waiting view) it would be a guess. The composer takes Enter when it is empty (allowOnlyCard), any other field,
@@ -38,20 +39,6 @@ window.addEventListener("keydown", e => {
     .some(node => node instanceof HTMLElement && node.matches("input, textarea, select, button, a, [contenteditable]"));
   if (!inControl && allowOnlyCard()) e.preventDefault();
 });
-
-// what a permission card shows: the command, the file (and what is written to it), or the input as it is
-export function describe(request: Pending): string {
-  const input = request.input || {};
-  if (request.tool_name === "Bash") return String(input.command ?? "");
-  if (typeof input.plan === "string") return input.plan;
-  if (input.file_path)
-    return String(input.file_path) + (input.content ? `\n\n${String(input.content).slice(0, 600)}` : "");
-  const all = JSON.stringify(input, null, 2);
-  // an agent's message to another conversation, a project's repos: all of it, the user answers for what it says
-  return /^relay (conversation|project|page|today|meeting|pr|board)\./.test(request.tool_name)
-    ? all
-    : all.slice(0, 900);
-}
 
 // a long path never widens the card past its border
 const box = "grid grid-cols-1 gap-2.5 rounded-xl border border-accent bg-raised ring-3 ring-accent-soft px-3.5 py-3";
@@ -262,9 +249,14 @@ export function PermissionCard({
         {badge("term")}
         <Html html={th("card.wants", { tool: request.tool_name, where: where ? t("card.in", { name: where }) : "" })} />
       </div>
-      <pre className="px-3 py-2.5 rounded-lg bg-well border border-separator font-mono text-[13px] whitespace-pre-wrap wrap-anywhere text-label">
+      <pre className="max-h-[50vh] overflow-y-auto px-3 py-2.5 rounded-lg bg-well border border-separator font-mono text-[13px] whitespace-pre-wrap wrap-anywhere text-label">
         {request.tool_name === "Bash" ? <Highlighted code={describe(request)} lang="bash" /> : describe(request)}
       </pre>
+      {request.suggestions?.length ? (
+        <p className="text-[12px] leading-normal text-secondary wrap-anywhere">
+          {t("card.always")}: <code className="font-mono">{rulesOf(request).join(", ")}</code>
+        </p>
+      ) : null}
       <div className="flex justify-end gap-2">
         <button className="btn cursor-pointer" disabled={busy} onClick={() => onAnswer("deny")}>
           {t("card.deny")}

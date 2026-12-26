@@ -59,6 +59,11 @@ fn mount_sectors(dir: &Path, sectors: u64) -> Result<String, String> {
     vol.ok_or_else(|| { eject(&dev); format!("could not mount a RAM disk on {path}") })
 }
 
+static BEFORE_EJECT: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+/// What a stop does before it ejects: the mirrors sealed and locked, or their next round would unpack the plaintext
+/// into the plain folder the disk leaves behind.
+pub fn before_eject(f: impl Fn() + Send + Sync + 'static) { BEFORE_EJECT.set(Box::new(f)).ok(); }
+
 pub fn eject(dev: &str) { run("hdiutil", &["detach", "-force", dev]); }
 
 /// Eject `dev` when the process is told to stop (SIGTERM, SIGINT, SIGHUP), then exit. Call before any thread starts:
@@ -75,6 +80,10 @@ pub fn eject_on_stop(dev: String) {
             let mut sig = 0;
             libc::sigwait(&set, &mut sig);
             eprintln!("relay-server: stopping, ejecting the RAM disk");
+            // bounded: launchd kills a server that takes 20 s to stop, with the disk still mounted
+            let (done, wait) = std::sync::mpsc::channel();
+            std::thread::spawn(move || { if let Some(f) = BEFORE_EJECT.get() { f(); } done.send(()).ok(); });
+            wait.recv_timeout(std::time::Duration::from_secs(8)).ok();
             eject(&dev);
             std::process::exit(0);
         });

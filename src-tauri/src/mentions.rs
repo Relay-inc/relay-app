@@ -103,7 +103,7 @@ fn ask(app: &AppHandle, a: Ask, project: String) -> Result<(), String> {
             log(app, &format!("{}: refused {}'s follow-up on {}: the conversation runs with the owner's permissions", a.source, a.who, a.link));
             return Ok(()); // handled: marked read, not retried
         }
-        return orch::thread_say(app, &key, &a.text);
+        return orch::thread_say(app, &key, &a.text, false);
     }
     let reference = json!({"source": a.source, "channel": a.channel, "channelName": a.title, "dm": false, "thread": a.thread,
         "user": a.who, "name": a.who, "me": a.me, "link": a.link, "post": true, "assigned": a.assigned});

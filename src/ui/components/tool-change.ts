@@ -1,4 +1,4 @@
-import type { ToolInput } from "../../domain/conversations/types";
+import type { Pending, ToolInput } from "../../domain/conversations/types";
 import type { Hunk } from "../../domain/agents/types";
 
 /** What an edit removed and added, as lines, when the call carries the old and new text (Edit, MultiEdit) or the
@@ -40,4 +40,23 @@ export function hunkRows(hunks: Hunk[]): DiffRow[] {
     rows.push(...all.slice(Math.max(0, first - 1), last + 2));
   }
   return rows;
+}
+
+/** What a permission card shows, whole, since the user answers for all of it: the command with what else it asks for,
+ *  the file with what goes out and in, or the input as it is. */
+export function describe(request: Pending): string {
+  const input = request.input || {};
+  if (request.tool_name === "Bash") {
+    // its description is the agent's own word for the command, not part of what runs
+    const { command, description: _, ...rest } = input as Record<string, unknown>;
+    const asks = Object.entries(rest).map(([name, value]) => `# ${name}: ${JSON.stringify(value)}`);
+    return [String(command ?? ""), ...asks].join("\n");
+  }
+  if (typeof input.plan === "string") return input.plan;
+  const change = changeOf(request.tool_name, input);
+  if (input.file_path && change) {
+    const lines = [...change.del.map(line => `- ${line}`), ...change.add.map(line => `+ ${line}`)];
+    return [input.file_path, "", ...(change.del.length ? lines : change.add)].join("\n");
+  }
+  return Object.keys(input).join() === "file_path" ? String(input.file_path) : JSON.stringify(input, null, 2);
 }

@@ -15,6 +15,10 @@ import java.io.File
 object Lock {
     /** Whether approving takes the user's fingerprint, face or screen lock: then only the app can do it. */
     fun on(context: Context): Boolean = listOf(context.dataDir, context.filesDir).any { File(it, "lock").exists() }
+
+    /** Whether the whole app is locked: then a notification takes no words for an agent either. */
+    fun all(context: Context): Boolean =
+        listOf(context.dataDir, context.filesDir).map { File(it, "lock") }.any { it.exists() && it.readText().trim() != "approve" }
 }
 
 @InvokeArg

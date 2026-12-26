@@ -57,7 +57,12 @@ function free() {
 function running() {
   const { phase, meeting, secs } = recorder();
   if (phase !== "recording") throw new Error("nothing is being recorded");
-  return { meeting: meeting?.title ?? "", minutes: Math.round(secs / 60) };
+  return { meeting: meeting?.title ?? "", minutes: Math.round(secs / 60), recording: meeting?.id };
+}
+/** The recording the user said yes to, not one that started while the card waited. */
+function sameRecording(shown: RelayCall["shown"]) {
+  if (shown && shown.recording !== running().recording)
+    throw new Error("another recording runs now than the user's card named: ask again");
 }
 const SAVING = "started: meeting.recordings shows when it is saved, meeting.read the draft of the summary";
 
@@ -199,17 +204,21 @@ export const TODAY_WRITES: Record<string, (call: RelayCall) => Change | Promise<
       },
     };
   },
-  "meeting.stop_recording": () => ({
+  "meeting.stop_recording": call => ({
     shown: running(),
     run: () => {
+      sameRecording(call.shown);
       // not waited for: the transcript takes minutes
       void stopRecording();
       return SAVING;
     },
   }),
-  "meeting.cancel_recording": () => ({
+  "meeting.cancel_recording": call => ({
     shown: { ...running(), throws_away: "the audio and the transcript, for good" },
-    run: () => cancelRecording(),
+    run: () => {
+      sameRecording(call.shown);
+      return cancelRecording();
+    },
   }),
   "meeting.retry_recording": async call => {
     free();

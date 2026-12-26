@@ -171,11 +171,13 @@ fn check(key: &str, sig: Option<&str>, signed_only: bool, body: &[u8]) -> Result
     }
 }
 
-/// The `update` request: the bytes must carry the release signature when `signed_only` (and any signature sent must
+/// The `update` request: the bytes must carry the release signature and be newer when `signed_only` (and any signature sent must
 /// check out), hash to `sha256`, run here and be relay-server `version`. Then they replace the kept binary. The caller
 /// replies, then calls `restart`.
 pub fn install(data: &Path, version: &str, sha256: &str, sig: Option<&str>, signed_only: bool, body: &[u8]) -> Result<(), String> {
     check(&release_key(), sig, signed_only, body)?;
+    // an old official release is signed too, and has the holes later ones closed
+    if signed_only && !newer(version, VERSION) { return Err(format!("relay-server is at {VERSION} already")); }
     if !can() { return Err(not_here()); }
     if sync::sha256_hex(body) != sha256 { return Err("the binary arrived damaged (checksum)".into()); }
     let bin = path(data);
@@ -358,6 +360,7 @@ mod tests {
         assert!(install(&data, "9.9.9", "00", None, false, script).unwrap_err().contains("damaged"));
         assert!(install(&data, "1.2.3", &sync::sha256_hex(script), None, false, script).unwrap_err().contains("not relay-server 1.2.3"));
         assert!(install(&data, "9.9.9", &sync::sha256_hex(script), None, true, script).unwrap_err().contains("not signed"));
+        assert!(!newer("0.0.9", VERSION) && !newer(VERSION, VERSION), "what a vault admin may not install");
         assert!(!path(&data).exists());
         install(&data, "9.9.9", &sync::sha256_hex(script), None, false, script).unwrap();
         assert_eq!(version_of(&path(&data)).as_deref(), Some("9.9.9"));

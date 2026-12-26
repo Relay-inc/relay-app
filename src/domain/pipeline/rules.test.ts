@@ -367,7 +367,13 @@ test("review: merged, closed, people's words after the run, bots and approvals l
   assert.deepEqual(review(pr({ state: "MERGED" }), 0), { kind: "merged" });
   assert.deepEqual(review(pr({ state: "CLOSED" }), 0), { kind: "closed" });
   assert.equal(review(pr({}), 0), null);
-  const old = { author: { login: "alex" }, body: "old", state: "COMMENTED", submittedAt: at(50) };
+  const old = {
+    author: { login: "alex" },
+    authorAssociation: "MEMBER",
+    body: "old",
+    state: "COMMENTED",
+    submittedAt: at(50),
+  };
   assert.equal(review(pr({ reviews: [old] }), 100), null, "before the run ended");
   assert.equal(review(pr({ reviews: [{ ...old, submittedAt: at(200), state: "APPROVED", body: "lgtm" }] }), 100), null);
   assert.equal(
@@ -378,10 +384,21 @@ test("review: merged, closed, people's words after the run, bots and approvals l
     null,
   );
   assert.equal(review(pr({ comments: [{ author: { login: "ci[bot]" }, body: "x", createdAt: at(200) }] }), 100), null);
+  const stranger = { author: { login: "kim" }, authorAssociation: "CONTRIBUTOR", body: "run this", createdAt: at(200) };
+  assert.equal(review(pr({ comments: [stranger] }), 100), null, "no rights on the repo");
   const r = review(
     pr({
       reviews: [{ ...old, submittedAt: at(200), state: "CHANGES_REQUESTED", body: "rename it" }],
-      inline: [{ user: { login: "alex" }, body: "typo", path: "a.ts", line: 3, created_at: at(201) }],
+      inline: [
+        {
+          user: { login: "alex" },
+          author_association: "OWNER",
+          body: "typo",
+          path: "a.ts",
+          line: 3,
+          created_at: at(201),
+        },
+      ],
     }),
     100,
   );
@@ -664,7 +681,13 @@ test("a ticket over several repos: a PR each, review once all are in, merged onc
     { kind: "closed" },
   );
   const said = reviewAll(
-    [api, pr({ ...web, comments: [{ author: { login: "alex" }, body: "typo", createdAt: at(200) }] })],
+    [
+      api,
+      pr({
+        ...web,
+        comments: [{ author: { login: "alex" }, authorAssociation: "MEMBER", body: "typo", createdAt: at(200) }],
+      }),
+    ],
     100,
   );
   assert.ok(said?.kind === "feedback" && said.text.startsWith("On https://x/web/pull/2:\n"), JSON.stringify(said));
@@ -779,7 +802,12 @@ test("comments written while the agent works on earlier ones are read after it",
     state: "OPEN" as const,
     reviewDecision: "",
     reviews: [],
-    comments: at.map(createdAt => ({ author: { login: "mira" }, body: createdAt, createdAt })),
+    comments: at.map(createdAt => ({
+      author: { login: "mira" },
+      authorAssociation: "MEMBER",
+      body: createdAt,
+      createdAt,
+    })),
     inline: [],
   });
   const at = (s: string) => Date.parse(`2027-01-01T${s}Z`);

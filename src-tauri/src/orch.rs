@@ -102,7 +102,7 @@ pub fn start_routed(app: &AppHandle, title: String, task: String, project: Strin
     relay_orch::start_routed(&host(app), title, task, project, repo, agent, model, origin, destination)
 }
 pub fn start_thread(app: &AppHandle, title: String, text: String, project: Option<String>, origin: Origin) -> Result<Worker, String> { relay_orch::start_thread(&host(app), title, text, project, origin) }
-pub fn thread_say(app: &AppHandle, key: &str, text: &str) -> Result<(), String> { relay_orch::thread_say(&host(app), key, text) }
+pub fn thread_say(app: &AppHandle, key: &str, text: &str, others: bool) -> Result<(), String> { relay_orch::thread_say(&host(app), key, text, others) }
 pub fn set_post(app: &AppHandle, key: &str, on: bool) -> Option<Worker> { relay_orch::set_post(&host(app), key, on) }
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> { relay_orch::dispatch_ticket(&host(app), title, task, project, model, pipe) }
 pub fn pipe_say(app: &AppHandle, project: &str, t: &str) -> Result<(), String> { relay_orch::pipe_say(&host(app), project, t) }

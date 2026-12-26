@@ -89,11 +89,24 @@ export type PrStatus = {
   url: string;
   state: "OPEN" | "MERGED" | "CLOSED";
   reviewDecision: string | null;
-  reviews: { author: { login: string } | null; body: string; state: string; submittedAt: string }[];
-  comments: { author: { login: string } | null; body: string; createdAt: string }[];
+  reviews: {
+    author: { login: string } | null;
+    authorAssociation?: string;
+    body: string;
+    state: string;
+    submittedAt: string;
+  }[];
+  comments: { author: { login: string } | null; authorAssociation?: string; body: string; createdAt: string }[];
   /** gh's statusCheckRollup: a check run (`status`, `conclusion`) or a commit status (`state`) each; absent from before */
   checks?: PrCheck[];
-  inline: { user: { login: string } | null; body: string; path: string; line: number | null; created_at: string }[];
+  inline: {
+    user: { login: string } | null;
+    author_association?: string;
+    body: string;
+    path: string;
+    line: number | null;
+    created_at: string;
+  }[];
 };
 
 /** One entry of a PR's check rollup, as gh gives it. */

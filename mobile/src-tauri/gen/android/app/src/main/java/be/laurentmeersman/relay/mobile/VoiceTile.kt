@@ -5,7 +5,6 @@ package be.laurentmeersman.relay.mobile
 // microphone needs the app on screen.
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -23,7 +22,7 @@ class VoiceTile : TileService() {
     }
 
     private fun open() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("relay://voice")).setPackage(packageName)
+        val intent = OwnLinks.intent(this, "relay://voice")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 8, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

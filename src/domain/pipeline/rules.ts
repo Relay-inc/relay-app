@@ -281,6 +281,10 @@ export const adoptDue = (last: number | undefined, now: number) => last == null 
 const bot = (login: string | undefined) => !login || login.endsWith("[bot]") || login.toLowerCase().includes("copilot");
 const after = (iso: string, since: number) => Date.parse(iso) > since;
 
+/** Whether who wrote it may push to the repo: anyone may comment on a public one, and the agent does what a comment
+ *  asks. GitHub always says it (`authorAssociation`), so one without it is not taken for a colleague's. */
+const insider = (association: string | undefined) => ["OWNER", "MEMBER", "COLLABORATOR"].includes(association ?? "");
+
 type Review = { kind: "merged" } | { kind: "closed" } | { kind: "feedback"; text: string } | null;
 
 /** What happened to a worker's PRs in review: merged once every one is, closed once one is (a ticket over several
@@ -319,14 +323,21 @@ export const readNow = (prs: PrStatus[], w: Pick<Worker, "pr_read" | "ended">) =
   reviewAll(prs, w.ended ?? 0)?.kind === "feedback" ? readUpTo(prs, commentsSince(w)) : 0;
 
 /** What people wrote on a PR since `since` (commentsSince): reviews that are not an approval, comments, line
- *  comments; bots left out, they would start a loop. */
+ *  comments; bots left out, they would start a loop, and people without rights on the repo. */
 export function fresh(pr: PrStatus, since: number) {
   return {
     reviews: pr.reviews.filter(
-      r => after(r.submittedAt, since) && r.state !== "APPROVED" && r.state !== "DISMISSED" && !bot(r.author?.login),
+      r =>
+        after(r.submittedAt, since) &&
+        r.state !== "APPROVED" &&
+        r.state !== "DISMISSED" &&
+        !bot(r.author?.login) &&
+        insider(r.authorAssociation),
     ),
-    comments: pr.comments.filter(c => after(c.createdAt, since) && !bot(c.author?.login)),
-    lines: pr.inline.filter(c => after(c.created_at, since) && !bot(c.user?.login)),
+    comments: pr.comments.filter(
+      c => after(c.createdAt, since) && !bot(c.author?.login) && insider(c.authorAssociation),
+    ),
+    lines: pr.inline.filter(c => after(c.created_at, since) && !bot(c.user?.login) && insider(c.author_association)),
   };
 }
 

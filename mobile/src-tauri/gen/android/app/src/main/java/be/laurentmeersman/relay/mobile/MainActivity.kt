@@ -24,6 +24,7 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    OwnLinks.check(this, intent)
     super.onCreate(savedInstanceState)
     // Android 13+: notifications from relay-server (UnifiedPush) need a runtime permission too
     val missing = listOfNotNull(
@@ -37,6 +38,7 @@ class MainActivity : TauriActivity() {
 
   // a share while the app runs (launchMode singleTask)
   override fun onNewIntent(intent: Intent) {
+    OwnLinks.check(this, intent)
     super.onNewIntent(intent)
     ShareIntake.take(this, intent)
   }

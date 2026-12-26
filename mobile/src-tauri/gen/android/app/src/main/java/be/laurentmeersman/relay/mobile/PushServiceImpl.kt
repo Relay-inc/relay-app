@@ -96,7 +96,7 @@ class PushServiceImpl : PushService() {
             val markRead = NotificationCompat.Action.Builder(0, "Mark as read",
                 PendingIntent.getBroadcast(context, (key + "read").hashCode(), read, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
-            val reply = if (card.isNotEmpty() && kind == "question" && options.size in 2..3)
+            val reply = if (card.isNotEmpty() && kind == "question" && options.size in 2..3 && !Lock.all(context))
                 listOf(button(context, key, card, "Reply", "reply", reply = true)) else emptyList()
             return reply + markRead
         }
@@ -119,6 +119,8 @@ class PushServiceImpl : PushService() {
         /** The buttons for the card a push names: Deny and Allow; for a question its options, else a Reply (3 at most).
          *  A finished turn (no card) has a Reply that sends a new message: in the car, the spoken answer. */
         fun actions(context: Context, key: String, kind: String, card: String, options: List<String>): List<NotificationCompat.Action> = when {
+            // the whole app locked: no words for the agent from a notification (AnswerReceiver refuses them too)
+            Lock.all(context) && kind != "tool" -> emptyList()
             card.isEmpty() -> listOf(button(context, key, "", "Reply", "message", reply = true))
             // with Relay's lock on, only the app allows (LockPlugin.kt)
             kind == "tool" -> listOfNotNull(

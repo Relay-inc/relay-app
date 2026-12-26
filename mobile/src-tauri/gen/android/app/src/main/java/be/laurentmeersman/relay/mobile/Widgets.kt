@@ -81,7 +81,7 @@ object Widgets {
     }
 
     private fun link(context: Context, uri: String, code: Int) = PendingIntent.getActivity(
-        context, code, Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(context.packageName),
+        context, code, OwnLinks.intent(context, uri),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

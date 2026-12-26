@@ -5,6 +5,7 @@ import {
   changing,
   chatFor,
   listChats,
+  NO_MAIL,
   projectFor,
   readChat,
   stateOf,
@@ -14,6 +15,7 @@ import {
   type RelayAnswer,
   type RelayCall,
 } from "../domain/conversations/relay";
+import { noMarkers } from "../domain/conversations/files";
 import { pickedVault } from "../domain/conversations/rules";
 import { pageTree, projectPage } from "../domain/navigation/pages";
 import {
@@ -26,7 +28,8 @@ import {
   reposOf,
 } from "../domain/workspace/relay";
 import * as backend from "../infrastructure/backend";
-import { onAgents } from "./agents/agents";
+import { agentOf, chatAgent, onAgents } from "./agents/agents";
+import { useAgentsStore } from "./agents/store";
 import { archiveChat, moveChat, rename, reopenMany, sendMsg, stopChat } from "./conversations/actions";
 import { startChat } from "./conversations/chats";
 import { ensureHistory } from "./conversations/history";
@@ -75,7 +78,10 @@ const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnsw
 export type Change = { shown: Record<string, unknown>; run: () => unknown };
 /** An agent's message, with who wrote it: the one that gets it must not take it for the user's word. */
 const written = (call: RelayCall, text: string) =>
-  fill(prompts.conversation.fromConversation, { title: label(call.from).replace(/\s+/g, " "), text });
+  fill(prompts.conversation.fromConversation, {
+    title: label(call.from).replace(/\s+/g, " "),
+    text: noMarkers(text),
+  });
 
 const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
   "conversation.start": call => {
@@ -88,6 +94,8 @@ const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
           .map(a => a.id)
           .join(", ")}`,
       );
+    if (call.mail && !agentOf(agent ?? useAgentsStore.getState().status.default)?.caps.control)
+      throw new Error(NO_MAIL);
     const title = call.args.title === undefined ? text.slice(0, 48) : textOf(call.args, "title");
     return {
       shown: { title, project: project && projectName(project), ...(agent && { agent }), text },
@@ -108,7 +116,7 @@ const WRITES: Record<string, (call: RelayCall) => Change | Promise<Change>> = {
   "conversation.send": call => {
     const { key } = changing(cs(), snap(), call);
     const text = textOf(call.args, "text");
-    const no = cannotSend(cs(), cs().chats[key], call.mail);
+    const no = cannotSend(cs(), cs().chats[key], call.mail, !!agentOf(chatAgent(key))?.caps.control);
     if (no) throw new Error(no);
     return {
       shown: { conversation: label(key), text },

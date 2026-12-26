@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   cannotSend,
+  NO_MAIL,
   changing,
   chatFor,
   limitOf,
@@ -123,13 +124,14 @@ test("a change is to another conversation of the workspace, never to an orchestr
 
 test("a message goes to an open conversation, and mail text never to one on another machine", () => {
   const s = state();
-  assert.equal(cannotSend(s, s.chats["c:orchard"], true), null);
+  assert.equal(cannotSend(s, s.chats["c:orchard"], true, true), null);
+  assert.equal(cannotSend(s, s.chats["c:orchard"], true, false), NO_MAIL);
   s.machines["c:orchard"] = { machine: "Server", id: "m1", cwd: "/w" };
-  assert.equal(cannotSend(s, s.chats["c:orchard"], false), null);
-  assert.match(cannotSend(s, s.chats["c:orchard"], true)!, /stays on this Mac/);
-  assert.match(cannotSend(s, s.chats["c:old"], false)!, /archived/);
+  assert.equal(cannotSend(s, s.chats["c:orchard"], false, false), null);
+  assert.match(cannotSend(s, s.chats["c:orchard"], true, true)!, /stays on this Mac/);
+  assert.match(cannotSend(s, s.chats["c:old"], false, true)!, /archived/);
   s.outside["c:me"] = 0;
-  assert.match(cannotSend(s, s.chats["c:me"], false)!, /outside Relay/);
+  assert.match(cannotSend(s, s.chats["c:me"], false, true)!, /outside Relay/);
 });
 
 test("what waits: cards, questions and turns that need the user, of this workspace only", () => {

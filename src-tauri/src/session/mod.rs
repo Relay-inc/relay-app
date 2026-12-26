@@ -104,6 +104,7 @@ fn spawn(app: &AppHandle, state: &App, p: &'static dyn AgentProvider, s: Start) 
     let main = need_vault(state)?;
     let saved = state.sids.lock().unwrap().get(project).filter(|s| s.provider == p.id() && p.valid_session(&s.sid)).cloned();
     let resume = saved.as_ref().map(|s| s.sid.clone());
+    tauri_sink::drop_cards(&crate::pending_dir(app), project);
     // a conversation runs in one vault and only there: a resumed one in the vault it started in (the provider finds
     // it by that folder), a new one in its project's, a new general one in the vault picked for it, the orchestrator's
     // in the main vault
@@ -433,7 +434,7 @@ fn note_sent(app: &AppHandle, key: &str) {
 
 pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {
     if orch::is_worker(project) { orch::stop(app, project); return; }
-    if let Some(mut p) = state.procs.lock().unwrap().remove(project) { p.child.kill().ok(); }
+    if let Some(mut p) = state.procs.lock().unwrap().remove(project) { p.child.kill().ok(); tauri_sink::drop_cards(&crate::pending_dir(app), project); }
 }
 
 /// Relay itself writes a turn into a conversation of the app (the orchestrator's briefs and reports): its process

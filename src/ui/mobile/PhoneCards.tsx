@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Pending, Question } from "../../domain/conversations/types";
-import { isQuestion } from "../../domain/conversations/rules";
+import { isQuestion, rulesOf } from "../../domain/conversations/rules";
 import { planSteps } from "../../domain/mobile/rules";
 import { answerCard, type CardDraft, keepAnswer, usePhoneStore } from "../../application/mobile/phone";
 import { fileName, picturesAsked } from "../../domain/conversations/files";
@@ -10,7 +10,7 @@ import { nameOf } from "../../shared/plugins";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { QuestionText } from "../components/QuestionText";
-import { describe } from "../components/PermissionCard";
+import { describe } from "../components/tool-change";
 import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
 import { useAnswerCard } from "./PhoneParts";
@@ -143,6 +143,9 @@ function PermissionCard({ request }: { request: Pending }) {
           onClick={() => pick("always")}
         >
           {t("phone.alwaysAllow")}
+          <span className="block truncate font-mono text-xs font-normal text-secondary">
+            {rulesOf(request).join(", ")}
+          </span>
         </button>
       ) : null}
     </div>

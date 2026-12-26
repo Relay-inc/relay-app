@@ -48,6 +48,8 @@ class AnswerReceiver : BroadcastReceiver() {
         if (action == "read") { NotificationManagerCompat.from(context).cancel(key, 0); return }
         // a notification from before the lock was turned on still has its Allow
         if (action == "allow" && Lock.on(context)) { PushServiceImpl.post(context, key, "Open Relay to allow this"); return }
+        // the whole app locked: what the agent is told comes from the app too (Deny and Stop only hold it back)
+        if (action in listOf("reply", "message") && Lock.all(context)) { PushServiceImpl.post(context, key, "Open Relay to answer this"); return }
         // a typed reply, else the label of the option that was tapped
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString() ?: intent.getStringExtra("text") ?: ""
         val pending = goAsync()

@@ -114,15 +114,25 @@ export function changing(s: S, snap: Snap, call: Pick<RelayCall, "from" | "vault
   if (chat.key === call.from && !self) throw new Error("that is this conversation itself");
   return chat;
 }
-/** Why a message cannot go to a conversation now, null when it can. `mail`: the one that sends holds mail text. */
-export const cannotSend = (s: S & Pick<ConversationsState, "machines">, chat: Chat, mail: boolean) =>
+/** Mail text for an agent that may not hold it (mail_allowed in actions.rs). */
+export const NO_MAIL = "this conversation read mail, which only a Claude Code or Codex conversation may hold";
+/** Why a message cannot go to a conversation now, null when it can. `mail`: the one that sends holds mail text,
+ *  `mailAllowed`: the agent that gets it may hold that. */
+export const cannotSend = (
+  s: S & Pick<ConversationsState, "machines">,
+  chat: Chat,
+  mail: boolean,
+  mailAllowed: boolean,
+) =>
   chat.closed
     ? "it is archived: conversation.reopen first"
     : s.outside[chat.key] !== undefined
       ? "its turn still runs outside Relay, try again when it is idle"
       : mail && s.machines[chat.key]
         ? "this conversation read mail, which stays on this Mac, and that one runs on another machine"
-        : null;
+        : mail && !mailAllowed
+          ? NO_MAIL
+          : null;
 
 const LONG = 8000;
 const cut = (text: string) => (text.length > LONG ? `${text.slice(0, LONG)}… (${text.length} characters)` : text);

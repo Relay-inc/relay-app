@@ -31,7 +31,8 @@ pub fn of(items: &Value) -> Vec<String> {
 fn attached(text: &str) -> Vec<String> {
     let Some(open) = text.rfind(FILES_OPEN) else { return vec![] };
     let inner = &text[open + FILES_OPEN.len()..];
-    let Some(close) = inner.find(FILES_CLOSE) else { return vec![] };
+    // at the very end, where the app puts it: a text the user passes on may hold such a block anywhere else
+    let Some(close) = inner.find(FILES_CLOSE).filter(|c| inner[c + FILES_CLOSE.len()..].trim().is_empty()) else { return vec![] };
     inner[..close].lines().skip(1).filter(|l| l.starts_with('/')).map(String::from).collect()
 }
 
