@@ -24,15 +24,15 @@ const title = p => p.textContent('#t');
 
 // 1. one project named -> goes to that project
 let p = await page(); await newGen(p);
-await p.fill('#c', 'waar staan we met weesoft?'); await p.press('#c', 'Enter'); await p.waitForTimeout(300);
+await p.fill('#c', 'waar staan we met orchard?'); await p.press('#c', 'Enter'); await p.waitForTimeout(300);
 console.log('1 doorsturen:', await title(p), JSON.stringify(await p.evaluate(() => window.__sent.map(s => s.project))),
   'algemene gesprekken:', await p.evaluate(() => Object.keys(JSON.parse(localStorage.gens)).length));
 
 // 2. two projects named -> choice
 p = await page(); await newGen(p);
-await p.fill('#c', 'vergelijk cloet en cobalt'); await p.press('#c', 'Enter'); await p.waitForTimeout(300);
+await p.fill('#c', 'vergelijk meridian en cobalt'); await p.press('#c', 'Enter'); await p.waitForTimeout(300);
 console.log('2 keuze:', await p.$$eval('[data-route-to]', bs => bs.map(b => b.textContent)));
-await p.click('[data-route-to="Cloet"]'); await p.waitForTimeout(300);
+await p.click('[data-route-to="Meridian"]'); await p.waitForTimeout(300);
 console.log('  gekozen:', await title(p), JSON.stringify(await p.evaluate(() => window.__sent.map(s => s.project))));
 
 // 3. general chat, no project in the text, then Claude reads a project note -> move bar

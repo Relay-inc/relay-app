@@ -81,7 +81,7 @@ pub(crate) struct Reader {
     worked: bool,
     last: String,
     // worktrees there were before each tool call that may add one, by call id (see worktrees.rs)
-    wt_before: HashMap<String, HashSet<PathBuf>>,
+    wt_before: HashMap<String, (String, HashSet<PathBuf>)>,
     // the same for the repos' reflogs around a tool call that may commit (see commits.rs)
     commit_before: HashMap<String, commits::Snapshot>,
     err: Vec<String>,
@@ -208,15 +208,15 @@ impl Reader {
         match ev {
             Event::ToolCall { id, input, .. } => {
                 if !replay && commits::may_commit(input) { self.commit_before.insert(id.clone(), commits::snapshot(&self.root)); }
-                if worktrees::may_add(input) { self.wt_before.insert(id.clone(), worktrees::snapshot(&self.root)); }
+                if worktrees::may_add(input) { self.wt_before.insert(id.clone(), (input.to_string(), worktrees::snapshot(&self.root))); }
             }
             Event::ToolResult { id, .. } => {
                 if let Some(before) = self.commit_before.remove(id) {
                     let repos = commits::changed(&before, &commits::snapshot(&self.root));
                     sink.committed(repos);
                 }
-                if let Some(before) = self.wt_before.remove(id) {
-                    let made: Vec<String> = worktrees::snapshot(&self.root).difference(&before).map(|p| p.to_string_lossy().into()).collect();
+                if let Some((input, before)) = self.wt_before.remove(id) {
+                    let made = worktrees::made(&input, &before, &worktrees::snapshot(&self.root));
                     if !made.is_empty() { sink.worktrees(made); }
                 }
             }

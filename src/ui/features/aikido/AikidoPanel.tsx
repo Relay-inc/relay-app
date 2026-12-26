@@ -139,16 +139,17 @@ function FixButton({ project, groups, repos }: { project: string; groups: Group[
   const targets = (filter: FixFilter) =>
     repos.filter(id => groups.some(g => g.repos.includes(id) && fixMatches(filter, g)));
   const count = (filter: FixFilter) => groups.filter(g => fixMatches(filter, g)).length;
-  const fix = async (filter: FixFilter) => {
+  const fixing = useAikidoStore(s => s.fixing);
+  const fix = (filter: FixFilter) => {
     setOpen(false);
-    for (const id of targets(filter)) await fixGroupsWithClaude(project, id, filter);
+    void fixGroupsWithClaude(project, targets(filter), filter);
   };
   const main = targets("critical-high");
   return (
     <div ref={root} className="relative flex">
       <button
         className={`${SPLIT} rounded-l-lg px-3`}
-        disabled={!main.length}
+        disabled={fixing || !main.length}
         title={tn("ak.fixAllHelp", main.length)}
         onClick={() => fix("critical-high")}
       >
@@ -172,7 +173,7 @@ function FixButton({ project, groups, repos }: { project: string; groups: Group[
               type="button"
               role="menuitem"
               className={`w-full text-left disabled:opacity-40 ${POP_ROW} ${filter === "quick-wins" ? "h-auto! py-1.5" : ""}`}
-              disabled={!count(filter)}
+              disabled={fixing || !count(filter)}
               onClick={() => fix(filter)}
             >
               <span className="flex min-w-0 flex-1 flex-col">
@@ -214,6 +215,7 @@ function Row({
 }) {
   const { t, locale } = useT();
   const issues = useAikidoStore(s => s.issues[group.id]);
+  const fixing = useAikidoStore(s => s.fixing);
   useEffect(() => {
     if (open) loadIssues(group.id).catch(() => {});
   }, [open, group.id]);
@@ -258,7 +260,8 @@ function Row({
       {group.howToFix && <p className="ml-4.5 leading-normal whitespace-pre-line">{group.howToFix}</p>}
       <div className="ml-4.5 flex gap-1.5">
         <button
-          className="h-7 rounded-lg bg-accent px-3 text-xs font-medium text-on-accent hover:bg-accent-hover"
+          className="h-7 rounded-lg bg-accent px-3 text-xs font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+          disabled={fixing}
           onClick={() => fixWithClaude(project, group.id)}
         >
           {t("ak.fix")}

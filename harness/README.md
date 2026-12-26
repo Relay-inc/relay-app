@@ -109,7 +109,8 @@ own data).
 4. **Upload:** `scripts/pr-screenshots.sh <number> harness/screens/pr<number>/*.png` puts them on the `pr-assets`
    branch (never merged, so main carries no images) and prints an `<img>` line per file. Paste those under a
    `## Screenshots` heading in the PR description, with a line on what each shows. Running it again for the same PR
-   replaces its folder, so pass all of its screenshots. The repo is private: the images show to whoever can see it.
+   replaces its folder, so pass all of its screenshots. The repo is public, and so is that
+   branch: only the fictional data of the harness, never a picture of your own Relay.
 
 A command the app calls that the mock does not answer shows as `unmocked command` and usually breaks the screen. So a
 new Tauri command (`generate_handler!` in `src-tauri/src/lib.rs`) gets its answer in `mock-backend.ts` in the same PR.

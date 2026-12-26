@@ -36,6 +36,7 @@ type AikidoState = {
   repos: { list: AikidoRepo[]; slugs: Record<string, string[]>; at: number } | null;
   issues: Record<number, Issue[]>; // per group, the open issues (at most 10), once its row unfolded or it is fixed
   seen: Record<string, number[]>; // per vault project, the groups the user saw in the panel
+  fixing: boolean; // a fix is being started: its issues and checkouts are read before the conversation shows
 };
 const SEEN = "aikidoSeen";
 export const useAikidoStore = makeStore<AikidoState>(() => ({
@@ -43,6 +44,7 @@ export const useAikidoStore = makeStore<AikidoState>(() => ({
   repos: null,
   issues: {},
   seen: storage.get<Record<string, number[]>>(SEEN, {}),
+  fixing: false,
 }));
 const set = useAikidoStore.setState;
 const get = (path: string) => backend.integrationCall("aikido", "GET", path, null);
@@ -179,8 +181,20 @@ async function start(
   sendMsg(prompt(found));
 }
 
+// one at a time: a second click while the first is being started would give two agents one branch
+async function fixing(run: () => Promise<void>) {
+  if (useAikidoStore.getState().fixing) return;
+  set(draft => void (draft.fixing = true));
+  try {
+    await run();
+  } finally {
+    set(draft => void (draft.fixing = false));
+  }
+}
+
 /** "Fix met Claude": a conversation under the project that fixes exactly this group on `fix/aikido-<id>`. */
-export async function fixWithClaude(project: string, groupId: number) {
+export const fixWithClaude = (project: string, groupId: number) => fixing(() => fixGroup(project, groupId));
+async function fixGroup(project: string, groupId: number) {
   const group = useAikidoStore.getState().projects[project]?.groups?.find(g => g.id === groupId);
   if (!group) return;
   const issues = await loadIssues(groupId).catch(() => []);
@@ -201,9 +215,13 @@ const SCOPE = {
   dependencies: "ak.scope.dependencies",
   all: "ak.scope.all",
 } as const;
-/** "Fix kritieke en hoge" and the other choices of its menu: one conversation for the groups of one linked repo that
+/** "Fix kritieke en hoge" and the other choices of its menu: per linked repo one conversation for the groups that
  *  `filter` takes (domain/aikido FIX_FILTERS), on `fix/aikido-repo-<id>-<filter>`. */
-export async function fixGroupsWithClaude(project: string, repoId: number, filter: FixFilter) {
+export const fixGroupsWithClaude = (project: string, repoIds: number[], filter: FixFilter) =>
+  fixing(async () => {
+    for (const id of repoIds) await fixRepo(project, id, filter);
+  });
+async function fixRepo(project: string, repoId: number, filter: FixFilter) {
   const groups = (useAikidoStore.getState().projects[project]?.groups ?? []).filter(
     g => g.repos.includes(repoId) && fixMatches(filter, g),
   );

@@ -119,7 +119,10 @@ async function moveToReview(pr: PR, board: { provider: string; ref: BoardRef; ca
     if (!movesToReview(card, colOf(prov, { group }, card), target)) return;
     await prov.move(ctx, board.ref, card, p.review, group);
     // Today's copy at once: a second PR of the card must not find it in progress still
-    Object.assign(card, withCol(prov, { group }, card, p.review), { state: target?.state });
+    useTodayStore.setState(draft => {
+      const own = draft.boards[pr.project ?? ""]?.cards.find(x => x.id === id);
+      if (own) Object.assign(own, withCol(prov, { group }, card, p.review), { state: target?.state });
+    });
   } catch (error) {
     console.error(error);
   }

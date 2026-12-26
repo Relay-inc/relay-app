@@ -121,7 +121,8 @@ export const onFileDrop = (
 
 // ---------- settings, language, windows
 export const getSettings = () => invoke<Settings>("get_settings");
-export const setSettings = (settings: Settings) => invoke<Settings>("set_settings", { settings });
+/** `settings` was made from `base`: only what differs between the two is saved, on top of the newest settings. */
+export const setSettings = (settings: Settings, base: Settings) => invoke<Settings>("set_settings", { settings, base });
 /** The language from the settings ("system" or a code), resolved by the backend: the first macOS preferred language the
  * app has. Not navigator.language: WKWebView derives it from the bundle's localizations, not the macOS language list. */
 export const uiLang = () => invoke<string>("ui_lang");
@@ -518,9 +519,10 @@ export const orchDispatchTicket = (a: {
   plan: boolean;
   skill: string;
 }) => invoke<Worker>("orch_dispatch_ticket", a);
-/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it) */
-export const orchMessage = (key: string, text: string, task: string | null = null) =>
-  invoke<void>("orch_message", { key, text, task });
+/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it).
+ *  `read`: up to when (ms) the comments on its PR are in `text`, so the next look takes only later ones */
+export const orchMessage = (key: string, text: string, task: string | null = null, read: number | null = null) =>
+  invoke<void>("orch_message", { key, text, task, read });
 /** Every automation with its project, next run and runs (automations.rs). */
 export const automations = () => invoke<Listed[]>("automations");
 /** Run now: at once, without the precheck. */
@@ -624,7 +626,7 @@ export const setMachineHosts = (id: string, hosts: string[]) => invoke("set_mach
 /** The last sync round of a machine's mirror, null before the first. */
 export const mirrorStatus = (id: string) => invoke<MirrorStatus | null>("mirror_status", { id });
 /** The deletes a machine's mirror holds back go through in its next round. */
-export const mirrorAllowDeletes = (id: string) => invoke("mirror_allow_deletes", { id });
+export const mirrorAllowDeletes = (id: string, paths: string[]) => invoke("mirror_allow_deletes", { id, paths });
 /** Or are undone: the next round copies those files back. */
 export const mirrorRestoreHeld = (id: string) => invoke("mirror_restore_held", { id });
 /** Where the running round of a machine's mirror is, null between rounds. */
@@ -1003,6 +1005,7 @@ export type RecordingTick = {
   lines?: LiveLine[];
   upto?: number;
   live?: boolean;
+  lost?: string[]; // the tracks ("me", "others") that get nothing now: their device went
 };
 /** Starts recording the microphone and, when macOS allows it, what the Mac plays (`system`, else `why` not). */
 export const meetingRecordStart = (
@@ -1100,7 +1103,7 @@ export const onRetry = (handler: (event: RetryEvent) => void) => listen<RetryEve
 export const onOpenChat = (handler: (key: string) => void) => listenHere<string>("open-chat", e => handler(e.payload));
 /** A link clicked inside a mail's sandboxed frame. */
 export const onMailLink = (handler: (url: string) => void) => listen<string>("mail-link", e => handler(e.payload));
-/** The settings window saved. */
+/** The settings were saved: by a window, or by the backend itself. */
 export const onSettingsChanged = (handler: (settings: Settings) => void) =>
   listen<Settings>("settings-changed", e => handler(e.payload));
 /** A check for Relay updates finished (the daily one too). */

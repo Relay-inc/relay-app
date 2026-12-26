@@ -1,6 +1,7 @@
 import type { BoardRef } from "../../domain/board/types";
 import type { Folder } from "../../domain/navigation/sidebar-folders";
 import type { Touch } from "../../domain/graph/types";
+import type { UnsavedPage } from "../../domain/workspace/types";
 import { WAIT, type Back, type Drawer, type TabId, type Tool, type Toast } from "../../domain/navigation/views";
 import { storage } from "../../infrastructure/storage";
 import { isPrimary } from "../../infrastructure/window";
@@ -36,6 +37,7 @@ type NavigationState = {
     acting: boolean; // a card action (comment, status, files) is running: the panel is inert meanwhile
     actErr: string;
   };
+  unsavedPages: Record<string, UnsavedPage>; // per page, what was typed in it and is not in its file (keepUnsaved)
   // the sidebar: the search text, folded sections and projects, and the order the user dragged
   sidebar: {
     find: string;
@@ -85,6 +87,7 @@ export const useNavigationStore = makeStore<NavigationState>(() => ({
     acting: false,
     actErr: "",
   },
+  unsavedPages: {},
   sidebar: {
     find: "",
     collapsed: storage.get<Record<string, boolean>>("collapsed", {}),

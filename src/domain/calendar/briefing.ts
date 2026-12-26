@@ -208,7 +208,7 @@ export function addPoint(briefing: string, text: string, after: number | null, c
 export function editPoint(briefing: string, n: number, text: string) {
   const lines = briefing.split("\n");
   const at = taskLines(lines).find(t => t.n === n);
-  if (at) lines[at.i] = lines[at.i].replace(/^(\s*[-*+] \[[ xX]\] ).*$/, `$1${text}`);
+  if (at) lines[at.i] = lines[at.i].replace(/^(\s*[-*+] \[[ xX]\] ).*$/, (_, task: string) => task + text);
   return lines.join("\n");
 }
 /** Point `n` taken out. */

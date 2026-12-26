@@ -10,7 +10,7 @@ import {
   waitsForPickup,
 } from "../../domain/conversations/rules";
 import { push, releaseWaiting } from "../../domain/conversations/events";
-import { hold, joinHeld, takeHeld, type Held } from "../../domain/conversations/queue";
+import { goesNext, hold, joinHeld, takeHeld, type Held } from "../../domain/conversations/queue";
 import { outgoing, planSend, refusesImages, sendRequest } from "../../domain/conversations/send";
 import { fileName } from "../../domain/conversations/files";
 import { WAIT, isView } from "../../domain/navigation/views";
@@ -49,7 +49,7 @@ import { loadCommands } from "./commands";
 import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
-import { pollAgents } from "./polls";
+import { answeredHere, pollAgents } from "./polls";
 import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, pluginsPage } from "../../domain/agents/plugins";
 import { captureOnClose, skipCapture } from "../today/capture";
@@ -246,22 +246,28 @@ function generateTitle(key: string, typedTitle: string, text: string) {
 // up (a message sent during a turn often joins it): until then the message waits below the conversation
 function queueMessage(key: string, text: string, images: Img[], files: string[]) {
   flush();
+  const item: Item = {
+    kind: "me",
+    text,
+    at: Date.now(),
+    ...(images.length ? { imgs: images.map(image => image.url) } : {}),
+    ...(files.length ? { files } : {}),
+  };
   set(draft => {
-    const item: Item = {
-      kind: "me",
-      text,
-      at: Date.now(),
-      ...(images.length ? { imgs: images.map(image => image.url) } : {}),
-      ...(files.length ? { files } : {}),
-    };
     if (waitsForPickup(chatCaps(key))) (draft.waiting[key] ||= []).push(item);
     else push(draft, key, item);
     draft.status[key] = "busy";
     draft.queued[key] = (draft.queued[key] || 0) + 1;
   });
   if (key === selected()) request("scroll-bottom");
+  return item;
 }
-async function deliver(key: string, text: string, images: Img[], files: string[]) {
+// the messages on their way, per conversation: the end of a turn heard meanwhile is an older one's
+const sending = new Map<string, number>();
+// to the agent. Resolves with why it did not go, "" when it did: then nothing of it stays in the conversation, and the
+// caller has the words
+async function transmit(key: string, text: string, images: Img[], files: string[]): Promise<string> {
+  const item = queueMessage(key, text, images, files);
   // a message sent before the limit reset replaces the retry waiting for it
   if (cs().retries[key]) backend.retryCancel(key);
   const conversation = cs().chats[key];
@@ -274,6 +280,7 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
     });
     saveChats();
   }
+  sending.set(key, (sending.get(key) ?? 0) + 1);
   try {
     if ((images.length || files.length) && refusesImages(chatTextOnly(key), text))
       throw new Error("This command does not accept attachments.");
@@ -303,16 +310,56 @@ async function deliver(key: string, text: string, images: Img[], files: string[]
       });
       saveChats();
     }
+    return "";
   } catch (error) {
+    const waits = cs().waiting[key]?.indexOf(item) ?? -1;
+    const shows = cs().messages[key]?.indexOf(item) ?? -1;
+    // the transcript has it: only the answer that it arrived was lost
+    if (waits < 0 && shows < 0 && waitsForPickup(chatCaps(key))) return "";
     set(draft => {
-      // it never reached the agent: it shows where it was sent, with why
-      const item = draft.waiting[key]?.pop();
-      if (item) push(draft, key, item);
-      push(draft, key, { kind: "err", text: String(error) });
+      if (waits >= 0) draft.waiting[key].splice(waits, 1);
+      if (shows >= 0) draft.messages[key].splice(shows, 1);
+      if (tookMail && draft.chats[key]) draft.chats[key].mail = conversation?.mail;
       draft.queued[key] = Math.max(0, (draft.queued[key] || 1) - 1);
       draft.status[key] = draft.queued[key] ? "busy" : "idle";
     });
+    if (tookMail) saveChats();
+    return String(error);
+  } finally {
+    const left = sending.get(key)! - 1;
+    if (left) sending.set(key, left);
+    else sending.delete(key);
   }
+}
+async function deliver(key: string, text: string, images: Img[], files: string[]) {
+  const why = await transmit(key, text, images, files);
+  if (why) giveBack(key, { text, imgs: images, files }, why);
+}
+// a message that did not go is the user's again: in the composer, or, with something new there, held until the user
+// says so. Never sent again by itself: one that timed out may have arrived
+function giveBack(key: string, item: Held, why: string) {
+  const { typed, attached, files } = drafts();
+  const free = !typed[key]?.trim() && !attached[key]?.length && !files[key]?.length;
+  if (free) intoComposer(key, item);
+  set(draft => {
+    if (!free) (draft.held[key] ||= []).unshift({ ...item, wait: true });
+    push(draft, key, { kind: "err", text: why });
+  });
+}
+// a message into the field of its conversation, with its pictures and files; what is typed there already follows it
+function intoComposer(key: string, item: Held) {
+  typeInto(key, [item.text, drafts().typed[key]].filter(Boolean).join("\n\n"));
+  setDrafts(draft => {
+    if (item.imgs.length) (draft.attached[key] ??= []).push(...item.imgs);
+    if (item.files.length) draft.files[key] = [...new Set([...(draft.files[key] ?? []), ...item.files])];
+  });
+}
+/** A message from a sheet that stays open until it went: rejects with why it did not, and leaves the words to the sheet. */
+export async function sendFromSheet(key: string, text: string) {
+  await stopping.get(key);
+  if (cs().status[key] === "busy") return set(draft => hold(draft, key, { text, imgs: [], files: [] }));
+  const why = await transmit(key, text, [], []);
+  if (why) throw why;
 }
 // The first start on a machine of a conversation whose project has a repo: that repo is cloned there, or fetched, before
 // the message goes (a clone may take minutes), and its start gives the agent the folder. Once per conversation and run,
@@ -342,6 +389,12 @@ function takeTyped() {
 /** Send `forced`, or what is typed in the open conversation with its images and files. `to` sends to a conversation
  *  that is not open (Cmd-K) with its own: the composer, its attachments and the view stay as they are. */
 export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], toFiles: string[] = []): Promise<void> {
+  // the turn before is being stopped: this one goes after that, and stays typed until then
+  const before = selected();
+  if (stopping.has(to ?? before)) {
+    await stopping.get(to ?? before);
+    if (!to && selected() !== before) return forced === undefined ? undefined : sendMsg(forced, before);
+  }
   // Relay's own commands, typed in the open conversation: handled here, the agent never hears them
   const share = forced === undefined && !to ? phoneCommand(drafts().typed[selected()] ?? "") : null;
   if (share !== null) {
@@ -370,11 +423,12 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
   );
   if (plan.kind === "nothing") return;
   if (plan.kind === "wait-outside") return note(plan.key, t("work.waitOutside"));
+  // a first message that asks for its project stays typed until that is answered (routeTo)
+  if (plan.kind === "send" && cs().chats[plan.key] && routeFirstMessage(plan.key, plan.text, forced)) return;
   if (plan.take) takeTyped();
   if (plan.kind === "btw") return askBtw(plan.key, plan.question);
   if (plan.kind === "fork") return forkTerminalAndSend(plan.text);
   const { key, text } = plan;
-  if (cs().chats[key] && routeFirstMessage(key, text, forced)) return;
   const isFirst = !(cs().messages[key] || []).length;
   const images = to ? toImgs : (drafts().attached[key] ?? []);
   const files = to ? toFiles : (drafts().files[key] ?? []);
@@ -387,23 +441,27 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
     });
   // a turn is running: Relay holds the message, the agent hears it when the turn ends
   if (cs().status[key] === "busy") return set(draft => hold(draft, key, { text, imgs: images, files }));
-  queueMessage(key, text, images, files);
   await deliver(key, text, images, files);
 }
 // the held messages go to the agent as one message, the next turn
 async function sendHeld(key: string, items: Held[]) {
   const { text, images, files } = joinHeld(items);
-  queueMessage(key, text, images, files);
   await deliver(key, text, images, files);
 }
 /** A turn ended: what was held in the meantime is its successor. */
 export function sendQueued(key: string) {
   const items = cs().held[key];
-  if (!items?.length) return;
+  // one on its way starts a turn of its own: that one's end sends these
+  if (!goesNext(items) || sending.has(key)) return;
   set(draft => {
-    delete draft.held[key];
+    const stay = items.filter(item => item.wait);
+    if (stay.length) draft.held[key] = stay;
+    else delete draft.held[key];
   });
-  void sendHeld(key, items);
+  void sendHeld(
+    key,
+    items.filter(item => !item.wait),
+  );
 }
 // `/btw`: the question goes to the agent's side channel at once, also while a turn runs. Its card keeps the earlier
 // pairs of the aside, which go along as history; nothing of it reaches the conversation
@@ -443,30 +501,55 @@ export const closeBtw = (key: string) =>
   set(draft => {
     delete draft.btw[key];
   });
-/** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or clears it. */
-export const stopChat = (key = selected()) => {
-  backend.stop(key);
+// the stops on their way, per conversation: whether each went through
+const stopping = new Map<string, Promise<boolean>>();
+/** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or
+ *  clears it. Resolves false when the stop did not get through: the turn goes on, with why. */
+export function stopChat(key = selected()): Promise<boolean> {
+  if (!stopping.has(key))
+    stopping.set(
+      key,
+      stop(key).finally(() => stopping.delete(key)),
+    );
+  return stopping.get(key)!;
+}
+async function stop(key: string) {
+  flush();
+  // idle at once: the agent's exit then ends no turn, so it is no interruption
+  set(draft => {
+    draft.status[key] = "idle";
+  });
+  const why = await backend.stop(key).then(() => "", String);
   flush();
   set(draft => {
+    if (why) {
+      draft.status[key] = draft.queued[key] ? "busy" : "idle";
+      push(draft, key, { kind: "err", text: t("note.notStopped", { error: why }) });
+      return;
+    }
     releaseWaiting(draft, key);
     draft.queued[key] = 0;
     draft.status[key] = "idle";
     push(draft, key, { kind: "note", text: t("note.stopped") });
   });
-};
+  return !why;
+}
 /** Sign the conversation's agent in: the backend runs the agent's own login and answers once it is done. */
 export const signIn = (key: string) => backend.agentLogin(key);
 
 // ---------- the messages held while a turn runs, in the open conversation
-/** Stops the turn and sends this held message as the next one; the others stay held. */
-export function sendHeldNow(index: number) {
+/** Stops the turn and, once it stopped, sends this held message as the next one; the others stay held, and all of them
+ *  when it could not be stopped. */
+export async function sendHeldNow(index: number) {
   const key = selected();
   const item = cs().held[key]?.[index];
-  if (!item) return;
+  if (!item || !(await stopChat(key))) return;
+  // edited or removed meanwhile, or another one went first
+  const at = cs().held[key]?.indexOf(item) ?? -1;
+  if (at < 0 || cs().status[key] === "busy") return;
   set(draft => {
-    takeHeld(draft, key, index);
+    takeHeld(draft, key, at);
   });
-  stopChat();
   void sendHeld(key, [item]);
 }
 /** Back into the field, with its pictures and files; what is typed there already follows it. */
@@ -477,11 +560,7 @@ export function editHeld(index: number) {
   set(draft => {
     takeHeld(draft, key, index);
   });
-  typeInto(key, [item.text, drafts().typed[key]].filter(Boolean).join("\n\n"));
-  setDrafts(draft => {
-    if (item.imgs.length) (draft.attached[key] ??= []).push(...item.imgs);
-    if (item.files.length) draft.files[key] = [...new Set([...(draft.files[key] ?? []), ...item.files])];
-  });
+  intoComposer(key, item);
 }
 export function removeHeld(index: number) {
   const key = selected();
@@ -509,6 +588,12 @@ export function clearHeld() {
     delete draft.held[key];
   });
 }
+/** The settings saved, or a toast with why not. Whether it worked. */
+async function saveOrSay(next: Settings) {
+  const failed = await saveMainSettings(next);
+  if (failed) toast(failed);
+  return !failed;
+}
 /** The agent of the open conversation, before it starts. The orchestrator's is kept in the settings too: Relay itself
  *  may write its first turn (a worker's report). */
 export function setAgent(id: string) {
@@ -518,11 +603,11 @@ export function setAgent(id: string) {
     draft.chats[key].provider = id;
   });
   saveChats();
-  if (key === ORCH) void saveMainSettings({ ...settings(), orch: { ...settings().orch, agent: id } });
+  if (key === ORCH) void saveOrSay({ ...settings(), orch: { ...settings().orch, agent: id } });
 }
 /** Where the orchestrator's new workers run: "" this Mac, or a machine id. */
 export const setWorkersOn = (id: string) =>
-  void saveMainSettings({ ...settings(), orch: { ...settings().orch, machine: id } });
+  void saveOrSay({ ...settings(), orch: { ...settings().orch, machine: id } });
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the
  *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. With background tasks still running, a bar
@@ -621,7 +706,10 @@ export function routeTo(name: string) {
       push(draft, choice.key, { kind: "note", text: t("note.moved", { name: projectName(name) }) });
     }
   });
-  sendMsg(choice.text);
+  // it is still in the field, perhaps changed since
+  const text = drafts().typed[choice.key]?.trim() || choice.text;
+  takeTyped();
+  sendMsg(text);
 }
 /** Whether moving conversation `key` to project `to` takes it into another vault after it started: refused, it keeps
  *  running in the vault it started in (src-tauri `fence`). */
@@ -650,8 +738,7 @@ export async function moveChat(key: string, project: string | null, folder: stri
     if (terminalOf(key)?.project === project) return true;
     const next = structuredClone(settings());
     next.overrides[termSid(key)] = project;
-    await saveMainSettings(next);
-    return true;
+    return saveOrSay(next);
   }
   const conversation = cs().chats[key];
   if (!conversation || (conversation.project === project && (conversation.folder ?? "") === folder)) return true;
@@ -685,6 +772,7 @@ export async function answer(request: Pending, choice: CardChoice) {
   const decision = decisionOf(request, choice);
   if (!decision) return false;
   await backend.answer(request.id, decision);
+  answeredHere.add(request.id);
   set(draft => {
     if (typeof choice === "string") {
       const { command, file_path } = request.input;
@@ -1004,7 +1092,8 @@ async function saveProjectFields(next: Settings, project: string, fields: Projec
  *  else `emoji`; empty both resets the icon so the favicon run guesses again. Resolves with an error to show, or "". */
 export async function saveProjectPanel(project: string | null, fields?: ProjectFields): Promise<string> {
   if (leavesVault(selected(), project)) return t("toast.otherVault");
-  const next = structuredClone(settings());
+  const was = settings();
+  const next = structuredClone(was);
   const iconProject = selectedProject(); // the project the icon fields belong to
   assignProject(next, project);
   if (iconProject && fields) {
@@ -1014,7 +1103,7 @@ export async function saveProjectPanel(project: string | null, fields?: ProjectF
       return String(error);
     }
   }
-  const failed = await saveMainSettings(next);
+  const failed = await saveMainSettings(next, was);
   if (failed) return failed;
   closeProjectPanel();
   return "";

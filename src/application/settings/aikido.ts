@@ -4,7 +4,7 @@ import type { Message } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t, tn } from "../../shared/i18n";
 import { useSettingsStore } from "./store";
-import { commit } from "./window";
+import { store } from "./window";
 
 // Settings for Aikido: the region and the API client on its page in Integrations. Which code repos a vault project
 // shows is not set anywhere: they are its GitHub repos that Aikido scans (application/aikido). The client ID and secret
@@ -22,7 +22,7 @@ export async function saveAikido(region: string, clientId: string, secret: strin
       draft.integrations.tokens.aikido = hasToken;
     });
     const next = { ...current(), integrations: { ...current().integrations, aikido: { on: true, region } } };
-    commit(await backend.setSettings(next));
+    await store(next);
     if (!hasToken) return { text: t("ak.needBoth"), ok: false };
     const [repos, slugs] = await Promise.all([readRepos(), backend.projectRepos()]);
     // which projects get a Security tab, so a project without one can be told apart from a connection that fails
