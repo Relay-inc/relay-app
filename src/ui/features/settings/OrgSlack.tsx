@@ -14,6 +14,7 @@ import { Icon } from "../../components/Icon";
 import { useT } from "../../hooks/useT";
 import { BUTTON_GLYPH, buttonClass, ERROR_MESSAGE, FIELD, HINT } from "./blocks";
 import { CopyButton } from "./CopyButton";
+import { SureButton } from "./SureButton";
 
 const CARD = "grid min-w-0 gap-1.5 rounded-xl border border-s-border bg-raised px-3.5 py-3";
 const SLACK_APPS = "https://api.slack.com/apps";
@@ -114,9 +115,7 @@ export function OrgSlack({ team }: { team: TeamServer }) {
               <button className={buttonClass()} onClick={() => setEditing(true)}>
                 {t("srv.slackNewTokens")}
               </button>
-              <button className={buttonClass("danger")} disabled={busy} onClick={() => void unsetSlackBot(team.fp)}>
-                {t("srv.slackRemove")}
-              </button>
+              <SureButton label={t("srv.slackRemove")} disabled={busy} onSure={() => unsetSlackBot(team.fp)} />
               {message && !message.ok ? <span className={ERROR_MESSAGE}>{message.text}</span> : null}
             </div>
           ) : null}

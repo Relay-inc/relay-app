@@ -86,7 +86,7 @@ pub fn project_note(vault: &str, notes: &str, name: &str) -> Option<PathBuf> {
 
 fn projects(work_state: &str, contexts: &HashSet<String>, n: &Notes) -> Result<Vec<Value>, String> {
     let text = read(Path::new(work_state)).ok_or_else(|| format!("snapshot: cannot read {work_state}"))?;
-    let (head, row) = (lazy_rx!(r"^#{2,3} (.+?)\s*$"), lazy_rx!(r"^\| (?:\[\[([^\]]+)\]\][^|]*|([^|\[]+?)) \| (\w+) \| ([\d-]+) \| (.*) \|$"));
+    let (head, row) = (lazy_rx!(r"^#{2,3} (.+?)\s*$"), lazy_rx!(r"^\|\s*(?:\[\[([^\]]+)\]\][^|]*|([^|\[]+?))\s*\|\s*(\w+)\s*\|\s*([\d-]+)\s*\|\s*(.*?)\s*\|\s*$")); // any padding: editors align a table's columns
     let (mut out, mut context) = (vec![], None::<String>);
     for line in text.split('\n') {
         if let Some(h) = head.captures(line) { context = Some(h[1].to_string()).filter(|c| contexts.contains(c)); }
@@ -315,6 +315,11 @@ mod tests {
             find_notes(&notes, &["Documents".into()], name, 0, &mut walked);
             assert_eq!(files.get(name).cloned().unwrap_or_default(), walked, "{name}");
         }
+        // the same table with its columns aligned, as the page editor writes it
+        fs::write(&ws, "## Acme\n| P                 | S      | Last Touched | L   |\n| ----------------- | ------ | ------------ | --- |\n| Bluebird          | Active | 2026-10-01   | sum |\n| [[Kestrel (ERP)]] | Quiet  | 2026-01-02   |     |\n").unwrap();
+        let padded = vault_projects(d.to_str().unwrap(), ws.to_str().unwrap(), notes.to_str().unwrap()).unwrap().0;
+        let rows: Vec<_> = padded.iter().map(|p| (p["name"].as_str().unwrap(), p["state"].as_str().unwrap(), p["last"].as_str().unwrap(), p["summary"].as_str().unwrap())).collect();
+        assert_eq!(rows, [("Bluebird", "Active", "2026-10-01", "sum"), ("Kestrel (ERP)", "Quiet", "2026-01-02", "")]);
         let m = Matcher::new(&p);
         assert_eq!(m.find("talk to BLUEBIRD, not Bluebirder or xBird"), ["Bluebird"]);
         fs::remove_dir_all(&d).ok();

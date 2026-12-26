@@ -1,5 +1,6 @@
 import type { CardView, Ctx, Opt } from "@relay/board-core";
 import { markdown, safeUrl, ticketDetail } from "@relay/board-core/detail";
+import { dueDay } from "./map.ts";
 
 const person = (m: any): Opt => ({ id: m.id, name: m.fullName || m.username || m.id });
 const file = (a: any) => ({ id: a.id, name: a.name || a.fileName || "", size: Number(a.bytes) || 0, url: safeUrl(a.url) });
@@ -24,7 +25,7 @@ export function mapDetail(card: any, lists: any[], people: any[], feed: any[], p
     title: card.name, number: String(card.idShort), closed: !!card.closed, url: safeUrl(card.shortUrl || card.url),
     board: card.board?.name || "", list: card.list?.name || "", project,
     created: created?.date || "", creator: created?.memberCreator?.fullName || "",
-    description: markdown(card.desc || ""), due: card.due?.slice(0, 10) || "",
+    description: markdown(card.desc || ""), due: card.due ? dueDay(card.due) : "",
     labels: (card.labels || []).map((l: any) => l.name || l.color).filter(Boolean),
     status: { id: card.idList, name: card.list?.name || lists.find(l => l.id === card.idList)?.name || "" },
     statuses: lists.filter(l => !l.closed || l.id === card.idList).map(l => ({ id: l.id, name: l.name })),
@@ -50,12 +51,11 @@ export const trelloTicket = ticketDetail(async (c, ref, id) => {
     c.call("GET", `/boards/${card.idBoard}/members?fields=fullName,username`), actions(c, id),
   ]);
   return mapDetail(card, lists, people, feed, ref.project);
-}, async (c, ref, id, action, { value, files }) => {
+}, async (c, _ref, id, action, { value, files }) => {
   if (action === "status" && value) await c.call("PUT", `/cards/${id}`, { idList: value, pos: "bottom" });
   else if (action === "member-add" && value) await c.call("POST", `/cards/${id}/idMembers`, { value });
   else if (action === "member-remove" && value) await c.call("DELETE", `/cards/${id}/idMembers/${value}`);
   else if (action === "comment" && value.trim()) await c.call("POST", `/cards/${id}/actions/comments`, { text: value });
   else if (action === "attach") for (const f of files) await c.upload(`https://api.trello.com/1/cards/${id}/attachments`, {}, f);
   else throw new Error("Trello: unsupported ticket action");
-  return trelloTicket.detail.fetch(c, ref, id);
 });

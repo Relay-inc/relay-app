@@ -15,15 +15,15 @@ import { syncBusy } from "./history";
 const cs = () => useConversationsStore.getState();
 const set = useConversationsStore.setState;
 
-// cards answered by the app itself, so a poll before their files are gone does not answer them twice
-const autoAnswered = new Set<string>();
+/** The cards answered from here, by the user or by the app itself: a poll that asked before that still has them. */
+export const answeredHere = new Set<string>();
 // reading what the user attached in that conversation needs no card: the drop was the ask. It shows as allowed.
 function allowAttachedReads(pending: Pending[]) {
   return pending.filter(request => {
-    if (autoAnswered.has(request.id)) return false;
+    if (answeredHere.has(request.id)) return false;
     if (!readsAttached(request, attachedIn(cs().messages[request.project]))) return true;
-    autoAnswered.add(request.id);
-    backend.answer(request.id, decisionOf(request, "allow")!).catch(() => autoAnswered.delete(request.id));
+    answeredHere.add(request.id);
+    backend.answer(request.id, decisionOf(request, "allow")!).catch(() => answeredHere.delete(request.id));
     flush();
     set(draft => {
       push(draft, request.project, {
@@ -36,7 +36,7 @@ function allowAttachedReads(pending: Pending[]) {
   });
 }
 /** Permission cards and questions waiting; a new one gives a banner (not the ones already waiting at start). */
-export async function pollPending() {
+export const pollPending = singleFlight(async () => {
   const next = allowAttachedReads(await backend.pending());
   if (JSON.stringify(next.map(x => x.id)) === JSON.stringify(cs().pendingList.map(x => x.id))) return;
   const known = new Set(cs().pendingList.map(x => x.id));
@@ -54,7 +54,7 @@ export async function pollPending() {
     draft.pendingList = next;
     draft.pendingPolled = true;
   });
-}
+});
 /** The subagents of every open conversation and terminal session. */
 export async function pollSubs() {
   const keys = [

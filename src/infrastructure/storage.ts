@@ -15,6 +15,8 @@ import { listen } from "@tauri-apps/api/event";
 import { isActive, whenLeft, windowLabel } from "./window";
 
 let state: Record<string, string> = {};
+// no file here (the phone, a test): the webview's localStorage keeps it, as before the file
+let noFile = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // quiet like localStorage was: without the backend (a test) nothing is kept beyond memory
 // a line in ui-state.log (src-tauri/src/uilog.rs), the evidence when a write goes missing; never throws
@@ -23,6 +25,14 @@ const log = (text: string) => void invoke("ui_state_log", { text }).catch(() => 
 // conversations made meanwhile lose their record at the next start (16-19 Dec 2026: three days, no line in the log)
 const STUCK_MS = 10_000;
 const write = async (key: string) => {
+  if (noFile) {
+    try {
+      localStorage.setItem(key, state[key]);
+    } catch {
+      /* no localStorage, or it is full: memory only */
+    }
+    return;
+  }
   const stuck = setTimeout(() => log(`write ${key} still not done after ${STUCK_MS / 1000} s`), STUCK_MS);
   try {
     await invoke("ui_state_set", { key, value: state[key] });
@@ -51,7 +61,8 @@ function put(key: string, value: string, now = false) {
     return Promise.resolve();
   }
   skipped.delete(key);
-  if (now) return write(key);
+  // at once without a file: it costs nothing, and the phone may stop the app right after
+  if (now || noFile) return write(key);
   if (!waiting) since.set(key, Date.now());
   timers.set(
     key,
@@ -85,7 +96,8 @@ async function load() {
   try {
     state = await invoke<Record<string, string>>("ui_state_get");
   } catch {
-    state = local(); // no backend (a test): memory only
+    state = local();
+    noFile = true;
     return;
   }
   if (Object.keys(state).length) return;

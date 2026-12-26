@@ -15,7 +15,7 @@ import {
 } from "../../domain/calendar/rules";
 import type { Meeting } from "../../domain/calendar/types";
 import { prepRunFor } from "../../domain/calendar/briefing";
-import { digestOf, owedFrom } from "../../domain/today/day";
+import { digestOf, notesOfDays, owedFrom } from "../../domain/today/day";
 import { useWorkspaceStore } from "../workspace/store";
 import { calendarOn as isCalendarOn } from "../../domain/settings/types";
 import { meetingSpoken, voiceOf } from "../../domain/settings/voice";
@@ -187,15 +187,17 @@ export async function loadDayNotes() {
       today.map(async m => [m.id, digestOf((await meetingNote(m).catch(() => null))?.text ?? null)] as const),
     ),
   );
-  const days = [1, 2].map(back => new Date(midnight - back * 864e5).toLocaleDateString("sv-SE"));
-  const paths = [...useWorkspaceStore.getState().notes.paths].filter(
-    path => /^Calendar\/\d{4}-\d\d-\d\d /.test(path) && days.includes(path.slice(9, 19)),
-  );
+  const days = [1, 2].map(back => {
+    const day = new Date(midnight);
+    day.setDate(day.getDate() - back);
+    return day.toLocaleDateString("sv-SE");
+  });
+  const paths = notesOfDays(useWorkspaceStore.getState().notes.paths, days);
   const earlier = (
     await Promise.all(
-      paths.map(async path => {
+      paths.map(async ({ path, day }) => {
         const note = (await backend.readNote(path).catch(() => null)) as { text?: string } | null;
-        return typeof note?.text === "string" ? owedFrom(path, note.text, path.slice(9, 19)) : null;
+        return typeof note?.text === "string" ? owedFrom(path, note.text, day) : null;
       }),
     )
   ).flatMap(owed => owed ?? []);

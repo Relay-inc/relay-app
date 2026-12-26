@@ -112,22 +112,35 @@ export async function loadQuickReplies(key: string) {
   }
 }
 
-const changeCompose = (recipe: (compose: Compose) => void) => {
+const changeCompose = (key: string, recipe: (compose: Compose) => void) => {
   set(draft => {
-    if (draft.compose) recipe(draft.compose);
+    if (draft.compose[key]) recipe(draft.compose[key]);
   });
   keepCompose(ds().compose);
 };
-/** The composer under the mail: who it goes to at once, Claude's draft once it is written (`intent`: a quick reply). */
+/** The composer under the mail: who it goes to at once, Claude's draft once it is written (`intent`: a quick reply).
+ *  Each mail has its own; one that is there already keeps its text and only goes to who `how` says. */
 export async function openCompose(key: string, how: How, intent = "") {
+  const known = ds().compose[key];
+  if (known && (known.busy || known.text.trim())) return setComposeHow(key, how);
   set(draft => {
-    draft.compose = { key, how, to: [], cc: [], text: "", archive: how !== "fwd", busy: "draft", tweak: "", err: "" };
+    draft.compose[key] = {
+      key,
+      how,
+      to: [],
+      cc: [],
+      text: "",
+      archive: how !== "fwd",
+      busy: "draft",
+      tweak: "",
+      err: "",
+    };
   });
   keepCompose(ds().compose);
   try {
     const mail = await original(key);
     const { to, cc } = recipients(mail, how, mine());
-    changeCompose(compose => {
+    changeCompose(key, compose => {
       compose.to = to;
       compose.cc = cc;
     });
@@ -139,44 +152,44 @@ export async function openCompose(key: string, how: How, intent = "") {
             direction: intent ? ` Direction: ${intent}.` : "",
           });
     const text = await backend.aiWrite(`${UNTRUSTED} ${ask} ${STYLE}`, about(mail));
-    changeCompose(compose => {
-      if (compose.key === key && compose.busy === "draft") compose.text = text;
+    changeCompose(key, compose => {
+      if (compose.busy !== "draft") return;
+      compose.text = text;
       compose.busy = "";
     });
   } catch (error) {
-    changeCompose(compose => {
+    changeCompose(key, compose => {
       compose.busy = "";
       compose.err = String(error);
     });
   }
 }
-export const closeCompose = () => {
+export const closeCompose = (key: string) => {
   set(draft => {
-    draft.compose = null;
+    delete draft.compose[key];
   });
-  keepCompose(null);
+  keepCompose(ds().compose);
 };
-export const setComposeText = (text: string) => changeCompose(compose => void (compose.text = text));
-export const setComposeHow = async (how: How) => {
-  const compose = ds().compose;
-  if (!compose) return;
-  const mail = await original(compose.key);
+export const setComposeText = (key: string, text: string) => changeCompose(key, compose => void (compose.text = text));
+export const setComposeHow = async (key: string, how: How) => {
+  const mail = await original(key);
   const { to, cc } = recipients(mail, how, mine());
-  changeCompose(c => {
+  changeCompose(key, c => {
     c.how = how;
     c.to = to;
     c.cc = cc;
   });
 };
-export const toggleArchiveAfter = () => changeCompose(compose => void (compose.archive = !compose.archive));
-export const removeRecipient = (field: "to" | "cc", email: string) =>
-  changeCompose(compose => {
+export const toggleArchiveAfter = (key: string) =>
+  changeCompose(key, compose => void (compose.archive = !compose.archive));
+export const removeRecipient = (key: string, field: "to" | "cc", email: string) =>
+  changeCompose(key, compose => {
     compose[field] = compose[field].filter(a => a.email !== email);
   });
-export function addRecipient(field: "to" | "cc", email: string) {
+export function addRecipient(key: string, field: "to" | "cc", email: string) {
   const clean = email.trim();
   if (!/^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(clean)) return false;
-  changeCompose(compose => {
+  changeCompose(key, compose => {
     if (!compose[field].some(a => a.email.toLowerCase() === clean.toLowerCase()))
       compose[field].push({ name: null, email: clean });
   });
@@ -190,10 +203,10 @@ const TWEAKS: Record<string, string> = {
   english: prompts.mail.tweakEnglish,
 };
 /** Claude rewrites the draft as it is now: shorter, more formal, in Dutch or English. */
-export async function tweakCompose(tweak: keyof typeof TWEAKS & string) {
-  const compose = ds().compose;
+export async function tweakCompose(key: string, tweak: keyof typeof TWEAKS & string) {
+  const compose = ds().compose[key];
   if (!compose?.text.trim() || compose.busy) return;
-  changeCompose(c => {
+  changeCompose(key, c => {
     c.busy = "tweak";
     c.tweak = tweak;
     c.err = "";
@@ -203,12 +216,12 @@ export async function tweakCompose(tweak: keyof typeof TWEAKS & string) {
       fill(prompts.mail.tweak, { tweak: TWEAKS[tweak] }),
       untrusted("concept", compose.text),
     );
-    changeCompose(c => {
+    changeCompose(key, c => {
       c.text = text;
       c.busy = "";
     });
   } catch (error) {
-    changeCompose(c => {
+    changeCompose(key, c => {
       c.busy = "";
       c.err = String(error);
     });
@@ -216,18 +229,18 @@ export async function tweakCompose(tweak: keyof typeof TWEAKS & string) {
 }
 
 /** Save to Drafts: the text with the quoted mail below it, threaded under it; then the mail is archived (or read
- *  without the experimental mail flag), so it leaves Today. Nothing is sent. */
-export async function saveCompose() {
-  const compose = ds().compose;
+ *  without the experimental mail flag) when its box is ticked, so it leaves Today. Nothing is sent. */
+export async function saveCompose(key: string) {
+  const compose = ds().compose[key];
   if (!compose || compose.busy || !compose.text.trim()) return;
-  if (compose.how !== "fwd" && !compose.to.length) return changeCompose(c => void (c.err = t("today.needTo")));
-  changeCompose(c => {
+  if (compose.how !== "fwd" && !compose.to.length) return changeCompose(key, c => void (c.err = t("today.needTo")));
+  changeCompose(key, c => {
     c.busy = "save";
     c.err = "";
   });
   try {
-    const { account } = where(compose.key);
-    const mail = await original(compose.key);
+    const { account } = where(key);
+    const mail = await original(key);
     const raw = draftMessage({
       from: account,
       to: compose.to,
@@ -238,13 +251,13 @@ export async function saveCompose() {
       body: `${compose.text.trim()}\n\n${quoted(mail, compose.how)}`,
     });
     await backend.mailTool("save_draft", { account, raw });
-    const archive = compose.archive;
-    closeCompose();
-    if (archive && mailExperimental()) await mailMove([compose.key], false);
-    else await mailSeen(compose.key, true);
+    const { archive } = compose;
+    closeCompose(key);
+    if (archive && mailExperimental()) await mailMove([key], false);
+    else if (archive) await mailSeen(key, true);
     toast(t(archive && mailExperimental() ? "today.draftSavedArchived" : "today.draftSaved"));
   } catch (error) {
-    changeCompose(c => {
+    changeCompose(key, c => {
       c.busy = "";
       c.err = String(error);
     });

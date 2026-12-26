@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filtered, nextOpen, ticketPrompt, toggleSelection, withFirstPage } from "./rules.ts";
+import { filtered, nextOpen, ticketPrompt, toggleSelection, withFresh } from "./rules.ts";
 import type { Mail, MailFilter } from "./types";
 
 const mail = (account: string, id: string, date: string): Mail => ({
@@ -16,17 +16,25 @@ const mail = (account: string, id: string, date: string): Mail => ({
 
 test("one account's first page replaces its rows and keeps the other account's", () => {
   const list = [mail("a", "1", "2026-01-05T00:00:00Z"), mail("b", "2", "2026-01-02T00:00:00Z")];
-  const next = withFirstPage(list, "a", [mail("a", "3", "2026-01-04T00:00:00Z")]);
+  const next = withFresh(list, "a", [mail("a", "3", "2026-01-04T00:00:00Z")], false);
   assert.deepEqual(
     next.map(m => m.id),
     ["3", "2"],
     "a row of a not in its newest page is gone (archived), b stays",
   );
   assert.deepEqual(
-    withFirstPage(list, "a", []).map(m => m.id),
+    withFresh(list, "a", [], false).map(m => m.id),
     ["2"],
     "an empty page empties only that account",
   );
+});
+
+test("a mail that slipped below what was read leaves, unless an older page came in meanwhile", () => {
+  const list = [mail("a", "1", "2026-01-05T00:00:00Z"), mail("a", "2", "2026-01-02T00:00:00Z")];
+  const read = [mail("a", "3", "2026-01-06T00:00:00Z"), mail("a", "1", "2026-01-05T00:00:00Z")];
+  const ids = (older: boolean) => withFresh(list, "a", [...read, read[1]], older).map(m => m.id);
+  assert.deepEqual(ids(false), ["3", "1"]);
+  assert.deepEqual(ids(true), ["3", "1", "2"]);
 });
 
 const row = (id: string, other = false): Mail => ({ ...mail("a@example.com", id, "2026-10-02T10:00:00Z"), other });

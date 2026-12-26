@@ -61,9 +61,13 @@ const github: BoardProvider<Key> = {
     if (!item?.id) throw new Error(t("createRefused"));
     const card = { id: item.id, title, number: "", column: NONE, placement: Number.MAX_SAFE_INTEGER, due: null, who: "" };
     if (column === NONE) return card;
-    await github.move(c, ref, card, column);
-    const status = (await statusField(c, ref)).options.find(o => o.id === column)?.name;
-    return { ...card, column, ...(status ? { status, state: stateOf(status) } : {}) };
+    try {
+      await github.move(c, ref, card, column);
+      const status = (await statusField(c, ref)).options.find(o => o.id === column)?.name;
+      return { ...card, column, ...(status ? { status, state: stateOf(status) } : {}) };
+    } catch {
+      return card; // made, but not moved: it is under No status, and making it again would give two
+    }
   },
   // an issue or pull request on its own page; a draft only lives on the project's
   url: async (c, ref, id) => links.get(id) || (await fieldOf(c, ref)).url || "https://github.com",

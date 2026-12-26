@@ -1,6 +1,7 @@
 // The git worktrees a conversation made, so closing it cleans them up. The agent makes them however it likes (any
 // `git worktree add` in Bash), so they are not read from the command: a tool call that mentions worktrees takes a
-// snapshot of the worktrees the repos under ~/projects have, its result another, and the new ones are the conversation's.
+// snapshot of the worktrees the repos under ~/projects have, its result another, and the new ones it names are the
+// conversation's: another conversation may add one while the call runs.
 // Kept in worktrees.json: {conversation key: [worktree path, ...]}.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,7 +20,14 @@ pub fn snapshot(root: &Path) -> HashSet<PathBuf> {
         .collect()
 }
 
-pub fn load(json: &str) -> HashMap<String, Vec<String>> { serde_json::from_str(json).unwrap_or_default() }
+/// The worktrees of `now` that were not there `before` and whose folder `input`, the tool call, names.
+pub fn made(input: &str, before: &HashSet<PathBuf>, now: &HashSet<PathBuf>) -> Vec<String> {
+    now.difference(before).filter(|p| p.file_name().is_some_and(|n| input.contains(&*n.to_string_lossy()))).map(|p| p.to_string_lossy().into()).collect()
+}
+/// The worktrees of conversation `key` that no other one lists: only those go when it closes.
+pub fn own(all: &HashMap<String, Vec<String>>, key: &str) -> Vec<String> {
+    all.get(key).into_iter().flatten().filter(|p| !all.iter().any(|(k, l)| k != key && l.contains(p))).cloned().collect()
+}
 
 /// Remove what is safe to remove. Kept: changes git would lose (it refuses itself without --force), and a detached
 /// HEAD with commits no branch or tag has. The branch of a removed worktree stays. Returns (removed, kept).
@@ -41,6 +49,14 @@ mod tests {
 
     fn sh(dir: &Path, cmd: &str) { assert!(std::process::Command::new("/bin/sh").arg("-c").arg(cmd).current_dir(dir).status().unwrap().success(), "{cmd}"); }
 
+    #[test]
+    fn another_conversations_worktree_is_not_this_ones() {
+        let set = |l: &[&str]| l.iter().map(PathBuf::from).collect::<HashSet<_>>();
+        assert_eq!(made(r#"{"command":"cd ../one && git worktree list && git worktree add ../two"}"#, &set(&["/p/one"]), &set(&["/p/one", "/p/two", "/p/three"])), ["/p/two"]);
+        let all = HashMap::from([("a".to_string(), vec!["/p/one".to_string(), "/p/two".into()]), ("b".to_string(), vec!["/p/two".into()])]);
+        assert_eq!(own(&all, "a"), ["/p/one"]);
+        assert!(own(&all, "b").is_empty() && own(&all, "c").is_empty());
+    }
     #[test]
     fn finds_new_worktrees_and_removes_only_the_safe_ones() {
         let root = std::env::temp_dir().join(format!("relay-wt-{}", std::process::id()));

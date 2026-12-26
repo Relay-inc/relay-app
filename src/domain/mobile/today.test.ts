@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { briefingPoints, macOnline, nextMeeting, parseCommand, stageOf, type PhoneMeeting } from "./today.ts";
+import {
+  briefingPoints,
+  macOnline,
+  nextMeeting,
+  parseCommand,
+  stageOf,
+  wrapActions,
+  type PhoneMeeting,
+} from "./today.ts";
 
 test("a command is checked: only the known kinds with their fields", () => {
   assert.deepEqual(parseCommand({ id: "a", kind: "done", reminder: "r1" }), { id: "a", kind: "done", reminder: "r1" });
@@ -85,4 +93,16 @@ test("the next meeting skips the ended ones, across days", () => {
   assert.equal(next?.meeting.id, "b");
   assert.equal(next?.minutes, 30);
   assert.equal(nextMeeting({ ...today, days: [] }, 0), null);
+});
+
+test("a wrap-up sent again after a failure keeps what worked the first time", () => {
+  const step = (key: string, ok: boolean) => ({ key, ok, text: "" });
+  const results = [
+    { id: "p2", ok: true, text: "", actions: [step("step:1", true)] },
+    { id: "p1", ok: false, text: "", actions: [step("step:0", true), step("step:1", false)] },
+    { id: "p9", ok: false, text: "", actions: [step("step:0", false)] },
+  ];
+  const ok = (ids: string[]) => [...wrapActions(results, ids).values()].filter(a => a.ok).map(a => a.key);
+  assert.deepEqual(ok(["p1"]), ["step:0"]);
+  assert.deepEqual(ok(["p1", "p2"]), ["step:0", "step:1"]);
 });

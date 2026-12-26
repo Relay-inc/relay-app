@@ -168,6 +168,28 @@ test("only the notes section is read and replaced", () => {
   assert.equal(withNotes("# T\n\n## Notes\n- x\n", "- y"), "# T\n\n## Notes\n- y\n");
 });
 
+test("a heading in the notes becomes a smaller one, so what was written reads back whole", () => {
+  const note = "# Sync\n\n## Notes\n\n## Summary\nDone.\n";
+  const written = withNotes(note, "- [09:30] hello\n## Agenda\n# Plan\n- one");
+  assert.equal(notesIn(written), "- [09:30] hello\n### Agenda\n### Plan\n- one");
+  assert.ok(written.endsWith("\n\n## Summary\nDone.\n"));
+  assert.equal(withNotes(written, notesIn(written)!), written, "saving again changes nothing");
+});
+
+test("what is in a code fence stays as it is and does not end the notes", () => {
+  const note = "# Sync\n\n## Notes\n\n## Summary\nDone.\n";
+  const code = "- [09:30] ```sh\n# install\n## Summary\n```\nafter";
+  const written = withNotes(note, code);
+  assert.equal(notesIn(written), code);
+  assert.ok(written.endsWith("\n\n## Summary\nDone.\n"));
+  // one still being typed is closed, so it does not swallow the summary
+  const open = withNotes(note, "~~~\n# install");
+  assert.equal(notesIn(open), "~~~\n# install\n~~~");
+  assert.ok(open.endsWith("\n\n## Summary\nDone.\n"));
+  // a lone fence an older note was left with holds nothing
+  assert.equal(notesIn("## Notes\n```\ntext\n\n## Summary\nDone.\n"), "```\ntext");
+});
+
 test("a note without the section gets one before the summary, else at the end", () => {
   assert.equal(withNotes("# T\n\n## Summary\nS\n", "- [09:31] a"), "# T\n\n## Notes\n- [09:31] a\n\n## Summary\nS\n");
   assert.equal(withNotes("# T\n\n## Briefing\nG\n", "- [09:31] a"), "# T\n\n## Briefing\nG\n\n## Notes\n- [09:31] a\n");

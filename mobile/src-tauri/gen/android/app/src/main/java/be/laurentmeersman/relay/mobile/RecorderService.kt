@@ -62,7 +62,13 @@ object Recorder {
             if (!recording) return@Runnable
             close()
             chunk++
-            open(context)
+            // no room left, say: what was recorded is safe, the rest is not coming, and the user must know
+            try { open(context) } catch (e: Exception) {
+                end()
+                context.stopService(Intent(context, RecorderService::class.java))
+                RecorderService.stopped(context)
+                return@Runnable
+            }
         }
         handler.postDelayed(rotate(context), CHUNK_MS)
     }
@@ -77,8 +83,7 @@ object Recorder {
         r.setAudioSamplingRate(16000)
         r.setAudioEncodingBitRate(32000)
         r.setOutputFile(part.absolutePath)
-        r.prepare()
-        r.start()
+        try { r.prepare(); r.start() } catch (e: Exception) { r.release(); part.delete(); throw e }
         recorder = r
     }
 
@@ -94,6 +99,16 @@ object Recorder {
 }
 
 class RecorderService : Service() {
+    companion object {
+        /** The recording ended by itself: a notification of its own, the service's goes with it. */
+        fun stopped(context: Context) = context.getSystemService(NotificationManager::class.java).notify(2, Notification.Builder(context, "recording")
+            .setSmallIcon(R.drawable.ic_stat_relay)
+            .setContentTitle("Recording stopped")
+            .setContentText("Relay could not write more: is the storage full? What was recorded is kept.")
+            .setAutoCancel(true)
+            .build())
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

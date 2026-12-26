@@ -91,3 +91,9 @@ test("[] and a space at the start of a line is a to-do", () => {
   assert.equal(todoRule("a []", 4), null);
   assert.equal(todoRule("a[]", 3), null);
 });
+
+test("a wikilink's target in a table's cell, where | is written \\|", () => {
+  assert.equal(linkOf("[[Note\\|Alias]]")?.target, "Note");
+  assert.equal(label("[[Note\\|Alias]]"), "Alias");
+  assert.equal(withTarget("[[Note\\|Alias]]", "Other"), "[[Other\\|Alias]]");
+});
