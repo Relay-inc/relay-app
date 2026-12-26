@@ -15,8 +15,9 @@ const md = new Marked({ gfm: true, breaks: true, renderer: {
 } });
 export const markdown = (text: string = "") => md.parse(text, { async: false });
 
+type Act = NonNullable<CardDetail<CardView>["act"]>;
 /** Ticket providers share the cache, but own their reads and writes. */
-export function ticketDetail(fetch: CardDetail<CardView>["fetch"], act: NonNullable<CardDetail<CardView>["act"]>) {
+export function ticketDetail(fetch: CardDetail<CardView>["fetch"], act: (...args: Parameters<Act>) => Promise<void>) {
   const cache = new Map<string, CardView>();
   let generation = 0;
   const detail: CardDetail<CardView> = {
@@ -27,7 +28,10 @@ export function ticketDetail(fetch: CardDetail<CardView>["fetch"], act: NonNulla
       return view;
     },
     view: v => v,
-    act,
+    act: async (c, ref, id, ...input) => {
+      await act(c, ref, id, ...input);
+      return detail.fetch(c, ref, id).catch(() => null); // written: a failed read must not look like a failed write
+    },
   };
   return { detail, reset: () => { generation++; cache.clear(); } };
 }

@@ -15,26 +15,30 @@ const reminders = () => useWorkspaceStore.getState().snap.reminders as Reminder[
 async function act(action: "done" | "push", id: string, date?: string) {
   try {
     await backend.reminder(action, id, date ?? null);
-  } catch (err) {
-    console.error(err);
+  } finally {
+    await loadSnapshot();
   }
-  await loadSnapshot();
 }
 const TOASTS = { morgen: "rem.toastTomorrow", "+1w": "rem.toastWeek" } as const;
-/** Done, or pushed to a date (tomorrow, +1 week, a picked date); the toast after it can undo it. Never throws: a
- *  failure is logged and the vault read again. */
-export async function reminderAction(reminder: Reminder, action: "done" | "push", date?: string) {
-  await act(action, reminder.id, date);
+/** Done, or pushed to a date (tomorrow, +1 week, a picked date); the toast after it can undo it, `undone` runs
+ *  after that. A failure is told in the toast and thrown, the vault read again. */
+export async function reminderAction(reminder: Reminder, action: "done" | "push", date?: string, undone?: () => void) {
+  try {
+    await act(action, reminder.id, date);
+  } catch (error) {
+    toast(String(error));
+    throw error;
+  }
   const text =
     action === "done" ? "rem.toastDone" : (TOASTS[date as keyof typeof TOASTS] ?? ("rem.toastMoved" as const));
-  toast(t(text, { text: reminder.title }), () => void undo(reminder));
+  toast(t(text, { text: reminder.title }), () => undo(reminder).then(undone, error => toast(String(error))));
 }
 // back to the date it had: a repeating reminder is pushed back, a finished one is written again
 async function undo(reminder: Reminder) {
   const moved = reminders().find(x => x.text === reminder.text && x.date !== reminder.date);
   if (moved) await act("push", moved.id, reminder.date);
   else if (!reminders().some(x => x.id === reminder.id))
-    await addReminder(reminder.text, reminder.date, null, reminder.repeat).catch(console.error);
+    await addReminder(reminder.text, reminder.date, null, reminder.repeat);
 }
 /** A new reminder; throws what the backend said, so the form keeps what was typed. */
 export async function addReminder(text: string, date: string, projectName: string | null, repeat: string | null) {

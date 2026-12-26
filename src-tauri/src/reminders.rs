@@ -79,9 +79,16 @@ fn split_row(line: &str) -> Vec<String> {
 
 fn is_iso(s: &str) -> bool { s.len() == 10 && NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok() }
 
-/// The file's lines and its reminder rows. A missing file is empty, not an error.
-fn load(path: &Path) -> (Vec<String>, Vec<Row>) {
-    let raw = fs::read_to_string(path).unwrap_or_default();
+/// Held around every read and write of the file in this process: the window, the tray and the agents all change it.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The file's lines and its reminder rows. A missing file is empty; one that cannot be read is an error, or a new
+/// reminder would replace all of it.
+fn load(path: &Path) -> Result<(Vec<String>, Vec<Row>), String> {
+    let raw = relay_remote::sync::read_state(path)?.unwrap_or_default();
+    Ok(parse(std::str::from_utf8(&raw).map_err(|e| format!("{} is not UTF-8 text (line {})", path.display(), raw[..e.valid_up_to()].split(|b| *b == b'\n').count()))?))
+}
+fn parse(raw: &str) -> (Vec<String>, Vec<Row>) {
     let lines: Vec<String> = raw.split('\n').map(str::to_string).collect();
     let rows = lines.iter().enumerate().filter(|(_, l)| l.starts_with('|')).filter_map(|(i, l)| {
         let c = split_row(l);
@@ -118,12 +125,12 @@ fn log(log: &Path, kind: &str, extra: &str, r: &Row) {
     }
 }
 
-/// The rows as the webview and the tray use them, soonest first.
-pub fn list(path: &Path, today: NaiveDate) -> Vec<Value> {
-    let (_, mut rows) = load(path);
+/// The rows as the webview and the tray use them, soonest first. A stray byte that is not UTF-8 hides no reminder here.
+pub fn list(path: &Path, today: NaiveDate) -> Result<Vec<Value>, String> {
+    let (_, mut rows) = parse(&String::from_utf8_lossy(&relay_remote::sync::read_state(path)?.unwrap_or_default()));
     rows.sort_by_key(|r| r.date);
-    rows.iter().map(|r| json!({"id": r.id(), "date": r.date.to_string(), "days": (r.date - today).num_days(),
-        "project": r.project(), "title": r.title(), "text": r.text, "repeat": Some(&r.repeat).filter(|s| !s.is_empty())})).collect()
+    Ok(rows.iter().map(|r| json!({"id": r.id(), "date": r.date.to_string(), "days": (r.date - today).num_days(),
+        "project": r.project(), "title": r.title(), "text": r.text, "repeat": Some(&r.repeat).filter(|s| !s.is_empty())})).collect())
 }
 
 /// A date as typed or sent by a button: ISO, today/tomorrow (nl and en), +3d / 2w / +1m, a weekday
@@ -171,7 +178,8 @@ fn next_repeat(date: NaiveDate, repeat: &str, today: NaiveDate) -> Result<NaiveD
 
 /// done (gone, or moved on by its repeat), push to `when`, or drop. Returns the row's new date or "".
 pub fn act(path: &Path, logf: &Path, action: &str, id: &str, when: Option<&str>, today: NaiveDate) -> Result<String, String> {
-    let (lines, rows) = load(path);
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (lines, rows) = load(path)?;
     let mut r = rows.into_iter().find(|r| r.id() == id).ok_or("err.rem_gone")?;
     let mut lines: Vec<Option<String>> = lines.into_iter().map(Some).collect();
     match action {
@@ -196,7 +204,8 @@ pub fn add(path: &Path, logf: &Path, text: &str, when: &str, project: Option<&st
     if !repeat.is_empty() { next_repeat(today, &repeat, today)?; }
     let date = parse_when(when, today)?;
     let text = project.map_or(text.clone(), |p| format!("[[{p}]] {text}"));
-    let (lines, rows) = load(path);
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (lines, rows) = load(path)?;
     let r = Row { line: 0, date, text, source: "Relay".into(), repeat };
     log(logf, "add", "", &r);
     save(path, lines.into_iter().map(Some).collect(), Some(&r), rows.iter().map(|r| r.line).max())?;
@@ -224,7 +233,7 @@ mod tests {
     fn parse_and_ids_match_the_python_script() {
         let (p, _) = tmp("parse");
         fs::write(&p, TABLE).unwrap();
-        let l = list(&p, d("2026-09-30"));
+        let l = list(&p, d("2026-09-30")).unwrap();
         assert_eq!(l.len(), 3);
         assert_eq!(l[0]["days"], 0);
         assert_eq!(l[0]["title"], "Overdracht Moduus");
@@ -244,7 +253,7 @@ mod tests {
         let (p, lg) = tmp("act");
         fs::write(&p, TABLE).unwrap();
         let today = d("2026-09-30");
-        let ids: Vec<String> = list(&p, today).iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
+        let ids: Vec<String> = list(&p, today).unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
         // done on a repeat moves it on, from the later of its date and today
         assert_eq!(act(&p, &lg, "done", &ids[2], None, today).unwrap(), "2026-11-11");
         assert!(fs::read_to_string(&p).unwrap().contains("| 2026-11-11 | [[Bluebird]] **Budgetronde** (a \\| b). | Lena | 1m |"));
@@ -254,7 +263,7 @@ mod tests {
         let s = fs::read_to_string(&p).unwrap();
         assert!(s.starts_with("# Reminders\n\n*intro*\n") && s.ends_with("|\n"));
         assert!(!s.contains("Brightcharge"));
-        assert_eq!(list(&p, today).len(), 2);
+        assert_eq!(list(&p, today).unwrap().len(), 2);
         assert_eq!(act(&p, &lg, "done", &ids[1], None, today), Err("err.rem_gone".into()));
         assert_eq!(fs::read_to_string(&lg).unwrap().lines().count(), 3);
     }
@@ -265,9 +274,9 @@ mod tests {
         let today = d("2026-09-30");
         let id = add(&p, &lg, "Eerste  reminder\nmet | pipe", "morgen", Some("Orchard"), None, today).unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), format!("{HEADER}| 2026-10-01 | [[Orchard]] Eerste reminder met \\| pipe | Relay |  |\n"));
-        assert_eq!(list(&p, today)[0]["id"], id.as_str());
+        assert_eq!(list(&p, today).unwrap()[0]["id"], id.as_str());
         add(&p, &lg, "Tweede", "+2w", None, Some("14d"), today).unwrap();
-        let l = list(&p, today);
+        let l = list(&p, today).unwrap();
         assert_eq!((l[1]["date"].as_str(), l[1]["repeat"].as_str()), (Some("2026-10-14"), Some("14d")));
         assert!(fs::read_to_string(&p).unwrap().ends_with("| 2026-10-14 | Tweede | Relay | 14d |\n"));
         assert_eq!(add(&p, &lg, "  ", "morgen", None, None, today), Err("err.rem_text".into()));
@@ -303,8 +312,19 @@ mod tests {
         let Ok(v) = std::env::var("VAULT") else { return };
         let p = Path::new(&v).join("System/reminders.md");
         if !p.is_file() { return; }
-        let l = list(&p, chrono::Local::now().date_naive());
+        let l = list(&p, chrono::Local::now().date_naive()).unwrap();
         for r in &l { println!("{} {} {:>4} {}", r["id"].as_str().unwrap(), r["date"].as_str().unwrap(), r["days"], r["title"].as_str().unwrap()); }
         assert!(l.iter().all(|r| !r["title"].as_str().unwrap().is_empty()));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_written_over() {
+        let (p, l) = tmp("latin1");
+        let raw = b"# Reminders\n\n| Date | Reminder | Source |\n|---|---|---|\n| 2026-10-01 | caf\xe9 | me |\n";
+        fs::write(&p, raw).unwrap();
+        let today = d("2026-09-30");
+        assert_eq!(list(&p, today).unwrap().len(), 1, "it still shows");
+        assert!(add(&p, &l, "new", "tomorrow", None, None, today).unwrap_err().contains("line 5"));
+        assert_eq!(fs::read(&p).unwrap(), raw);
     }
 }

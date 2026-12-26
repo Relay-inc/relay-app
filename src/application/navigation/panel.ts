@@ -1,9 +1,11 @@
+import { t } from "../../shared/i18n";
 import { provider } from "../../shared/plugins";
 import type { BoardProvider, BoardRef, Opt } from "../../domain/board/types";
 import { panelItem, cardKey, type PanelItem } from "../../domain/navigation/keys";
 import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { clearMailLink } from "../mail/mail";
+import { toast } from "./navigation";
 import { useNavigationStore } from "./store";
 
 // The details: a PR or mail next to its list, a card in the ticket window over the board. Each is shown from what is
@@ -135,9 +137,12 @@ export async function cardAct(key: string, action: string, input: { value: strin
   let ok = false;
   try {
     const detail = await card.detail.act(ctxOf(card.provider), nav().panel.cardRefs[key], card.id, action, input);
-    set(draft => {
-      draft.panel.detail[key] = detail;
-    });
+    // null: done, but the card could not be read again; it stays as it was drawn
+    if (detail)
+      set(draft => {
+        draft.panel.detail[key] = detail;
+      });
+    else toast(t("kb.savedUnread", { tracker: card.provider.name }));
     ok = true;
   } catch (e) {
     set(draft => {

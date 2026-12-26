@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Supprimer",
   "pages.trashedShared": "{name} est supprimé pour tous dans {workspace}",
   "pages.noLinks": "Aucun lien vers lui à mettre à jour.",
+  "pages.badName": "Les liens ne fonctionnent pas avec # | [ ] ou ^ dans un nom.",
   "pages.openChats": "Une conversation qui le modifie encore le recréera à l'ancien emplacement.",
   "pages.newPage": "Nouvelle page",
   "pages.newFolder": "Nouveau dossier",
@@ -607,6 +608,7 @@ export default {
   "kb.buildRunning": "L'agent construit",
   "pl.hidden": "Masquer les commentaires au client",
   "pl.hiddenHelp": "Les commentaires de Relay restent internes, hors du portail client de Productive.",
+  "pl.fullAll": "{n} agents tournent, le maximum de l'orchestrateur : lancez celui-ci quand l'un d'eux a fini.",
   "pl.error": "Pipeline du tableau {project} : {error}",
   "pl.noBoard": "aucun tableau lié à ce projet",
   "pl.noColumn": "une colonne de la pipeline n'est plus sur le tableau, vérifiez Réglages › Projets",
@@ -615,7 +617,7 @@ export default {
   "pl.unclear":
     "Pas pris : un agent devrait deviner ici. Répondez à ces questions sur le ticket, puis remettez-le dans {column}.\n\n{questions}",
   "pl.usedUp":
-    "{project} : le forfait Claude est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
+    "{project} : le forfait de son agent est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
   "pl.stalled":
     "{project} : les trois derniers passages d'agent se sont terminés sans PR, le pipeline ne prend plus de nouveaux tickets. Regardez les tickets de la colonne d'entrée ; en remettre un ou en lancer un vous-même relance le pipeline.",
   "pl.picked": "Pris par Relay : un agent construit ceci sur la branche {branch}.",
@@ -2510,6 +2512,7 @@ export default {
   "kb.newTaskDesc": "Description (facultative)",
   "kb.cancel": "Annuler",
   "kb.create": "Créer la tâche",
+  "kb.savedUnread": "Enregistré dans {tracker}, mais le ticket n'a pas pu être relu : il s'affichera ici plus tard.",
   "kb.createFailed": "La création de la tâche a échoué : {e}",
   "kb.linked": "Liés",
   "kb.linkedChat": "Conversation",
@@ -2958,6 +2961,8 @@ export default {
   "rec.noModelStart": "Téléchargez d'abord le modèle vocal pour les réunions dans Réglages › Voix, puis enregistrez.",
   "rec.micOff":
     "Relay ne peut pas utiliser le micro. Activez Accès au microphone et Autoriser les applications de bureau à accéder à votre microphone dans Paramètres › Confidentialité et sécurité › Microphone, puis enregistrez à nouveau.",
+  "rec.lostMe": "Votre micro a disparu : votre côté n'est pas enregistré tant que Relay n'en retrouve pas un.",
+  "rec.lostOthers": "Le son de l'appel n'est pas enregistré pour le moment : Relay continue d'essayer de le reprendre.",
   "rec.retry": "Réessayer",
   "rec.keepOpen": "Laissez l'ordinateur ouvert jusqu'à la fin de la transcription : en veille, elle s'arrête.",
   "rec.kept": "Un enregistrement de {time} n'a jamais été transcrit.",

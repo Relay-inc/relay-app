@@ -78,16 +78,24 @@ async function setCardState(item: TodayCard, state: Status) {
       columns.find(column => column.state === state && (state !== "doing" || column.tone === "active")) ??
       columns.find(column => column.state === state);
     if (!to) throw new Error(t("today.noStatus", { state: t(`today.status.${state}`) }));
-    useTodayStore.setState(draft => {
-      const card = draft.cards.find(x => x.provider === item.provider && x.card.id === item.card.id);
-      if (card) Object.assign(card.card, { state, status: to.name });
-    });
-    await tracker.move(ctx, item.ref, item.card, to.id, group);
+    const show = (now: Partial<TodayCard["card"]>) =>
+      useTodayStore.setState(draft => {
+        const card = draft.cards.find(x => x.provider === item.provider && x.card.id === item.card.id);
+        if (card) Object.assign(card.card, now);
+      });
+    show({ state, status: to.name });
+    try {
+      await tracker.move(ctx, item.ref, item.card, to.id, group);
+    } catch (error) {
+      show({ state: item.card.state, status: item.card.status });
+      throw error;
+    }
     loadTodayCards();
     return true;
   }
   return false;
-} /** Find the PR's ticket again, Claude included, and say what came out; what blocks it comes with its fix. */
+}
+/** Find the PR's ticket again, Claude included, and say what came out; what blocks it comes with its fix. */
 export async function findTicketAgain(pr: PR) {
   const state = ticketState(pr);
   if (state === "noProject")
@@ -227,7 +235,16 @@ const run = (entry: Entry, id: string) =>
  *  Enter or Backspace. */
 export function actionsOf(entry: Entry): Actions {
   const set = actionsFor(entry, flags(), words);
-  const bind = (spec: ActionSpec): Action => ({ ...spec, run: () => run(entry, spec.id) });
+  const bind = (spec: ActionSpec): Action => ({
+    ...spec,
+    run: async () => {
+      try {
+        await run(entry, spec.id);
+      } catch (error) {
+        toast(String(error)); // nothing waits for a button or a key: what went wrong is told here
+      }
+    },
+  });
   const acts = set.acts.map(bind);
   return {
     acts,
@@ -239,7 +256,7 @@ export function actionsOf(entry: Entry): Actions {
 
 // Start working on a card: in progress in its tracker, and a conversation under its project with the ticket typed in
 async function startWorking(entry: Entry, card: TodayCard) {
-  if (entry.status !== "doing") await setStatus(entry, "doing").catch(console.error);
+  if (entry.status !== "doing") await setStatus(entry, "doing").catch(error => toast(String(error)));
   await todayCardChat(card);
 }
 
