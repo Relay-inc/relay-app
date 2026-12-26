@@ -155,9 +155,12 @@ pub fn clients(data: &Path) -> Vec<Client> {
 /// Like `clients`, but an error for a file that is missing, unreadable or does not parse: only a list that was read counts as
 /// the truth where absence would mean "revoked" (the sweeps in `run`).
 fn clients_checked(data: &Path) -> Result<Vec<Client>, String> {
-    let p = data.join("clients.json");
-    let b = relay_remote::sync::read_state(&p)?.ok_or_else(|| format!("{} is missing", p.display()))?;
-    serde_json::from_slice(&b).map_err(|e| format!("{} does not parse: {e}", p.display()))
+    relay_remote::sync::read_json_state(&data.join("clients.json"))?.ok_or_else(|| "clients.json is missing".into())
+}
+/// The list for whoever saves it again: empty when there is none yet, an error for one that cannot be read, so a damaged
+/// file is never written over with a list that starts from nothing.
+pub(crate) fn clients_to_change(data: &Path) -> Result<Vec<Client>, String> {
+    Ok(relay_remote::sync::read_json_state(&data.join("clients.json"))?.unwrap_or_default())
 }
 /// Whether a conversation key belongs to a device that is no longer paired. Every conversation an agent runs here for starts
 /// from a connection of a paired device (`conn`: its fingerprint's first 16 characters, or its parent's, are the key's namespace),
@@ -181,7 +184,7 @@ fn save_clients(data: &Path, c: &[Client]) -> io::Result<()> { write_private(&da
 /// linked to them, with their memberships of shared vaults. Returns them.
 pub fn revoke(data: &Path, who: &str) -> io::Result<Vec<Client>> {
     let who = who.trim();
-    let all = clients(data);
+    let all = clients_to_change(data).map_err(io::Error::other)?;
     let hit: Vec<String> = all.iter().filter(|c| c.name == who || (who.len() >= 8 && c.fp.starts_with(&who.to_lowercase()))).map(|c| c.fp.clone()).collect();
     let (gone, keep): (Vec<Client>, Vec<Client>) = all.into_iter().partition(|c| hit.contains(&c.fp) || c.parent.as_ref().is_some_and(|p| hit.contains(p)));
     if !gone.is_empty() { save_clients(data, &keep)?; }
@@ -210,17 +213,19 @@ fn open_pairing_for(data: &Path, parent: Option<&str>) -> io::Result<String> {
     Ok(secret)
 }
 
-/// A file only this user reads: mode 0600, on Windows the data folder's DACL (private_dir) covers it.
+/// A file only this user reads: mode 0600, on Windows the data folder's DACL (private_dir) covers it. Through a temp file
+/// of its own, on the disk before it takes the name: two writers never mix, a power cut leaves the old file or the new one.
 pub(crate) fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(d) = path.parent() { fs::create_dir_all(d)?; }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let mut f = o.open(&tmp)?;
-    f.write_all(text.as_bytes())?;
-    fs::rename(tmp, path)
+    let r = o.open(&tmp).and_then(|mut f| { f.write_all(text.as_bytes())?; f.sync_all() }).and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() { fs::remove_file(&tmp).ok(); }
+    r
 }
 
 /// Windows: `dir` (made when missing) for this user only, a protected DACL with one entry: full control for the user,
@@ -340,9 +345,18 @@ enum HostEnd { Old, Dropped(bool), Exited(i64) }
 const OPEN_WAIT: Duration = Duration::from_secs(10);
 
 impl Server {
+    /// A restore (backup.sh) puts older files under Macs that saw newer ones: it writes a new value here, and a Relay
+    /// that made its base with another one compares everything afresh, deleting nothing. A server that never was
+    /// restored has none. One that cannot be read refuses, for without it the older files would win.
+    fn with_generation(&self, mut v: Value) -> Result<Value, String> {
+        if let Some(g) = relay_remote::sync::read_state(&self.data.join("generation"))? { v["gen"] = json!(String::from_utf8_lossy(&g).trim()); }
+        Ok(v)
+    }
     pub fn new(data: &Path) -> io::Result<Server> {
         fs::create_dir_all(data.join("pending"))?;
         fs::remove_file(data.join("perm_server.py")).ok(); // the Python tool of before
+        // nothing writes over these while they are damaged: whoever runs the server repairs them or puts a backup back
+        for e in clients_to_change(data).err().into_iter().chain(team::load_to_change(data).err()).chain(vaults::damaged(data)) { eprintln!("relay-server: {e}"); }
         let id = identity(data)?;
         let (info, mirror) = (info(data, &login_path()), mirror::Mirror::new(data));
         let github = github::Hub::new(mirror.clone(), &info.host);
@@ -354,7 +368,7 @@ impl Server {
         };
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
-            sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
+            sids: Mutex::new(relay_remote::sync::load_state(&data.join("sids.json")).0),
             titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default(), sw: Mutex::new(Server::load_switch(data)), orch_gates: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
@@ -443,7 +457,12 @@ impl Server {
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); self.orch_opened(ns); json!({"in_ram": self.mirror.in_ram}) })),
             // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
-            "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).map(|(m, rev)| match m { Some(m) => json!({"manifest": m, "rev": rev}), None => json!({"unchanged": true, "rev": rev}) })),
+            "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).and_then(|l| {
+                let mut v = match l.manifest { Some(m) => json!({"manifest": m, "rev": l.rev}), None => json!({"unchanged": true, "rev": l.rev}) };
+                if !l.skipped.is_empty() { v["skipped"] = json!(l.skipped); }
+                if l.unreadable > 0 { v["unreadable"] = json!(l.unreadable); }
+                self.with_generation(v)
+            })),
             "sync_get" => match self.mirror.get(ns, req["root"].as_str().unwrap_or(""), req["path"].as_str().unwrap_or("")) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e)),
@@ -607,7 +626,7 @@ impl Server {
                 reply(&mut w, res)
             }
             "vault_remove" => reply(&mut w, self.vaults.remove(&fp, s("vault"), s("fp")).map(|_| json!({}))),
-            "vault_manifest" => reply(&mut w, self.vaults.manifest(&fp, s("vault"))),
+            "vault_manifest" => reply(&mut w, self.vaults.manifest_rev(&fp, s("vault"), req["rev"].as_str()).and_then(|v| self.with_generation(v))),
             "vault_log" => reply(&mut w, self.vaults.log(&fp, s("vault"), req["from"].as_u64().unwrap_or(0))),
             "vault_append" => {
                 let keys = req["keys"].as_object().cloned().unwrap_or_default();
@@ -657,7 +676,7 @@ impl Server {
                 let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), relay_remote::vault::MAX_RECORD)?;
                 reply(&mut w, self.vaults.doc_snapshot(&fp, s("vault"), s("doc"), req["upto"].as_u64().unwrap_or(0), &body).map(|_| json!({})))
             }
-            "doc_list" => reply(&mut w, self.vaults.doc_list(&fp, s("vault"))),
+            "doc_list" => reply(&mut w, self.vaults.doc_list(&fp, s("vault")).and_then(|v| self.with_generation(v))),
             "doc_bind" => {
                 let names: Vec<String> = req["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
                 reply(&mut w, self.vaults.doc_bind(&fp, s("vault"), &names).map(|_| json!({})))
@@ -872,7 +891,7 @@ impl Server {
             return Err("wrong pairing code".into());
         }
         fs::remove_file(self.data.join("pairing.json")).ok();
-        let mut list = clients(&self.data);
+        let mut list = clients_to_change(&self.data)?;
         // the device that opened the pairing was revoked meanwhile: nothing to link to
         if p.parent.as_ref().is_some_and(|pf| !list.iter().any(|c| &c.fp == pf)) { return Err("the device this pairing was for is no longer paired".into()); }
         list.retain(|c| c.fp != fp);
@@ -1229,9 +1248,12 @@ impl Server {
         let click = format!("relay://conversation/{}", percent(plain(key)));
         let text = format!("{what} on {}", self.info.host);
         let title = self.titles.lock().unwrap().get(key).cloned();
-        push::notify(&self.data, ns, &text, plain(key), card, title.as_deref(), said, &following);
-        // the laptop's ntfy topic is no one device's: only while no device follows
-        if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
+        let (data, ns, key, card, said) = (self.data.clone(), ns.to_string(), plain(key).to_string(), card.cloned(), said.map(String::from));
+        push::queue(move || {
+            push::notify(&data, &ns, &text, &key, card.as_ref(), title.as_deref(), said.as_deref(), &following);
+            // the laptop's ntfy topic is no one device's: only while no device follows
+            if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
+        });
     }
     /// The permission cards a conversation has open, from the lines it passes: a request opens one (its id the one the
     /// app derives, so a device that follows the conversation later sees the same card), its answer or the end of the
@@ -1890,9 +1912,11 @@ mod sweep_tests {
         fs::remove_file(&p).ok();
         assert!(clients_checked(&d).unwrap_err().contains("missing"));
         fs::write(&p, r#"[{"name":"a","fp":"0123456789abcdef0123","added":1"#).unwrap();
-        assert!(clients_checked(&d).unwrap_err().contains("does not parse"));
+        assert!(clients_checked(&d).unwrap_err().contains("damaged"));
         fs::write(&p, "garbage").unwrap();
         assert!(clients_checked(&d).is_err());
+        assert!(revoke(&d, "laptop").is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "garbage", "a damaged list is never written over");
         fs::write(&p, "[]").unwrap();
         assert_eq!(clients_checked(&d).unwrap().len(), 0, "a genuinely empty list is an answer");
         fs::remove_dir_all(&d).ok();

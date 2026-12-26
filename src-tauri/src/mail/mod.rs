@@ -111,8 +111,14 @@ async fn t<T>(f: impl Future<Output = async_imap::error::Result<T>>) -> Result<T
     timeout(CMD, f).await.map_err(|_| Fail::Net("IMAP timeout".into()))?.map_err(Fail::from)
 }
 async fn fetch(c: &mut Conn, set: &str, q: &str) -> Result<Vec<Fetch>, Fail> {
-    t(async { c.s.uid_fetch(set, q).await?.try_collect().await }).await
+    fetch_big(c, set, q, 0).await
 }
+/// A FETCH that carries `bytes` of mail: the 30 s, and the time a slow line needs for it.
+async fn fetch_big(c: &mut Conn, set: &str, q: &str, bytes: u64) -> Result<Vec<Fetch>, Fail> {
+    timeout(limit(bytes), async { c.s.uid_fetch(set, q).await?.try_collect().await }).await.map_err(|_| Fail::Net("IMAP timeout".into()))?.map_err(Fail::from)
+}
+/// At 1 Mbit/s, so a dead connection still ends (50 MB: some seven minutes).
+fn limit(bytes: u64) -> Duration { CMD + Duration::from_secs(bytes / 125_000) }
 fn set(uids: &[u32]) -> String { uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",") }
 
 /// A string as an IMAP quoted string. This is the injection boundary for everything that reaches a command
@@ -303,7 +309,7 @@ async fn full(c: &mut Conn, uid: u32) -> Result<Vec<u8>, Fail> {
     let size = fetch(c, &uid.to_string(), "(UID RFC822.SIZE)").await?.iter().find_map(|f| f.size.filter(|_| f.uid == Some(uid)))
         .ok_or_else(|| user(format!("No mail with id {uid}")))?;
     if size > MSG_MAX { return Err(user(format!("Mail {uid} is larger than 50 MB"))); }
-    fetch(c, &uid.to_string(), "(UID BODY.PEEK[])").await?.iter().find_map(|f| f.body().filter(|_| f.uid == Some(uid)).map(<[u8]>::to_vec))
+    fetch_big(c, &uid.to_string(), "(UID BODY.PEEK[])", size.into()).await?.iter().find_map(|f| f.body().filter(|_| f.uid == Some(uid)).map(<[u8]>::to_vec))
         .ok_or_else(|| user(format!("No mail with id {uid}")))
 }
 
@@ -325,7 +331,8 @@ async fn thread(c: &mut Conn, uid: u32) -> Result<(Option<String>, Vec<(u32, Vec
     let mut got: HashMap<u32, (Vec<u8>, bool)> = HashMap::new();
     for (list, q, whole) in [(&small, "(UID BODY.PEEK[])", true), (&big, "(UID BODY.PEEK[HEADER])", false)] {
         if list.is_empty() { continue; }
-        for f in fetch(c, &set(list), q).await? {
+        let bytes = if whole { list.iter().map(|u| u64::from(sizes[u])).sum() } else { 0 };
+        for f in fetch_big(c, &set(list), q, bytes).await? {
             let data = if whole { f.body() } else { f.header() };
             if let (Some(u), Some(d)) = (f.uid, data) { if list.contains(&u) { got.insert(u, (d.to_vec(), whole)); } }
         }
@@ -766,6 +773,12 @@ mod tests {
         assert!(err(&m.tool(&[], "", "search", &json!({ "query": "x" }), &d).await).contains("No mail account"));
         // "" is the default account, not the first: the default here is not configured
         assert!(err(&m.tool(&a, "other@example.com", "read", &json!({ "id": "1", "account": "" }), &d).await).contains("not configured"));
+    }
+
+    #[test]
+    fn a_large_mail_gets_the_time_a_slow_line_needs() {
+        assert_eq!(limit(0), CMD);
+        assert!(limit(34 * 1024 * 1024) > Duration::from_secs(300) && limit(MSG_MAX.into()) < Duration::from_secs(480));
     }
 
     #[test]

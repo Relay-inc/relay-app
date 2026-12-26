@@ -18,7 +18,7 @@
 
 use crate::sync::{self, fold, Filter};
 use crate::tls::{hex, unhex};
-use crate::vault::{Call, Keys};
+use crate::vault::{epoch, Call, Keys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -42,7 +42,9 @@ pub const SNAPSHOT_EVERY: u64 = 200;
 pub const MAX_DOCS: usize = 10_000;
 
 /// How far this Mac has a document: every update up to `seq` taken (or skipped, warned), `epoch` the newest key when it
-/// last pulled (an update under an older key after that is a removed member's).
+/// last had the whole log. `cuts`: per key epoch, the place in the log from which nothing under an older key counts (its
+/// end when this Mac first had it whole with that key, or the first update under it if that came sooner: the server
+/// takes updates under the newest key only): one past it is a removed member's, also when the log is read again.
 /// `path`: where the manifest last put it. `at`, `out`: where and what (hash) it was last written as a note. `pending`:
 /// an edit here the server has not taken yet; `acked` the state vector (hex) it holds of this Mac's edits; `mine` this
 /// device's counter of updates to it; `seen` the last counter of each author (a gap: updates held back); `lost` the
@@ -53,8 +55,20 @@ pub const MAX_DOCS: usize = 10_000;
 /// (map "c"), each with the author of the sealed update that last wrote it, never what the entry says of itself.
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
-struct Cursor { seq: u64, epoch: u32, path: String, at: String, out: String, pending: bool, acked: String, mine: u64, seen: BTreeMap<String, u64>,
+struct Cursor { seq: u64, epoch: u32, cuts: BTreeMap<u32, u64>, path: String, at: String, out: String, pending: bool, acked: String, mine: u64, seen: BTreeMap<String, u64>,
     lost: std::collections::BTreeSet<String>, via: String, bound_as: String, seeded: bool, owners: BTreeMap<String, String> }
+impl Cursor {
+    /// The whole log is here, up to `seq`, and `epoch` was the newest key before it was asked for.
+    fn cut_off(&mut self, epoch: u32) { self.cuts.entry(epoch).or_insert(self.seq); self.epoch = self.epoch.max(epoch); }
+    /// The update at `seq` is under `epoch`: whether it counts, and if so nothing older after it does.
+    fn takes(&mut self, epoch: u32) -> bool {
+        if self.cuts.range(epoch + 1..).any(|(_, n)| self.seq > *n) { return false; }
+        let n = self.cuts.entry(epoch).or_insert(self.seq);
+        *n = self.seq.min(*n);
+        self.epoch = self.epoch.max(epoch);
+        true
+    }
+}
 struct Open { doc: Doc, c: Cursor }
 
 type On = Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
@@ -231,6 +245,11 @@ fn line_counts(a: &str, b: &str) -> (usize, usize) {
         similar::ChangeTag::Insert => (p + 1, m), similar::ChangeTag::Delete => (p, m + 1), similar::ChangeTag::Equal => (p, m) })
 }
 
+/// Why a part cannot be opened yet: its key is newer than any on this Mac, a round takes that key first.
+fn later_key(keys: &Keys, part: &[u8]) -> Option<String> {
+    epoch(part).filter(|e| *e > keys.epoch()).map(|e| format!("sealed under key {e}, which is not on this Mac yet"))
+}
+
 impl Docs {
     pub(crate) fn new(vault: &str, keys: Keys, call: Call, dir: &Path, me: &str) -> Docs {
         let index: BTreeMap<String, Cursor> = std::fs::read_to_string(dir.join("index.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -238,6 +257,8 @@ impl Docs {
             let doc = Doc::new();
             // a state that does not read (a disk error) starts empty: the next pull from 0 brings it back
             let c = match std::fs::read(dir.join(Self::file(&id))).ok().map(|b| apply(&doc, &b)) { Some(Ok(())) => c, _ => Cursor { path: c.path, at: c.at, out: c.out, ..Cursor::default() } };
+            // from before `cuts`: a log longer than a page may have been cut short at a key change, so it is read once more
+            let c = if c.epoch > 0 && c.cuts.is_empty() { Cursor { cuts: BTreeMap::from([(c.epoch, c.seq)]), seq: 0, ..c } } else { c };
             (id, Open { doc, c })
         }).collect();
         Docs { vault: vault.into(), me: me.into(), keys: Mutex::new(keys), call, dir: dir.into(), open: Mutex::new(open), on: Mutex::default(), busy: Mutex::default(), warnings: Mutex::default(), walker: Mutex::default(), read_only: AtomicBool::new(false) }
@@ -476,14 +497,13 @@ impl Docs {
         };
         let meta = if via.is_empty() { json!({"n": n}) } else { json!({"n": n, "o": via}) };
         if update.len() as u64 > MAX_UPDATE { return Err("an edit too big for one update".into()); }
-        let (name, part) = {
+        let (name, part, epoch) = {
             let k = lock(&self.keys);
             let name = k.name(&format!("doc:{id}"));
-            (name.clone(), k.seal_doc(&self.vault, &name, "u", 0, &self.me, meta, &update)?)
+            (name.clone(), k.seal_doc(&self.vault, &name, "u", 0, &self.me, meta, &update)?, k.epoch())
         };
         let (v, _) = (self.call)(json!({"op": "doc_push", "vault": self.vault, "doc": name, "updates": [part.len()]}), Some(part), None)?;
         let seq = v["seq"].as_u64().ok_or("no seq")?;
-        let epoch = lock(&self.keys).epoch();
         {
             let mut open = lock(&self.open);
             let o = Self::entry(&mut open, id);
@@ -491,15 +511,16 @@ impl Docs {
             let now = o.doc.transact().state_vector().encode_v1();
             (o.c.acked, o.c.mine, o.c.pending, o.c.via) = (hex(&sv), n, now != sv, String::new());
             o.c.seen.insert(self.me.clone(), n);
-            if seq == o.c.seq + 1 { (o.c.seq, o.c.epoch) = (seq, epoch); }
+            if seq == o.c.seq + 1 { o.c.seq = seq; o.c.takes(epoch); }
             self.save(&open, id)?;
         }
         Ok(())
     }
 
     /// The document's log from where this Mac has it, a page at a time. A part that does not open or apply, or that
-    /// is under an older key than this Mac's newest past where it had the log when it took that key, is skipped and
-    /// warned. What came from others counts as held by the server (`acked`), so this Mac's next push is only its own.
+    /// is under an older key than this Mac's newest past where it had the log when it took that key (or than one before
+    /// it in the log: the server takes parts under the newest key only), is skipped and warned. One under a key this Mac
+    /// does not have yet ends the pull there: the next one, with that key, goes on from it. What came from others counts as held by the server (`acked`), so this Mac's next push is only its own.
     /// Returns whether anything new came.
     pub fn pull(&self, id: &str) -> Result<bool, String> {
         if !valid_id(id) { return Err("not a document id".into()); }
@@ -511,8 +532,12 @@ impl Docs {
         let name = self.name(id);
         let mut any = false;
         let on = lock(&self.on).clone();
+        // a document whose server came back from a backup (`restored`): what the log gives now, to send what it lacks
+        let mut held: Option<Doc> = None;
         loop {
             let since = lock(&self.open).get(id).map_or(0, |o| o.c.seq);
+            // the key the log is cut off at when this page is its last: one taken while the server answered may be newer
+            let had = lock(&self.keys).epoch();
             let (v, body) = (self.call)(json!({"op": "doc_pull", "vault": self.vault, "doc": name, "since": since, "limit": PULL_LIMIT}), None, Some(MAX_PULL + MAX_UPDATE))?;
             let keys = lock(&self.keys).clone();
             let mut at = 0usize;
@@ -521,6 +546,7 @@ impl Docs {
             let mut open = lock(&self.open);
             let o = Self::entry(&mut open, id);
             let before = o.doc.transact().state_vector();
+            if since == 0 && o.c.acked.is_empty() && before != StateVector::default() { held = Some(Doc::new()); }
             let mut last = o.c.seq;
             // a page that breaks off (cut short, a gap) keeps what came before it: saved and passed on, then the error
             let mut broke = None;
@@ -528,6 +554,7 @@ impl Docs {
                 let (Some(seq), Ok(part)) = (u["seq"].as_u64(), take(u["len"].as_u64().unwrap_or(0))) else { broke = Some("pull cut short".to_string()); break };
                 if seq <= o.c.seq { continue; }
                 if seq != o.c.seq + 1 { broke = Some(format!("the log skips from {} to {seq}", o.c.seq)); break; }
+                if let Some(e) = later_key(&keys, part) { broke = Some(e); break; }
                 o.c.seq = seq;
                 last = seq;
                 let from = u["from"].as_str().unwrap_or("");
@@ -536,12 +563,20 @@ impl Docs {
                     Err(e) => { if !from.is_empty() { o.c.lost.insert(from.to_string()); } let l = o.c.path.clone(); self.warn(format!("{}: update {seq} left out: {e}", if l.is_empty() { id.to_string() } else { l })); }
                 }
             }
-            o.c.epoch = keys.epoch();
             raise_acked(o, &before);
+            if let Some(h) = &held {
+                for b in &got { apply(h, b)?; }
+                o.c.acked = hex(&h.transact().state_vector().encode_v1());
+            }
             let end = v["seq"].as_u64().unwrap_or(0);
             // more only when this page moved on: a server that says `more` and gives nothing new is not asked forever
             let more = broke.is_none() && v["more"] == true && last > since && last < end;
             if broke.is_none() && v["more"] == true && !more { self.warn(format!("{}: the server says there is more and gives nothing new", self.label_of(o, id))); }
+            if broke.is_none() && !more {
+                o.c.cut_off(had);
+                let all = |d: &Doc| d.transact().encode_state_as_update_v1(&StateVector::default());
+                if held.as_ref().is_some_and(|h| all(h) == all(&o.doc)) { o.c.pending = false; }
+            }
             any |= !got.is_empty();
             self.save(&open, id)?;
             drop(open);
@@ -561,7 +596,7 @@ impl Docs {
     fn take_part(&self, keys: &Keys, name: &str, o: &mut Open, part: &[u8], from: &str, side: bool) -> Result<Vec<u8>, String> {
         if from.is_empty() { return Err("the server does not say who pushed it".into()); }
         let p = keys.open_doc(&self.vault, name, "u", 0, from, part)?;
-        if p.epoch < keys.epoch() && o.c.epoch == keys.epoch() { return Err("sealed under an old key".into()); }
+        if !o.c.takes(p.epoch) { return Err("sealed under an old key".into()); }
         let before = if side { entries_of(&o.doc) } else { BTreeMap::new() };
         apply(&o.doc, &p.body)?;
         if side { own_entries(o, &before, &p.author); }
@@ -597,7 +632,7 @@ impl Docs {
                 let (Some(seq), Some(len)) = (u["seq"].as_u64(), u["len"].as_u64()) else { break };
                 let Some(part) = body.get(at..at + len as usize) else { break };
                 at += len as usize;
-                if seq != h.seq + 1 { break; }
+                if seq != h.seq + 1 || later_key(&keys, part).is_some() { break; }
                 h.seq = seq;
                 let from = u["from"].as_str().unwrap_or("");
                 let Ok(p) = keys.open_doc(&self.vault, &name, "u", 0, from, part) else { continue };
@@ -646,12 +681,44 @@ impl Docs {
         Ok(())
     }
 
+    /// The server's store is another than at the last sync (`gen`, new when a backup was put back; "" none): what came
+    /// after the backup is gone there and its numbers start over. Every log is read again from the start and what it
+    /// lacks goes back as this Mac's edit; nothing here changes.
+    fn restored(&self, gen: &str, server: &BTreeMap<String, u64>) -> Result<(), String> {
+        let file = self.dir.join("generation");
+        if gen.is_empty() || std::fs::read_to_string(&file).is_ok_and(|g| g == gen) { return Ok(()); }
+        let ids: Vec<String> = lock(&self.open).keys().cloned().collect();
+        for id in ids {
+            let busy = self.busy(&id);
+            let _one = lock(&busy);
+            let n = server.get(&self.name(&id)).copied().unwrap_or(0);
+            let mut open = lock(&self.open);
+            let Some(o) = open.get_mut(&id) else { continue };
+            for c in o.c.cuts.values_mut() { *c = n.min(*c); }
+            o.c = Cursor { seq: 0, acked: String::new(), bound_as: String::new(), seen: BTreeMap::new(), pending: self.writable().is_ok(), ..std::mem::take(&mut o.c) };
+        }
+        self.save_index(&lock(&self.open))?;
+        // read from the log by its numbers
+        std::fs::remove_dir_all(self.dir.join("history")).ok();
+        sync::write_atomic(&file, gen.as_bytes(), None).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
     /// Every document whose log the server has further than this Mac, the manifest first (it names the others), then
     /// each note's and its sidecars'; then whatever this Mac has not sent yet (the documents before the manifest). A
     /// document that fails is warned and the others go on. Returns the ids that changed.
     pub fn sync(&self) -> Result<Vec<String>, String> {
+        let had = lock(&self.keys).epoch();
         let (v, _) = (self.call)(json!({"op": "doc_list", "vault": self.vault}), None, None)?;
         let server: BTreeMap<String, u64> = v["docs"].as_array().into_iter().flatten().filter_map(|d| Some((d["doc"].as_str()?.to_string(), d["seq"].as_u64()?))).collect();
+        self.restored(v["gen"].as_str().unwrap_or(""), &server)?;
+        // a document this Mac has whole: what comes under an older key from now on is a removed member's
+        {
+            let (mut open, mut cut) = (lock(&self.open), false);
+            for (id, o) in open.iter_mut().filter(|(_, o)| !o.c.cuts.contains_key(&had)) {
+                if server.get(&self.name(id)) == Some(&o.c.seq) { o.c.cut_off(had); cut = true; }
+            }
+            if cut { self.save_index(&open)?; }
+        }
         let behind = |id: &str| server.get(&self.name(id)).is_some_and(|s| *s > lock(&self.open).get(id).map_or(0, |o| o.c.seq));
         let mut changed = vec![];
         let mut pull = |id: &str| match self.pull(id) { Ok(true) => changed.push(id.to_string()), Ok(false) => {} Err(e) => self.warn(format!("{}: {e}", self.label(id))) };
@@ -809,13 +876,14 @@ impl Docs {
         if seq < next { return Ok(Some(id)); }
         if seq > next { self.pull_locked(&id)?; return Ok(Some(id)); }
         let keys = lock(&self.keys).clone();
+        // not counted as read: the next round takes the key and pulls it
+        if later_key(&keys, part).is_some() { return Ok(Some(id)); }
         let body = {
             let mut open = lock(&self.open);
             let o = Self::entry(&mut open, &id);
             let before = o.doc.transact().state_vector();
             o.c.seq = seq;
             let r = self.take_part(&keys, name, o, part, from, id.contains('#'));
-            o.c.epoch = keys.epoch();
             raise_acked(o, &before);
             self.save(&open, &id)?;
             r
@@ -1002,7 +1070,7 @@ mod tests {
     const V: &str = "0123456789abcdef";
     /// A server's document ops in memory: per name its log (part, who pushed it).
     #[derive(Default)]
-    struct Fake { logs: BTreeMap<String, Vec<(Vec<u8>, String)>>, bound: Vec<String>, order: Vec<String> }
+    struct Fake { logs: BTreeMap<String, Vec<(Vec<u8>, String)>>, bound: Vec<String>, order: Vec<String>, gen: String }
     type Server = Arc<Mutex<Fake>>;
     fn call(srv: &Server, me: &str, online: &Arc<AtomicBool>) -> Call {
         let (srv, me, online) = (srv.clone(), me.to_string(), online.clone());
@@ -1020,7 +1088,7 @@ mod tests {
                     let ups: Vec<Value> = (since..end).map(|i| { body.extend(&log[i].0); json!({"seq": i + 1, "len": log[i].0.len(), "from": log[i].1}) }).collect();
                     Ok((json!({"updates": ups, "seq": log.len(), "more": end < log.len()}), body))
                 }
-                "doc_list" => Ok((json!({"docs": f.logs.iter().map(|(d, l)| json!({"doc": d, "seq": l.len()})).collect::<Vec<_>>()}), vec![])),
+                "doc_list" => Ok((json!({"docs": f.logs.iter().map(|(d, l)| json!({"doc": d, "seq": l.len()})).collect::<Vec<_>>(), "gen": f.gen}), vec![])),
                 "doc_bind" => { f.bound.extend(req["names"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string())); Ok((json!({}), vec![])) }
                 "doc_unbind" => { let gone: Vec<String> = req["names"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect(); f.bound.retain(|n| !gone.contains(n)); Ok((json!({}), vec![])) }
                 _ => Ok((json!({}), vec![])),
@@ -1702,5 +1770,138 @@ mod tests {
         assert_eq!(made, vec!["Synced.md".to_string()]);
         assert!(a.take_warnings().iter().any(|w| w.contains("Huge.md: too big")));
         for t in ["agree-a", "agree-root"] { std::fs::remove_dir_all(tmp(t)).ok(); }
+    }
+
+    /// `n` updates of B in document `id`'s log on `srv`, one letter each, sealed with `k`: what they add.
+    fn typed(srv: &Server, k: &Keys, name: &str, doc: &Doc, n: usize, letter: &str) -> String {
+        for _ in 0..n {
+            let u = change(doc, |x| { let t = x.get_or_insert_text("md"); let mut txn = x.transact_mut(); let l = t.len(&txn); t.insert(&mut txn, l, letter); });
+            srv.lock().unwrap().logs.entry(name.into()).or_default().push((k.seal_doc(V, name, "u", 0, B, json!({}), &u).unwrap(), B.into()));
+        }
+        letter.repeat(n)
+    }
+
+    /// A Mac that takes a new key and then reads a log of more than a page gets all of it, also the pages under the old
+    /// key; what a removed member adds under that key afterwards stays out, also when the log is read again from the start.
+    #[test]
+    fn a_long_log_from_before_a_key_change_comes_whole() {
+        let (srv, old) = (Server::default(), Keys::from(VaultKey::generate()));
+        let mut new = old.clone();
+        new.add(1, VaultKey::generate());
+        let (d, _) = mac(&srv, &new, "long-a", A);
+        let (id, doc) = ("c".repeat(32), Doc::new());
+        let name = d.name(&id);
+        let mut want = typed(&srv, &old, &name, &doc, 2300, "x");
+        d.pull(&id).unwrap();
+        assert_eq!((d.text(&id).len(), d.take_warnings()), (want.len(), vec![]));
+        // the removed member's, once at the end of the log and once after an update under the new key
+        let evil = |s: &str| typed(&srv, &old, &name, &Doc::new(), 1, s);
+        evil("EVIL");
+        want += &typed(&srv, &new, &name, &doc, 1, "y");
+        evil("EVIL");
+        d.pull(&id).unwrap();
+        assert_eq!((d.text(&id), d.take_warnings().len()), (want.clone(), 2));
+        // the log read again, as for missing updates, by this Mac and by one that restarted
+        lock(&d.open).get_mut(&id).unwrap().c.seq = 0;
+        d.pull(&id).unwrap();
+        assert_eq!(d.text(&id), want);
+        let d = Docs::new(V, new, call(&srv, A, &Arc::new(AtomicBool::new(true))), &tmp("long-a"), A);
+        lock(&d.open).get_mut(&id).unwrap().c.seq = 0;
+        d.pull(&id).unwrap();
+        assert_eq!(d.text(&id), want);
+        std::fs::remove_dir_all(tmp("long-a")).ok();
+    }
+
+    /// The key changes while this Mac has the whole log: the round that sees that is the cut-off, no pull needed.
+    #[test]
+    fn a_key_change_cuts_off_a_log_that_is_up_to_date() {
+        let (srv, old) = (Server::default(), Keys::from(VaultKey::generate()));
+        let (d, _) = mac(&srv, &old, "cut-a", A);
+        let id = d.create("A.md", "hello").unwrap();
+        let mut new = old.clone();
+        new.add(1, VaultKey::generate());
+        d.set_keys(new);
+        d.sync().unwrap();
+        typed(&srv, &old, &d.name(&id), &Doc::new(), 1, "EVIL");
+        d.sync().unwrap();
+        assert_eq!(d.text(&id), "hello");
+        std::fs::remove_dir_all(tmp("cut-a")).ok();
+    }
+
+    /// State an earlier Relay left with the rest of a long log skipped: read once more, so the note is whole again.
+    #[test]
+    fn a_note_cut_short_by_an_earlier_relay_is_read_again() {
+        let (srv, old) = (Server::default(), Keys::from(VaultKey::generate()));
+        let mut new = old.clone();
+        new.add(1, VaultKey::generate());
+        let (id, doc) = ("c".repeat(32), Doc::new());
+        let name = new.name(&format!("doc:{id}"));
+        typed(&srv, &old, &name, &doc, 5, "x");
+        let half = doc.transact().encode_state_as_update_v1(&StateVector::default());
+        typed(&srv, &old, &name, &doc, 5, "y");
+        let dir = tmp("short-a");
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(Docs::file(&id)), half).unwrap();
+        std::fs::write(dir.join("index.json"), json!({&id: {"seq": 10, "epoch": 1}}).to_string()).unwrap();
+        typed(&srv, &old, &name, &Doc::new(), 1, "EVIL");
+        let d = Docs::new(V, new, call(&srv, A, &Arc::new(AtomicBool::new(true))), &dir, A);
+        assert_eq!(d.text(&id), "xxxxx");
+        d.pull(&id).unwrap();
+        assert_eq!(d.text(&id), "xxxxxyyyyy");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// An update under a key this Mac has not taken yet is not counted as read, live or in a pull: with the key it comes.
+    #[test]
+    fn an_update_under_a_key_not_here_yet_waits_for_it() {
+        let (srv, old) = (Server::default(), Keys::from(VaultKey::generate()));
+        let ((d, _), (e, _)) = (mac(&srv, &old, "later-a", A), mac(&srv, &old, "later-b", B));
+        let (id, doc) = ("c".repeat(32), Doc::new());
+        let name = d.name(&id);
+        for m in [&d, &e] { m.manifest(|p, _, txn| { p.insert(txn, "A.md", id.clone()); }).unwrap(); }
+        typed(&srv, &old, &name, &doc, 2, "x");
+        let mut new = old.clone();
+        new.add(1, VaultKey::generate());
+        typed(&srv, &new, &name, &doc, 1, "y");
+        assert!(d.pull(&id).unwrap_err().contains("not on this Mac yet"));
+        assert_eq!(d.text(&id), "xx", "what came before it is kept");
+        let part = srv.lock().unwrap().logs[&name][2].0.clone();
+        d.take_live(&name, 3, B, &part).unwrap();
+        // read as history meanwhile: not left out of it for good either
+        assert_eq!(d.history(&id).unwrap().last().unwrap().text, "xx");
+        d.set_keys(new);
+        d.sync().unwrap();
+        assert_eq!((d.text(&id).as_str(), d.history(&id).unwrap().last().unwrap().text.as_str()), ("xxy", "xxy"));
+        for t in ["later-a", "later-b"] { std::fs::remove_dir_all(tmp(t)).ok(); }
+    }
+
+    /// The server came back from a backup: what was written since is gone there and its numbers start over. Nothing
+    /// changes on the Macs, one of them sends back what the server lacks (a delete too), and new edits travel again.
+    #[test]
+    fn a_restored_server_gets_the_documents_back() {
+        let (srv, k) = (Server::default(), Keys::from(VaultKey::generate()));
+        let ((a, _), (b, _), (r, _)) = (mac(&srv, &k, "rest-a", A), mac(&srv, &k, "rest-b", B), mac(&srv, &k, "rest-r", "cccccccccccccccc"));
+        r.set_read_only(true);
+        let same = a.create("Same.md", "same").unwrap();
+        let id = a.create("Plan.md", "one two").unwrap();
+        b.sync().unwrap();
+        let backup = srv.lock().unwrap().logs.clone();
+        append(&b, &id, " three");
+        edit(&b, &id, |t, txn| t.remove_range(txn, 0, 4));
+        let late = b.create("Late.md", "made after").unwrap();
+        for m in [&a, &r] { m.sync().unwrap(); }
+        { let mut f = srv.lock().unwrap(); f.logs = backup; f.gen = "g1".into(); f.order.clear(); }
+        for m in [&r, &a, &b, &a, &r] { m.sync().unwrap(); }
+        for m in [&a, &b, &r] { assert_eq!((m.text(&id).as_str(), m.text(&late).as_str(), m.text(&same).as_str(), m.paths().len()), ("two three", "made after", "same", 3)); }
+        let sent = srv.lock().unwrap().order.clone();
+        assert!(sent.iter().filter(|n| **n == a.name(&id)).count() == 1 && !sent.contains(&a.name(&same)), "sent once, and only what the server lacks: {sent:?}");
+        // a Mac that joins now has everything, and an edit after it reaches everyone
+        let (n, _) = mac(&srv, &k, "rest-n", "dddddddddddddddd");
+        n.sync().unwrap();
+        assert_eq!((n.text(&id).as_str(), n.text(&late).as_str(), n.paths().len()), ("two three", "made after", 3));
+        append(&a, &id, " four");
+        for m in [&b, &r] { m.sync().unwrap(); assert_eq!(m.text(&id), "two three four"); }
+        for t in ["rest-a", "rest-b", "rest-r", "rest-n"] { std::fs::remove_dir_all(tmp(t)).ok(); }
     }
 }

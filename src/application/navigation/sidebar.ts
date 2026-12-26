@@ -23,7 +23,7 @@ import { pipeState, pipeStates } from "../pipeline/runner";
 import { pipeKeepsProject, pipeTone, pipelineProjects, type PipeState } from "../../domain/pipeline/rules";
 import { arranged, isHidden, withHidden } from "../../domain/navigation/sidebar-order";
 import { byFolder, newFolderId } from "../../domain/navigation/sidebar-folders";
-import type { SidebarCfg } from "../../domain/settings/types";
+import type { Settings, SidebarCfg, Theme } from "../../domain/settings/types";
 import { viewItems } from "../../domain/navigation/sidebar-views";
 import { shownPlugins } from "../../domain/plugins/rules";
 import { WAIT, REM, PRS, MAIL, AUTO, PIPES } from "../../domain/navigation/views";
@@ -57,6 +57,7 @@ import { readyBoards } from "../board/board";
 import { useMailStore } from "../mail/store";
 import { usePullRequestsStore } from "../pull-requests/store";
 import { runningWorkers } from "../orchestrator/orchestrator";
+import { toast } from "./navigation";
 import { useNavigationStore } from "./store";
 import { todayRest } from "../today/today";
 import { isOpenWork, workOf } from "../today/work";
@@ -431,9 +432,19 @@ const viewRows = (): ViewRow[] =>
 
 /** Changes the sidebar's settings: shown at once, then saved (the settings window follows). */
 export function setSidebar(patch: SidebarCfg) {
-  const next = { ...settings(), sidebar: { ...sidebarCfg(), ...patch } };
+  void showThenSave({ sidebar: { ...sidebarCfg(), ...patch } });
+}
+/** A setting shown at once and saved after `when`; a save that fails puts it back and says why. */
+async function showThenSave(patch: Partial<Settings>, when?: Promise<void>) {
+  const was = settings();
+  const next = { ...was, ...patch };
   setSettingsState(next);
-  void saveMainSettings(next);
+  await when;
+  const failed = await saveMainSettings(next, was);
+  if (!failed) return true;
+  setSettingsState(Object.fromEntries(Object.keys(patch).map(key => [key, was[key as keyof Settings]])));
+  toast(failed);
+  return false;
 }
 export const setViewHidden = (key: string, hidden: boolean) =>
   setSidebar({ hidden: withHidden(key, hidden, sidebarCfg()) });
@@ -443,11 +454,10 @@ export const isDark = () => {
   return theme === "dark" || (theme === "system" && prefersDark());
 };
 /** The footer's toggle: flips light and dark, shown at once, saved once the switch is over. */
-export function toggleTheme() {
-  const next = { ...settings(), theme: isDark() ? ("light" as const) : ("dark" as const) };
-  const shown = applyTheme(next.theme, next.accent, next.motion !== false);
-  setSettingsState(next);
-  void shown.then(() => saveMainSettings(next));
+export async function toggleTheme() {
+  const theme = isDark() ? "light" : "dark";
+  const show = (to?: Theme) => applyTheme(to, settings().accent, settings().motion !== false);
+  if (!(await showThenSave({ theme }, show(theme)))) await show(settings().theme);
 }
 /** The colour of a vault context, the same in the sidebar, the title bar and the reminders. */
 export const contextTint = (context: string) =>

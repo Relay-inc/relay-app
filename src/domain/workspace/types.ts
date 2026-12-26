@@ -28,6 +28,7 @@ export type Snapshot = {
   reminders: Reminder[];
   vault?: VaultStatus;
   contexts?: Record<string, string[]>; // per workspace folder its contexts, also those without a project
+  error?: string | null; // what of the workspace could not be read (its config, the reminders); the rest is here
 };
 /** An extra vault folder as the last snapshot read it: why it could not be read. */
 export type ExtraVault = { vault: string; error: string | null };

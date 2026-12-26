@@ -124,7 +124,7 @@ export function TodayDetail({ model }: { model: TodayModel }) {
           </div>
         ) : null}
       </div>
-      {s.type === "mail" ? <MailComposer /> : null}
+      {s.type === "mail" ? <MailComposer key={s.key} mailKey={s.key} /> : null}
     </div>
   );
 }

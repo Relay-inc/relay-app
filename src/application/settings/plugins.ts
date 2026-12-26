@@ -3,7 +3,7 @@ import { afterTest } from "../../domain/plugins/rules";
 import type { Plugin } from "../../domain/plugins/types";
 import type { Message } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
-import { commit } from "./window";
+import { store } from "./window";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Settings › Plugins: the MCP servers the plugins run on. The entries live in the settings (`plugins`), their secrets in
@@ -20,7 +20,7 @@ const say = (id: string, message: Message | null) =>
   });
 const fail = (error: unknown): Message => ({ text: String(error), ok: false });
 /** The whole `plugins` list saved; the main window follows through the settings event. */
-const put = async (next: Plugin[]) => commit(await backend.setSettings({ ...st().settings, plugins: next }));
+const put = async (next: Plugin[]) => await store({ ...st().settings, plugins: next });
 async function readSecrets() {
   const secrets = await backend.pluginsList();
   change(draft => {

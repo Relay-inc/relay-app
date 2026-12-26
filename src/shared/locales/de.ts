@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Löschen",
   "pages.trashedShared": "{name} ist für alle in {workspace} gelöscht",
   "pages.noLinks": "Keine Links darauf anzupassen.",
+  "pages.badName": "Links funktionieren nicht mit # | [ ] oder ^ im Namen.",
   "pages.openChats": "Eine Unterhaltung, die es noch bearbeitet, legt es am alten Ort wieder an.",
   "pages.newPage": "Neue Seite",
   "pages.newFolder": "Neuer Ordner",
@@ -602,6 +603,8 @@ export default {
   "kb.buildRunning": "Agent baut",
   "pl.hidden": "Kommentare vor dem Kunden verbergen",
   "pl.hiddenHelp": "Relays Ticket-Kommentare bleiben intern, außerhalb des Kundenportals von Productive.",
+  "pl.fullAll":
+    "Es laufen {n} Agents, so viele wie der Orchestrator zugleich startet: starte dieses, sobald einer fertig ist.",
   "pl.error": "Board-Pipeline {project}: {error}",
   "pl.noBoard": "kein Board mit diesem Projekt verknüpft",
   "pl.noColumn": "eine Spalte der Pipeline ist nicht mehr auf dem Board, prüfe Einstellungen › Projekte",
@@ -609,7 +612,8 @@ export default {
     "Nicht übernommen: das Ticket hat keine Beschreibung, keine Kommentare und keine Dateien. Ergänze, was fehlt, und verschiebe es zurück nach {column}.",
   "pl.unclear":
     "Nicht übernommen: ein Agent müsste hier raten. Beantworte diese Fragen im Ticket und verschiebe es dann zurück nach {column}.\n\n{questions}",
-  "pl.usedUp": "{project}: das Claude-Abo ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
+  "pl.usedUp":
+    "{project}: das Abo des Agents ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
   "pl.stalled":
     "{project}: die letzten drei Agent-Läufe endeten ohne PR, daher nimmt die Pipeline keine neuen Tickets. Sieh dir die Tickets in der Eingabespalte an; eines zurückschieben oder selbst starten bringt sie wieder in Gang.",
   "pl.picked": "Von Relay abgeholt: ein Agent baut das auf Branch {branch}.",
@@ -1906,6 +1910,7 @@ export default {
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch nimmt iTerm, WezTerm, dann Terminal.",
   "act.conversations": "Unterhaltungen",
+  "act.comments": "Kommentare auf Seiten",
   "act.pages": "Seiten",
   "act.today": "Heute",
   "act.meetings": "Besprechungen",
@@ -2507,6 +2512,8 @@ export default {
   "kb.newTaskDesc": "Beschreibung (optional)",
   "kb.cancel": "Abbrechen",
   "kb.create": "Aufgabe anlegen",
+  "kb.savedUnread":
+    "In {tracker} gespeichert, aber das Ticket konnte nicht neu gelesen werden: es erscheint hier später.",
   "kb.createFailed": "Die Aufgabe konnte nicht angelegt werden: {e}",
   "kb.linked": "Verknüpft",
   "kb.linkedChat": "Unterhaltung",
@@ -2956,6 +2963,8 @@ export default {
   "rec.noModelStart": "Lade zuerst das Sprachmodell für Meetings in Einstellungen › Sprache, dann kannst du aufnehmen.",
   "rec.micOff":
     "Relay darf das Mikrofon nicht verwenden. Schalte Mikrofonzugriff und Desktop-Apps den Zugriff auf das Mikrofon erlauben in Einstellungen › Datenschutz und Sicherheit › Mikrofon ein und nimm erneut auf.",
+  "rec.lostMe": "Dein Mikrofon ist weg: Deine Seite wird nicht aufgenommen, bis Relay wieder eins findet.",
+  "rec.lostOthers": "Der Ton des Anrufs wird gerade nicht aufgenommen: Relay versucht weiter, ihn wieder aufzunehmen.",
   "rec.retry": "Erneut versuchen",
   "rec.keepOpen": "Lass den Laptop geöffnet, bis das Transkript fertig ist: im Ruhezustand stoppt die Transkription.",
   "rec.kept": "Eine Aufnahme von {time} wurde nie transkribiert.",

@@ -143,7 +143,8 @@ export function BriefingBlocks({ meeting, shaped }: { meeting: Meeting; shaped: 
       <h2 className={H2}>{t("meet.brief.points")}</h2>
       <div className="flex flex-col gap-1.5 text-sm">
         {shaped.points.map((point, i) => (
-          <label key={point.n} className="flex items-center gap-2.25">
+          // the text is in the key: a point that takes another's place gets an input of its own, not the old one's text
+          <label key={`${point.n}:${point.text}`} className="flex items-center gap-2.25">
             <input
               type="checkbox"
               checked={point.done}
@@ -156,8 +157,8 @@ export function BriefingBlocks({ meeting, shaped }: { meeting: Meeting; shaped: 
               aria-label={t("meet.brief.point")}
               className={`flex-1 min-w-0 bg-transparent outline-0 ${point.done ? "text-secondary line-through" : ""}`}
               onBlur={e => {
-                if (e.currentTarget.value !== point.text)
-                  void changeBriefing(meeting, b => editPoint(b, point.n, e.currentTarget.value));
+                const text = e.currentTarget.value; // read now: the event is over when the note was read
+                if (text !== point.text) void changeBriefing(meeting, b => editPoint(b, point.n, text));
               }}
               onKeyDown={e => {
                 const text = e.currentTarget.value;
