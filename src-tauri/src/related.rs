@@ -183,27 +183,29 @@ pub fn props(text: &str) -> String {
 fn sync(c: &mut Connection, root: &str) -> rusqlite::Result<usize> {
     let (abs, mut notes) = vault::notes(root);
     notes.retain(|n| !n.starts_with("staging/"));
-    let mut known: HashMap<String, i64> = c
-        .prepare("SELECT path, mtime FROM docs")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let mut known: HashMap<String, (i64, i64)> = c
+        .prepare("SELECT path, mtime, rowid FROM docs")?
+        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
         .collect::<Result<_, _>>()?;
     let tx = c.transaction()?;
     let mut n = 0;
     for rel in notes {
         let p = Path::new(&abs).join(&rel);
         let m = mtime(&p);
-        if known.remove(&rel) == Some(m) { continue; }
+        let was = known.remove(&rel);
+        if was.is_some_and(|w| w.0 == m) { continue; }
         let body = fs::read_to_string(&p).unwrap_or_default();
         let (title, kind, tags, links, hub) = parse(&rel, &body);
         let refs = refs(&rel, &body);
         let props = props(&body);
-        tx.execute("DELETE FROM docs WHERE path = ?1", [&rel])?;
+        // by rowid: `path` has no index, a delete by it reads the whole table
+        if let Some((_, row)) = was { tx.execute("DELETE FROM docs WHERE rowid = ?1", [row])?; }
         tx.execute("INSERT INTO docs (path, mtime, title, body) VALUES (?1, ?2, ?3, ?4)", params![rel, m, title, body])?;
         tx.execute("INSERT OR REPLACE INTO meta (path, title, kind, tags, links, hub, refs, props) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![rel, title, kind, tags, links, hub, refs, props])?;
         n += 1;
     }
-    for gone in known.keys() {
-        tx.execute("DELETE FROM docs WHERE path = ?1", [gone])?;
+    for (gone, (_, row)) in &known {
+        tx.execute("DELETE FROM docs WHERE rowid = ?1", [row])?;
         tx.execute("DELETE FROM meta WHERE path = ?1", [gone])?;
         n += 1;
     }

@@ -30,6 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Links to a page with an accent in its name follow a rename, also when the disk stores the accent separately.
 - Pages in folders more than six deep show in Pages, search and backlinks.
 - One project note with a date that does not exist no longer stops the project index from updating.
+- Relay reads a large workspace into its search index much faster the first time.
 
 ## [0.0.106] - 2026-12-25
 
