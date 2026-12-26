@@ -379,8 +379,8 @@ const calendarSaid = (message: Message | null) =>
   });
 export const clearCalendarMessage = () => calendarSaid(null);
 const feeds = () => current().calendar?.feeds ?? [];
-const saveCalendarFeeds = async (list: { email: string }[]) =>
-  await store({ ...current(), calendar: { on: true, feeds: list } });
+const saveCalendarFeeds = async (list: { email: string }[], on: boolean) =>
+  await store({ ...current(), calendar: { on, feeds: list } });
 /** Add a calendar: the backend tries the address, keeps it in the keychain and counts the meetings; only then the email
  *  goes in the settings. Resolves to whether it was added. */
 export async function connectCalendar(typed: string, url: string) {
@@ -393,7 +393,7 @@ export async function connectCalendar(typed: string, url: string) {
   try {
     const count = await backend.calendarConnect(email, url);
     const others = feeds().filter(feed => feed.email.toLowerCase() !== email);
-    await saveCalendarFeeds([...others, { email }]);
+    await saveCalendarFeeds([...others, { email }], true);
     calendarSaid({ text: tn("cal.connected", count, { email }), ok: true });
   } catch (error) {
     calendarSaid(fail(error));
@@ -407,7 +407,11 @@ export async function connectCalendar(typed: string, url: string) {
 export async function dropCalendar(email: string) {
   try {
     await backend.calendarConnect(email, ""); // an empty address removes it from the keychain
-    await saveCalendarFeeds(feeds().filter(feed => feed.email !== email));
+    // a calendar that goes never switches a disconnected Calendar on again
+    await saveCalendarFeeds(
+      feeds().filter(feed => feed.email !== email),
+      !!current().calendar?.on,
+    );
     calendarSaid(null);
   } catch (error) {
     calendarSaid(fail(error));
