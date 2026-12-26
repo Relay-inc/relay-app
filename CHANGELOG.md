@@ -156,6 +156,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Dialogs keep Tab inside, take the focus when they open and give it back, and are announced to a screen reader. The buttons on a sidebar row can be reached with Tab, and the arrow keys work in its right-click menu (#909).
 - Words typed in quick capture while a note is being saved stay in the field (#909).
 - A project that cannot be deleted completely comes back from the trash instead of losing only its folder (#909).
+- Skills and slash commands come from the Claude account that is active, not always from the first one (#910).
+- A project's conversation is named after what you typed in the phone's list and in the terminal sessions, no longer after the project line Relay sends along (#910).
+- A Codex command with a lot of output no longer slows the window down while it runs: it shows the end of the output, and all of it once it is done (#910).
+- A Claude session followed from the terminal shows the output, images and changes of commands that take longer than two seconds (#910).
+- An OpenCode session from the terminal that stays open no longer has its whole history read again every two seconds (#910).
+- An OpenCode subagent that asks for permission or has a question shows a card, instead of waiting for an answer that never comes (#910).
 
 ## [0.0.106] - 2026-12-25
 

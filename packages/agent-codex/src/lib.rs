@@ -4,7 +4,7 @@
 //! the answer back through [`AgentProvider::respond`]. History, the session list, token usage and rate limits are
 //! read from `$CODEX_HOME` (default `~/.codex`): the rollouts under sessions/ and the thread index state_5.sqlite.
 
-use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, SignIn, Terminal, Turn};
+use agent_core::{home, usage, AgentProvider, Caps, Choice, Detect, Env, Event, Fence, Job, JobTools, Launch, Parser, Probe, SignIn, Terminal, Turn};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -130,14 +130,19 @@ fn skill_rows(skills: &Value) -> Value {
     }
     rows.into()
 }
+/// A short-lived app-server in `dir` on the env's account, past its handshake: requests go to it from id 1 on.
+fn opened(p: &mut Probe, env: &Env, dir: &Path) -> Result<usize, String> {
+    let mut cmd = Command::new(env.bin);
+    on_login(cmd.arg("app-server").current_dir(dir), env);
+    let c = p.start(cmd)?;
+    mcp::ask(p, c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
+    p.send(c, json!({"method": "initialized"}))?;
+    Ok(c)
+}
 /// codex's `skills/list` for this vault, from a short-lived app-server.
 fn list_skills(env: &Env, read: fn(&Value) -> Value) -> Value {
     agent_core::discover_commands(env, |p| {
-        let mut cmd = Command::new(env.bin);
-        on_login(cmd.arg("app-server").current_dir(env.vault), env);
-        let c = p.start(cmd)?;
-        p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
-        p.send(c, json!({"method": "initialized"}))?;
+        let c = opened(p, env, env.vault.as_ref())?;
         Ok(read(&p.rpc(c, 1, "skills/list", json!({"cwds": [env.vault], "forceReload": true}))?))
     })
 }
@@ -145,11 +150,7 @@ fn list_skills(env: &Env, read: fn(&Value) -> Value) -> Value {
 /// The rate limits asked of codex itself, from a short-lived app-server.
 fn ask_limits(env: &Env) -> Option<(i64, Value)> {
     let v = agent_core::asked(env, "codex", std::time::Duration::from_secs(15), |p| {
-        let mut cmd = Command::new(env.bin);
-        on_login(cmd.arg("app-server").current_dir(std::env::temp_dir()), env);
-        let c = p.start(cmd)?;
-        p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
-        p.send(c, json!({"method": "initialized"}))?;
+        let c = opened(p, env, &std::env::temp_dir())?;
         Ok(p.rpc(c, 1, "account/rateLimits/read", Value::Null)?["rateLimits"].clone())
     }).ok()?;
     v.is_object().then(|| (usage::now_ms(), v))
@@ -363,11 +364,7 @@ impl AgentProvider for Codex {
     /// A thread is of a ChatGPT workspace: its reasoning is sealed for that one.
     fn session_owner(&self, env: &Env) -> Result<Option<String>, String> {
         let v = agent_core::asked(env, "codex", std::time::Duration::from_secs(15), |p| {
-            let mut cmd = Command::new(env.bin);
-            on_login(cmd.arg("app-server").current_dir(std::env::temp_dir()), env);
-            let c = p.start(cmd)?;
-            p.rpc(c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
-            p.send(c, json!({"method": "initialized"}))?;
+            let c = opened(p, env, &std::env::temp_dir())?;
             p.rpc(c, 1, "account/read", json!({}))
         })?;
         v["workspaceRouting"]["chatgptAccountId"].as_str().filter(|a| !a.is_empty()).map(|a| Some(a.into())).ok_or_else(|| "Codex does not say which ChatGPT account it is signed in to: update Codex, or sign in with ChatGPT".into())
