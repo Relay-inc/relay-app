@@ -6,15 +6,17 @@ import {
   type BoardForm,
   type IntegrationConfig,
   type MailAcct,
+  type MailCfg,
   type MailNew,
   type Message,
   type Settings,
 } from "../../domain/settings/types";
+import { droppedPasswords } from "../../domain/settings/mail";
 import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { checkCloudbuild } from "./cloudbuild";
 import { notionWorkspaces } from "./notion";
-import { commit } from "./window";
+import { save, store } from "./window";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Settings › Integrations: every integration is listed (the board providers, GitHub, Buddy, Cloud Build, Aikido, Mail, Calendar) and its page
@@ -70,7 +72,7 @@ export async function switchIntegration(id: string, on: boolean) {
   else if (id === "calendar") next.calendar = { ...next.calendar, on };
   else next.integrations[id] = { ...next.integrations[id], on };
   try {
-    commit(await backend.setSettings(next));
+    await store(next);
     change(draft => {
       if (id === "mail") draft.mail.edit.on = on;
       draft.listMessage = null;
@@ -156,7 +158,7 @@ function readForm(provider: BoardProvider, form: BoardForm) {
   }
   return { config, secrets };
 }
-// saves the token and the config, then one call to the provider to show they work together
+// saves the token and the config, then one call to the provider to show they work together. Whether it was saved
 async function saveBoard(provider: BoardProvider, config: IntegrationConfig, secrets: Record<string, string> = {}) {
   try {
     for (const [account, token] of Object.entries(secrets)) {
@@ -166,23 +168,26 @@ async function saveBoard(provider: BoardProvider, config: IntegrationConfig, sec
     change(draft => {
       draft.tokens[provider.id] = hasToken;
     });
-    commit(
-      await backend.setSettings({ ...current(), integrations: { ...current().integrations, [provider.id]: config } }),
-    );
-    const test = await provider.settings.test(ctxOf(provider, current().integrations));
-    said(provider, { text: test, ok: true });
+    await store({ ...current(), integrations: { ...current().integrations, [provider.id]: config } });
+  } catch (error) {
+    said(provider, fail(error));
+    return false;
+  }
+  try {
+    said(provider, { text: await provider.settings.test(ctxOf(provider, current().integrations)), ok: true });
   } catch (error) {
     said(provider, fail(error));
   }
+  return true;
 }
 /** Save the provider's form. Afterwards the form shows what is stored: the secrets are emptied, the rest follows the
- *  saved config. Secrets the provider refuses as typed stay, with the reason. */
+ *  saved config. Secrets the provider refuses as typed stay, with the reason, and so does all of it when saving fails. */
 export async function saveBoardForm(provider: BoardProvider) {
   const { config, secrets } = readForm(provider, st().integrations.form);
   const wrong = provider.settings.check?.(secrets);
   if (wrong) return said(provider, { text: pt(provider, wrong), ok: false });
   said(provider, { text: t("int.busy"), ok: true });
-  await saveBoard(provider, config, secrets);
+  if (!(await saveBoard(provider, config, secrets))) return;
   change(draft => {
     for (const id of Object.keys(draft.form))
       if (id === `tok-${provider.id}` || id.startsWith(`f-${provider.id}-`)) delete draft.form[id];
@@ -231,7 +236,7 @@ export const setGithubOwners = (owners: string | null) =>
 export async function saveGithub() {
   const owners = (st().integrations.github.owners ?? current().github.owners).trim();
   try {
-    commit(await backend.setSettings({ ...current(), github: { ...current().github, owners } }));
+    await store({ ...current(), github: { ...current().github, owners } });
     change(draft => {
       draft.github.owners = null;
       draft.github.message = { text: t("set.saved"), ok: true };
@@ -264,33 +269,26 @@ export const setMailAccount = (email: string) =>
     draft.mail.edit.account = email;
   });
 /** Archive, delete, Inbox/Other and bulk actions (Settings › Labs): saved at once, the mail form's copy follows. */
-export async function saveMailExperimental(on: boolean) {
-  const next = structuredClone(current());
-  next.mail = { ...next.mail, experimental: on };
-  try {
-    commit(await backend.setSettings(next));
-    change(draft => {
-      draft.mail.edit.experimental = on;
-      draft.listMessage = null;
-    });
-  } catch (error) {
-    change(draft => {
-      draft.listMessage = fail(error);
-    });
-  }
-}
+export const saveMailExperimental = (experimental: boolean) =>
+  save({ ...current(), mail: { ...current().mail, experimental } });
 export const dropMailAccount = (account: MailAcct) =>
   change(draft => {
     delete draft.mail.tests[account.email];
     draft.mail.edit.accounts = draft.mail.edit.accounts.filter(x => x.email !== account.email);
     if (draft.mail.edit.account === account.email) draft.mail.edit.account = "";
   });
+// the mail settings saved, then the passwords of the accounts that went out of the keychain: a refused save removes none
+async function storeMail(mail: MailCfg) {
+  const gone = droppedPasswords(current().mail?.accounts ?? [], mail.accounts);
+  await store({ ...current(), mail });
+  if (gone.length) await backend.mailForget(gone);
+  loadMail();
+}
 // add an account that passed its test and save at once, so nothing is left half set up; the add fields empty
 async function keep(account: MailAcct, testResult: string) {
   const edit = st().integrations.mail.edit;
   const others = edit.accounts.filter(x => x.email.toLowerCase() !== account.email.toLowerCase());
-  commit(await backend.setSettings({ ...current(), mail: { ...edit, accounts: [...others, account], on: true } }));
-  loadMail();
+  await storeMail({ ...edit, accounts: [...others, account], on: true });
   change(draft => {
     draft.mail.tests[account.email] = { text: testResult, ok: true };
     draft.mail.draft = { ...NO_MAIL_DRAFT };
@@ -379,8 +377,7 @@ export async function testMail(account: MailAcct) {
 }
 export async function saveMail() {
   try {
-    commit(await backend.setSettings({ ...current(), mail: st().integrations.mail.edit }));
-    loadMail();
+    await storeMail(st().integrations.mail.edit);
     mailSaid({ text: t("set.saved"), ok: true });
   } catch (error) {
     mailSaid(fail(error));
@@ -394,8 +391,8 @@ const calendarSaid = (message: Message | null) =>
   });
 export const clearCalendarMessage = () => calendarSaid(null);
 const feeds = () => current().calendar?.feeds ?? [];
-const saveCalendarFeeds = async (list: { email: string }[]) =>
-  commit(await backend.setSettings({ ...current(), calendar: { on: true, feeds: list } }));
+const saveCalendarFeeds = async (list: { email: string }[], on: boolean) =>
+  await store({ ...current(), calendar: { on, feeds: list } });
 /** Add a calendar: the backend tries the address, keeps it in the keychain and counts the meetings; only then the email
  *  goes in the settings. Resolves to whether it was added. */
 export async function connectCalendar(typed: string, url: string) {
@@ -408,7 +405,7 @@ export async function connectCalendar(typed: string, url: string) {
   try {
     const count = await backend.calendarConnect(email, url);
     const others = feeds().filter(feed => feed.email.toLowerCase() !== email);
-    await saveCalendarFeeds([...others, { email }]);
+    await saveCalendarFeeds([...others, { email }], true);
     calendarSaid({ text: tn("cal.connected", count, { email }), ok: true });
   } catch (error) {
     calendarSaid(fail(error));
@@ -422,7 +419,11 @@ export async function connectCalendar(typed: string, url: string) {
 export async function dropCalendar(email: string) {
   try {
     await backend.calendarConnect(email, ""); // an empty address removes it from the keychain
-    await saveCalendarFeeds(feeds().filter(feed => feed.email !== email));
+    // a calendar that goes never switches a disconnected Calendar on again
+    await saveCalendarFeeds(
+      feeds().filter(feed => feed.email !== email),
+      !!current().calendar?.on,
+    );
     calendarSaid(null);
   } catch (error) {
     calendarSaid(fail(error));

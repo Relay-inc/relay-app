@@ -9,6 +9,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 agent-core.workspace = true
 agent-registry = { path = "../agent-registry" }
+relay-remote = { path = "../relay-remote" }
 chrono = "0.4"
 
 [dev-dependencies]

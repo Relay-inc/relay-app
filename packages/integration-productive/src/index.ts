@@ -203,8 +203,10 @@ const productive: BoardProvider<Key> = {
     if (group === "status") rel.workflow_status = { data: { type: "workflow_statuses", id: column } };
     const made = await c.call("POST", "/tasks", { data: { type: "tasks", attributes: { title, description: description.trim() ? toHtml(description) : "" }, relationships: rel } });
     // read back with what the board shows (list, status, assignee by name)
-    const [tk, o] = await Promise.all([c.call("GET", `/tasks/${made.data.id}?include=task_list,assignee,workflow_status,creator`), optsOf(c, ref.project).catch(() => null)]);
-    return toCard(c, ref, tk.data, tk.included || [], o);
+    const [tk, o] = await Promise.all([c.call("GET", `/tasks/${made.data.id}?include=task_list,assignee,workflow_status,creator`).catch(() => null), optsOf(c, ref.project).catch(() => null)]);
+    if (tk) return toCard(c, ref, tk.data, tk.included || [], o);
+    // made, but not read back: what was sent, until the board is read again
+    return { ...toCard(c, ref, made.data, [], o), column: list, in: { status: group === "status" ? column : "" } };
   },
   groupHint: "groupHint",
   clients: true,
@@ -284,7 +286,7 @@ const productive: BoardProvider<Key> = {
         for (const f of files) ids.push(await uploadFile(c, f));
         await patch({ attachments: { data: ids.map(x => ({ type: "attachments", id: x })) } });
       }
-      return productive.detail!.fetch(c, ref, id);
+      return productive.detail!.fetch(c, ref, id).catch(() => null); // written: a failed read must not look like a failed write
     },
   },
 

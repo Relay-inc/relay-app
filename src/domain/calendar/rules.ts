@@ -2,6 +2,7 @@ import type { Chat, Item } from "../conversations/types";
 import type { Meeting } from "./types";
 import { fill, prompts, untrusted, untrustedNote } from "../../shared/prompts.ts";
 import { shapeIn, wordsFor } from "./briefing.ts";
+import { sectionSpan } from "./sections.ts";
 
 // The timing of the meetings about to start and their banner, and the prompts of a conversation about one. The clock
 // is an argument (`now`, epoch ms), so the rules hold at any moment. Times are instants (RFC 3339 with an offset): the
@@ -184,26 +185,17 @@ export const meetingLanguage = (note: string | null, voice: string) =>
 export type MeetingStage = "planned" | "briefed" | "live" | "wrapped";
 export function meetingStage(note: string | null, recording: boolean): MeetingStage {
   if (recording) return "live";
-  if (note && /^## Summary[ \t]*$/m.test(note)) return "wrapped";
+  if (note && sectionSpan(note, "Summary")) return "wrapped";
   return note && briefingIn(note) ? "briefed" : "planned";
-}
-const BRIEFING = /^## Briefing[ \t]*$/m;
-/** Where the briefing section's body starts and ends in a note; null without one. */
-function briefingSpan(text: string) {
-  const heading = BRIEFING.exec(text);
-  if (!heading) return null;
-  const start = heading.index + heading[0].length;
-  const next = /^#{1,2} /m.exec(text.slice(start));
-  return { start, end: next ? start + next.index : text.length };
 }
 /** The briefing in a meeting note; null when it has none (yet). */
 export function briefingIn(text: string) {
-  const span = briefingSpan(text);
+  const span = sectionSpan(text, "Briefing");
   return span ? text.slice(span.start, span.end).trim() : null;
 }
 /** The note with its briefing replaced by `body`, the rest as it was. */
 export function withBriefing(text: string, body: string) {
-  const span = briefingSpan(text);
+  const span = sectionSpan(text, "Briefing");
   if (!span) return text;
   return `${text.slice(0, span.start)}\n${body.trim()}\n\n${text.slice(span.end).replace(/^\n+/, "")}`.replace(
     /\n+$/,

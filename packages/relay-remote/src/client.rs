@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -94,6 +95,22 @@ pub fn pair(line: &str, id: &Identity, name: &str) -> Result<(PairLine, Info), S
     Ok((l, info))
 }
 
+/// A request's connection as its caller watches it: the bytes that went over it either way, and the end of it.
+#[derive(Default)]
+struct Line { bytes: AtomicU64, w: Mutex<(bool, Option<tls::Writer>)> }
+impl Line {
+    fn moved(&self, n: usize) { self.bytes.fetch_add(n as u64, Ordering::Relaxed); }
+    /// Connected; false when the caller gave up meanwhile.
+    fn up(&self, w: &tls::Writer) -> bool {
+        let mut g = self.w.lock().unwrap();
+        if g.0 { w.shutdown(); } else { g.1 = Some(w.clone()); }
+        !g.0
+    }
+    fn give_up(&self) { let mut g = self.w.lock().unwrap(); g.0 = true; if let Some(w) = g.1.take() { w.shutdown(); } }
+}
+struct Moving(tls::Reader, Arc<Line>);
+impl Read for Moving { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { let n = self.0.read(b)?; self.1.moved(n); Ok(n) } }
+
 /// What `update_release` did: the server goes to this version, or so many conversations work there and it waits for `force`.
 #[derive(Debug, PartialEq)]
 pub enum Updating { To(String), Busy(u64) }
@@ -135,26 +152,35 @@ impl Client {
         Err(errs.join("; "))
     }
 
-    /// One request and its answer, given up after ANSWER. The work runs on its own thread so a hung server never
-    /// holds the caller longer than that.
+    /// One request and its answer, given up when nothing moved for ANSWER. The work runs on its own thread so a hung
+    /// server never holds the caller longer than that.
     pub fn call(&self, req: Value) -> Result<Value, String> { self.call_bin(req, None, None, Duration::ZERO).map(|(v, _)| v) }
     /// The same with raw bytes: `body` sent after the request line (`sync_put`), or the reply's `len` bytes read after
-    /// its line, at most `want_body` (`sync_get`). Files take longer than a request, so the wait grows with their size.
-    /// `longer`: on top of the usual wait, for a request that is slow there.
+    /// its line, at most `want_body` (`sync_get`). The wait is for a connection that stands still, however long a big
+    /// file takes over a slow link; giving up closes the connection. `longer`: on top of the usual wait, for a request
+    /// that is slow there.
     fn call_bin(&self, req: Value, body: Option<Vec<u8>>, want_body: Option<u64>, longer: Duration) -> Result<(Value, Vec<u8>), String> {
+        let wait = ANSWER + CONNECT + FIRST * self.alts.len() as u32 + longer + Duration::from_secs(body.as_ref().map_or(0, |b| b.len() as u64 >> 20));
+        self.exchange(req, body, want_body, wait)
+    }
+    fn exchange(&self, req: Value, body: Option<Vec<u8>>, want_body: Option<u64>, wait: Duration) -> Result<(Value, Vec<u8>), String> {
         let (tx, rx) = mpsc::channel();
         let me = self.clone();
-        let wait = ANSWER + CONNECT + FIRST * self.alts.len() as u32 + longer + Duration::from_secs(body.as_ref().map_or(0, |b| b.len() as u64 >> 20));
+        let line = Arc::new(Line::default());
+        let on = line.clone();
         std::thread::spawn(move || {
             let res = (|| {
-                let (mut r, mut w) = me.open()?;
+                let (r, mut w) = me.open()?;
+                // nothing was read yet: the buffer is empty
+                let mut r = BufReader::new(Moving(r.into_inner(), on.clone()));
+                if !on.up(&w) { return Err("given up".into()); }
                 // TLS 1.3: a server that refuses this device may only say so after the handshake ended here, so the
                 // first write can fail on the closed socket; its alert, still to read, is the reason
                 if let Err(e) = proto::write_json(&mut w, &req) {
                     let alert = proto::read_json(&mut r, MAX_REPLY).err().map(|e| e.to_string()).filter(|e| e.contains("alert"));
                     return Err(alert.unwrap_or_else(|| e.to_string()));
                 }
-                if let Some(b) = &body { std::io::Write::write_all(&mut w, b).map_err(|e| e.to_string())?; }
+                for c in body.iter().flat_map(|b| b.chunks(64 << 10)) { std::io::Write::write_all(&mut w, c).map_err(|e| e.to_string())?; on.moved(c.len()); }
                 let mut v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
                 if let Some(ch) = v["challenge"].as_str() {
                     me.sign(ch, &req, &mut w)?;
@@ -166,7 +192,17 @@ impl Client {
             })();
             tx.send(res).ok();
         });
-        let (v, data) = rx.recv_timeout(wait).map_err(|_| format!("{}: no answer", self.addr))??;
+        let mut seen = 0;
+        let (v, data) = loop {
+            match rx.recv_timeout(wait) {
+                Ok(r) => break r?,
+                Err(e) => {
+                    let n = line.bytes.load(Ordering::Relaxed);
+                    if e == mpsc::RecvTimeoutError::Disconnected || n == seen { line.give_up(); return Err(format!("{}: no answer", self.addr)); }
+                    seen = n;
+                }
+            }
+        };
         if v["ok"] == true { Ok((v, data)) } else { Err(v["error"].as_str().unwrap_or("refused").to_string()) }
     }
 
@@ -261,7 +297,7 @@ impl Client {
     /// One mirrored folder there, as the other side of a sync round.
     pub fn root(&self, root: &str) -> RemoteRoot { self.root_since(root, None) }
     /// The same, asking for the manifest only when it is not the revision `seen` (an earlier answer's `RemoteRoot::rev`).
-    pub fn root_since(&self, root: &str, seen: Option<String>) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into(), seen, rev: Mutex::new(None) } }
+    pub fn root_since(&self, root: &str, seen: Option<String>) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into(), seen, rev: Mutex::new(None), gen: String::new(), said: Mutex::default() } }
 
     // ---------- shared vaults there (docs/workspaces.md): ciphertext only, the key stays with the members
     /// A new shared vault there, with this device as its admin.
@@ -435,8 +471,7 @@ impl Client {
     /// stays open: the server writes `{"open": token}` on it for each request of the phone, answered with share_open.
     pub fn share(&self, convs: &Value) -> Result<(BufReader<tls::Reader>, tls::Writer), String> {
         let (mut r, mut w) = self.open()?;
-        proto::write_json(&mut w, &json!({"op": "share", "convs": convs})).map_err(|e| e.to_string())?;
-        let v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
+        let v = hello(&mut r, &mut w, &json!({"op": "share", "convs": convs}))?;
         if v["ok"] != true { return Err(v["error"].as_str().unwrap_or("refused").to_string()); }
         Ok((r, w))
     }
@@ -444,8 +479,7 @@ impl Client {
     /// own words when it refuses (an older server says `unknown request`).
     pub fn vault_stream(&self, vault: &str, since: u64, epoch: &str) -> Result<(Value, BufReader<tls::Reader>, tls::Writer), String> {
         let (mut r, mut w) = self.open()?;
-        proto::write_json(&mut w, &json!({"op": "vault_stream", "vault": vault, "v": crate::channel::VERSION, "since": since, "epoch": epoch})).map_err(|e| e.to_string())?;
-        let v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
+        let v = hello(&mut r, &mut w, &json!({"op": "vault_stream", "vault": vault, "v": crate::channel::VERSION, "since": since, "epoch": epoch}))?;
         if v["ok"] != true { w.shutdown(); return Err(v["error"].as_str().unwrap_or("refused").to_string()); }
         Ok((v, r, w))
     }
@@ -455,8 +489,7 @@ impl Client {
     /// as relay_slack's `Incoming` has it. Handle one only after `slack_claim` of its id said yes.
     pub fn slack_listen(&self) -> Result<(Value, BufReader<tls::Reader>, tls::Writer), String> {
         let (mut r, mut w) = self.open()?;
-        proto::write_json(&mut w, &json!({"op": "slack_listen"})).map_err(|e| e.to_string())?;
-        let v = proto::read_json(&mut r, MAX_REPLY).map_err(|e| e.to_string())?;
+        let v = hello(&mut r, &mut w, &json!({"op": "slack_listen"}))?;
         if v["ok"] != true { w.shutdown(); return Err(v["error"].as_str().unwrap_or("refused").to_string()); }
         Ok((v, r, w))
     }
@@ -704,8 +737,16 @@ enum Refused { Old, Failed }
 const OLD_FOR: Duration = Duration::from_secs(600);
 
 /// A mirrored folder on the server, for sync::run.
-pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>> }
+/// `gen`: the server's store generation at the last settled round. `said`: what the last answer said besides the files
+/// (all of it missing from an older server).
+pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>>, gen: String, said: Mutex<Said> }
+#[derive(Default)]
+struct Said { left_out: Vec<String>, unreadable: usize, gen: String }
 impl RemoteRoot {
+    /// The store generation the base was made with ("" none yet), to notice a server put back from a backup.
+    pub fn since_gen(self, gen: String) -> RemoteRoot { RemoteRoot { gen, ..self } }
+    /// The generation the last answer named; "" when it named none.
+    pub fn gen(&self) -> String { self.said.lock().unwrap().gen.clone() }
     /// The revision of the manifest the last answer was about; None from a server that has none.
     pub fn rev(&self) -> Option<String> { self.rev.lock().unwrap().clone() }
     fn ask(&self, seen: Option<&String>) -> Result<Option<Manifest>, String> {
@@ -713,6 +754,7 @@ impl RemoteRoot {
         if let Some(s) = seen { req["rev"] = json!(s); }
         let v = self.c.call(req)?;
         *self.rev.lock().unwrap() = v["rev"].as_str().map(String::from);
+        *self.said.lock().unwrap() = Said { left_out: serde_json::from_value(v["skipped"].clone()).unwrap_or_default(), unreadable: v["unreadable"].as_u64().unwrap_or(0) as usize, gen: v["gen"].as_str().unwrap_or("").into() };
         if v["unchanged"] == true && seen.is_some() { return Ok(None); }
         serde_json::from_value(v["manifest"].clone()).map(Some).map_err(|e| e.to_string())
     }
@@ -720,6 +762,9 @@ impl RemoteRoot {
 impl sync::Remote for RemoteRoot {
     fn manifest(&self) -> Result<Manifest, String> { self.ask(None).map(Option::unwrap_or_default) }
     fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.ask(self.seen.as_ref()) }
+    fn left_out(&self) -> Vec<String> { self.said.lock().unwrap().left_out.clone() }
+    fn unreadable(&self) -> usize { self.said.lock().unwrap().unreadable }
+    fn restored(&self) -> bool { let g = self.gen(); !g.is_empty() && g != self.gen }
     fn get(&self, path: &str) -> Result<Vec<u8>, String> {
         self.c.call_bin(json!({"op": "sync_get", "root": self.root, "path": path}), None, Some(MAX_REPLY), Duration::ZERO).map(|(_, b)| b)
     }
@@ -737,6 +782,13 @@ impl sync::Remote for RemoteRoot {
     }
 }
 
+/// The first line a connection that stays open answers `req` with, given up after ANSWER; after it silence is normal.
+fn hello(r: &mut BufReader<tls::Reader>, w: &mut tls::Writer, req: &Value) -> Result<Value, String> {
+    r.get_ref().set_read_timeout(ANSWER).map_err(|e| e.to_string())?;
+    let v = proto::write_json(w, req).and_then(|_| proto::read_json(r, MAX_REPLY)).map_err(|e| { w.shutdown(); e.to_string() })?;
+    r.get_ref().wait_forever().map_err(|e| e.to_string())?;
+    Ok(v)
+}
 /// A reply's `key`, as T.
 fn field<T: serde::de::DeserializeOwned>(v: Value, key: &str) -> Result<T, String> { serde_json::from_value(v[key].clone()).map_err(|e| format!("{key}: {e}")) }
 
@@ -792,10 +844,18 @@ mod tests {
         assert_eq!(r.rev(), None, "and nothing to remember");
         assert_eq!(got.lock().unwrap()[0]["rev"], "e.3", "it was asked with the revision, which an older server does not read");
         // with revisions
-        let (new, got) = canned(&srv, json!({"ok": true, "unchanged": true, "rev": "e.3"}));
+        let (new, _) = canned(&srv, json!({"ok": true, "unchanged": true, "rev": "e.3", "skipped": ["big.mov"], "unreadable": 2, "gen": "g1"}));
         let r = client(&[&new], &srv).root_since("vault", Some("e.3".into()));
         assert_eq!(r.manifest_unless_same().unwrap(), None);
         assert_eq!(r.rev().as_deref(), Some("e.3"));
+        assert_eq!((r.left_out(), r.unreadable(), r.gen(), r.restored()), (vec!["big.mov".to_string()], 2, "g1".to_string(), true));
+        let r = client(&[&new], &srv).root_since("vault", None).since_gen("g1".into());
+        r.manifest_unless_same().unwrap_err();
+        assert!(!r.restored(), "the generation the base was made with");
+        // an older server says none of it, also to an app that knew a generation
+        let r = client(&[&old], &srv).root("vault").since_gen("g1".into());
+        r.manifest().unwrap();
+        assert_eq!((r.left_out().len(), r.unreadable(), r.restored()), (0, 0, false));
         // a round that cannot say unchanged (something changed here) asks without it, as does one with no revision known
         let (full, got) = canned(&srv, json!({"ok": true, "manifest": {}, "rev": "e.4"}));
         let r = client(&[&full], &srv).root_since("vault", Some("e.3".into()));
@@ -804,6 +864,33 @@ mod tests {
         let r = client(&[&full], &srv).root("vault");
         assert!(r.manifest_unless_same().unwrap().unwrap().is_empty());
         assert!(got.lock().unwrap().iter().all(|q| q["rev"].is_null()), "an app from before sends none either");
+    }
+
+    /// A big file over a slow link takes longer than the wait and still arrives; a server that stands still is given up
+    /// and its connection closed.
+    #[test]
+    fn the_wait_is_for_a_connection_that_stands_still() {
+        let srv = Identity::generate().unwrap();
+        let (l, acc) = (TcpListener::bind("127.0.0.1:0").unwrap(), tls::Acceptor::new(&srv));
+        let addr = l.local_addr().unwrap().to_string();
+        let served = std::thread::spawn(move || {
+            let next = || { let (d, _) = acc.accept(l.accept().unwrap().0, Duration::from_secs(5), Arc::new(|_| true)).unwrap(); let (r, w) = d.split(); (BufReader::new(r), w) };
+            let (mut r, mut w) = next();
+            let req = proto::read_json(&mut r, MAX_REPLY).unwrap();
+            let got = proto::read_body(&mut r, req["len"].as_u64().unwrap(), MAX_REPLY).unwrap().len();
+            proto::write_json(&mut w, &json!({"ok": true, "len": 20})).unwrap();
+            for _ in 0..20 { std::thread::sleep(Duration::from_millis(100)); w.write_all(b"x").unwrap(); }
+            w.shutdown();
+            // the next one is never answered: the caller's end closes it
+            let (mut r, _w) = next();
+            proto::read_json(&mut r, MAX_REPLY).unwrap();
+            (got, r.read(&mut [0u8; 1]).unwrap_or(0))
+        });
+        let c = client(&[&addr], &srv);
+        let (_, b) = c.exchange(json!({"op": "x", "len": 200_000}), Some(vec![7; 200_000]), Some(100), Duration::from_millis(700)).unwrap();
+        assert_eq!(b.len(), 20);
+        assert!(c.exchange(json!({"op": "x"}), None, None, Duration::from_millis(700)).unwrap_err().contains("no answer"));
+        assert_eq!(served.join().unwrap(), (200_000, 0));
     }
 
     /// A local port nothing listens on: connecting is refused at once.

@@ -55,9 +55,12 @@ export async function cardAct(
   const tracker = provider(item.provider);
   if (!tracker?.detail?.act) return;
   const data = await tracker.detail.act(ctxOf(tracker), item.ref, item.card.id, action, { value, files: [], mentions });
-  set(draft => {
-    draft.card[id] = tracker.detail!.view(data);
-  });
+  // null: done, but the card could not be read again; it stays as it was drawn
+  if (data)
+    set(draft => {
+      draft.card[id] = tracker.detail!.view(data);
+    });
+  else toast(t("kb.savedUnread", { tracker: tracker.name }));
   if (action !== "comment") loadTodayCards(); // a status or another assignee can take it off Today
 }
 

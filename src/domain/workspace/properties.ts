@@ -1,10 +1,11 @@
 import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { noteName } from "../navigation/pages.ts";
 import { typeOf, type FieldKind, type Registry } from "../types/registry.ts";
 
 // A page's properties: its frontmatter as rows to edit. An edit rewrites only the lines of the key it touches, the
 // rest of the frontmatter (comments, quoting, order, keys Relay does not understand) stays byte for byte.
 
-export const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?/;
 
 export type PropertyKind = "text" | "date" | "list" | "link" | "check" | "select" | "raw";
 export type PropertyValue = string | number | boolean | null | string[];
@@ -24,12 +25,14 @@ export function kindOf(value: unknown): PropertyKind {
   return "raw";
 }
 
-/** The frontmatter between the `---` lines of a head (what comes before a page's body), or null when it has none. */
-export const frontmatterOf = (head: string) => FRONTMATTER.exec(head)?.[1] ?? null;
+/** The frontmatter between the `---` lines of a head (what comes before a page's body), or null when it has none; with
+ *  "\n" line endings, whatever the file has. */
+export const frontmatterOf = (head: string) => FRONTMATTER.exec(head)?.[1].replace(/\r\n/g, "\n") ?? null;
 
-/** Replace the frontmatter of a head with `yaml`; a head without one gets it on top. */
+/** Replace the frontmatter of a head with `yaml`, in the head's own line endings; a head without one gets it on top. */
 export function withFrontmatter(head: string, yaml: string) {
-  const block = yaml.trim() ? `---\n${yaml.replace(/\n+$/, "")}\n---\n` : "";
+  const lf = yaml.trim() ? `---\n${yaml.replace(/\n+$/, "")}\n---\n` : "";
+  const block = /^[^\n]*\r\n/.test(head) ? lf.replace(/\n/g, "\r\n") : lf;
   const match = FRONTMATTER.exec(head);
   return match ? block + head.slice(match[0].length) : block + head;
 }
@@ -151,3 +154,68 @@ export const moveProperty = (yaml: string, key: string, before: string | null) =
     const pos = target ? target.start : rest.length;
     return rest.slice(0, pos) + lines + rest.slice(pos);
   });
+
+// ---------- one value among a property's: a collection's cells and cards name them as the index does, a link by its note
+const lower = (item: unknown) =>
+  String(item ?? "")
+    .replace(/^\[\[|\]\]$/g, "")
+    .split(/[|#]/)[0]
+    .trim()
+    .toLowerCase();
+/** What a property holds, one by one and as written (a list's items, each [[link]] of a text); null when it holds more
+ *  than that (a map, links in a sentence), so no edit drops it. */
+function itemsOf(row: Property | undefined): unknown[] | null {
+  if (!row || row.value === null || row.value === "") return [];
+  if (row.kind === "raw") {
+    try {
+      return unquoted(JSON.parse(String(row.value)));
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(row.value)) return row.value;
+  const links = typeof row.value === "string" ? row.value.match(/\[\[[^\]\n]+\]\]/g) : null;
+  if (!links) return [row.value];
+  return /^[\s,]*$/.test(String(row.value).replace(/\[\[[^\]\n]+\]\]/g, "")) ? links : null;
+}
+/** Links written without quotes, which YAML reads as a list in a list, as the links they are. */
+function unquoted(value: unknown): unknown[] | null {
+  if (!Array.isArray(value)) return typeof value === "object" && value ? null : [value];
+  const inner: unknown = value.length === 1 ? value[0] : null;
+  if (Array.isArray(inner) && inner.every(v => typeof v === "string")) return [`[[${inner.join(", ")}]]`];
+  const items = value.map(unquoted);
+  return items.includes(null) ? null : items.flat();
+}
+// a list stays a list, one value stays one
+const shaped = (row: Property | undefined, items: unknown[]) =>
+  (Array.isArray(row?.value) || items.length > 1 ? items : (items[0] ?? null)) as PropertyValue;
+
+/** A property that links to exactly these notes: the links it has stay as written (their alias), another is added as
+ *  [[name]]. Null when it holds more than links and values. */
+export function withLinks(
+  row: Property | undefined,
+  names: string[],
+): { value: PropertyValue; items: string[] } | null {
+  const items = itemsOf(row);
+  if (!items) return null;
+  const next = names.map(name => items.find(item => lower(item) === lower(name)) ?? `[[${name}]]`);
+  return { value: shaped(row, next), items: next as string[] };
+}
+/** A property with its value `from` made `to` (taken out when that is empty) and its others kept: as a [[link]] when
+ *  `link`, or when the value it replaces is one. Null when it holds more than values or no longer has `from`. */
+export function withValue(
+  row: Property | undefined,
+  from: string,
+  to: string,
+  link = false,
+): { value: PropertyValue } | null {
+  const items = itemsOf(row);
+  if (!items) return null;
+  const at = items.length === 1 ? 0 : items.findIndex(item => noteName(lower(item)) === noteName(lower(from)));
+  if (at < 0 && items.length) return null;
+  const was = items[at];
+  const put = link || (typeof was === "string" && LINK.test(was)) ? `[[${to}]]` : to;
+  const next = [...items];
+  next.splice(Math.max(at, 0), 1, ...(to ? [put] : []));
+  return { value: shaped(row, next) };
+}

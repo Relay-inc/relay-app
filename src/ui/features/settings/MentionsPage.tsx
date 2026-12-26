@@ -25,6 +25,7 @@ import { Field } from "./Field";
 import { Footer } from "./Footer";
 import { Section } from "./Section";
 import { StatusLine } from "./StatusLine";
+import { SureButton } from "./SureButton";
 import { Switch } from "./Switch";
 
 const ROW = "flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-s-fg";
@@ -235,11 +236,7 @@ function AddForm() {
         />
       </Field>
       <div className={FOOTER_IN_ROW}>
-        {workspace ? (
-          <button className={buttonClass("danger")} onClick={() => void disconnect()}>
-            {t("int.disconnect")}
-          </button>
-        ) : null}
+        {workspace ? <SureButton label={t("int.disconnect")} onSure={disconnect} /> : null}
         <Footer message={message}>
           {busy ? <span className="spinner"></span> : null}
           <button className={buttonClass("ghost")} onClick={cancelAdding}>
@@ -378,11 +375,7 @@ function Polled() {
     <Section title={t("mn.polled")} desc={t("mn.polledHint")} rows>
       {sources.flatMap(source => [
         <Field key={source.id} label={source.name} hint={source.hint} id={`mention-${source.id}`}>
-          <Switch
-            id={`mention-${source.id}`}
-            on={!!source.cfg?.on}
-            onToggle={on => void setPolled(source.key, { on })}
-          />
+          <Switch id={`mention-${source.id}`} on={!!source.cfg?.on} onToggle={on => setPolled(source.key, { on })} />
         </Field>,
         <Field
           key={`${source.id}-trusted`}

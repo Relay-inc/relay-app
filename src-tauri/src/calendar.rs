@@ -9,7 +9,7 @@ use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc}
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const SERVICE: &str = "relay-calendar";
 /// ponytail: Google only, as asked. Another provider's feed is one more prefix here.
@@ -57,7 +57,7 @@ pub fn connect(email: &str, url: &str) -> Result<usize, String> {
 }
 
 fn fetch(url: &str) -> Result<String, String> {
-    let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--fail", "--proto", "=https", "--max-time", "20", "--max-filesize", "50000000", "-K", "-"])
+    let mut ch = crate::platform::curl().args(["-sS", "--fail", "--proto", "=https", "--max-time", "20", "--max-filesize", "50000000", "-K", "-"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(format!("url = {}\n", super::providers::curl_quote(url)).as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;

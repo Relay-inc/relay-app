@@ -88,6 +88,8 @@ pub fn exited(app: &AppHandle, key: &str) { relay_orch::exited(&host(app), key) 
 pub fn resume(app: &AppHandle, key: &str, model: &str) { relay_orch::resume(&host(app), key, model) }
 pub fn flush(app: &AppHandle, key: &str) { relay_orch::flush(&host(app), key) }
 pub fn flush_all(app: &AppHandle) { relay_orch::flush_all(&host(app)) }
+/// At start, after `reattach` and `flush_all`. An agent whose broker still answers has not ended, followed here or not.
+pub fn recover(app: &AppHandle) { relay_orch::recover(&host(app), |key| relay_remote::broker::dial(key).is_some()) }
 pub fn watch(app: &AppHandle) { relay_orch::watch(&host(app)) }
 pub fn forget(app: &AppHandle, key: &str) { relay_orch::forget(&host(app), key) }
 pub fn stop(app: &AppHandle, worker: &str) -> bool { relay_orch::stop(&host(app), worker) }
@@ -105,6 +107,7 @@ pub fn set_post(app: &AppHandle, key: &str, on: bool) -> Option<Worker> { relay_
 pub fn dispatch_ticket(app: &AppHandle, title: String, task: String, project: String, model: Option<String>, pipe: Pipe) -> Result<Worker, String> { relay_orch::dispatch_ticket(&host(app), title, task, project, model, pipe) }
 pub fn pipe_say(app: &AppHandle, project: &str, t: &str) -> Result<(), String> { relay_orch::pipe_say(&host(app), project, t) }
 pub fn pipe_reset(app: &AppHandle, project: &str, t: &str) -> Result<(), String> { relay_orch::pipe_reset(&host(app), project, t) }
+pub fn set_pr_read(app: &AppHandle, worker: &str, at: i64) { relay_orch::set_pr_read(&host(app), worker, at) }
 pub fn pipe_message(app: &AppHandle, worker: &str, t: &str) -> Result<(), String> { relay_orch::pipe_message(&host(app), worker, t) }
 pub fn pr_status(app: &AppHandle, key: &str) -> Result<Value, String> { relay_orch::pr_status(&host(app), key) }
 pub fn adopt(app: &AppHandle, key: &str) -> Result<Option<Worker>, String> { relay_orch::adopt(&host(app), key) }

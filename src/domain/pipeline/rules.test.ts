@@ -52,6 +52,9 @@ import {
   waitingIn,
   retask,
   review,
+  commentsSince,
+  readNow,
+  readUpTo,
   reviewAll,
   stalled,
   step,
@@ -508,6 +511,7 @@ test("byRelay: every comment Relay puts on a ticket, in every language; a person
   const toasts = [
     "pl.error",
     "pl.full",
+    "pl.fullAll",
     "pl.noBoard",
     "pl.noColumn",
     "pl.noRepos",
@@ -767,4 +771,34 @@ test("pipeTone: waits beat paused, paused keeps no project, sorted waits-run-pau
     byPipeTone([s("p", 0, true), s("r", 0, false), s("w", 1, false)]).map(x => x.project),
     ["w", "r", "p"],
   );
+});
+
+test("comments written while the agent works on earlier ones are read after it", () => {
+  const pr = (...at: string[]) => ({
+    url: "https://github.com/acme/shop/pull/1",
+    state: "OPEN" as const,
+    reviewDecision: "",
+    reviews: [],
+    comments: at.map(createdAt => ({ author: { login: "mira" }, body: createdAt, createdAt })),
+    inline: [],
+  });
+  const at = (s: string) => Date.parse(`2027-01-01T${s}Z`);
+  const first = pr("2027-01-01T10:05:00Z");
+  const done = worker("a", "done", { ended: at("10:00:00"), pr_read: null });
+  assert.equal(commentsSince(done), at("10:00:00"));
+  const read = readUpTo([first], commentsSince(done));
+  // two more while it runs, which ends after them
+  const next = { ...done, ended: at("10:30:00"), pr_read: read };
+  const later = pr("2027-01-01T10:05:00Z", "2027-01-01T10:10:00Z", "2027-01-01T10:12:00Z");
+  const said = reviewAll([later], commentsSince(next));
+  assert.ok(said?.kind === "feedback" && said.text.includes("10:10") && said.text.includes("10:12"));
+  assert.ok(!said.text.includes("10:05"), "the first was sent already");
+  assert.equal(readUpTo([], 7), 7);
+  // those two start one more run; what is said during that one starts no other, what is said after it does
+  assert.equal(readNow([first], done), at("10:05:00"));
+  assert.equal(readNow([later], next), 0);
+  const again = { ...next, ended: at("10:50:00"), pr_read: 0 };
+  const own = pr("2027-01-01T10:12:00Z", "2027-01-01T10:40:00Z");
+  assert.equal(reviewAll([own], commentsSince(again)), null);
+  assert.ok(reviewAll([pr("2027-01-01T10:55:00Z")], commentsSince(again)));
 });
