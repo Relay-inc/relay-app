@@ -99,7 +99,7 @@ export async function pairPhone(id: string, close = false) {
   try {
     const pairing = await backend.machinePairPhone(id);
     change(draft => {
-      draft.phone[id] = pairing;
+      draft.phone[id] = { ...pairing, at: Date.now() };
     });
   } catch (error) {
     change(draft => {
