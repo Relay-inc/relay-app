@@ -11,6 +11,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
+use unicode_normalization::UnicodeNormalization;
 
 /// `asked` as (its root, its real path, its path relative to the root). The folder it sits in is resolved (a link out
 /// of the workspace is refused); the last part is not, so a link itself is never moved or written through.
@@ -204,7 +205,10 @@ pub(crate) static WIKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\
 // a markdown link's destination: <…> or up to a space or a `)` it did not open, then an optional title
 pub(crate) static MDLINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\]\((<[^>\n]+>|(?:\([^()\s]*\)|[^)\s])+)((?:\s+"[^"\n]*")?)\)"#).unwrap());
 
-pub(crate) fn lower(s: &str) -> String { s.to_lowercase() }
+/// One spelling of an accented letter: a disk may hold é as e and an accent, a keyboard types it as one character.
+pub(crate) fn nfc(s: &str) -> String { s.nfc().collect() }
+/// A name or path as links are compared: any case, any spelling of its accents.
+pub(crate) fn lower(s: &str) -> String { if s.is_ascii() { s.to_ascii_lowercase() } else { nfc(s).to_lowercase() } }
 pub(crate) fn base(p: &str) -> &str { p.rsplit('/').next().unwrap_or(p) }
 fn dir(p: &str) -> &str { p.rfind('/').map_or("", |i| &p[..i]) }
 /// A workspace's files by lowercase name, so a link is looked up without walking them all: (lowercase path, path).
@@ -254,15 +258,16 @@ pub(crate) fn join(folder: &str, rel: &str) -> Option<String> {
 enum Form { Relative, Root, Slash, Short }
 /// The file a markdown link's destination (decoded) names, from the note in `folder`: relative to the note, else from
 /// the root ("/…" or without the slash), else, for a page, the one note ending in it (Obsidian's shortest path).
-fn md_target(dest: &str, folder: &str, ctx: &Ctx) -> Option<(String, Form)> {
-    if let Some(abs) = dest.strip_prefix('/') { return ctx.files.contains(abs).then(|| (abs.to_string(), Form::Slash)); }
-    if let Some(p) = join(folder, dest).filter(|p| ctx.files.contains(p.as_str())) { return Some((p, Form::Relative)); }
-    if ctx.files.contains(dest) { return Some((dest.to_string(), Form::Root)); }
-    if lower(dest).ends_with(".md") && !dest.contains("../") { return ctx.names.find(dest).map(|p| (p.to_string(), Form::Short)); }
+fn md_target<'a>(dest: &str, folder: &str, ctx: &Ctx<'a>) -> Option<(&'a str, Form)> {
+    let file = |p: &str| ctx.files.get(&nfc(p)).copied();
+    if let Some(abs) = dest.strip_prefix('/') { return file(abs).map(|p| (p, Form::Slash)); }
+    if let Some(p) = join(folder, dest).and_then(|p| file(&p)) { return Some((p, Form::Relative)); }
+    if let Some(p) = file(dest) { return Some((p, Form::Root)); }
+    if lower(dest).ends_with(".md") && !dest.contains("../") { return ctx.names.find(dest).map(|p| (p, Form::Short)); }
     None
 }
 /// What a move reads its links with. `after`: how many files have a name (lowercase) once it is done.
-struct Ctx<'a> { names: Names<'a>, after: HashMap<String, usize>, files: HashSet<&'a str>, map: HashMap<&'a str, &'a str> }
+struct Ctx<'a> { names: Names<'a>, after: HashMap<String, usize>, files: HashMap<String, &'a str>, map: HashMap<&'a str, &'a str> }
 /// One name among the files after the move: a bare name or a shortest path may stay short.
 fn unique(ctx: &Ctx, p: &str) -> bool { ctx.after.get(&lower(base(p))) == Some(&1) }
 
@@ -281,7 +286,7 @@ fn wiki(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize) -> 
         if r.starts_with("../") { r } else { format!("./{r}") }
     } else if link.contains('/') || !unique(ctx, new) { stem.to_string() } else { base(stem).to_string() };
     if lower(new).ends_with(".md") && lower(link).ends_with(".md") { form.push_str(".md"); }
-    if form == link { return c[0].to_string(); }
+    if nfc(&form) == nfc(link) { return c[0].to_string(); }
     *n += 1;
     format!("[[{form}{rest}]]")
 }
@@ -297,7 +302,7 @@ fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize)
     if path.is_empty() || path.contains("://") || path.starts_with("mailto:") { return c[0].to_string(); }
     let plain = crate::attach::pct_decode(path);
     let Some((old, form)) = md_target(&plain, dir(note), ctx).or_else(|| md_target(path, dir(note), ctx)) else { return c[0].to_string() };
-    let target = ctx.map.get(old.as_str()).copied().unwrap_or(old.as_str());
+    let target = ctx.map.get(old).copied().unwrap_or(old);
     if target == old && (at == note || form != Form::Relative) { return c[0].to_string(); }
     let new = match form {
         Form::Relative => relative(dir(at), target),
@@ -306,7 +311,7 @@ fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize)
         Form::Short if unique(ctx, target) => base(target).to_string(),
         Form::Short => target.to_string(),
     };
-    if new == plain || new == path { return c[0].to_string(); }
+    if nfc(&new) == nfc(&plain) || new == path { return c[0].to_string(); }
     // a destination between < > may hold spaces, a bare one ends at the first
     let new = if angled && plain == path { new } else { encode(&new) };
     *n += 1;
@@ -352,7 +357,7 @@ fn changes(root: &Path, all: &[String], moved: &[(String, String)]) -> (Vec<(Str
     let map: HashMap<&str, &str> = moved.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let mut after: HashMap<String, usize> = HashMap::new();
     for p in all { *after.entry(lower(base(map.get(p.as_str()).copied().unwrap_or(p)))).or_default() += 1; }
-    let ctx = Ctx { names: Names::new(all), after, files: all.iter().map(String::as_str).collect(), map };
+    let ctx = Ctx { names: Names::new(all), after, files: all.iter().map(|p| (nfc(p), p.as_str())).collect(), map };
     let mut edits = vec![];
     let mut links = 0;
     for note in all.iter().filter(|p| lower(p).ends_with(".md")) {
@@ -629,6 +634,15 @@ mod tests {
         assert!(read(&v, "A/B/N.md").contains("[[../../Notes/Roadmap|p]] [[../../Deep/M]]"));
         mv(&v, "A/B/N.md", "Notes/N.md").unwrap();
         assert!(read(&v, "Notes/N.md").contains("[[./Roadmap|p]] [[../Deep/M]]"));
+    }
+
+    #[test]
+    fn a_name_with_an_accent_is_found_however_the_disk_spells_it() {
+        let v = vault("accent");
+        put(&v, "Notes/Cafe\u{301}.md", "");
+        put(&v, "N.md", "[[Caf\u{e9}]] [c](Notes/Caf\u{e9}.md)\n");
+        mv(&v, "Notes/Cafe\u{301}.md", "Notes/Bar.md").unwrap();
+        assert_eq!(read(&v, "N.md"), "[[Bar]] [c](Notes/Bar.md)\n");
     }
 
     #[test]

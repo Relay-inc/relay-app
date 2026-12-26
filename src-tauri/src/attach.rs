@@ -89,7 +89,7 @@ pub fn resolve(files: &[String], note_dir: &str, target: &str) -> Option<String>
     [t.clone(), format!("{t}.md")].iter().find_map(|c| {
         let c = lower(c);
         let from_root = files.iter().find(|p| lower(p) == c);
-        let from_note = join(note_dir, &c).and_then(|j| files.iter().find(|p| lower(p) == j));
+        let from_note = join(note_dir, &c).and_then(|j| files.iter().find(|p| lower(p) == lower(&j)));
         let tail = format!("/{c}");
         let by_name = files.iter().filter(|p| lower(p).ends_with(&tail)).min_by_key(|p| p.len());
         from_root.or(from_note).or(by_name).cloned()
@@ -324,6 +324,7 @@ mod tests {
         assert_eq!(resolve(&files, "", "a.png").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "", "Attachments/2026/a.png").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "Deep/Notes", "b.png").as_deref(), Some("Deep/Notes/b.png"));
+        assert_eq!(resolve(&["Files/Cafe\u{301}.png".into()], "", "Caf\u{e9}.png").as_deref(), Some("Files/Cafe\u{301}.png"));
         assert_eq!(resolve(&files, "", "A.PNG").as_deref(), Some("Attachments/2026/a.png"));
         assert_eq!(resolve(&files, "", "Plan").as_deref(), Some("Notes/Plan.md"), "the shallowest");
         assert_eq!(resolve(&files, "", "Report v1.2").as_deref(), Some("Docs/Report v1.2.md"));

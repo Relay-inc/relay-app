@@ -27,6 +27,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Renaming or moving a page also updates its links after a stray backtick, links with encoded letters or parentheses in them, and relative links like `[[../Notes/Plan]]`.
 - Search, backlinks and collections no longer keep an earlier version of a note that was written twice within a second.
 - A link with its own text inside a table counts in backlinks, the graph and collections.
+- Links to a page with an accent in its name follow a rename, also when the disk stores the accent separately.
 
 ## [0.0.106] - 2026-12-25
 

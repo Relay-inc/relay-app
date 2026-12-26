@@ -198,12 +198,12 @@ fn links(text: &str) -> Vec<(usize, String)> {
 fn key_of(t: &str) -> String {
     let mut t = t.trim().trim_start_matches('/');
     while let Some(r) = t.strip_prefix("./").or_else(|| t.strip_prefix("../")) { t = r; }
-    let t = t.to_lowercase();
+    let t = crate::pagefiles::lower(t);
     t.strip_suffix(".md").map(String::from).unwrap_or(t)
 }
 /// A file's path as keys: "a/B.md" is "a/b" and "b", "a/p.png" is "a/p.png" and "p.png".
 fn keys_of(p: &str) -> Vec<String> {
-    let k = if p.ends_with(".md") { key_of(p) } else { p.to_lowercase() };
+    let k = if p.ends_with(".md") { key_of(p) } else { crate::pagefiles::lower(p) };
     let mut out = vec![k.clone()];
     out.extend(k.match_indices('/').map(|(i, _)| k[i + 1..].to_string()));
     out
