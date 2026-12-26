@@ -6,6 +6,7 @@ import { setPop, useDetailsStore } from "../../../application/today/details";
 import { closeCompose } from "../../../application/today/mail";
 import { ContextFilter } from "./ContextFilter";
 import { useNavigationStore } from "../../../application/navigation/store";
+import { toast } from "../../../application/navigation/navigation";
 import { filesOn, isKey } from "../../../application/settings/settings";
 import { openDailyNote } from "../../../application/navigation/kb";
 import { Icon } from "../../components/Icon";
@@ -60,7 +61,7 @@ export function TodayView({ className = "" }: { className?: string }) {
   useEffect(() => void loadDayNotes(), []);
   const cards = useTodayStore(s => s.cards);
   const errors = useTodayStore(s => s.errors);
-  const toast = useNavigationStore(s => s.toast);
+  const shown = useNavigationStore(s => s.toast);
 
   // what is in the queue now counts as cleared once it leaves it
   const seen = model.queue.map(({ id, title, kind, project }) => ({ id, title, kind, project }));
@@ -83,9 +84,12 @@ export function TodayView({ className = "" }: { className?: string }) {
       if (selected !== "__wait" || panel.modal || zoom || quickAsk || e.defaultPrevented || e.isComposing) return;
       if (e.repeat || inControl(e)) return;
       const details = useDetailsStore.getState();
-      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && (details.pop || details.compose)) {
+      const now = todayModel();
+      const entry = now.selected;
+      const drafting = entry?.subject.type === "mail" && details.compose[entry.subject.key];
+      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && (details.pop || drafting)) {
         e.preventDefault();
-        return details.pop ? setPop("") : closeCompose();
+        return details.pop || !drafting ? setPop("") : closeCompose(drafting.key);
       }
       // M: the next meeting, or the one being recorded
       if (isKey(e, "today.meeting")) {
@@ -97,8 +101,6 @@ export function TodayView({ className = "" }: { className?: string }) {
           return;
         }
       }
-      const now = todayModel();
-      const entry = now.selected;
       const step = (by: number) => {
         const at = now.queue.findIndex(x => x.id === entry?.id);
         const next = now.queue[Math.min(now.queue.length - 1, Math.max(0, at + by))];
@@ -116,7 +118,7 @@ export function TodayView({ className = "" }: { className?: string }) {
       else if (is("snooze") && entry.subject.type !== "meeting") setPop("snooze");
       else if (is("done") && actions.done) actions.done.run();
       else if (is("doing") && entry.kind !== "ask")
-        setStatus(entry, entry.status === "doing" ? "todo" : "doing").catch(console.error);
+        setStatus(entry, entry.status === "doing" ? "todo" : "doing").catch(error => toast(String(error)));
       else if (mail && is("reply")) actions.primary?.run();
       else if (mail && byKey) byKey.run();
       // an agent's question or permission takes Enter itself (its card)
@@ -207,9 +209,9 @@ export function TodayView({ className = "" }: { className?: string }) {
         <TodayDetail model={model} />
       </div>
 
-      {toast ? (
+      {shown ? (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
-          <Toast toast={toast} />
+          <Toast toast={shown} />
         </div>
       ) : null}
       {ticket()}

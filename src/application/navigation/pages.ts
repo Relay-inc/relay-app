@@ -17,6 +17,8 @@ import { ORCH } from "../../domain/orchestrator/rules";
 import { chatVault, inWorkspace, vaultChoices } from "../../domain/conversations/rules";
 import { noteIn } from "../../domain/conversations/files";
 import { resolveNote } from "../../domain/workspace/rules";
+import { asLf } from "../../domain/workspace/merge";
+import type { PageFile, UnsavedPage } from "../../domain/workspace/types";
 import { noteOf } from "../../shared/markdown";
 import * as backend from "../../infrastructure/backend";
 import { t, tn } from "../../shared/i18n";
@@ -212,48 +214,75 @@ export const pageContext = (path: string) =>
   build().model.contexts.find(context => !!context.folder && path === `${context.folder}/${context.name}.md`);
 /** A page as read: its text, its hash (what a save checks the file against) and when it was changed, or why it could not
  *  be read. */
-export type Page = { path: string; text: string; hash: string; modified: number } | { err: string };
-/** Read a page's note again, kept under its page key (the middle column shows what is known, then fresh). */
-export async function loadPage(page: string) {
-  let read: Page;
+export type Page = PageFile | { err: string };
+export type { PageFile } from "../../domain/workspace/types";
+const heldPage = (page: string) => useNavigationStore.getState().panel.detail[pageKey(page)] as Page | undefined;
+export async function readPage(page: string): Promise<Page> {
   try {
-    read = (await backend.readNote(page)) as Page;
+    const read = (await backend.readNote(page)) as Page;
+    return "err" in read ? read : { ...read, ...asLf(read.text) };
   } catch (e) {
-    read = { err: String(e) };
+    return { err: String(e) };
   }
+}
+/** Read a page's note again, kept under its page key (the middle column shows what is known, then fresh). An open
+ *  editor of the page takes a changed file in itself, merged with what is typed. */
+export async function loadPage(page: string, by?: OutsideChange) {
+  const read = await readPage(page);
+  const held = heldPage(page);
+  const open = watchers.get(page);
+  if (open && held && !("err" in held) && !("err" in read) && held.hash !== read.hash) return open(by);
   set(draft => {
     draft.panel.detail[pageKey(page)] = read;
   });
 }
-/** Save a page's text over its note: "changed" when the file changed on disk since it was read or saved (nothing
- *  written), unless `force` ("Keep mine"); "" when saved, after which the page holds the new text and hash. */
-export async function savePage(page: string, text: string, force = false): Promise<"" | "changed"> {
-  const read = useNavigationStore.getState().panel.detail[pageKey(page)] as Page | undefined;
-  if (!read || "err" in read) return "";
+/** Save a page's text over its note, which held `base` when this text was made from it: the file as it is after, or
+ *  "changed" when it changed on disk since `base` (nothing written), unless `force` ("Keep mine"). */
+export async function savePage(
+  page: string,
+  text: string,
+  base: PageFile,
+  force = false,
+): Promise<PageFile | "changed"> {
   try {
-    const { hash } = await backend.writeNote(page, text, read.hash, force);
-    set(draft => {
-      draft.panel.detail[pageKey(page)] = { ...read, text, hash, modified: Date.now() };
-    });
+    const { hash } = await backend.writeNote(page, base.crlf ? text.replace(/\n/g, "\r\n") : text, base.hash, force);
+    const saved = { ...base, text, hash, modified: Date.now() };
+    adoptPage(page, saved);
     void loadLinked(); // its about:, context: or with: may have changed
     if (!filesShown()) void loadRows(); // and its type:
-    return "";
+    return saved;
   } catch (e) {
     if (String(e) === "changed") return "changed";
     throw e;
   }
 }
-/** The file of an open page as it is now, after a change made outside the page: its text, hash and who changed it
- *  ("relay" when a move in the Pages tab rewrote its links, "claude" when a conversation's file tool wrote it in the
- *  last seconds, else "disk"). */
-export type OutsideChange = { text: string; hash: string; by: "relay" | "claude" | "disk" };
-const watchers = new Map<string, (change: OutsideChange) => void>();
-/** An open page's editor hears about its file changing outside Relay; the returned function stops that. */
-export function watchPage(page: string, merge: (change: OutsideChange) => void) {
-  watchers.set(page, merge);
+/** Who changed an open page's file outside its editor: "relay" when a move in the Pages tab rewrote its links, "claude"
+ *  when a conversation's file tool wrote it in the last seconds, else "disk". */
+export type OutsideChange = "relay" | "claude" | "disk";
+const watchers = new Map<string, (by?: OutsideChange) => Promise<void>>();
+/** An open page's editor hears that its file may have changed outside it, and reads it; the returned function stops
+ *  that. */
+export function watchPage(page: string, look: (by?: OutsideChange) => Promise<void>) {
+  watchers.set(page, look);
   return () => {
-    if (watchers.get(page) === merge) watchers.delete(page);
+    if (watchers.get(page) === look) watchers.delete(page);
   };
+}
+/** What is typed in a page and not in its file, kept when its editor closes until that editor's save went through, or
+ *  for the next time the page opens when it did not. */
+export function keepUnsaved(page: string, unsaved: UnsavedPage | null) {
+  set(draft => {
+    if (unsaved) draft.unsavedPages[page] = unsaved;
+    else delete draft.unsavedPages[page];
+  });
+}
+export const unsavedOf = (page: string) => useNavigationStore.getState().unsavedPages[page];
+/** A page's editor closed and its last save ended: an editor that opened on it meanwhile looks at the file, else a toast
+ *  says what is not saved. */
+export function pageClosed(page: string, saved: boolean) {
+  const open = watchers.get(page);
+  if (open) void open();
+  else if (!saved) toast(t("page.leftUnsaved", { name: noteLabel(page) }));
 }
 /** A version from a page's history made its text again. A shared workspace's document: as an edit of it, which the
  *  open editor and every member get. Any other note: written over its file, and the open editor takes it in as a
@@ -298,17 +327,16 @@ export const onComments = (doc: string, then: () => void) =>
   });
 export async function restorePage(page: string, kind: backend.PageHistory["kind"], text: string) {
   if (kind === "doc") return backend.pageRestore(page, text);
-  const { hash } = await backend.writeNote(page, text, "", true);
-  watchers.get(page)?.({ text, hash, by: "relay" });
+  await backend.writeNote(page, text, "", true);
+  await loadPage(page, "relay");
 }
 /** A link out of a page's file, its first one: the / menu's Undo once the page's editor has closed. An open editor of
  *  the page takes the change in as one made outside. */
 export async function dropLink(page: string, link: string) {
   const read = (await backend.readNote(page)) as Page;
   if ("err" in read || !read.text.includes(link)) return;
-  const text = read.text.replace(link, "");
-  const { hash } = await backend.writeNote(page, text, read.hash, false);
-  watchers.get(page)?.({ text, hash, by: "relay" });
+  await backend.writeNote(page, read.text.replace(link, ""), read.hash, false);
+  await watchers.get(page)?.("relay");
 }
 // a conversation's Edit or Write of this note that ended in the last 15 s
 function byClaude(page: string) {
@@ -338,15 +366,8 @@ export async function noteChanged({ path, hash, relinked }: backend.NoteChange) 
   const by = relinked ? "relay" : byClaude(path) ? "claude" : "disk";
   // another workspace's note (an absolute path): if it is a shared document, its file change becomes an edit of it
   if (hash && path.startsWith("/")) void backend.sharedDocAbsorb(path, by).catch(() => {});
-  const merge = watchers.get(path);
-  const read = useNavigationStore.getState().panel.detail[pageKey(path)] as Page | undefined;
-  if (!merge || !hash || !read || "err" in read || read.hash === hash) return;
-  try {
-    const fresh = (await backend.readNote(path)) as Page;
-    if (!("err" in fresh)) merge({ text: fresh.text, hash: fresh.hash, by });
-  } catch {
-    /* gone meanwhile: the next save says so */
-  }
+  const read = heldPage(path);
+  if (hash && read && !("err" in read) && read.hash !== hash) await watchers.get(path)?.(by);
 }
 /** A shared document's page holds `text` now (its head changed in the document): the properties above follow it. Its
  *  file is written by the Mac's documents, not by a save, so the hash stays. */
@@ -356,11 +377,10 @@ export function pageTextIs(page: string, text: string) {
     if (read && !("err" in read)) draft.panel.detail[pageKey(page)] = { ...read, text, modified: Date.now() };
   });
 }
-/** The page now holds the file's text and hash (merged in by its editor): the next save checks against these. */
-export function adoptPage(page: string, text: string, hash: string) {
+/** The page now holds the file as its editor last read or wrote it. */
+export function adoptPage(page: string, file: PageFile) {
   set(draft => {
-    const read = draft.panel.detail[pageKey(page)] as Page | undefined;
-    if (read && !("err" in read)) draft.panel.detail[pageKey(page)] = { ...read, text, hash, modified: Date.now() };
+    draft.panel.detail[pageKey(page)] = file;
   });
 }
 // the values a key has in the workspace's notes, read once per workspace and key
@@ -652,7 +672,11 @@ export async function deleteProject(key: string) {
   const open = openPagePath();
   try {
     const gone = await backend.trashPath(abs(path));
-    const row = await backend.projectRow(workspace, nameOf(key), project.context, null);
+    const row = await backend.projectRow(workspace, nameOf(key), project.context, null).catch(async e => {
+      // the row stayed, so its folder comes back: a project is deleted whole or not at all
+      await backend.restorePath(gone.root, gone.trash, gone.path);
+      throw e;
+    });
     await loadSnapshot();
     if (open === path || open.startsWith(`${path}/`)) select(VIEW.wait);
     const shared = sharedWorkspace();

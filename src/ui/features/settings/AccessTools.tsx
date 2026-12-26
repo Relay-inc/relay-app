@@ -118,9 +118,9 @@ function ToolRow({ tool }: { tool: AccessTool }) {
                 </div>
               );
             })}
-          {error && <span className={`${ERROR_MESSAGE} py-2`}>{error}</span>}
         </div>
       )}
+      {error && <p className={`${ERROR_MESSAGE} px-3.5 pb-2.5`}>{error}</p>}
     </div>
   );
 }

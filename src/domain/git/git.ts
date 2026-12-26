@@ -9,6 +9,7 @@ export type GitFile = {
   orig: string | null; // where a rename came from
   status: string; // git's letter: M, A, D, R, C, T, U (a conflict), ? (not tracked)
   staged: boolean;
+  partial: boolean; // staged, and changed again since: the commit takes the version that was staged
   untracked: boolean;
   add: number;
   del: number;

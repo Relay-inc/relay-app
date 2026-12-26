@@ -64,11 +64,8 @@ fn agent_row(path: &std::path::Path) -> Value {
             .find(|c| c["type"] == "tool_use" || (c["type"] == "text" && c["text"].as_str().is_some_and(|t| !t.trim().is_empty())));
         if let Some(c) = step {
             if c["type"] == "tool_use" {
-                // only the small fields the tool line needs, never a file's content
-                let input: serde_json::Map<String, Value> = ["file_path", "command", "pattern", "query", "url", "description", "skill", "subagent_type"].iter()
-                    .filter_map(|k| c["input"][*k].as_str().map(|v| (k.to_string(), json!(v.chars().take(120).collect::<String>())))).collect();
                 row["tool"] = c["name"].clone();
-                row["input"] = Value::Object(input);
+                row["input"] = agent_core::brief_input(&c["input"], &["file_path", "command", "pattern", "query", "url", "description", "skill", "subagent_type"]);
             } else { row["text"] = json!(c["text"].as_str().unwrap_or("").trim().chars().take(80).collect::<String>()); }
         }
         if (step.is_some() && !msgs.is_empty()) || whole { break; }

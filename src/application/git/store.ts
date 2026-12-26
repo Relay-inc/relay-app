@@ -10,7 +10,7 @@ type GitState = {
   errs: Record<string, string>; // per repo: what git or the model said when an action there failed
   running: string; // the repo a git command runs in, "" for none
   folded: Record<string, boolean>; // the repos folded to their header and their groups ("repo\nchanges"), kept over conversations
-  message: string; // the commit message being written, one for every repo with staged files
+  messages: Record<string, string>; // per project the commit message being written, one for every repo with staged files
   suggesting: boolean; // a model is writing the commit message
   discard: string; // the file whose discard waits for a confirmation, "repo\npath", "" for none
   open: string; // the file shown, "repo\npath", "" for the list
@@ -35,7 +35,7 @@ export const useGitStore = makeStore<GitState>(() => ({
   errs: {},
   running: "",
   folded: {},
-  message: "",
+  messages: {},
   suggesting: false,
   discard: "",
   open: "",

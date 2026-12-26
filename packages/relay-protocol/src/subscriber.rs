@@ -82,6 +82,11 @@ impl Subscriber {
         self.outbox.retain(|f| !matches!(f, Frame::Cmd { id: i, .. } if i == id));
     }
 
+    /// Forgets the commands of `kind` about `id` that got no result: a newer one about the same thing takes their place.
+    pub fn supersede(&mut self, kind: &str, id: &Value) {
+        self.outbox.retain(|f| !matches!(f, Frame::Cmd { kind: k, body, .. } if k == kind && body["id"] == *id));
+    }
+
     pub fn receive(&mut self, frame: Frame) -> Step {
         let mut step = Step::default();
         match frame {

@@ -35,6 +35,7 @@ export function OrgPeople({ team }: { team: TeamServer }) {
   const busy = useSettingsStore(s => !!s.shared.busy[`team:${team.fp}`]);
   const links = useSettingsStore(s => s.team.links);
   const [filter, setFilter] = useState("");
+  const [turningOff, setTurningOff] = useState(""); // the account whose Turn off asks first
   const [sheet, setSheet] = useState<DeviceLink | null>(null);
   if (!o) return <span className="text-xs text-s-muted">{t("set.sharedAsking")}</span>;
   const shown = o.accounts.filter(a => a.email.includes(filter.trim().toLowerCase()));
@@ -87,7 +88,24 @@ export function OrgPeople({ team }: { team: TeamServer }) {
                   <span className="truncate text-xs text-s-muted">{detail(a)}</span>
                 </span>
                 <span className="text-xs text-s-muted">{t(a.admin ? "set.orgAdmin" : "srv.member")}</span>
-                {a.off ? (
+                {turningOff === a.email && !a.off ? (
+                  <>
+                    <span className="text-xs text-s-muted">{tn("srv.turnOffTip", a.devices)}</span>
+                    <button
+                      className={buttonClass("dangerSolid")}
+                      disabled={busy}
+                      onClick={() => {
+                        setTurningOff("");
+                        void setTeamAccount(team.fp, a.email, { off: true });
+                      }}
+                    >
+                      {t("set.orgTurnOff")}
+                    </button>
+                    <button className={buttonClass("ghost")} onClick={() => setTurningOff("")}>
+                      {t("mc.cancel")}
+                    </button>
+                  </>
+                ) : a.off ? (
                   <button
                     className={buttonClass()}
                     disabled={busy}
@@ -111,7 +129,9 @@ export function OrgPeople({ team }: { team: TeamServer }) {
                     width="w-60"
                     items={menu}
                     onPick={id =>
-                      void setTeamAccount(team.fp, a.email, id === "admin" ? { admin: !a.admin } : { off: true })
+                      id === "admin"
+                        ? void setTeamAccount(team.fp, a.email, { admin: !a.admin })
+                        : setTurningOff(a.email)
                     }
                   />
                 ) : (

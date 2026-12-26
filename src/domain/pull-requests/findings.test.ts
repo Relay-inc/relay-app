@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agreed, replaceBy } from "./findings.ts";
+import { agreed, ownIds, replaceBy } from "./findings.ts";
 
 const f = (id: string, agent: string | undefined, line = 1, severity = "bug") => ({
   id,
@@ -36,4 +36,17 @@ test("two agents on the same line agree, one agent twice or an answer does not",
   assert.ok(agreed(all, all[1]));
   assert.ok(!agreed(all, all[2]));
   assert.ok(!agreed(all, all[4]));
+});
+
+test("a repeated id gets one of its own, the first keeps it", () => {
+  let n = 0;
+  const list = ownIds([f("r1", "claude"), f("r2", "claude"), f("r1", "codex")], () => `new${++n}`);
+  assert.deepEqual(
+    list.map(x => [x.id, x.agent]),
+    [
+      ["r1", "claude"],
+      ["r2", "claude"],
+      ["new1", "codex"],
+    ],
+  );
 });

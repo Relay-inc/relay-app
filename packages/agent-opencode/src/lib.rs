@@ -86,7 +86,7 @@ impl AgentProvider for OpenCode {
 
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
         if !store::valid(sid) { return (vec![], 0); }
-        store::query(&store::db(env.home), &store::history_sql(sid)).map_or((vec![], from), |r| store::history(&r, from))
+        store::query(&store::db(env.home), &store::history_sql(sid, from)).map_or((vec![], from), |r| store::history(&r, from))
     }
     /// The child sessions of the `task` calls; a subagent's id is its session's.
     fn subagents(&self, env: &Env, sid: &str) -> Vec<Value> {
@@ -167,8 +167,8 @@ mod tests {
     }
 
     /// The bridge against a stand-in for `opencode serve` (tests/fixtures/fake-serve.py): the password, the session
-    /// made after a failed resume, the prompt with model and variant, the events of other sessions left out, a
-    /// permission answered, a failed request reported.
+    /// made after a failed resume, the prompt with model and variant, the events of other sessions left out
+    /// except what a subagent asks, a permission answered, a failed request reported.
     #[test]
     fn bridge_speaks_to_a_server() {
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-serve.py");
@@ -190,7 +190,13 @@ mod tests {
         assert_eq!(got["seen"], json!(["GET /command", "GET /session/ses_gone", "POST /session", "GET /event", "POST /session/ses_new1/prompt_async"]));
         assert_eq!(got["body"], json!({"parts": [{"type": "text", "text": "hoi"}], "model": {"providerID": "anthropic", "modelID": "m1"}, "variant": "high"}));
         assert_eq!((got["auth"].as_bool(), got["ask"].as_str()), (Some(true), Some("ask")));
+        // what a subagent asks in its own session is a card too, answered by its id
         let (_, ev) = next();
+        let Some(Event::Permission { request: child }) = ev.first() else { panic!("{ev:?}") };
+        let (_, ev) = next();
+        writeln!(stdin, "{}", PROVIDER.respond(child, &json!({"behavior": "deny"})).unwrap()).unwrap();
+        let (reply, _) = next();
+        assert_eq!((&reply["properties"]["seen"], &reply["properties"]["body"]), (&json!("POST /permission/per_child/reply"), &json!({"reply": "reject"})));
         let Some(Event::Permission { request }) = ev.first() else { panic!("{ev:?}") };
         writeln!(stdin, "{}", PROVIDER.respond(request, &json!({"behavior": "allow", "updatedInput": {}})).unwrap()).unwrap();
         let (reply, _) = next();

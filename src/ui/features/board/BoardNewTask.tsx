@@ -3,6 +3,7 @@ import type { BoardProvider } from "../../../domain/board/types";
 import type { Board } from "../../../domain/board/rules";
 import { closeComposer, createCard } from "../../../application/board/board";
 import { Select } from "../../components/Select";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 
 /** The New task dialog: the column it goes in (the lane whose + opened it, or the first), a title and an optional
@@ -18,13 +19,9 @@ export function BoardNewTask({ provider, board, column }: { provider: BoardProvi
     closeComposer();
     createCard(provider, lane, title, description);
   };
-  // the dialog's keys stay in it: the app's Esc would close the board or stop a turn
+  const dialog = useDialog<HTMLDivElement>(t("kb.newTask"), closeComposer);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeComposer();
-    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (e.target as HTMLElement).tagName === "INPUT")) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (e.target as HTMLElement).tagName === "INPUT")) {
       e.preventDefault();
       create();
     }
@@ -37,9 +34,8 @@ export function BoardNewTask({ provider, board, column }: { provider: BoardProvi
       }}
     >
       <div
-        className="ticket-window w-110 max-w-[calc(100vw-48px)] flex flex-col gap-3 p-5 bg-bg rounded-[14px]"
-        role="dialog"
-        aria-label={t("kb.newTask")}
+        {...dialog}
+        className="outline-0 ticket-window w-110 max-w-[calc(100vw-48px)] flex flex-col gap-3 p-5 bg-bg rounded-[14px]"
         onKeyDown={onKey}
       >
         <div className="flex items-center gap-2">

@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Löschen",
   "pages.trashedShared": "{name} ist für alle in {workspace} gelöscht",
   "pages.noLinks": "Keine Links darauf anzupassen.",
+  "pages.badName": "Links funktionieren nicht mit # | [ ] oder ^ im Namen.",
   "pages.openChats": "Eine Unterhaltung, die es noch bearbeitet, legt es am alten Ort wieder an.",
   "pages.newPage": "Neue Seite",
   "pages.newFolder": "Neuer Ordner",
@@ -602,6 +603,8 @@ export default {
   "kb.buildRunning": "Agent baut",
   "pl.hidden": "Kommentare vor dem Kunden verbergen",
   "pl.hiddenHelp": "Relays Ticket-Kommentare bleiben intern, außerhalb des Kundenportals von Productive.",
+  "pl.fullAll":
+    "Es laufen {n} Agents, so viele wie der Orchestrator zugleich startet: starte dieses, sobald einer fertig ist.",
   "pl.error": "Board-Pipeline {project}: {error}",
   "pl.noBoard": "kein Board mit diesem Projekt verknüpft",
   "pl.noColumn": "eine Spalte der Pipeline ist nicht mehr auf dem Board, prüfe Einstellungen › Projekte",
@@ -609,7 +612,8 @@ export default {
     "Nicht übernommen: das Ticket hat keine Beschreibung, keine Kommentare und keine Dateien. Ergänze, was fehlt, und verschiebe es zurück nach {column}.",
   "pl.unclear":
     "Nicht übernommen: ein Agent müsste hier raten. Beantworte diese Fragen im Ticket und verschiebe es dann zurück nach {column}.\n\n{questions}",
-  "pl.usedUp": "{project}: das Claude-Abo ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
+  "pl.usedUp":
+    "{project}: das Abo des Agents ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
   "pl.stalled":
     "{project}: die letzten drei Agent-Läufe endeten ohne PR, daher nimmt die Pipeline keine neuen Tickets. Sieh dir die Tickets in der Eingabespalte an; eines zurückschieben oder selbst starten bringt sie wieder in Gang.",
   "pl.picked": "Von Relay abgeholt: ein Agent baut das auf Branch {branch}.",
@@ -878,8 +882,12 @@ export default {
   "page.updatedLinks": "Links aktualisiert",
   "page.updatedByClaude": "Von Claude geändert",
   "page.updatedOnDisk": "Auf der Festplatte geändert",
+  "page.broken": "Diese Seite kann nicht angezeigt werden.",
   "page.changedOnDisk":
     "Diese Notiz wurde auf der Festplatte geändert, seit du sie geöffnet hast. Nichts wurde gespeichert.",
+  "page.leftUnsaved":
+    "Deine letzten Änderungen an „{name}“ sind nicht gespeichert. Öffne die Seite, um sie zu speichern.",
+  "page.unsavedText": "Das hast du hier getippt und es wurde nicht gespeichert. Kopiere, was du behalten willst.",
   "page.reload": "Neu laden",
   "page.keepMine": "Meine behalten",
   "page.tooBig": "Diese Notiz ist größer als 1 MB: sie ist nur lesbar.",
@@ -1086,6 +1094,9 @@ export default {
   "files.cut": "Nur die ersten {n} Zeilen werden gezeigt.",
   "git.pull": "Pull (nur Fast-Forward)",
   "git.pullRepo": "Pull {repo}",
+  "git.push": "Push ({n})",
+  "git.pushRepo": "Push {repo}",
+  "git.partial": "Nach dem Stagen wieder geändert: Ein Commit nimmt die ältere Version. Hake an, um alles zu stagen.",
   "git.ahead": "Nicht gepusht: {n}",
   "git.behind": "Zu pullen: {n}",
   "git.split": "Nebeneinander",
@@ -1311,6 +1322,9 @@ export default {
   "today.prsCount": "{n} PRs",
   "review.titleOf": "Review {title}",
   "review.group": "{n} PRs eines Tickets",
+  "review.moved":
+    "Seit du das gelesen hast, kamen neue Commits dazu. Der Diff und deine Kommentare sind jetzt aktuell und nichts wurde gepostet: Sieh noch einmal nach und sende dann ab.",
+  "review.loose": "Ihre Zeile ist weg, darum kommen sie in die Zusammenfassung:",
   "review.partly": "Auf {n} PR(s) gepostet; der Rest schlug fehl: {error}",
   "today.assignee": "Zugewiesen an",
   "today.unassigned": "Niemand",
@@ -1599,6 +1613,7 @@ export default {
   "note.startedBy": "Gestartet vom Agenten von „{title}“",
   "note.movedTo": "Verschoben nach {name}. Die nächste Nachricht geht dort weiter.",
   "note.stopped": "Gestoppt.",
+  "note.notStopped": "Nicht gestoppt, es arbeitet weiter: {error}",
   "note.phoneShared":
     "Mit deinem Telefon geteilt: Es läuft hier weiter, auf diesem Mac, solange Relay offen ist. /unshare-phone beendet das.",
   "note.phoneUnshared": "Nicht mehr mit deinem Telefon geteilt.",
@@ -1902,6 +1917,7 @@ export default {
   "set.terminalAuto": "Automatisch",
   "set.terminalHelp": "Automatisch nimmt iTerm, WezTerm, dann Terminal.",
   "act.conversations": "Unterhaltungen",
+  "act.comments": "Kommentare auf Seiten",
   "act.pages": "Seiten",
   "act.today": "Heute",
   "act.meetings": "Besprechungen",
@@ -2388,6 +2404,8 @@ export default {
   "queue.label": "In der Warteschlange · wird gesendet, wenn {agent} fertig ist",
   "queue.labelPhone": "{n} in der Warteschlange · zum Bearbeiten tippen",
   "queue.stopped": "Nicht gesendet: gestoppt, bevor {agent} das las",
+  "queue.unsent": "Nicht gesendet: senden, bearbeiten oder leeren",
+  "queue.notSent": "Nicht gesendet",
   "queue.sendNow": "Jetzt senden",
   "queue.edit": "Bearbeiten",
   "queue.remove": "Entfernen",
@@ -2503,6 +2521,8 @@ export default {
   "kb.newTaskDesc": "Beschreibung (optional)",
   "kb.cancel": "Abbrechen",
   "kb.create": "Aufgabe anlegen",
+  "kb.savedUnread":
+    "In {tracker} gespeichert, aber das Ticket konnte nicht neu gelesen werden: es erscheint hier später.",
   "kb.createFailed": "Die Aufgabe konnte nicht angelegt werden: {e}",
   "kb.linked": "Verknüpft",
   "kb.linkedChat": "Unterhaltung",
@@ -2952,6 +2972,8 @@ export default {
   "rec.noModelStart": "Lade zuerst das Sprachmodell für Meetings in Einstellungen › Sprache, dann kannst du aufnehmen.",
   "rec.micOff":
     "Relay darf das Mikrofon nicht verwenden. Schalte Mikrofonzugriff und Desktop-Apps den Zugriff auf das Mikrofon erlauben in Einstellungen › Datenschutz und Sicherheit › Mikrofon ein und nimm erneut auf.",
+  "rec.lostMe": "Dein Mikrofon ist weg: Deine Seite wird nicht aufgenommen, bis Relay wieder eins findet.",
+  "rec.lostOthers": "Der Ton des Anrufs wird gerade nicht aufgenommen: Relay versucht weiter, ihn wieder aufzunehmen.",
   "rec.retry": "Erneut versuchen",
   "rec.keepOpen": "Lass den Laptop geöffnet, bis das Transkript fertig ist: im Ruhezustand stoppt die Transkription.",
   "rec.kept": "Eine Aufnahme von {time} wurde nie transkribiert.",

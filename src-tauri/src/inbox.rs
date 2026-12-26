@@ -21,7 +21,7 @@ const MAX_NOTES: usize = 40;
 /// A note without frontmatter: (its frontmatter lines, its body).
 pub fn split(text: &str) -> (Option<&str>, &str) {
     match crate::vault::split(text) {
-        Some((fm, rest)) => (Some(fm), rest.strip_prefix('\n').unwrap_or(rest)),
+        Some((fm, rest)) => (Some(fm), rest.strip_prefix("\r\n").or(rest.strip_prefix('\n')).unwrap_or(rest)),
         None => (None, text),
     }
 }
@@ -163,13 +163,15 @@ pub fn filed_text(text: &str, item: &Item) -> String {
         }
     }
     out.push_str("---\n");
-    let body = body.trim_start_matches('\n');
-    format!("{out}\n{body}")
+    let body = body.trim_start_matches(['\r', '\n']);
+    let nl = crate::vault::eol(text);
+    format!("{}{nl}{body}", out.replace('\n', nl))
 }
 
 /// One note filed: its path in the workspace after the move, and the texts before and after, for the Changes feed.
+/// `moved`: what the move left in the file, which `finish` writes `after` over.
 #[derive(Clone)]
-pub struct Filed { pub from: String, pub to: String, pub before: String, pub after: String }
+pub struct Filed { pub from: String, pub to: String, pub before: String, pub after: String, moved: String }
 
 /// File one note: frontmatter written, then the file moved to `dest/title.md` (a free name) by pagefiles, which
 /// rewrites the links to it. Goes back as it was when the move fails. `roots`: the workspaces of this Mac.
@@ -178,22 +180,27 @@ pub fn accept(roots: &[String], root: &Path, item: &Item, defer: bool) -> Result
     if !item.path.starts_with("Inbox/") || item.path[DIR.len() + 1..].contains('/') || !item.path.ends_with(".md") { return Err(format!("not an Inbox note: {}", item.path)); }
     let file = root.join(&item.path);
     let before = fs::read_to_string(&file).map_err(|_| format!("not in the Inbox: {}", item.path))?;
-    let after = filed_text(&before, item);
     let name = name_of(&item.title);
     if name.is_empty() { return Err("the note needs a title".into()); }
     let folder = if dest.is_empty() { root.to_path_buf() } else { root.join(&dest) };
     let to = (0..1000).map(|i| folder.join(if i == 0 { format!("{name}.md") } else { format!("{name} {}.md", i + 1) })).find(|p| fs::symlink_metadata(p).is_err()).ok_or("no free name")?;
-    let plan = pagefiles::plan(roots, &file.to_string_lossy(), &to.to_string_lossy())?;
     // `defer`: the note moves as it is and `finish` writes the frontmatter later. In a shared workspace another Mac sees a
     // move only while the content arriving is the content that left (sync.rs), so the edit goes in a round after it
-    if !defer { write(&file, &after)?; }
-    if let Err(e) = pagefiles::apply(&plan) { if !defer { write(&file, &before).ok(); } return Err(e); }
-    Ok((Filed { from: item.path.clone(), to: plan.rel_to.clone(), before, after }, plan))
+    let written = if defer { before.clone() } else { filed_text(&before, item) };
+    if !defer { write(&file, &written)?; }
+    // planned from the text as it is now: the move rewrites the note's own relative links too
+    let plan = match pagefiles::plan(roots, &file.to_string_lossy(), &to.to_string_lossy()).and_then(|p| pagefiles::apply(&p).map(|_| p)) {
+        Ok(p) => p,
+        Err(e) => { if !defer { write(&file, &before).ok(); } return Err(e); }
+    };
+    let moved = plan.edits.iter().find(|(at, _, _)| *at == plan.rel_to).map_or(written, |(_, _, new)| new.clone());
+    let after = if defer { filed_text(&moved, item) } else { moved.clone() };
+    Ok((Filed { from: item.path.clone(), to: plan.rel_to.clone(), before, after, moved }, plan))
 }
 /// The frontmatter of a note that moved first (`accept` with `defer`): written while the note still is what moved.
 pub fn finish(root: &Path, f: &Filed) -> bool {
     let p = root.join(&f.to);
-    fs::read_to_string(&p).is_ok_and(|now| now == f.before) && write(&p, &f.after).is_ok()
+    fs::read_to_string(&p).is_ok_and(|now| now == f.moved) && write(&p, &f.after).is_ok()
 }
 /// A filing taken back (a shared workspace's document could not follow): the note to the Inbox with its old text.
 pub fn revert(roots: &[String], root: &Path, f: &Filed) {
@@ -332,5 +339,21 @@ mod tests {
         // edited in between: left alone
         fs::write(d.join("Docs/Hello.md"), "mine\n").unwrap();
         assert!(!finish(&d, &f) && read(&d, "Docs/Hello.md") == "mine\n");
+    }
+
+    #[test]
+    fn a_note_with_a_relative_link_is_filed() {
+        for defer in [false, true] {
+            let d = vault(if defer { "rel-shared" } else { "rel" });
+            fs::create_dir_all(d.join("Inbox")).unwrap();
+            fs::write(d.join("Spec.md"), "# Spec\n").unwrap();
+            fs::write(d.join("Inbox/a.md"), "See [spec](../Spec.md)\r\n").unwrap();
+            let item = Item { path: "Inbox/a.md".into(), title: "Tax rule".into(), kind: "Document".into(), dest: "Projects/Beacon".into(), links: vec![] };
+            let (f, _) = accept(&[d.to_string_lossy().into_owned()], &d, &item, defer).unwrap();
+            if defer { assert!(finish(&d, &f)); }
+            let want = "---\r\ntype: Document\r\n---\r\n\r\nSee [spec](../../Spec.md)\r\n";
+            assert_eq!((read(&d, "Projects/Beacon/Tax rule.md").as_str(), f.after.as_str(), f.before.as_str()), (want, want, "See [spec](../Spec.md)\r\n"));
+            fs::remove_dir_all(&d).ok();
+        }
     }
 }

@@ -415,7 +415,12 @@ export function Conversation({ id }: { id: string }) {
             disabled={macAsleep}
             placeholder={t("phone.message", { agent: name })}
             value={typed}
-            onChange={e => setTyped(e.target.value)}
+            // typing while it listens would be overwritten by the next words: the mic pauses first
+            onFocus={() => voice === "listening" && void stopVoice()}
+            onChange={e => {
+              void cancelVoice();
+              setTyped(e.target.value);
+            }}
           />
           {/* the bar under the words: a photo, the conversation's settings in one sheet, then dictate and send */}
           <div className="flex items-center gap-1 py-1 pr-1 pl-1.5">

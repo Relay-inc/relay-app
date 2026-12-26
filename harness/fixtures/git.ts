@@ -9,6 +9,7 @@ const file = (path: string, status: string, staged: boolean, lines: string[], st
   orig: null,
   status,
   staged,
+  partial: false,
   untracked: status === "?",
   add: lines.filter(l => l.startsWith("+")).length,
   del: lines.filter(l => l.startsWith("-")).length,
@@ -65,7 +66,8 @@ export const repos = [
         ],
         22,
       ),
-      file("tests/Billing/BalanceSyncTest.php", "M", true, fresh(24, "test").slice(1), 12),
+      // changed again after it was staged
+      { ...file("tests/Billing/BalanceSyncTest.php", "M", true, fresh(24, "test").slice(1), 12), partial: true },
       { ...file("docs/sync.png", "D", false, []), patch: "", binary: true },
       file("migrations/Version20261007_unique_balance_period.php", "?", false, fresh(12, "migration")),
       file("scripts/backfill-balances.php", "?", false, fresh(6, "backfill")),

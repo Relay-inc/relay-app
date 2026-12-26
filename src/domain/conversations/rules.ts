@@ -185,11 +185,12 @@ export const lastAi = (items: Item[] | undefined, t: Translate) =>
   [...(items || [])].reverse().find(item => item.kind === "ai")?.text || t("work.done");
 
 // ---------- permission and question cards
-const SKIPPED_QUESTION = "Lena sloeg de vraag over en antwoordt zelf in het gesprek. Wacht op zijn bericht.";
+const SKIPPED_QUESTION =
+  "The user skipped the question and will answer in the conversation instead. Wait for their message.";
 // a question skipped is answered in the conversation itself
 const denial = (request: Pending): Decision => ({
   behavior: "deny",
-  message: isQuestion(request) ? SKIPPED_QUESTION : "Geweigerd in de app.",
+  message: isQuestion(request) ? SKIPPED_QUESTION : "Denied in the app.",
 });
 // the picked labels and the typed "other" per question; null when nothing is answered. Annotations, per question:
 // the preview of the one option picked, and the note on the choice

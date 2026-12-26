@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { readProperties, setProperty, type PropertyValue } from "../../../domain/workspace/properties";
+import { readProperties, setProperty, withLinks, type PropertyValue } from "../../../domain/workspace/properties";
 import { DECOR_KEYS } from "../../../domain/workspace/decor";
 import { headerOf, type Header, type Slot } from "../../../domain/types/header";
 import { activeFolder } from "../../../application/navigation/workspaces";
@@ -211,8 +211,10 @@ function LinkSlot({
   }, [open, folder]);
   const many = field.kind === "people";
   const values = namesOf(row.value);
-  const write = (names: string[]) =>
-    set(field.key, many ? names.map(n => `[[${n}]]`) : names[0] ? `[[${names[names.length - 1]}]]` : null);
+  const write = (names: string[]) => {
+    const next = withLinks(row, many ? names : names.slice(-1));
+    if (next) set(field.key, many ? next.items : (next.items[0] ?? null));
+  };
   return (
     <div className="relative flex-1 min-w-0 flex flex-wrap items-center gap-1 py-0.5">
       {values.map(name => (

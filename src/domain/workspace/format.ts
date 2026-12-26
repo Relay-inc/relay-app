@@ -99,7 +99,7 @@ export function linkSelection(from: number, to: number, url: string): Edit {
 }
 
 const MD_LINK = /^\[((?:[^\]\\]|\\.)*)\]\(\s*(<[^>]*>|[^\s)]*)/;
-const WIKI = /^\[\[([^\]\n|]+)(?:\|([^\]\n]*))?\]\]$/;
+const WIKI = /^\[\[([^\]\n|]+?)(?:\\?\|([^\]\n]*))?\]\]$/;
 
 /** The link as the text of its node reads: its target (the address, or a [[wikilink]]'s note and heading) and where that
  *  is in the text. */
