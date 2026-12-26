@@ -25,6 +25,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds.
 - Turning off your last plugin no longer leaves a sync error on a paired machine.
 - A big shared workspace uses far less data and battery while nothing changes in it.
+- Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart.
 
 ## [0.0.106] - 2026-12-25
 

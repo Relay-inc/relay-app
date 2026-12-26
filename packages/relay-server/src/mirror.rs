@@ -244,11 +244,14 @@ impl Mirror {
             fs::create_dir_all(&work).ok();
             let mut sealed = HashMap::new();
             let index = if root == CHUNKED { self.chunk_index(ns, &o.key) } else { HashMap::new() };
+            // newest first: of two spellings of one file the content written last is the one that comes back
             let mut blobs = vec![];
             for e in fs::read_dir(&dir).map_err(|e| format!("reading {}: {e}", dir.display()))? {
                 let e = e.map_err(|e| format!("reading {}: {e}", dir.display()))?;
                 blobs.push((e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()));
             }
+            blobs.sort_by(|a, b| b.cmp(a));
+            let mut names: HashMap<String, String> = HashMap::new();
             for (_, blob) in blobs {
                 let bytes = match fs::read(&blob) { Ok(b) => Some(b), Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(_) => None };
                 let Some(plain) = bytes.and_then(|b| open(&o.key, root.as_bytes(), &b)) else {
@@ -259,6 +262,13 @@ impl Mirror {
                 let Some((path, content)) = unpack(&plain) else { continue };
                 if !sync::safe_rel(&path) { continue; }
                 let target = work.join(&path);
+                if root != CHUNKED {
+                    if let Some(kept) = names.get(&sync::fold(&path)).filter(|k| same_file(&work.join(k), &target)).cloned() {
+                        self.one_spelling(o, ns, root, &kept, &path, &mut sealed, &mut names)?;
+                        continue;
+                    }
+                    names.insert(sync::fold(&path), path.clone());
+                }
                 if root == CHUNKED {
                     // rebuilt in a temp file beside the target, so a long file never sits in memory whole
                     let tmp = target.with_file_name(format!("{}load", sync::TMP));
@@ -310,8 +320,39 @@ impl Mirror {
         let rev = format!("{}.{}", o.epoch, r.1);
         Ok(Listing { manifest: (seen != Some(&rev)).then_some(m), rev, skipped, unreadable: o.unreadable.get(root).map_or(0, HashSet::len) })
     }
+    /// What is in a root's working copy, by the names its files were sealed under: a Mac OS Extended disk hands `é` back
+    /// as `e` and an accent, and that file is still the one it was written as, not another one.
     fn scan(&self, o: &mut Open, ns: &str, root: &str) -> std::io::Result<(Manifest, Vec<String>)> {
-        o.walkers.get_mut(root).unwrap().scan(&self.work_of(ns).join(root), &Filter::for_root(root))
+        let dir = self.work_of(ns).join(root);
+        let (mut m, mut skipped) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root))?;
+        let Some(sealed) = o.sealed.get(root) else { return Ok((m, skipped)) };
+        let strange: Vec<String> = m.keys().filter(|p| !p.is_ascii() && !sealed.contains_key(*p)).cloned().collect();
+        if strange.is_empty() && skipped.iter().all(|p| p.is_ascii()) { return Ok((m, skipped)); }
+        let known: HashMap<String, &String> = sealed.keys().filter(|p| !p.is_ascii() && !m.contains_key(*p)).map(|p| (sync::decomposed(p), p)).collect();
+        let as_sealed = |p: &str| known.get(&sync::decomposed(p)).filter(|k| same_file(&dir.join(k), &dir.join(p))).map(|k| k.to_string());
+        for p in strange { if let Some(k) = as_sealed(&p) { let mut e = m.remove(&p).unwrap(); e.path = k.clone(); m.insert(k, e); } }
+        for p in &mut skipped { if let Some(k) = as_sealed(p) { *p = k; } }
+        Ok((m, skipped))
+    }
+    /// `other` is a second sealed spelling of the file `kept` (`é` in one and in two characters, or another case) on a
+    /// disk where both are one file: `kept`, sealed last, keeps its content and `other` goes. The one-character spelling
+    /// is the one the app wrote, so that name stays.
+    #[allow(clippy::too_many_arguments)] // the two maps of the load that calls it
+    fn one_spelling(&self, o: &mut Open, ns: &str, root: &str, kept: &str, other: &str, sealed: &mut HashMap<String, String>, names: &mut HashMap<String, String>) -> Result<(), String> {
+        let dir = self.work_of(ns).join(root);
+        let gone = if sync::decomposed(kept) == sync::decomposed(other) && kept == sync::decomposed(kept) {
+            // under the new name first, so a crash in between leaves both
+            let store = self.store(ns).join(root);
+            let plain = fs::read(store.join(blob_name(&o.names, root, kept))).ok().and_then(|b| open(&o.key, root.as_bytes(), &b)).ok_or_else(|| format!("{root}/{kept}: unreadable"))?;
+            let (_, content) = unpack(&plain).ok_or_else(|| format!("{root}/{kept}: unreadable"))?;
+            sync::write_atomic(&store.join(blob_name(&o.names, root, other)), &seal(&o.key, root.as_bytes(), &pack(other, content))?, None).map_err(|e| e.to_string())?;
+            fs::rename(dir.join(kept), dir.join(other)).map_err(|e| e.to_string())?;
+            if let Some(h) = sealed.remove(kept) { sealed.insert(other.into(), h); }
+            names.insert(sync::fold(other), other.into());
+            kept
+        } else { other };
+        eprintln!("relay-server: {ns}/{root}: a file was sealed under two spellings of its name, the one written last is kept");
+        fs::remove_file(self.blob(o, ns, root, gone)).map_err(|e| e.to_string())
     }
     fn marked(&self, ns: &str, o: &Open) -> bool { sync::read_state(&self.work_of(ns).join(MARKER)).ok().flatten().as_deref() == Some(o.id.as_bytes()) }
     /// A write of the app's changes the manifest whatever the next scan will say.
@@ -589,7 +630,10 @@ impl Mirror {
             }
             // Absence in the scan is not intent: the filter may have changed, so a blob goes only with its file, absent in
             // two rounds in a row (the marker held in both) and recorded in the journal first; a mass delete waits `HOLD` more.
-            let mut absent: HashSet<String> = sealed.keys().filter(|p| !now.contains_key(*p) && !dir.join(p).exists()).cloned().collect();
+            let mut absent: HashSet<String> = sealed.keys().filter(|p| !now.contains_key(*p)).cloned().collect();
+            // a name that only changed its case is still found under the old one on a Mac's disk: that one goes once the new one is sealed
+            let listed: HashMap<String, &String> = if absent.is_empty() { HashMap::new() } else { now.keys().map(|p| (sync::fold(p), p)).collect() };
+            absent.retain(|p| !dir.join(p).exists() || listed.get(&sync::fold(p)).is_some_and(|l| same_file(&dir.join(l), &dir.join(p)) && o.sealed[root].get(*l) == Some(&now[*l].hash)));
             let due: Vec<String> = o.gone.remove(root).map(|before| absent.intersection(&before).cloned().collect()).unwrap_or_default();
             let over = due.len() > sync::delete_cap_of(sealed.len());
             // the wait restarts when files come back (fewer waiting than before)
@@ -718,6 +762,14 @@ impl Mirror {
         let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
         for ns in open { self.flush(&ns); }
     }
+}
+
+/// Whether two paths lead to one file: two spellings of a name on a disk that does not tell them apart.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    { use std::os::unix::fs::MetadataExt; matches!((fs::symlink_metadata(a), fs::symlink_metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino())) }
+    #[cfg(not(unix))]
+    { matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b) }
 }
 
 /// Seconds since the epoch of the last line's `timestamp` ("2026-12-09T06:20:08.999Z"), None when it has none.
@@ -1708,6 +1760,60 @@ mod tests {
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 
+    /// Two spellings of one name are one file on a Mac's disk (two on Linux): only the content written last comes back,
+    /// under the name the app wrote, and nothing is removed where they are two files.
+    #[test]
+    fn two_sealed_spellings_of_one_file_keep_the_newest_content() {
+        let (composed, split) = ("n/caf\u{E9}.md", "n/cafe\u{301}.md");
+        for newest in [composed, split] {
+            let m = mirror(&format!("spelling-{}", newest.len()));
+            m.unlock("dev", &hex(&RAW)).unwrap();
+            m.put("dev", "vault", "other.md", b"other", 0, None).unwrap();
+            let (key, names) = derive(&RAW);
+            let dir = m.store("dev").join("vault");
+            for (rel, data, age) in [(composed, &b"composed"[..], 0), (split, b"split", 0), (if newest == composed { split } else { composed }, b"old", 100)] {
+                let p = dir.join(blob_name(&names, "vault", rel));
+                sync::write_atomic(&p, &seal(&key, b"vault", &pack(rel, data)).unwrap(), Some(crate::now() as i64 - age)).unwrap();
+            }
+            m.open.lock().unwrap().clear();
+            fs::remove_dir_all(m.work_of("dev")).unwrap();
+            fs::create_dir_all(m.work_of("dev")).unwrap();
+            fs::write(m.work_of("dev").join("Probe"), "").unwrap();
+            let one = same_file(&m.work_of("dev").join("Probe"), &m.work_of("dev").join("probe"));
+            m.unlock("dev", &hex(&RAW)).unwrap();
+            let want = if newest == composed { "composed" } else { "split" };
+            assert_eq!(fs::read_to_string(m.work_of("dev").join("vault").join(newest)).unwrap(), want);
+            for at in [10, 20, 30] { m.flush_at("dev", at); }
+            let all: Vec<String> = m.manifest("dev", "vault").unwrap().into_keys().collect();
+            if one {
+                assert_eq!(all, vec![composed.to_string(), "other.md".into()], "one file, by the name the app wrote");
+                assert_eq!(names_in(&dir).len(), 2);
+            } else { assert_eq!((all.len(), names_in(&dir).len()), (3, 3), "two files there, both stay"); }
+            // once more from the store alone
+            m.open.lock().unwrap().clear();
+            fs::remove_dir_all(m.work_of("dev")).unwrap();
+            m.unlock("dev", &hex(&RAW)).unwrap();
+            assert_eq!(fs::read_to_string(m.work_of("dev").join("vault").join(newest)).unwrap(), want);
+            fs::remove_dir_all(m.data.parent().unwrap()).ok();
+        }
+    }
+    /// An agent's rename that only changes the case: the old name does not stay sealed and come back after a restart.
+    #[test]
+    fn a_rename_that_only_changes_the_case_is_sealed_once() {
+        let m = mirror("case");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "Plan.md", b"old", 0, None).unwrap();
+        let dir = m.work_of("dev").join("vault");
+        fs::rename(dir.join("Plan.md"), dir.join("plan.md")).unwrap();
+        fs::write(dir.join("plan.md"), b"newer").unwrap();
+        for at in [10, 20] { m.flush_at("dev", at); }
+        assert_eq!(names_in(&m.store("dev").join("vault")).len(), 1);
+        m.open.lock().unwrap().clear();
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!((names_in(&dir), fs::read(dir.join("plan.md")).unwrap()), (vec!["plan.md".to_string()], b"newer".to_vec()));
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
     /// What the app would take for a delete says why it is not there: a file over the limit, a blob that does not open.
     #[test]
     fn a_file_missing_for_another_reason_than_a_delete_is_reported() {

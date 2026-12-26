@@ -82,6 +82,9 @@ pub fn fold(s: &str) -> String {
     }.to_string()).collect()
 }
 
+/// A name as HFS+ hands it back: canonically decomposed.
+pub fn decomposed(s: &str) -> String { unicode_normalization::UnicodeNormalization::nfd(s).collect() }
+
 /// Scans a root, rehashing only files whose (size, mtime) changed since the last scan.
 #[derive(Default)]
 pub struct Walker {
