@@ -4160,7 +4160,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "relay"
-version = "0.0.106"
+version = "0.0.107"
 dependencies = [
  "agent-antigravity",
  "agent-claude",
@@ -4236,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "relay-mobile"
-version = "0.0.106"
+version = "0.0.107"
 dependencies = [
  "agent-core",
  "agent-registry",
@@ -4270,7 +4270,7 @@ dependencies = [
 
 [[package]]
 name = "relay-protocol"
-version = "0.0.106"
+version = "0.0.107"
 dependencies = [
  "serde",
  "serde_json",
@@ -4301,7 +4301,7 @@ dependencies = [
 
 [[package]]
 name = "relay-server"
-version = "0.0.106"
+version = "0.0.107"
 dependencies = [
  "agent-claude",
  "agent-codex",
