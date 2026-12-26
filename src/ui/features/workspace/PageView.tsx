@@ -70,6 +70,7 @@ export function PageView({ target, className }: { target: string; className: str
   }, [target]);
   const page = read && !("err" in read) ? read : null;
   const err = read && "err" in read ? read.err : "";
+  const unsaved = useNavigationStore(s => s.unsavedPages[target]);
   // the rail is asked for when the page opens and after each save (a new hash), not on a keystroke
   const hash = page?.hash;
   useEffect(() => {
@@ -335,7 +336,17 @@ export function PageView({ target, className }: { target: string; className: str
       <div className="flex-1 min-h-0 flex">
         <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto">
           {err ? (
-            <div className="err-box m-4.5">{err}</div>
+            <div className="p-4.5 flex flex-col gap-3">
+              <div className="err-box">{err}</div>
+              {unsaved ? (
+                <>
+                  <Note>{t("page.unsavedText")}</Note>
+                  <pre className="text-[13px] leading-6 whitespace-pre-wrap break-words select-text">
+                    {unsaved.body}
+                  </pre>
+                </>
+              ) : null}
+            </div>
           ) : !page ? (
             <div className="p-4.5">
               <Note>{t("pr.loading")}</Note>
@@ -352,9 +363,10 @@ export function PageView({ target, className }: { target: string; className: str
                   readOnly={reader}
                   onChange={yaml => {
                     if (reader) return;
-                    const next = withFrontmatter(head, yaml);
                     // through the editor: what is typed in the body goes along, one write, one hash check
-                    void (headRef.current ? headRef.current(next) : savePage(target, next + body));
+                    void (headRef.current
+                      ? headRef.current(yaml)
+                      : savePage(target, withFrontmatter(head, yaml) + body, page));
                   }}
                 >
                   {project ? (
@@ -396,6 +408,7 @@ export function PageView({ target, className }: { target: string; className: str
                 <PageEditor
                   key={target}
                   page={target}
+                  file={page}
                   head={head}
                   body={body}
                   headRef={headRef}

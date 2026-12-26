@@ -70,3 +70,11 @@ test("the audio clock and the drop text", () => {
   assert.deepEqual(dropText("one", 3, ["a.png"]), { from: 3, insert: "\n![[a.png]]\n" });
   assert.deepEqual(dropText("", 0, ["a.png"]), { from: 0, insert: "![[a.png]]\n" });
 });
+
+test("in a table's cell the | of an embed is written \\|", () => {
+  const [one] = findEmbeds("![[x.png\\|a chart\\|300]]");
+  assert.deepEqual([one.target, one.alt, one.width], ["x.png", "a chart", 300]);
+  const [two] = findEmbeds("![[Plan#Limits\\|300]]");
+  assert.deepEqual([two.target, two.heading, two.width], ["Plan", "Limits", 300]);
+  assert.equal(withWidth("![[x.png\\|300]]", 120), "![[x.png|120]]");
+});

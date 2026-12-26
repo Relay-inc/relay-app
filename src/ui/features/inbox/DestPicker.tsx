@@ -46,7 +46,7 @@ export function DestPicker({
           className="w-80 bg-transparent outline-none font-mono text-xs"
           value={shown}
           placeholder={t("inbox.keep")}
-          onChange={e => pickDest(e.target.value.trim() || INBOX)}
+          onChange={e => pickDest(e.target.value || INBOX)}
           onKeyDown={e => {
             if (e.key === "Enter") saveEdit();
           }}

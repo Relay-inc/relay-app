@@ -84,12 +84,13 @@ export function commandState(id: string, data: Data | null): "queued" | "running
   if (result) return result.ok ? "ok" : "failed";
   return data?.queued.includes(id) ? "queued" : "running";
 }
-/** The latest command of a kind about a subject (a reminder, a meeting, a day), if this phone sent one. */
-export function lastCommand(kind: TodayCommand["kind"], subject: string) {
+/** The commands of a kind about a subject (a reminder, a meeting, a day) sent from this phone, in order. */
+export function commandsAbout(kind: TodayCommand["kind"], subject: string) {
   const sent = get().sent;
-  const ids = Object.keys(sent).filter(id => sent[id].kind === kind && sent[id].subject === subject);
-  return ids[ids.length - 1] ?? "";
+  return Object.keys(sent).filter(id => sent[id].kind === kind && sent[id].subject === subject);
 }
+/** The latest of them, "" without one. */
+export const lastCommand = (kind: TodayCommand["kind"], subject: string) => commandsAbout(kind, subject).pop() ?? "";
 
 export const pickDay = (day: string) =>
   set(draft => {

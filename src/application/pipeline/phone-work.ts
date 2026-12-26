@@ -29,10 +29,10 @@ import { pipelinePanel, runPipelines } from "./runner";
 // and `merge`. Nothing is made while no phone is paired.
 
 const WEEK = 7 * 24 * 3600 * 1000;
-// a PR's detail from GitHub is read at most this often, its files again only when its size changed
+// a PR's detail from GitHub is read at most this often, its files again only when it is at another commit
 const DETAIL_TTL = 45_000;
 const details = new Map<string, { at: number; pr: PrDetail }>();
-const files = new Map<string, { sig: string; diff: WorkFile[] }>();
+const files = new Map<string, { head?: string; diff: WorkFile[] }>();
 
 async function detailOf(repo: string, number: number) {
   const id = prId(repo, number);
@@ -61,11 +61,10 @@ export async function buildWork(): Promise<Work> {
         const pr = at && (await detailOf(at.repo, at.number).catch(() => null));
         if (!at || !pr) continue;
         ids.push(prId(at.repo, at.number));
-        const sig = `${pr.additions}/${pr.deletions}/${pr.changedFiles}`;
         let kept = files.get(url);
-        if (kept?.sig !== sig) {
+        if (!kept || kept.head !== pr.headRefOid) {
           const list = await backend.githubPrFiles(at.repo, at.number).catch(() => null);
-          if (list) files.set(url, (kept = { sig, diff: capDiff(list) }));
+          if (list) files.set(url, (kept = { head: pr.headRefOid, diff: capDiff(list) }));
         }
         prs.push({
           id: prId(at.repo, at.number),
@@ -73,6 +72,8 @@ export async function buildWork(): Promise<Work> {
           repo: at.repo,
           url,
           title: pr.title,
+          // the commit of the diff the phone shows, which stays the older one when the new files could not be read
+          head: kept ? kept.head : pr.headRefOid,
           project,
           ticket: { ref: ticket.number, title: ticket.title, url: ticket.url },
           ...checksOf(contextsOf(pr)),
@@ -183,11 +184,16 @@ export async function askChange(args: Record<string, unknown>) {
 }
 
 /** "Approve and merge", after the phone's confirm sheet: the PR is a pipeline's in review, and GitHub says now that its
- *  checks are green (the phone's snapshot may be old). gh merges it with the repo's merge method and refuses what the
- *  repo's rules refuse. */
+ *  checks are green (the phone's snapshot may be old) and that it is still at the commit the phone showed. gh merges it
+ *  with the repo's merge method and refuses what the repo's rules refuse. */
 export async function mergePr(args: Record<string, unknown>) {
   const { repo, number } = target(args);
   const pr = await backend.githubPr(repo, number);
+  // a phone app from before it sent the commit has none: the checks are all there is to go by
+  if (args.head && args.head !== pr.headRefOid) {
+    details.delete(prId(repo, number)); // the next snapshot shows the new commits
+    throw new Error("new commits came in since you looked: read it again, then merge");
+  }
   if (!canMerge({ ...checksOf(contextsOf(pr)), draft: pr.isDraft, conflicts: pr.mergeable === "CONFLICTING" }))
     throw new Error("the checks are not all green: open it on GitHub");
   await backend.githubPrMerge(repo, number, pr.headRefOid);

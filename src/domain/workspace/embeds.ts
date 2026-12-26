@@ -17,9 +17,11 @@ export type Embed = {
   width: number | null;
 };
 
-const WIKI = /!\[\[([^\]\n|#]+)(?:#([^\]\n|]*))?((?:\|[^\]\n]*)?)\]\]/g;
+const WIKI = /!\[\[([^\]\n|#]+?)(?:#([^\]\n|]*?))?((?:\\?\|[^\]\n]*)?)\]\]/g;
 const MD = /!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))\)/g;
 const WIDTH = /^\d+(?:x\d+)?$/;
+
+const pipe = (text: string) => text.replace(/\\\|/g, "|"); // in a table's cell a | is written \|
 
 /** `alt|300` as its caption and width: the last part, when it is a number, is the width. */
 export function parseOptions(options: string): { alt: string; width: number | null } {
@@ -37,7 +39,7 @@ const local = (path: string) => !/^[a-z][\w+.-]*:|^#/i.test(path);
 export function findEmbeds(text: string): Embed[] {
   const found: Embed[] = [];
   for (const m of text.matchAll(WIKI)) {
-    const { alt, width } = parseOptions(m[3].slice(1));
+    const { alt, width } = parseOptions(pipe(m[3]).slice(1));
     found.push({
       from: m.index,
       to: m.index + m[0].length,
@@ -51,7 +53,7 @@ export function findEmbeds(text: string): Embed[] {
   for (const m of text.matchAll(MD)) {
     const path = (m[2] ?? m[3]).replace(/%20/g, " ").split("#")[0];
     if (!path || !local(path)) continue;
-    const { alt, width } = parseOptions(m[1]);
+    const { alt, width } = parseOptions(pipe(m[1]));
     found.push({ from: m.index, to: m.index + m[0].length, form: "md", target: path, heading: "", alt, width });
   }
   return found.sort((a, b) => a.from - b.from);
@@ -59,6 +61,7 @@ export function findEmbeds(text: string): Embed[] {
 
 /** The embed's text with another width (the handle's drop): `![[x.png|300]]`, `![[x.png|a chart|300]]`, `![a chart|300](x.png)`. */
 export function withWidth(source: string, width: number): string {
+  source = pipe(source); // a table escapes what is put in it again
   const w = Math.max(1, Math.round(width));
   const wiki = /^!\[\[([^\]\n|]+)((?:\|[^\]\n]*)?)\]\]$/.exec(source);
   if (wiki) return `![[${wiki[1]}${"|" + options(parseOptions(wiki[2].slice(1)).alt, w)}]]`;

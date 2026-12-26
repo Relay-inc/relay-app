@@ -70,7 +70,7 @@ export function CollectionView({ className }: { className: string }) {
         {view.layout === "table" ? (
           <CollectionTable rows={shown} all={rows} view={view} registry={registry} today={today} />
         ) : view.layout === "board" ? (
-          <CollectionBoard rows={shown} view={view} today={today} />
+          <CollectionBoard rows={shown} view={view} registry={registry} today={today} />
         ) : (
           <CollectionCalendar rows={shown} today={today} />
         )}

@@ -17,6 +17,7 @@ import { buttonClass, FIELD, FOOTER_IN_ROW, HINT_IN_ROW } from "./blocks";
 import { Field } from "./Field";
 import { Footer } from "./Footer";
 import { Section } from "./Section";
+import { SureButton } from "./SureButton";
 
 /** Notion's page in Integrations: the connected workspaces, each with its own integration token, and a field to add
  *  one. What each may read is what is shared with its integration in Notion; agents' rights are under Agent access. */
@@ -98,13 +99,12 @@ export function NotionSettings() {
       </div>
       {workspaces.map((w, i) => (
         <Field key={w.id} label={w.name} hint={i === 0 && workspaces.length > 1 ? t("nt.first") : undefined}>
-          <button
-            className={buttonClass("plain")}
-            aria-label={t("nt.removeWs", { name: w.name })}
-            onClick={async () => setMessage(await removeNotionWorkspace(w.id))}
-          >
-            {t("props.remove")}
-          </button>
+          <SureButton
+            variant="plain"
+            label={t("props.remove")}
+            name={t("nt.removeWs", { name: w.name })}
+            onSure={async () => setMessage(await removeNotionWorkspace(w.id))}
+          />
         </Field>
       ))}
       <Field label={t("nt.orToken")} hint={t("nt.tokenHelp")} id="notion-token">

@@ -432,8 +432,8 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
     if e["type"] == "assistant" { assistant(c, false, out); out.extend(context(&e["message"]["usage"])); return; }
     patch(c, &e["toolUseResult"], out);
     tool_images(c, out);
-    // the call is a line or two up, in this read of the transcript
-    let bash = |id: &str| out.iter().rev().find_map(|e| match e { Event::ToolCall { id: i, name, .. } if i == id => Some(name == "Bash"), _ => None }) == Some(true);
+    // the call is a line or two up; when it is not in this read (a followed transcript comes in pieces) the window, which has it, tells
+    let bash = |id: &str| out.iter().rev().find_map(|e| match e { Event::ToolCall { id: i, name, .. } if i == id => Some(name == "Bash"), _ => None }) != Some(false);
     let printed = tool_output(c, bash);
     out.extend(printed);
     let call = |id: &str| out.iter().rev().find_map(|e| match e { Event::ToolCall { id: i, input, .. } if i == id => Some(input.clone()), _ => None });
@@ -664,6 +664,10 @@ mod tests {
         let mut out = vec![];
         for l in &lines { history_line(l, &mut out); }
         assert_eq!(outputs(&out), want);
+        // a followed transcript: the call was in an earlier read
+        let mut late = vec![];
+        history_line(&lines[1], &mut late);
+        assert_eq!(outputs(&late), want[..1]);
     }
 
     #[test]
@@ -680,7 +684,8 @@ mod tests {
         assert_eq!(st.parse(&sub), vec![]);
         let mut out = vec![];
         history_line(&json!({"type": "user", "message": {"content": content}}), &mut out);
-        assert_eq!(out, vec![Event::ToolImages { id: "t1".into(), images: vec![image] }]);
+        // no call in this read: its text goes along too, the window knows which tool it was
+        assert_eq!(out, vec![Event::ToolImages { id: "t1".into(), images: vec![image] }, Event::ToolOutput { id: "t1".into(), text: "ok".into() }]);
     }
 
     #[test]
@@ -882,12 +887,12 @@ mod tests {
             "toolUseResult": {"created_from_type": true, "url": "https://claude.ai/artifact/7gY", "title": "Quill Design System", "type": {"url": "https://claude.ai/artifact/5M7"}}});
         let mut h = vec![];
         history_line(&typed, &mut h);
-        assert!(matches!(&h[..], [Event::Artifact { artifact: Artifact { from_type: Some(t), path: None, .. }, .. }] if t == "https://claude.ai/artifact/5M7"));
+        assert!(matches!(&h[..], [Event::ToolOutput { .. }, Event::Artifact { artifact: Artifact { from_type: Some(t), path: None, .. }, .. }] if t == "https://claude.ai/artifact/5M7"));
         let read = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a3", "content": "Files saved"}]},
             "toolUseResult": {"files_read": {"url": "https://claude.ai/artifact/7gY"}}});
         let mut h = vec![];
         history_line(&read, &mut h);
-        assert!(h.is_empty());
+        assert!(!h.iter().any(|e| matches!(e, Event::Artifact { .. })));
         std::fs::remove_dir_all(dir).ok();
     }
 }

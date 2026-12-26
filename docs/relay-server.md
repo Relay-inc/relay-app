@@ -294,6 +294,9 @@ workspaces.
 
 ## Backup and restore
 
+A damaged `clients.json`, `team.json` or `vault.json` (a full disk, a power cut) is never written over: the server says
+at its start which file it is and on which line, and refuses what would change it. Repair the file or restore a backup.
+
 ```sh
 ./backup.sh backup                          # relay-server-<date>.tar.gz in this folder
 ./backup.sh backup /mnt/backup/relay.tar.gz
@@ -339,7 +342,7 @@ member's folder. The members' folders on their Macs are untouched.
 ## The image
 
 `ghcr.io/relay-inc/relay-server` gets a tag per Relay release, for amd64 and arm64. No workflow builds it:
-`scripts/release.sh` runs `scripts/push-server-image.sh` on a Mac at the end of every release, which pushes the image
+`scripts/release.sh` runs `scripts/push-server-image.sh` on a Mac during every release, before it is published, which pushes the image
 with the version and `latest` and attaches the Linux binaries with their signatures to the GitHub release. Between
 releases there is no new image. `scripts/release.sh` refuses to release while the tag in `compose.yml` is not the
 version being released.

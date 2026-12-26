@@ -178,22 +178,9 @@ impl Routes {
         #[derive(serde::Deserialize, Default)]
         struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)>,
             #[serde(default)] devices: Vec<(String, String, String, String)> }
-        let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let s: Saved = relay_remote::sync::load_state(&routes_file(data)).0;
         Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(),
             devices: s.devices.into_iter().map(|(c, t, e, fp)| ((c, t, e), fp)).collect(), ..Default::default() }
-    }
-}
-
-/// The public and private channels the bot is in, as [{id, name}], every page of users.conversations.
-fn channels(bot: &str) -> Result<Vec<Value>, String> {
-    let (mut list, mut cursor) = (Vec::new(), String::new());
-    loop {
-        let mut p = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", "200")];
-        if !cursor.is_empty() { p.push(("cursor", &cursor)); }
-        let v = relay_slack::call(bot, "users.conversations", &p)?;
-        list.extend(v["channels"].as_array().into_iter().flatten().map(|c| json!({"id": c["id"], "name": c["name"]})));
-        cursor = v["response_metadata"]["next_cursor"].as_str().unwrap_or("").to_string();
-        if cursor.is_empty() { return Ok(list); }
     }
 }
 
@@ -392,7 +379,7 @@ impl Hub {
             return Ok(json!({"claimed": claimed}));
         }
         let t = self.bot().ok_or("no Slack bot on this team server")?;
-        if op == "slack_channels" { return channels(&t.bot).map(|c| json!({"channels": c})); }
+        if op == "slack_channels" { return relay_slack::channels(&t.bot).map(|c| json!({"channels": c})); }
         if op == "slack_thread" {
             // only a thread routed to this account: one it was tagged in, never any channel's history
             let (channel, thread) = (s("channel"), s("thread"));

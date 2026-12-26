@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffLines, headAfter, lineChanges, merge3, oneChange } from "./merge.ts";
+import { asLf, diffLines, headAfter, lineChanges, merge3, oneChange } from "./merge.ts";
 
 const base = "# Title\n\none\ntwo\nthree\nfour\n";
 
@@ -75,4 +75,10 @@ test("headAfter moves the head's end with what changed before it, not after it",
   assert.equal(headAfter([{ retain: 10 }, { insert: "xy" }], 10), 10, "at the end: the body's");
   assert.equal(headAfter([{ retain: 8 }, { delete: 5 }], 10), 8, "a removal across the end");
   assert.equal(headAfter([{ retain: 12 }, { delete: 3 }], 10), 10, "in the body");
+});
+
+test("a text's line endings are read once, as the editor holds them", () => {
+  assert.deepEqual(asLf("a\r\nb\r\n"), { text: "a\nb\n", crlf: true });
+  assert.deepEqual(asLf("a\nb\r\n"), { text: "a\nb\n", crlf: false });
+  assert.deepEqual(asLf("a"), { text: "a", crlf: false });
 });

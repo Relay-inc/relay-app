@@ -1,6 +1,5 @@
-import { RangeSetBuilder, type EditorState } from "@codemirror/state";
+import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { syntaxTree } from "@codemirror/language";
 import { clock, findEmbeds, section, withWidth, withoutProperties, type Embed } from "../../../domain/workspace/embeds";
 import {
   embedOf,
@@ -15,6 +14,7 @@ import { currentLang, currentLocale, t, tn } from "../../../shared/i18n";
 import { fileSize } from "../../../shared/format";
 import { markdownHtml } from "../../../shared/markdown";
 import { mountBase } from "./BaseView";
+import { inCode } from "./livePreview";
 
 // Files inside a page: `![[image.png]]`, `![alt|300](path)`, `![[doc.pdf]]`, `![[talk.m4a]]` and `![[Note#Heading]]` drawn
 // in the live preview as the picture, a PDF card, an audio player and a read-only block of the note. The text never
@@ -270,16 +270,6 @@ class EmbedWidget extends WidgetType {
     return block;
   }
 }
-
-const inCode = (state: EditorState, pos: number) => {
-  for (
-    let node: { name: string; parent: unknown } | null = syntaxTree(state).resolveInner(pos, 1);
-    node;
-    node = node.parent as typeof node
-  )
-    if (node.name === "InlineCode" || node.name === "FencedCode" || node.name === "CodeBlock") return true;
-  return false;
-};
 
 function decorate(view: EditorView, page: string): DecorationSet {
   const { state } = view;

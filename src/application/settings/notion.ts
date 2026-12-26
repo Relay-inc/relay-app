@@ -4,7 +4,7 @@ import type { Message, Settings } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { useSettingsStore } from "./store";
-import { commit, save } from "./window";
+import { save, store } from "./window";
 
 // Settings for Notion: one internal integration per Notion workspace, each with its own token, on Notion's page in
 // Integrations. A token goes to the keychain (vault-app.notion, account ws.<id>, src-tauri/src/notion.rs) and never comes
@@ -20,8 +20,8 @@ const withNotion = (settings: Settings, patch: Record<string, unknown>): Setting
   ...settings,
   integrations: { ...settings.integrations, notion: { ...settings.integrations.notion, ...patch } as never },
 });
-const withWorkspaces = (settings: Settings, workspaces: NotionWorkspace[]) =>
-  withNotion(settings, { on: workspaces.length > 0, workspaces });
+const withWorkspaces = (settings: Settings, workspaces: NotionWorkspace[], on: boolean) =>
+  withNotion(settings, { on, workspaces });
 /** Where every meeting goes ("Meetings go to"), null when each goes under its project's page. */
 export const meetingsTargetOf = (settings: Settings = current()) =>
   ((settings.integrations.notion as { meetings?: MeetingsTarget } | undefined)?.meetings ??
@@ -51,7 +51,7 @@ export async function addNotionWorkspace(token: string): Promise<Message> {
   try {
     const added = await backend.notionAdd(token.trim());
     const others = notionWorkspaces().filter(w => w.id !== added.id);
-    commit(await backend.setSettings(withWorkspaces(current(), [...others, added])));
+    await store(withWorkspaces(current(), [...others, added], true));
     tokensChanged(true);
     const found = (await backend.integrationCall("notion", "POST", "/v1/search", { page_size: 100 }, added.id)) as {
       results?: unknown[];
@@ -72,7 +72,9 @@ export async function removeNotionWorkspace(id: string): Promise<Message | null>
   try {
     await backend.notionRemove(id);
     const rest = notionWorkspaces().filter(w => w.id !== id);
-    commit(await backend.setSettings(withWorkspaces(current(), rest)));
+    // one that goes never switches a disconnected Notion on again
+    const on = current().integrations.notion?.on === true && rest.length > 0;
+    await store(withWorkspaces(current(), rest, on));
     tokensChanged(rest.length > 0);
     return null;
   } catch (error) {

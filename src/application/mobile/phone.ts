@@ -26,10 +26,13 @@ import {
   widgetMeetingSet,
   widgetSet,
 } from "../../infrastructure/mobile";
-import { answer, sendMsg, setTyped } from "../conversations/actions";
+import { answer, sendFromSheet, sendMsg, typeInto } from "../conversations/actions";
 import { buzz, slide } from "../motion";
 import { onAgentEvent } from "../conversations/events";
 import { ensureHistory } from "../conversations/history";
+import { imageUrl } from "../conversations/images";
+import { useDraftsStore } from "../conversations/drafts";
+import { heldAgain, heldToKeep } from "../../domain/conversations/queue";
 import { pollPending } from "../conversations/polls";
 import { show, showAgent, zoom } from "../navigation/navigation";
 import { useNavigationStore } from "../navigation/store";
@@ -213,11 +216,33 @@ const backFollows = () =>
         !!useTodayStore.getState().wrap),
   );
 
+// the messages held while a turn runs, kept like `left`: the phone may stop the app before that turn ends
+const HELD_KEY = "phone-held";
+function keepHeld() {
+  try {
+    const held = heldAgain(JSON.parse(localStorage.getItem(HELD_KEY) ?? "{}"), imageUrl);
+    useConversationsStore.setState(draft => {
+      draft.held = held;
+    });
+  } catch {
+    /* nothing kept that can be read */
+  }
+  useConversationsStore.subscribe((now, before) => {
+    if (now.held === before.held) return;
+    try {
+      localStorage.setItem(HELD_KEY, JSON.stringify(heldToKeep(now.held)));
+    } catch {
+      /* no localStorage: they are there for this run only */
+    }
+  });
+}
+
 /** Start: the language of the phone, the conversations' events, the cards, and what the machine has. */
 export async function bootPhone() {
   const [lang] = navigator.language.split("-");
   setLanguage(isLang(lang) ? lang : "en", navigator.language);
   bootLock();
+  keepHeld();
   // the list first: the selection the desktop keeps (its start view) means nothing here
   show("");
   backend.onAgent((key, event, provider) => {
@@ -236,10 +261,16 @@ export async function bootPhone() {
       });
   });
   useNavigationStore.subscribe(backFollows);
-  // back on the phone: the open conversation may have gone on on the Mac, and a stream that resumes skips what it missed
-  document.addEventListener("visibilitychange", () => {
+  // back on the phone: the open conversation may have gone on on the Mac. One followed through its host is read again
+  // once its connection brought what it missed (a resync): before that it would show those twice
+  document.addEventListener("visibilitychange", async () => {
     const key = useNavigationStore.getState().selected;
-    if (document.visibilityState === "visible" && key) ensureHistory(key, true).catch(() => {});
+    if (document.visibilityState !== "visible" || !key) return;
+    const followed = await backend.conversationAnswers(key).then(
+      a => a.live,
+      () => false,
+    );
+    if (!followed) ensureHistory(key, true).catch(() => {});
   });
   useWorkStore.subscribe(backFollows);
   useLockStore.subscribe(backFollows);
@@ -581,9 +612,8 @@ export function stopPhoneTask(id: string) {
   });
 }
 
-/** Start a conversation with its first message, keyed the way the desktop keys a new one (c:<time>). `title` is what
- *  it is called until the machine names it (the message's start). */
-export async function startConversation(text: string, title = text) {
+// a new conversation, keyed the way the desktop keys one (c:<time>). `title` is what it is called until the machine names it
+function newConversation(title: string) {
   const key = `c:${Date.now().toString(36)}`;
   set(draft => {
     draft.named[key] = title.split(/\s+/).join(" ").slice(0, 80);
@@ -591,18 +621,28 @@ export async function startConversation(text: string, title = text) {
   useAgentsStore.setState(draft => {
     draft.of[key] = draft.status.default;
   });
+  return key;
+}
+/** Start a conversation with its first message, which is its title until the machine names it. */
+export async function startConversation(text: string) {
+  const key = newConversation(text);
   await openConversation(key, false);
-  setTyped(text);
-  await sendMsg();
+  await sendMsg(text, key);
 }
 
-/** A first message into a new conversation (`where` null, `title` what it is called until the machine names it) or
- *  into one of the list, which opens. */
+/** What the New sheet begins with: the first message of a conversation that could not start, which no list has. */
+export function unstarted() {
+  const { list } = usePhoneStore.getState();
+  const typed = Object.entries(useDraftsStore.getState().typed);
+  return typed.find(([key, text]) => text.trim() && key.startsWith("c:") && !list.some(c => c.key === key));
+}
+
+/** A sheet's message into a new conversation (`where` null, `title` what it is called until the machine names it) or
+ *  into one of the list, which opens once it went; what is typed or attached there stays. Rejects with why it did not go. */
 export async function deliver(message: string, title: string, where: string | null) {
-  if (where === null) return startConversation(message, title);
-  await openConversation(where, true);
-  setTyped(message);
-  await sendMsg();
+  const key = where ?? newConversation(title);
+  await sendFromSheet(key, message);
+  void openConversation(key, true);
 }
 
 /** A conversation's title on the phone: the machine's, the one started here, the first thing said in it, else
@@ -668,6 +708,8 @@ async function finishClose() {
     draft.undo = null;
   });
   const failed = await phoneClose(key).then(() => "", text);
+  // what was typed in it goes with it
+  if (!failed && useDraftsStore.getState().typed[key]) typeInto(key, "");
   await refresh();
   // not closed (the Mac does not answer, say): back in the list, with why
   if (failed)

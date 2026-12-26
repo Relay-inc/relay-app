@@ -2,7 +2,7 @@ import type { AnswerMode, ConversationPin } from "../../domain/settings/accounts
 import type { Settings } from "../../domain/settings/types";
 import { addAccount, type Accounts } from "../../domain/settings/accounts";
 import * as backend from "../../infrastructure/backend";
-import { commit } from "./window";
+import { store } from "./window";
 import { useSettingsStore } from "./store";
 
 // Settings › Agents: only the ones switched on are listed, the others are in the Add menu. Every change saves at once.
@@ -37,7 +37,7 @@ async function saveAgents(change: (agents: AgentsConfig) => void) {
   const agents = structuredClone(settings.agents);
   change(agents);
   try {
-    commit(await backend.setSettings({ ...settings, agents }));
+    await store({ ...settings, agents });
     page({ message: null });
   } catch (error) {
     page({ message: { text: String(error), ok: false } });

@@ -24,7 +24,7 @@ struct File { #[serde(default)] shared: BTreeMap<String, String>, #[serde(defaul
 static FILE: Mutex<Option<File>> = Mutex::new(None);
 fn with<T>(app: &AppHandle, f: impl FnOnce(&mut File) -> T) -> T {
     let mut g = FILE.lock().unwrap();
-    let file = g.get_or_insert_with(|| crate::util::read_json(path(app)));
+    let file = g.get_or_insert_with(|| relay_remote::sync::load_state(&path(app)).0);
     f(file)
 }
 fn update<T>(app: &AppHandle, f: impl FnOnce(&mut File) -> T) -> T {

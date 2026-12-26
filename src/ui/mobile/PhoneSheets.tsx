@@ -8,9 +8,11 @@ import {
   serverVersion,
   setNewAgent,
   startConversation,
+  unstarted,
   updateServer,
   usePhoneStore,
 } from "../../application/mobile/phone";
+import { typeInto } from "../../application/conversations/actions";
 import { useAgentsStore } from "../../application/agents/store";
 import { addressKind } from "../../domain/settings/machines";
 import { ADDRESS_KIND_KEY } from "../features/settings/MachineAddresses";
@@ -30,14 +32,17 @@ import { LockSetting } from "./PhoneLock";
 /** Start a conversation: where it runs (the server; the Mac is for later), its agent when there is a choice, what to do, its model and effort. */
 export function NewSheet({ onClose }: { onClose: () => void }) {
   const { t } = useT();
-  const [text, setText] = useState("");
+  // the one that could not start, to try again
+  const [left] = useState(unstarted);
+  const [text, setText] = useState(left?.[1] ?? "");
   const agent = useAgentsStore(s => s.status.default);
   const others = useAgentsStore(s => s.status.providers);
   const agents = ["claude", ...others.map(a => a.id)];
   const start = () => {
     if (!text.trim()) return;
     onClose();
-    startConversation(text.trim());
+    if (left) typeInto(left[0], "");
+    void startConversation(text.trim());
   };
   return (
     <Sheet onClose={onClose}>

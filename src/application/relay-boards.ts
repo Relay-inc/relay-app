@@ -64,7 +64,7 @@ async function cardOf(call: RelayCall) {
   const act = async (action: string, value: string, hidden?: boolean) => {
     if (!detail.act) throw new Error(`Relay does not change ${at.tracker.name}'s cards`);
     const now = await detail.act(at.ctx, at.ref, id, action, { value, files: [], hidden });
-    cardChanged(at.tracker.id, id, now);
+    if (now) cardChanged(at.tracker.id, id, now);
     reloadShown(at.tracker, at.ref);
     return "done";
   };

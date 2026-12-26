@@ -22,9 +22,7 @@ fn under(col: &str, dirs: &[&str]) -> String {
     let w: Vec<String> = dirs.iter().filter(|d| !d.is_empty()).flat_map(|d| [format!("{col} = {}", quote(d)), format!("{col} like {} escape '\\'", like(d))]).collect();
     if w.is_empty() { "0".into() } else { format!("({})", w.join(" or ")) }
 }
-pub fn in_vault(dir: &str, dirs: &[&str]) -> bool {
-    dirs.iter().filter(|d| !d.is_empty()).any(|d| dir == *d || dir.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
-}
+pub fn in_vault(dir: &str, dirs: &[&str]) -> bool { dirs.iter().any(|d| agent_core::usage::under(dir, d)) }
 
 /// The vault's top-level sessions (not the subagents'), the newest first.
 pub fn sessions_sql(dirs: &[&str]) -> String {
@@ -61,11 +59,8 @@ pub fn subagents(rows: &[Value], now_ms: i64) -> Vec<Value> {
             "running": !ended && now_ms - updated < 900_000});
         if step["type"] == "tool" {
             let (name, input) = crate::events::tool(step["tool"].as_str().unwrap_or(""), &step["state"]["input"]);
-            // only the small fields the tool line needs, never a file's content
-            let input: serde_json::Map<String, Value> = ["file_path", "command", "pattern", "query", "url", "description"].iter()
-                .filter_map(|k| input[*k].as_str().map(|v| (k.to_string(), json!(v.chars().take(120).collect::<String>())))).collect();
             row["tool"] = json!(name);
-            row["input"] = Value::Object(input);
+            row["input"] = agent_core::brief_input(&input, &["file_path", "command", "pattern", "query", "url", "description"]);
         } else if let Some(t) = step["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
             row["text"] = json!(t.chars().take(80).collect::<String>());
         }
@@ -76,15 +71,16 @@ pub fn subagents(rows: &[Value], now_ms: i64) -> Vec<Value> {
 /// A session id: `ses_` and letters and digits.
 pub fn valid(id: &str) -> bool { id.len() > 4 && id.starts_with("ses_") && id[4..].chars().all(|c| c.is_ascii_alphanumeric()) }
 
-/// A session's messages with their parts, in order.
-pub fn history_sql(sid: &str) -> String {
-    format!("select m.id mid, m.data mdata, p.id pid, p.data pdata from message m left join part p on p.message_id = m.id where m.session_id = {} order by m.time_created, m.id, p.id", quote(sid))
+/// A session's messages from the `from`th on with their parts, in order.
+pub fn history_sql(sid: &str, from: u64) -> String {
+    format!("select m.id mid, m.data mdata, p.id pid, p.data pdata from (select id, data, time_created from message where session_id = {} order by time_created, id limit -1 offset {from}) m \
+        left join part p on p.message_id = m.id order by m.time_created, m.id, p.id", quote(sid))
 }
 
 /// Epoch ms as RFC 3339 (UTC).
 pub fn rfc3339(ms: i64) -> String { agent_core::usage::rfc3339(ms, true) }
 
-/// The rows of [`history_sql`] from message `from` on, as events, and the message count to continue from: only
+/// The rows of [`history_sql`], which begin at message `from`, as events, and the message count to continue from: only
 /// whole messages (an assistant message still running is read again next time).
 pub fn history(rows: &[Value], from: u64) -> (Vec<Event>, u64) {
     let mut msgs: Vec<(Value, Vec<Value>)> = vec![];
@@ -102,7 +98,7 @@ pub fn history(rows: &[Value], from: u64) -> (Vec<Event>, u64) {
     }
     let mut out = vec![];
     let mut n = from;
-    for (m, parts) in msgs.iter().skip(from as usize) {
+    for (m, parts) in &msgs {
         let user = m["role"] == "user";
         if !user && m["time"]["completed"].is_null() && m["error"].is_null() { break; }
         if let Some(at) = m["time"]["created"].as_i64() { out.push(Event::Time { at: rfc3339(at) }); }
@@ -202,10 +198,26 @@ mod tests {
         assert!(ev.iter().any(|e| matches!(e, Event::ToolResult { error: false, .. })));
         let texts: Vec<&str> = ev.iter().filter_map(|e| if let Event::Text { text, .. } = e { Some(text.as_str()) } else { None }).collect();
         assert_eq!(texts, ["I'll run the command first.", "done", "done"]);
-        // from the offset on: only the rest
-        let (ev, n2) = history(&r, 3);
-        assert_eq!(n2, 5);
-        assert!(matches!(&ev[1], Event::User { text, .. } if text.starts_with("What word")));
+        // from the offset on: only the rest is asked of the database
+        let d = std::env::temp_dir().join(format!("relay-opencode-history-{}.db", std::process::id()));
+        std::fs::remove_file(&d).ok();
+        let mut sql = "create table message (id text, session_id text, time_created integer, data text); create table part (id text, message_id text, data text);".to_string();
+        let mut mids: Vec<&str> = vec![];
+        for x in &r {
+            let (mid, text) = (x["mid"].as_str().unwrap(), |k: &str| quote(x[k].as_str().unwrap()));
+            if !mids.contains(&mid) { mids.push(mid); sql += &format!("insert into message values ({}, 'ses_a', {}, {});", quote(mid), mids.len(), text("mdata")); }
+            sql += &format!("insert into part values ({}, {}, {});", text("pid"), quote(mid), text("pdata"));
+        }
+        if std::process::Command::new(agent_core::sqlite::SQLITE).arg(&d).arg(sql).status().is_ok_and(|s| s.success()) {
+            assert_eq!(history(&query(&d, &history_sql("ses_a", 0)).unwrap(), 0), (ev, n));
+            let rest = query(&d, &history_sql("ses_a", 3)).unwrap();
+            assert!(rest.iter().all(|x| mids[3..].contains(&x["mid"].as_str().unwrap())));
+            let (ev, n2) = history(&rest, 3);
+            assert_eq!(n2, 5);
+            assert!(matches!(&ev[1], Event::User { text, .. } if text.starts_with("What word")));
+            assert!(query(&d, &history_sql("ses_a", 5)).unwrap().is_empty());
+        }
+        std::fs::remove_file(&d).ok();
         // a message still running is not counted
         let mut open = r.clone();
         let last = open.len() - 1;

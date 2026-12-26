@@ -48,6 +48,11 @@ export type TodayResult = {
   text: string;
   actions?: { key: string; ok: boolean; text: string }[];
 };
+/** What the Mac made of a meeting's wrap-ups (`ids`, in the order they were sent), per action: the last word on each. */
+export const wrapActions = (results: TodayResult[], ids: string[]) =>
+  new Map(
+    ids.flatMap(id => results.find(r => r.id === id)?.actions ?? []).map(action => [action.key, action] as const),
+  );
 
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const str = (v: unknown, max = 200): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
