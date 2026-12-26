@@ -11,7 +11,8 @@ export function parsePatch(patch: string | null | undefined): DiffLine[] {
   const out: DiffLine[] = [];
   let old = 0;
   let neu = 0;
-  for (const raw of (patch ?? "").split("\n")) {
+  // git's own output ends with a newline, GitHub's patches do not: no line comes after it
+  for (const raw of (patch ?? "").replace(/\n$/, "").split("\n")) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(raw);
     if (hunk) {
       old = Number(hunk[1]);

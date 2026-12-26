@@ -2006,19 +2006,22 @@ function handle(cmd: string, a: Args): unknown {
       return files.read(a.path);
     case "git_stage":
     case "git_discard":
+    case "git_push":
     case "git_commit": {
       const repo = gitRepos.find(r => r.repo === a.repo);
       if (!repo) return Promise.reject(`${a.repo} is not a repo of ${a.project}`);
       if (cmd === "git_stage")
         for (const f of repo.files.filter(f => a.paths.includes(f.path)))
-          Object.assign(f, { staged: a.on, untracked: false, status: f.untracked ? "A" : f.status });
+          Object.assign(f, { staged: a.on, partial: false, untracked: false, status: f.untracked ? "A" : f.status });
       if (cmd === "git_discard") repo.files = repo.files.filter(f => f.path !== a.path);
       if (cmd === "git_commit") {
         if (!repo.files.some(f => f.staged)) return Promise.reject("no changes added to commit");
         repo.files = repo.files.filter(f => !f.staged);
         repo.ahead++;
-        if (a.push && repo.name === "beacon-api") return Promise.reject(git.pushRejected);
-        if (a.push) repo.ahead = 0;
+      }
+      if (cmd === "git_push") {
+        if (repo.name === "beacon-api") return Promise.reject(git.pushRejected);
+        repo.ahead = 0;
       }
       return null;
     }
@@ -2777,7 +2780,7 @@ function handle(cmd: string, a: Args): unknown {
       if (/git commit message/.test(a.system)) return git.commitMessage;
       // a PR to a ticket: the invoice PR is ticket 300, anything else none
       if (/koppelt een pull request/.test(a.system)) return /Invoice/.test(a.text) ? "300" : "geen";
-      if (/JSON-array/.test(a.system)) {
+      if (/experienced code reviewer/.test(a.system)) {
         // a path as the text names it ("acme/web#12/src/a.ts" when the review covers several PRs), the first PR's (the last one's for the third)
         const named = (path: string, last = false) => {
           const all = [...String(a.text).matchAll(new RegExp(`^--- (.*${path.replace(/[.]/g, "\\.")})$`, "gm"))];

@@ -1090,6 +1090,10 @@ export default {
   "files.cut": "Seules les {n} premières lignes s’affichent.",
   "git.pull": "Pull (fast-forward uniquement)",
   "git.pullRepo": "Pull {repo}",
+  "git.push": "Push ({n})",
+  "git.pushRepo": "Push {repo}",
+  "git.partial":
+    "Modifié de nouveau après l’indexation : un commit prend l’ancienne version. Cochez pour tout indexer.",
   "git.ahead": "Non poussés : {n}",
   "git.behind": "À récupérer : {n}",
   "git.split": "Côte à côte",

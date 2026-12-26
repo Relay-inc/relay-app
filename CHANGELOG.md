@@ -18,6 +18,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - A pull request review is posted on the commit you read. When new commits came in, nothing is posted: the review shows the new diff, moves your comments along with their lines and asks you to look again.
 - "Approve and merge" on the phone merges only what the phone showed: when the pull request got new commits, it says so and merges nothing. A fix as large as the previous one now also refreshes the diff.
+- The Git drawer stays on the project you opened while a commit or push of another one still runs, and each project keeps its own commit message.
+- The Git drawer shows the diff of a file with a space or an accent in its name, whatever your own git settings for diffs are, and no longer ends a diff with a line that is not in the file.
+- The Git drawer has a push button on a repo with commits that are not pushed: after a Commit, or when the push of Commit & Push failed. The commit message clears once the commit is made.
+- A file that changed again after you ticked it in the Git drawer shows a half tick, since a commit takes the older version. Click it to stage everything.
 
 ## [0.0.106] - 2026-12-25
 

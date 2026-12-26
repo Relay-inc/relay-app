@@ -447,8 +447,10 @@ export const gitStage = (key: string, project: string, repo: string, paths: stri
   invoke<void>("git_stage", { key, project, repo, paths, on });
 export const gitDiscard = (key: string, project: string, repo: string, path: string) =>
   invoke<void>("git_discard", { key, project, repo, path });
-export const gitCommit = (key: string, project: string, repo: string, message: string, push: boolean) =>
-  invoke<void>("git_commit", { key, project, repo, message, push });
+export const gitCommit = (key: string, project: string, repo: string, message: string) =>
+  invoke<void>("git_commit", { key, project, repo, message });
+/** Push the repo's branch, to its upstream or to origin when it has none. */
+export const gitPush = (key: string, project: string, repo: string) => invoke<void>("git_push", { key, project, repo });
 /** The newest 200 commits of a repo: its branch and upstream, or every branch (`all`). */
 export const gitLog = (key: string, project: string, repo: string, all: boolean) =>
   invoke<GitCommit[]>("git_log", { key, project, repo, all });

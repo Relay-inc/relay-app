@@ -184,8 +184,8 @@ export async function askChange(args: Record<string, unknown>) {
 }
 
 /** "Approve and merge", after the phone's confirm sheet: the PR is a pipeline's in review, and GitHub says now that its
- *  checks are green (the phone's snapshot may be old) and that it is still at the commit the phone showed. gh merges it with the repo's merge method and refuses what the
- *  repo's rules refuse. */
+ *  checks are green (the phone's snapshot may be old) and that it is still at the commit the phone showed. gh merges it
+ *  with the repo's merge method and refuses what the repo's rules refuse. */
 export async function mergePr(args: Record<string, unknown>) {
   const { repo, number } = target(args);
   const pr = await backend.githubPr(repo, number);
