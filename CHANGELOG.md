@@ -26,6 +26,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Turning off your last plugin no longer leaves a sync error on a paired machine.
 - A big shared workspace uses far less data and battery while nothing changes in it.
 - Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart.
+- Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since.
 
 ## [0.0.106] - 2026-12-25
 

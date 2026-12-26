@@ -27,8 +27,8 @@ pub struct Status { pub at: i64, pub pushed: usize, pub pulled: usize, pub confl
 pub struct Progress { pub root: &'static str, pub step: usize, pub done: usize, pub total: usize }
 
 #[derive(Default)]
-/// `allow`: the machines whose next round may delete more than the brake lets through (the user said so).
-pub struct Mirrors { walkers: Mutex<HashMap<String, Walker>>, pub status: Mutex<HashMap<String, Status>>, pub progress: Mutex<HashMap<String, Progress>>, busy: Mutex<std::collections::HashSet<String>>, allow: Mutex<std::collections::HashSet<String>>,
+/// `allow`: per machine the held deletes the user let through (`<root>/<path>`), for its next round that gets through.
+pub struct Mirrors { walkers: Mutex<HashMap<String, Walker>>, pub status: Mutex<HashMap<String, Status>>, pub progress: Mutex<HashMap<String, Progress>>, busy: Mutex<std::collections::HashSet<String>>, allow: Mutex<HashMap<String, Vec<String>>>,
     // `asked`: the machines whose next round does not wait for its interval; `last`: when each one's last round ended
     asked: Mutex<std::collections::HashSet<String>>, last: Mutex<HashMap<String, std::time::Instant>>,
     // `revs`: "<machine>/<root>" -> the revision of its manifest at the end of a round that settled everything: the next
@@ -178,7 +178,7 @@ impl Mirrors {
             for e in std::fs::read_dir(trash(data, &id)).into_iter().flatten().flatten() {
                 if e.file_name().to_string_lossy().as_ref() < cutoff.as_str() { std::fs::remove_dir_all(e.path()).ok(); }
             }
-            let allow_deletes = self.allow.lock().unwrap().remove(&id);
+            let allowed = self.allow.lock().unwrap().remove(&id).unwrap_or_default();
             let copy = |p: &str| sync::conflict_copy(p, &name, &stamp);
             let mergeable = |p: &str| p.rsplit('/').next() == Some("MEMORY.md");
             for (step, (root, mode)) in ROOTS.into_iter().enumerate() {
@@ -192,7 +192,9 @@ impl Mirrors {
                 let w = walkers.entry(format!("{id}/{root}")).or_default();
                 let to = trash(data, &id).join(&stamp).join(root);
                 let keep = |p: &str, d: &[u8]| sync::write_atomic(&to.join(p), d, None);
-                let guard = Guard { allow_deletes, allowed: &[], moved: &[], keep: &keep };
+                // exactly what the user saw: a delete that came up since waits for its own answer
+                let mine: Vec<String> = allowed.iter().filter_map(|h| h.strip_prefix(root)?.strip_prefix('/').map(String::from)).collect();
+                let guard = Guard { allow_deletes: false, allowed: &mine, moved: &[], keep: &keep };
                 let rev_key = format!("{id}/{root}");
                 let at = Self::base_path(data, &id, root);
                 let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned()).since_gen(sync::generation(&at));
@@ -206,6 +208,8 @@ impl Mirrors {
                 // only a round that changed something writes: the manifests are megabytes and a round comes every few seconds
                 let saved = if next != base { Self::save_base(data, &id, root, &next) } else { Ok(()) };
                 if let Err(e) = saved.and_then(|_| if r.restored { sync::keep_generation(&at, &remote.gen()).map_err(|e| e.to_string()) } else { Ok(()) }) { st.errors.push(format!("{root}: {e}")); }
+                // a round that failed keeps what the user let through for the next one
+                if !r.errors.is_empty() && !mine.is_empty() { self.allow.lock().unwrap().entry(id.clone()).or_default().extend(mine.iter().map(|p| format!("{root}/{p}"))); }
                 st.pushed += r.pushed.len() + r.deleted_remote.len();
                 st.pulled += r.pulled.len() + r.deleted_local.len() + r.merged.len();
                 st.conflicts.extend(r.conflicts.into_iter().map(|c| format!("{root}/{c}")));
@@ -227,8 +231,8 @@ impl Mirrors {
         st
     }
 
-    /// The held deletes of a machine go through in its next round.
-    pub fn allow_deletes(&self, id: &str) { self.allow.lock().unwrap().insert(id.into()); self.ask(id); }
+    /// The held deletes of a machine the user saw (`seen`, `<root>/<path>`) go through in its next round.
+    pub fn allow_deletes(&self, id: &str, seen: Vec<String>) { self.allow.lock().unwrap().entry(id.into()).or_default().extend(seen); self.ask(id); }
     /// A machine's next round does not wait for its interval (a choice made in Settings).
     pub fn ask(&self, id: &str) { self.asked.lock().unwrap().insert(id.into()); }
     /// Whether a machine's round is due: asked for, none yet since the app started, or its interval went by.
