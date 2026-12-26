@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Skills and slash commands come from the Claude account that is active, not always from the first one.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added
