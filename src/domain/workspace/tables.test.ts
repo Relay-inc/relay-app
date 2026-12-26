@@ -127,3 +127,14 @@ test("pasted cells fill from the caret and add rows and columns", () => {
   assert.deepEqual(wider.align, ["left", "center", "right", null]);
   assert.deepEqual(wider.rows[0], ["Vendor", "Contact", "Cost", ""]);
 });
+
+test("cells past the header are kept: the header gets empty ones", () => {
+  const t = parseTable(["| cmd | what |", "| --- | :-: |", "| a | b | extra |", "| c |"])!;
+  assert.deepEqual(t.rows, [
+    ["cmd", "what", ""],
+    ["a", "b", "extra"],
+    ["c", "", ""],
+  ]);
+  assert.deepEqual(t.align, [null, "center", null]);
+  assert.ok(formatTable(addRow(t, 3)).join("\n").includes("extra"));
+});
