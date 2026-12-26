@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - Skills and slash commands come from the Claude account that is active, not always from the first one.
+- A project's conversation is named after what you typed in the phone's list and in the terminal sessions, no longer after the project line Relay sends along.
 
 ## [0.0.106] - 2026-12-25
 

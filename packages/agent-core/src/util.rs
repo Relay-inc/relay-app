@@ -84,9 +84,10 @@ pub fn title_of(answer: &str) -> Option<String> {
     Some(t).filter(|t| !t.is_empty())
 }
 
-/// A user message as its conversation's title: one line, at most 80 characters, None for one without text.
+/// A user message as its conversation's title: what the user typed (no project line or note of Relay's) on one line, at
+/// most 80 characters, None for one without text.
 pub fn headline(text: &str) -> Option<String> {
-    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one = crate::envelope::strip(text).split_whitespace().collect::<Vec<_>>().join(" ");
     (!one.is_empty()).then(|| one.chars().take(80).collect())
 }
 
@@ -155,6 +156,8 @@ mod tests {
     #[test]
     fn util_helpers() {
         assert_eq!(quote_sh("it's"), "'it'\\''s'");
+        assert_eq!(headline(&crate::envelope::wrap("Relay", "", &crate::envelope::note("n", "why\n does it fail?"))).as_deref(), Some("why does it fail?"));
+        assert_eq!(headline(&crate::envelope::wrap("Relay", "", "")), None);
         let m = Memo::new();
         assert_eq!(m.get("a", Duration::from_secs(60), || 1), 1);
         assert_eq!(m.get("a", Duration::from_secs(60), || 2), 1, "kept");

@@ -290,7 +290,7 @@ pub fn parse_chunk(path: &Path, text: &str, seen: &mut HashSet<String>, meta: &m
                 if let Some(c) = p["cwd"].as_str() { meta.cwd = c.into(); }
             }
             ("event_msg", "user_message") if meta.title.is_empty() => {
-                meta.title = first_line(p["message"].as_str().unwrap_or(""));
+                meta.title = first_line(agent_core::envelope::strip(p["message"].as_str().unwrap_or("")));
             }
             ("event_msg", "token_count") => {
                 if p["rate_limits"].is_object() && limits.as_ref().is_none_or(|(t, _)| at >= *t) { *limits = Some((at, p["rate_limits"].clone())); }
