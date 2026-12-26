@@ -376,11 +376,12 @@ export async function sendMsg(forced?: string, to?: string, toImgs: Img[] = [], 
   );
   if (plan.kind === "nothing") return;
   if (plan.kind === "wait-outside") return note(plan.key, t("work.waitOutside"));
+  // a first message that asks for its project stays typed until that is answered (routeTo)
+  if (plan.kind === "send" && cs().chats[plan.key] && routeFirstMessage(plan.key, plan.text, forced)) return;
   if (plan.take) takeTyped();
   if (plan.kind === "btw") return askBtw(plan.key, plan.question);
   if (plan.kind === "fork") return forkTerminalAndSend(plan.text);
   const { key, text } = plan;
-  if (cs().chats[key] && routeFirstMessage(key, text, forced)) return;
   const isFirst = !(cs().messages[key] || []).length;
   const images = to ? toImgs : (drafts().attached[key] ?? []);
   const files = to ? toFiles : (drafts().files[key] ?? []);
@@ -652,7 +653,10 @@ export function routeTo(name: string) {
       push(draft, choice.key, { kind: "note", text: t("note.moved", { name: projectName(name) }) });
     }
   });
-  sendMsg(choice.text);
+  // it is still in the field, perhaps changed since
+  const text = drafts().typed[choice.key]?.trim() || choice.text;
+  takeTyped();
+  sendMsg(text);
 }
 /** Whether moving conversation `key` to project `to` takes it into another vault after it started: refused, it keeps
  *  running in the vault it started in (src-tauri `fence`). */
