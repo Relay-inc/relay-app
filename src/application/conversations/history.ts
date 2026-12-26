@@ -19,7 +19,7 @@ import * as backend from "../../infrastructure/backend";
 import { useNavigationStore } from "../navigation/store";
 import { request } from "../navigation/requests";
 import { useConversationsStore } from "./store";
-import { imageUrl } from "./images";
+import { imageUrl, releaseReplaced } from "./images";
 import { saveChats } from "./chats";
 import { lastAi } from "./selectors";
 import { flush, notify } from "./events";
@@ -111,6 +111,7 @@ async function readHistory(key: string, shown: Set<Item>) {
       retitled = true;
     }
   });
+  releaseReplaced([...before, ...read], items);
   if (retitled) saveChats();
 }
 
