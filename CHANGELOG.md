@@ -24,6 +24,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Removing a mail account and saving also removes its app password from the keychain.
 - A role change or removal in a team workspace that failed says so.
 - Settings asks first before it turns an account off, takes a member out of a workspace, disconnects Slack, removes the organisation's Slack bot, or removes a plugin or a Notion workspace.
+- Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys.
 
 ## [0.0.106] - 2026-12-25
 
