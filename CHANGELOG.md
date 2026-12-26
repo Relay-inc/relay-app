@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- An agent hears in neutral English that you skipped its question or denied a request.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added
