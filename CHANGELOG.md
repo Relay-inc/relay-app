@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - Projects stay in the sidebar after you edit the project table on its page: a table with aligned columns is read like any other.
+- Undo of what Claude did in a note keeps the text you typed there while Claude was working.
 
 ## [0.0.106] - 2026-12-25
 

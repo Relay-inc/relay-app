@@ -1518,7 +1518,7 @@ fn write_note(state: State<App>, target: String, text: String, expect: String, f
     let v = need_vault(&state)?;
     let roots: Vec<String> = std::iter::once(v).chain(extra_vaults(&state.settings.lock().unwrap())).collect();
     let hash = vault::write_note(&roots, &target, &text, &expect, force)?;
-    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &hash);
+    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &text);
     related::touched(&vault::resolve(&vault::canon(&roots[0]), &target)); // the watcher is a moment behind
     watch::wrote(&roots[0], &target, &hash); // not an outside change: the watcher stays quiet about it
     // a shared workspace's note that is a document: the page's save becomes an edit of it
