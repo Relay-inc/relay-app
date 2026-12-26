@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Undo of what Claude did in a note keeps the text you typed there while Claude was working.
 - Renaming a page to a name with a space keeps the Markdown links to it working.
 - Renaming a page in a large workspace counts its links in a moment instead of keeping the Mac busy.
+- Notes with Windows line endings keep their one set of properties when Relay sets a project's state, repairs a card or files a note.
 
 ## [0.0.106] - 2026-12-25
 

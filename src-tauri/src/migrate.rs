@@ -102,9 +102,10 @@ pub fn as_card(text: &str, ctx: &str, row: Option<&str>, today: &str) -> String 
     let last = Some(cell(2)).filter(|d| date.is_match(d)).unwrap_or_else(|| today.to_string());
     let index: String = cell(3).replace(['|', '"'], "'").chars().take(160).collect();
     let status = Some(cell(1)).filter(|s| !s.is_empty()).unwrap_or_else(|| "Active".into());
+    let nl = crate::vault::eol(text);
     let (fm, body) = match crate::vault::split(text) {
         Some((fm, body)) => (fm.to_string(), body.to_string()),
-        None => (String::new(), format!("\n{text}")),
+        None => (String::new(), format!("{nl}{text}")),
     };
     let mut lines: Vec<String> = vec![];
     let mut skip_list = false;
@@ -120,7 +121,7 @@ pub fn as_card(text: &str, ctx: &str, row: Option<&str>, today: &str) -> String 
     if !has("last", &lines) { add.push(format!("last: {last}")); }
     if !has("index", &lines) { add.push(format!("index: \"{index}\"")); }
     lines.splice(0..0, add);
-    format!("---\n{}\n---{body}", lines.join("\n"))
+    format!("---{nl}{}{nl}---{body}", lines.join(nl))
 }
 
 /// What moving project `name` from `from` to context `ctx` of `to` would write. `filter`: what may go into the target

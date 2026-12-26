@@ -21,7 +21,7 @@ const MAX_NOTES: usize = 40;
 /// A note without frontmatter: (its frontmatter lines, its body).
 pub fn split(text: &str) -> (Option<&str>, &str) {
     match crate::vault::split(text) {
-        Some((fm, rest)) => (Some(fm), rest.strip_prefix('\n').unwrap_or(rest)),
+        Some((fm, rest)) => (Some(fm), rest.strip_prefix("\r\n").or(rest.strip_prefix('\n')).unwrap_or(rest)),
         None => (None, text),
     }
 }
@@ -163,8 +163,9 @@ pub fn filed_text(text: &str, item: &Item) -> String {
         }
     }
     out.push_str("---\n");
-    let body = body.trim_start_matches('\n');
-    format!("{out}\n{body}")
+    let body = body.trim_start_matches(['\r', '\n']);
+    let nl = crate::vault::eol(text);
+    format!("{}{nl}{body}", out.replace('\n', nl))
 }
 
 /// One note filed: its path in the workspace after the move, and the texts before and after, for the Changes feed.

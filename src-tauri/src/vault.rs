@@ -87,8 +87,14 @@ pub fn note(vault: &str, target: &str) -> Option<(String, String)> {
     Some((rel(&root, &real), fs::read_to_string(&real).ok()?))
 }
 
-/// A note's frontmatter lines (without the fences) and what follows the closing fence, None without frontmatter.
-pub(crate) fn split(text: &str) -> Option<(&str, &str)> { text.strip_prefix("---\n")?.split_once("\n---") }
+/// A note's frontmatter lines (without the fences) and what follows the closing fence, None without frontmatter. A note
+/// with Windows line endings has frontmatter too: its lines are read with `lines()`.
+pub(crate) fn split(text: &str) -> Option<(&str, &str)> {
+    let (fm, rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n"))?.split_once("\n---")?;
+    Some((fm.strip_suffix('\r').unwrap_or(fm), rest))
+}
+/// The line ending of a text, by its first line.
+pub(crate) fn eol(text: &str) -> &'static str { if text.lines().next().is_some_and(|l| text[l.len()..].starts_with("\r\n")) { "\r\n" } else { "\n" } }
 
 /// The value of a frontmatter key (one-line scalar, quotes off), None without the key or with an empty value.
 pub(crate) fn field(fm: &str, key: &str) -> Option<String> {

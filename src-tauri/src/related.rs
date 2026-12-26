@@ -370,7 +370,7 @@ fn window(chars: &[char], from: usize, to: usize) -> (String, String, String) {
 
 /// The lines of `text` after the frontmatter, with their numbers in the file (from 1), outside code fences.
 fn body_lines(text: &str) -> Vec<(usize, &str)> {
-    let skip = if text.starts_with("---\n") { text.find("\n---").map_or(0, |i| text[..i].lines().count() + 1) } else { 0 };
+    let skip = if vault::split(text).is_some() { text.find("\n---").map_or(0, |i| text[..i].lines().count() + 1) } else { 0 };
     let mut fence = false;
     let mut out = vec![];
     for (i, l) in text.lines().enumerate().skip(skip) {
@@ -559,7 +559,7 @@ fn hit_line(body: &str, terms: &[String]) -> Option<(usize, String, String, Stri
     };
     // a word matches when a term is its prefix, as FTS5 reads "rate"*
     let hit = |w: &(usize, usize, String)| terms.iter().any(|t| w.2.starts_with(t.as_str()));
-    let skip = if body.starts_with("---\n") { body.find("\n---").map_or(0, |i| body[..i].lines().count() + 1) } else { 0 };
+    let skip = if vault::split(body).is_some() { body.find("\n---").map_or(0, |i| body[..i].lines().count() + 1) } else { 0 };
     let lines: Vec<&str> = body.lines().collect();
     let mut best: Option<(usize, usize)> = None;
     for (i, l) in lines.iter().enumerate().skip(skip) {
