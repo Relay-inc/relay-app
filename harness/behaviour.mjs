@@ -81,6 +81,7 @@ const IPC_INIT = overrides => {
   let real = null;
   let order = null; // the fixture's conversation order (the mock seeds localStorage before the app's first call)
   const wrapped = async (cmd, args, options) => {
+    if (window.__refuse?.[cmd]) throw window.__refuse[cmd]; // a scenario makes the backend refuse this command
     order ??= Object.keys(JSON.parse(localStorage.getItem("chats") || "{}"));
     const result = await real(cmd, args, options);
     if (overrides.agents && cmd === "agents_status") {
@@ -2751,6 +2752,8 @@ const SCENARIOS = {
     await s.load({ path: "/settings.html" });
     const { page } = s;
     await click(navButton(page, "Privacy & access"), 300);
+    s.check("Notion has a row", (await page.locator("#acc-notion").count()) === 1);
+    s.check("so does a tool the page does not know", (await page.locator("#acc-newtool").count()) === 1);
     await click(byText(page, "Productive"), 400);
     s.check("actions listed", await waitText(page, "Create a task in a project's task list."));
     await visible(page.locator("select#act-create_task"))
@@ -2777,6 +2780,87 @@ const SCENARIOS = {
       "entries",
       sets.map(c => c.args),
     );
+  },
+
+  // the settings window while the settings change outside it, and a save the backend refuses
+  async settingsFollow(s) {
+    await s.load({ path: "/settings.html", fixture: "calendar" });
+    const { page } = s;
+    const refuse = (cmd, why) => page.evaluate(([cmd, why]) => (window.__refuse = { [cmd]: why }), [cmd, why]);
+    const last = async () => (await s.calls("set_settings")).at(-1)?.args;
+    const automation = { "Northwind Portal": [{ id: "a1", name: "Morning check" }] };
+    // the main window makes an automation while this one is open
+    await page.evaluate(automations => window.__harness.changeSettings({ automations }), automation);
+    await click(navButton(page, "Automation"), 300);
+    await click(page.locator("#awake"), 300);
+    let sent = await last();
+    s.check(
+      "a save keeps what the main window saved since",
+      JSON.stringify(sent?.settings.automations) === JSON.stringify(automation) && sent.settings.keepAwake === false,
+    );
+    s.check(
+      "and says what it was made from",
+      sent?.base?.keepAwake !== false && JSON.stringify(sent?.base?.automations) === JSON.stringify(automation),
+    );
+    // two changes in one breath: the second is made from the first
+    await click(navButton(page, "General"), 300);
+    await page.evaluate(() => {
+      const views = [...document.querySelectorAll('input[id^="sb-"]')].filter(x => x.id !== "sb-more" && x.checked);
+      for (const view of views.slice(0, 2)) view.click();
+    });
+    await settle(page, 300);
+    s.check("a quick second change keeps the first", (await last())?.settings.sidebar?.hidden?.length === 2);
+    await click(navButton(page, "Automation"), 300);
+    await refuse("set_settings", "No vault: /Volumes/Gone");
+    const was = await page.locator("#awake").isChecked();
+    await click(page.locator("#awake"), 300);
+    s.check("a refused save puts the switch back", (await page.locator("#awake").isChecked()) === was);
+    s.check("and says why", (await page.getByRole("alert").textContent().catch(() => "")) === "No vault: /Volumes/Gone");
+    await refuse("set_action_config", "config.json is not valid JSON");
+    await click(navButton(page, "Privacy & access"), 300);
+    s.check("the message goes with its page", (await page.getByRole("alert").count()) === 0);
+    await click(page.locator("#acc-calendar"), 300);
+    s.check("agents' access is still on", await page.locator("#acc-calendar").isChecked());
+    s.check("a folded tool says why", await hasText(page, "config.json is not valid JSON"));
+    await page.evaluate(() => (window.__refuse = {}));
+    // Calendar disconnected, then one of its two calendars removed: it stays off
+    await page.evaluate(() => {
+      const calendar = { on: false, feeds: [{ email: "one@example.com" }, { email: "two@example.com" }] };
+      window.__harness.changeSettings({ calendar });
+    });
+    await click(navButton(page, "Integrations"), 300);
+    await click(page.getByRole("complementary").getByRole("button", { name: /^Calendar/ }), 300);
+    await click(visible(button(page, "Remove")).first(), 300);
+    sent = await last();
+    s.check(
+      "a calendar that goes leaves Calendar off",
+      sent?.settings.calendar?.on === false && sent.settings.calendar.feeds.length === 1,
+    );
+    // Escape in an open menu is the menu's
+    const closes = async () => (await s.calls()).filter(c => c.cmd === "plugin:window|close").length;
+    await click(page.getByRole("complementary").getByRole("button", { name: /^Mail/ }), 300);
+    await click(visible(button(page, "+ Add account")).first(), 200);
+    s.check("the menu is open", await hasText(page, "Gmail"));
+    await page.keyboard.press("Escape");
+    s.check("Escape closes the menu, not the window", (await closes()) === 0);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    s.check("a second one closes the window", (await closes()) === 1);
+  },
+
+  // turning an account off cannot be undone for its devices: it asks first
+  async orgTurnOff(s) {
+    await s.load({ path: "/settings.html", fixture: "team" });
+    const { page } = s;
+    await click(visible(button(page, "Servers")).first(), 300);
+    const row = page.getByRole("listitem").filter({ hasText: "sam@example.com" });
+    const off = async () =>
+      (await s.calls("team_call")).filter(c => c.args.req?.op === "team_account" && c.args.req.off).length;
+    await click(row.getByRole("button", { name: /^More/ }), 200);
+    await click(row.getByRole("button", { name: "Turn off" }), 200);
+    s.check("it asks first", (await off()) === 0 && (await row.getByText(/Signs out its/).count()) === 1);
+    await click(row.getByRole("button", { name: "Turn off", exact: true }), 300);
+    s.check("then turns it off", (await off()) === 1);
   },
 
   // Claude Code's logins: an extra config folder per account (settings.agents.providers.claude), all through set_settings

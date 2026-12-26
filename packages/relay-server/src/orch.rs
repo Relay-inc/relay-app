@@ -67,6 +67,7 @@ impl Host for ServerHost {
         let busy = self.s.busy_keys(&self.ns);
         crate::metas(&self.ns).into_iter().map(|m| (m.key.clone(), busy.contains(&m.key))).collect()
     }
+    fn runs(&self, key: &str) -> bool { let full = self.full(key); self.s.runs(&full) || self.s.goes_on(&full) }
     fn process_tainted(&self, _: &str) -> bool { false }
     fn turn(&self, key: &str, name: &str, model: &str, taint: bool, text: &str) -> Result<bool, String> {
         if taint { return Err("a stranger's text stays on the laptop".into()); }
@@ -76,12 +77,7 @@ impl Host for ServerHost {
         if !self.s.runs(&full) {
             // no key since a restart: the turn stays queued and goes out when the laptop connects (Server::orch_opened)
             if !self.s.mirror.is_open(&self.ns) { eprintln!("relay-server: {full} waits for the vault: it opens when Relay on the laptop connects"); return Ok(false); }
-            if let Err(e) = self.s.worker_up(&self.ns, key, name, model) {
-                // off this thread, which holds the lock: the worker's record must not say it runs
-                let (h, key) = (self.s.orch(&self.ns), key.to_string());
-                std::thread::spawn(move || relay_orch::exited(&h, &key));
-                return Err(e);
-            }
+            self.s.worker_up(&self.ns, key, name, model)?;
         }
         let line = agent.input(&agent_core::Turn { text: text.into(), images: vec![], human: false }).ok_or("no input")?;
         // busy from here: its first line comes only after the model starts to answer
@@ -217,6 +213,7 @@ impl Server {
         let (h, locked) = (self.orch(ns), self.locked());
         std::thread::spawn(move || {
             relay_orch::flush_all(&h);
+            relay_orch::recover(&h, |_| false); // after a restart of the machine, the workers whose agents went with it
             for w in relay_orch::load(&h).into_iter().filter(|w| w.pr_error.as_ref() == Some(&locked)) {
                 if let Err(e) = relay_orch::republish(&h, &w.key) { eprintln!("relay-server: {}: not pushed: {e}", w.key); }
             }

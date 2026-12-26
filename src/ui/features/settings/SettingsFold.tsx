@@ -25,7 +25,7 @@ export function SettingsFold({
   name: ReactNode;
   status: ReactNode;
   onToggle: () => void;
-  onSwitch?: (on: boolean) => void;
+  onSwitch?: (on: boolean) => void | Promise<unknown>;
   children?: ReactNode;
 }) {
   const toggle = () => on && onToggle();

@@ -32,9 +32,14 @@ const SKIP: [&str; 3] = ["Documents", "Gesprekken", "_archive"];
 const CODE: [&str; 7] = ["projects", "code", "dev", "src", "Developer", "Sites", "repos"];
 
 pub fn path(vault: &str) -> PathBuf { Path::new(vault).join(".relay/config.json") }
-pub fn load(vault: &str) -> Option<Value> {
-    if vault.is_empty() { return None; }
-    serde_json::from_str(&fs::read_to_string(path(vault)).ok()?).ok().filter(Value::is_object)
+pub fn load(vault: &str) -> Option<Value> { read(vault).ok().flatten() }
+/// The same, an error for a file that is there and cannot be read (a comma lost by hand, a merge conflict): nothing
+/// writes over it, and what it said about agents is unknown, not absent.
+pub fn read(vault: &str) -> Result<Option<Value>, String> {
+    if vault.is_empty() { return Ok(None); }
+    let c: Option<Value> = relay_remote::sync::read_json_state(&path(vault)).map_err(|e| format!("{vault}/.relay: {e}"))?;
+    if c.as_ref().is_some_and(|c| !c.is_object()) { return Err(format!("{vault}/.relay: config.json is damaged (not an object)")); }
+    Ok(c)
 }
 pub fn save(vault: &str, cfg: &Value) -> Result<(), String> {
     let p = path(vault);
@@ -42,15 +47,15 @@ pub fn save(vault: &str, cfg: &Value) -> Result<(), String> {
     crate::util::write_file(&p, serde_json::to_string_pretty(cfg).unwrap() + "\n")
 }
 /// The vault's config, created from what is detected when it has none yet.
-pub fn ensure(vault: &str, map: &Value) -> Value {
-    if let Some(c) = load(vault) { return c; }
+pub fn ensure(vault: &str, map: &Value) -> Result<Value, String> {
+    if let Some(c) = read(vault)? { return Ok(c); }
     let c = seed(vault, map);
     save(vault, &c).ok();
-    c
+    Ok(c)
 }
 /// New paths for the mapping: into the config (created first when missing), only written when they changed.
 pub fn set_paths(vault: &str, map: &Value) -> Result<(), String> {
-    let mut c = ensure(vault, map);
+    let mut c = ensure(vault, map)?;
     if c["paths"] == *map { return Ok(()); }
     c["paths"] = map.clone();
     save(vault, &c)
@@ -77,7 +82,7 @@ fn seed(vault: &str, map: &Value) -> Value {
 /// A project's GitHub repos ("owner/repo", lowercased) replace the ones it had. One that came from the brain's
 /// index/repos.json and is taken off stays in `repos` as "" (unlinked), or it would come back from the index.
 pub fn set_repos(vault: &str, project: &str, repos: &[String]) -> Result<(), String> {
-    let mut c = load(vault).ok_or("no .relay/config.json")?;
+    let mut c = read(vault)?.ok_or("no .relay/config.json")?;
     if !c["repos"].is_object() { c["repos"] = json!({}); }
     let indexed: Vec<String> = crate::repo_index(vault).into_iter().filter(|(_, n)| n == project).map(|(r, _)| r).collect();
     let m = c["repos"].as_object_mut().unwrap();
@@ -96,7 +101,7 @@ pub fn set_repos(vault: &str, project: &str, repos: &[String]) -> Result<(), Str
 pub fn ignore_repo(vault: &str, repo: &str) -> Result<(), String> {
     let repo = repo.trim().to_lowercase();
     if repo.split('/').count() != 2 || repo.split('/').any(str::is_empty) { return Err(format!("not owner/repo: {repo}")); }
-    let mut c = load(vault).ok_or("no .relay/config.json")?;
+    let mut c = read(vault)?.ok_or("no .relay/config.json")?;
     if !c["repos"].is_object() { c["repos"] = json!({}); }
     c["repos"].as_object_mut().unwrap().entry(repo).or_insert(json!(""));
     save(vault, &c)
@@ -112,7 +117,7 @@ pub fn favourites(vault: &str) -> Vec<String> {
 pub fn set_favourites(vault: &str, paths: &[String]) -> Result<Vec<String>, String> {
     let mut seen = std::collections::HashSet::new();
     let list: Vec<String> = paths.iter().filter(|p| !p.starts_with('/') && !p.split('/').any(|s| s == ".." || s.is_empty()) && p.ends_with(".md") && seen.insert(p.as_str())).cloned().collect();
-    let mut c = load(vault).ok_or("no .relay/config.json")?;
+    let mut c = read(vault)?.ok_or("no .relay/config.json")?;
     if list.is_empty() { c.as_object_mut().unwrap().remove("favourites"); } else { c["favourites"] = json!(list); }
     save(vault, &c)?;
     Ok(list)
@@ -155,8 +160,8 @@ pub fn delete_view(vault: &str, name: &str) -> Result<(), String> {
 
 // ---------- actions
 
-/// The agent access and policies per extension, `{}` when there are none.
-pub fn actions(vault: &str) -> Value { load(vault).map(|c| c["actions"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({})) }
+/// The agent access and policies per extension, `{}` when there are none, an error while the config cannot be read.
+pub fn actions(vault: &str) -> Result<Value, String> { Ok(read(vault)?.map(|c| c["actions"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({}))) }
 /// One extension's entry replaces the one it had: `access` a boolean, every other key an action (or `*`) with a policy.
 pub fn set_actions(vault: &str, ext: &str, entry: &Value) -> Result<(), String> {
     let name_ok = |k: &str| !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '*');
@@ -166,7 +171,7 @@ pub fn set_actions(vault: &str, ext: &str, entry: &Value) -> Result<(), String> 
         let ok = if k == "access" { v.is_boolean() } else { name_ok(k) && v.as_str().is_some_and(|p| ["auto", "ask", "deny"].contains(&p)) };
         if !ok { return Err(format!("bad {ext}.{k}: {v}")); }
     }
-    let mut c = load(vault).ok_or("no .relay/config.json")?;
+    let mut c = read(vault)?.ok_or("no .relay/config.json")?;
     if !c["actions"].is_object() { c["actions"] = json!({}); }
     let m = c["actions"].as_object_mut().unwrap();
     if o.is_empty() { m.remove(ext); } else { m.insert(ext.into(), entry.clone()); }
@@ -229,7 +234,7 @@ pub fn icons(vault: &str) -> Map<String, Value> {
 /// "none" (no icon, not guessed) or "reset" (no entry: guessed again). A file no project shows any more goes.
 pub fn set_icon(vault: &str, project: &str, kind: &str, value: &str) -> Result<(), String> {
     use base64::Engine;
-    let mut c = load(vault).ok_or("no .relay/config.json")?;
+    let mut c = read(vault)?.ok_or("no .relay/config.json")?;
     if !c["icons"].is_object() { c["icons"] = json!({}); }
     let f = icon_file(project);
     let old = c["icons"][project].as_str().map(String::from);
@@ -472,16 +477,25 @@ mod tests {
         let d = std::env::temp_dir().join(format!("relay-acts-{}", std::process::id()));
         let v = d.to_string_lossy().to_string();
         save(&v, &json!({ "icons": {} })).unwrap();
-        assert_eq!(actions(&v), json!({}));
+        assert_eq!(actions(&v).unwrap(), json!({}));
         set_actions(&v, "trello", &json!({ "access": false })).unwrap();
         set_actions(&v, "productive", &json!({ "*": "ask", "add_time": "auto" })).unwrap();
-        assert_eq!(actions(&v), json!({ "trello": { "access": false }, "productive": { "*": "ask", "add_time": "auto" } }));
+        assert_eq!(actions(&v).unwrap(), json!({ "trello": { "access": false }, "productive": { "*": "ask", "add_time": "auto" } }));
         assert!(set_actions(&v, "productive", &json!({ "add_time": "yes" })).is_err());
         assert!(set_actions(&v, "productive", &json!({ "access": "no" })).is_err());
         assert!(set_actions(&v, "../x", &json!({})).is_err());
         set_actions(&v, "trello", &json!({})).unwrap();
-        assert_eq!(actions(&v), json!({ "productive": { "*": "ask", "add_time": "auto" } }));
+        assert_eq!(actions(&v).unwrap(), json!({ "productive": { "*": "ask", "add_time": "auto" } }));
         assert_eq!(load(&v).unwrap()["icons"], json!({}), "the rest of the file stays");
+        // a comma lost by hand: the file stays as it is, and nobody reads it as "no policies"
+        let broken = "{ \"actions\": { \"trello\": { \"access\": false } }";
+        fs::write(path(&v), broken).unwrap();
+        assert!(actions(&v).unwrap_err().contains("config.json is damaged (line 1"));
+        assert!(ensure(&v, &json!({})).is_err());
+        assert!(set_paths(&v, &json!({ "notes": "Notes" })).is_err());
+        assert!(set_actions(&v, "trello", &json!({})).is_err());
+        assert!(add_project_entries(&v, &json!({})).is_err());
+        assert_eq!(fs::read_to_string(path(&v)).unwrap(), broken);
         fs::remove_dir_all(&d).ok();
     }
 }
@@ -515,7 +529,7 @@ pub fn project_entries(vault: &str, project: &str) -> (Value, Option<String>) {
 }
 /// `project_entries` of another vault written into this one's config, over what it has under those keys.
 pub fn add_project_entries(vault: &str, entries: &Value) -> Result<(), String> {
-    let mut c = load(vault).unwrap_or_else(|| json!({}));
+    let mut c = read(vault)?.unwrap_or_else(|| json!({}));
     for k in ["icons", "repos"] {
         if !c[k].is_object() { c[k] = json!({}); }
         for (n, v) in entries[k].as_object().into_iter().flatten() { c[k][n] = v.clone(); }
@@ -524,7 +538,7 @@ pub fn add_project_entries(vault: &str, entries: &Value) -> Result<(), String> {
 }
 /// A project's entries out of a vault's config. Its icon file is left to the caller.
 pub fn drop_project_entries(vault: &str, project: &str) -> Result<(), String> {
-    let Some(mut c) = load(vault) else { return Ok(()) };
+    let Some(mut c) = read(vault)? else { return Ok(()) };
     if let Some(m) = c["icons"].as_object_mut() { m.remove(project); }
     if let Some(m) = c["repos"].as_object_mut() { m.retain(|_, p| p.as_str() != Some(project)); }
     save(vault, &c)

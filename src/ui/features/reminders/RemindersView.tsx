@@ -49,7 +49,7 @@ export function RemindersView() {
       // the tick and the strike play out before the row goes, unless animations are off
       if (!still()) await new Promise(resolve => setTimeout(resolve, 450));
     }
-    await reminderAction(reminder, action, date); // never throws: a failure is logged and the vault read again
+    await reminderAction(reminder, action, date).catch(() => {}); // the toast tells it
     setBusyRow(null);
     setDoneRow(null);
   };
