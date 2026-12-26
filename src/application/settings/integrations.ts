@@ -14,7 +14,7 @@ import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { checkCloudbuild } from "./cloudbuild";
 import { notionWorkspaces } from "./notion";
-import { commit } from "./window";
+import { store } from "./window";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Settings › Integrations: every integration is listed (the board providers, GitHub, Buddy, Cloud Build, Aikido, Mail, Calendar) and its page
@@ -70,7 +70,7 @@ export async function switchIntegration(id: string, on: boolean) {
   else if (id === "calendar") next.calendar = { ...next.calendar, on };
   else next.integrations[id] = { ...next.integrations[id], on };
   try {
-    commit(await backend.setSettings(next));
+    await store(next);
     change(draft => {
       if (id === "mail") draft.mail.edit.on = on;
       draft.listMessage = null;
@@ -166,9 +166,7 @@ async function saveBoard(provider: BoardProvider, config: IntegrationConfig, sec
     change(draft => {
       draft.tokens[provider.id] = hasToken;
     });
-    commit(
-      await backend.setSettings({ ...current(), integrations: { ...current().integrations, [provider.id]: config } }),
-    );
+    await store({ ...current(), integrations: { ...current().integrations, [provider.id]: config } });
     const test = await provider.settings.test(ctxOf(provider, current().integrations));
     said(provider, { text: test, ok: true });
   } catch (error) {
@@ -231,7 +229,7 @@ export const setGithubOwners = (owners: string | null) =>
 export async function saveGithub() {
   const owners = (st().integrations.github.owners ?? current().github.owners).trim();
   try {
-    commit(await backend.setSettings({ ...current(), github: { ...current().github, owners } }));
+    await store({ ...current(), github: { ...current().github, owners } });
     change(draft => {
       draft.github.owners = null;
       draft.github.message = { text: t("set.saved"), ok: true };
@@ -268,7 +266,7 @@ export async function saveMailExperimental(on: boolean) {
   const next = structuredClone(current());
   next.mail = { ...next.mail, experimental: on };
   try {
-    commit(await backend.setSettings(next));
+    await store(next);
     change(draft => {
       draft.mail.edit.experimental = on;
       draft.listMessage = null;
@@ -289,7 +287,7 @@ export const dropMailAccount = (account: MailAcct) =>
 async function keep(account: MailAcct, testResult: string) {
   const edit = st().integrations.mail.edit;
   const others = edit.accounts.filter(x => x.email.toLowerCase() !== account.email.toLowerCase());
-  commit(await backend.setSettings({ ...current(), mail: { ...edit, accounts: [...others, account], on: true } }));
+  await store({ ...current(), mail: { ...edit, accounts: [...others, account], on: true } });
   loadMail();
   change(draft => {
     draft.mail.tests[account.email] = { text: testResult, ok: true };
@@ -379,7 +377,7 @@ export async function testMail(account: MailAcct) {
 }
 export async function saveMail() {
   try {
-    commit(await backend.setSettings({ ...current(), mail: st().integrations.mail.edit }));
+    await store({ ...current(), mail: st().integrations.mail.edit });
     loadMail();
     mailSaid({ text: t("set.saved"), ok: true });
   } catch (error) {
@@ -395,7 +393,7 @@ const calendarSaid = (message: Message | null) =>
 export const clearCalendarMessage = () => calendarSaid(null);
 const feeds = () => current().calendar?.feeds ?? [];
 const saveCalendarFeeds = async (list: { email: string }[]) =>
-  commit(await backend.setSettings({ ...current(), calendar: { on: true, feeds: list } }));
+  await store({ ...current(), calendar: { on: true, feeds: list } });
 /** Add a calendar: the backend tries the address, keeps it in the keychain and counts the meetings; only then the email
  *  goes in the settings. Resolves to whether it was added. */
 export async function connectCalendar(typed: string, url: string) {

@@ -141,7 +141,7 @@ export async function checkFavicons() {
     const found = await backend.favicons(todo.map(x => ({ name: x.name, aliases: x.aliases || [] })));
     const tried = { ...favicons.tried };
     await storeFound(found, tried);
-    await saveMainSettings({ ...settings(), favicons: { ...favicons, tried } });
+    await saveMainSettings({ ...settings(), favicons: { ...favicons, ...settings().favicons, tried } });
   } catch (e) {
     console.error(e);
   }

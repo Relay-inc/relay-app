@@ -1006,7 +1006,8 @@ async function saveProjectFields(next: Settings, project: string, fields: Projec
  *  else `emoji`; empty both resets the icon so the favicon run guesses again. Resolves with an error to show, or "". */
 export async function saveProjectPanel(project: string | null, fields?: ProjectFields): Promise<string> {
   if (leavesVault(selected(), project)) return t("toast.otherVault");
-  const next = structuredClone(settings());
+  const was = settings();
+  const next = structuredClone(was);
   const iconProject = selectedProject(); // the project the icon fields belong to
   assignProject(next, project);
   if (iconProject && fields) {
@@ -1016,7 +1017,7 @@ export async function saveProjectPanel(project: string | null, fields?: ProjectF
       return String(error);
     }
   }
-  const failed = await saveMainSettings(next);
+  const failed = await saveMainSettings(next, was);
   if (failed) return failed;
   closeProjectPanel();
   return "";

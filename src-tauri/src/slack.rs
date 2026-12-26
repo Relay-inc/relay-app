@@ -506,12 +506,15 @@ pub async fn slack_connect(app: AppHandle, state: State<'_, App>, app_token: Str
     }).await.map_err(|e| e.to_string())??;
     crate::secrets::set(SERVICE, "app", &app_token)?;
     crate::secrets::set(SERVICE, "bot", &bot_token)?;
-    let mut s = state.settings.lock().unwrap().clone();
+    // read, saved and set under one lock: a change saved meanwhile stays
+    let mut cur = state.settings.lock().unwrap();
+    let mut s = cur.clone();
     // another workspace's channel ids mean nothing here
     if s["slack"]["team"]["id"] != team["id"] { s["slackChannels"] = json!({}); s["slackTrusted"] = json!([]); }
     s["slack"] = json!({"team": {"id": team["id"], "name": team["name"]}, "bot": team["bot"], "me": person});
     save_settings(&app, &s)?;
-    *state.settings.lock().unwrap() = s.clone();
+    *cur = s.clone();
+    drop(cur);
     start(&app);
     Ok(s)
 }
@@ -522,11 +525,13 @@ pub fn slack_disconnect(app: AppHandle, state: State<App>) -> Result<Value, Stri
     stop();
     crate::secrets::delete(SERVICE, "app")?;
     crate::secrets::delete(SERVICE, "bot")?;
-    let mut s = state.settings.lock().unwrap().clone();
+    let mut cur = state.settings.lock().unwrap();
+    let mut s = cur.clone();
     if let Some(o) = s.as_object_mut() { for k in ["slack", "slackChannels", "slackTrusted"] { o.remove(k); } }
     norm(&mut s);
     save_settings(&app, &s)?;
-    *state.settings.lock().unwrap() = s.clone();
+    *cur = s.clone();
+    drop(cur);
     set_status(&app, json!({"state": "off"}));
     Ok(s)
 }

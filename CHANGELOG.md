@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay.
+- Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

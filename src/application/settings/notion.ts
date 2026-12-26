@@ -4,7 +4,7 @@ import type { Message, Settings } from "../../domain/settings/types";
 import * as backend from "../../infrastructure/backend";
 import { t } from "../../shared/i18n";
 import { useSettingsStore } from "./store";
-import { commit, save } from "./window";
+import { save, store } from "./window";
 
 // Settings for Notion: one internal integration per Notion workspace, each with its own token, on Notion's page in
 // Integrations. A token goes to the keychain (vault-app.notion, account ws.<id>, src-tauri/src/notion.rs) and never comes
@@ -51,7 +51,7 @@ export async function addNotionWorkspace(token: string): Promise<Message> {
   try {
     const added = await backend.notionAdd(token.trim());
     const others = notionWorkspaces().filter(w => w.id !== added.id);
-    commit(await backend.setSettings(withWorkspaces(current(), [...others, added])));
+    await store(withWorkspaces(current(), [...others, added]));
     tokensChanged(true);
     const found = (await backend.integrationCall("notion", "POST", "/v1/search", { page_size: 100 }, added.id)) as {
       results?: unknown[];
@@ -72,7 +72,7 @@ export async function removeNotionWorkspace(id: string): Promise<Message | null>
   try {
     await backend.notionRemove(id);
     const rest = notionWorkspaces().filter(w => w.id !== id);
-    commit(await backend.setSettings(withWorkspaces(current(), rest)));
+    await store(withWorkspaces(current(), rest));
     tokensChanged(rest.length > 0);
     return null;
   } catch (error) {
