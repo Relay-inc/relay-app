@@ -258,6 +258,10 @@ fn wiki(c: &regex::Captures, ctx: &Ctx, n: &mut usize) -> String {
     *n += 1;
     format!("[[{form}{rest}]]")
 }
+/// A path as a markdown link's destination: what would end the link or read as an escape or a heading is percent-encoded.
+fn encode(p: &str) -> String {
+    p.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29").replace('#', "%23").replace('<', "%3C").replace('>', "%3E")
+}
 /// A markdown link rewritten when it names a moved file, or, in a note that moved, when it is relative.
 fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize) -> String {
     let raw = &c[1];
@@ -276,8 +280,9 @@ fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize)
         Form::Short if unique(ctx, target) => base(target).to_string(),
         Form::Short => target.to_string(),
     };
-    let new = if spaced { new.replace(' ', "%20") } else { new };
-    if new == path { return c[0].to_string(); }
+    if new == plain { return c[0].to_string(); }
+    // a destination between < > may hold spaces, a bare one ends at the first
+    let new = if angled && !spaced { new } else { encode(&new) };
     *n += 1;
     let hash = if hash.is_empty() { String::new() } else { format!("#{hash}") };
     if angled { format!("](<{new}{hash}>{})", &c[2]) } else { format!("]({new}{hash}{})", &c[2]) }
@@ -568,11 +573,14 @@ mod tests {
         mv(&v, "Notes/A.md", "Notes/My B.md").unwrap();
         assert_eq!(
             read(&v, "Deep/N.md"),
-            "[s](My B.md) [r](Notes/My B.md) [l](/Notes/My B.md) [b](<../Notes/My B.md>) [e](../Notes/My B.md#Part \"t\")\n"
+            "[s](My%20B.md) [r](Notes/My%20B.md) [l](/Notes/My%20B.md) [b](<../Notes/My B.md>) [e](../Notes/My%20B.md#Part \"t\")\n"
         );
         put(&v, "Deep/P.md", "[x](../Notes/My%20B.md)\n");
         mv(&v, "Notes/My B.md", "Notes/C D.md").unwrap();
         assert_eq!(read(&v, "Deep/P.md"), "[x](../Notes/C%20D.md)\n");
+        // every link written is one a later rename finds again
+        mv(&v, "Notes/C D.md", "Notes/E.md").unwrap();
+        assert_eq!(read(&v, "Deep/N.md"), "[s](E.md) [r](Notes/E.md) [l](/Notes/E.md) [b](<../Notes/E.md>) [e](../Notes/E.md#Part \"t\")\n");
     }
 
     #[test]
