@@ -16,20 +16,20 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- A page that changed on disk while another one was open (an agent, another app, a sync, a version restored from its history) opens with that change. Before, it could show its old text, and the next edit wrote that over the file.
-- What you typed in a page that could not be saved is there again when you come back to it, with the same Reload or Keep mine, and a message says so when you leave. Before, it was gone.
-- Saving a page twice in a row no longer says that the note changed on disk when only your own edit did.
-- A note with Windows line endings stays as it is when you only read it, keeps its line endings when you edit it, and shows its properties. A property change no longer gives it a second frontmatter.
-- A note with a number or an empty item in a list property opens. Before, it left the whole window blank; a page that can't be shown now says so, with a way back.
-- A heading typed at the top of a new page is no longer written twice when you then change a property, an icon or a cover.
-- In a collection, dragging a card to another lane or editing a cell changes only that value: the other people or links of the note stay, links keep their alias, and a card dropped on a person or a project links to it. A text cell with several values is edited in the note.
-- Sorting a collection of thousands of notes no longer freezes the window.
-- A date filter in a collection counts the notes of its last day whose date has a time.
-- A ticked to-do without text no longer turns off the formatting of the whole page.
-- Adding, moving or removing a table row or column keeps the cells a row has past the header.
-- Double brackets in code (`[[ -f a.txt ]]`) show as written and are no link.
-- In a table, a link with an alias opens its note and a picture stays there after you change its width.
-- Typing in a very long page no longer waits for the whole page at every key.
+- A page that changed on disk while another one was open (an agent, another app, a sync, a version restored from its history) opens with that change. Before, it could show its old text, and the next edit wrote that over the file (#901).
+- What you typed in a page that could not be saved is there again when you come back to it, with the same Reload or Keep mine, and a message says so when you leave. Before, it was gone (#901).
+- Saving a page twice in a row no longer says that the note changed on disk when only your own edit did (#901).
+- A note with Windows line endings stays as it is when you only read it, keeps its line endings when you edit it, and shows its properties. A property change no longer gives it a second frontmatter (#901).
+- A note with a number or an empty item in a list property opens. Before, it left the whole window blank; a page that can't be shown now says so, with a way back (#901).
+- A heading typed at the top of a new page is no longer written twice when you then change a property, an icon or a cover (#901).
+- In a collection, dragging a card to another lane or editing a cell changes only that value: the other people or links of the note stay, links keep their alias, and a card dropped on a person or a project links to it. A text cell with several values is edited in the note (#901).
+- Sorting a collection of thousands of notes no longer freezes the window (#901).
+- A date filter in a collection counts the notes of its last day whose date has a time (#901).
+- A ticked to-do without text no longer turns off the formatting of the whole page (#901).
+- Adding, moving or removing a table row or column keeps the cells a row has past the header (#901).
+- Double brackets in code (`[[ -f a.txt ]]`) show as written and are no link (#901).
+- In a table, a link with an alias opens its note and a picture stays there after you change its width (#901).
+- Typing in a very long page no longer waits for the whole page at every key (#901).
 
 ## [0.0.106] - 2026-12-25
 
