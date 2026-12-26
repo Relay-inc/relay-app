@@ -16,31 +16,31 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Deleting one of My points in a meeting's briefing no longer empties the point after it, and a point with a dollar sign in it is kept as typed.
-- Text with headings pasted into a meeting's notes no longer stops them from saving or doubles a part of them. The headings become smaller ones in the note; what is in a code block stays as pasted.
-- The wrap-ups you still owe from the last two days show on Today again when your meeting notes are kept in a folder of their own, as Relay makes them.
-- Opening another meeting while one is being recorded no longer shows the recorded one.
-- Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten.
-- Each mail on Today keeps its own reply: starting one under another mail no longer replaces the draft you were writing or mixes up who it goes to. With "Mark read after" unticked the mail stays unread.
-- A comment on a ticket under Today is sent once, however often you press Comment while it is on its way.
-- When a reminder cannot be ticked or moved, Relay says why instead of 'Done', and it stays on Today. Undoing a snooze brings the reminder back to Today at once.
-- A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why.
-- After a restart, removing one comment of a review or taking over a finding no longer touches another one.
-- A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read.
-- Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch.
-- You can type a folder with a space in its name as the destination of an Inbox note.
-- A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first.
-- A Trello card shows its due date in your own time zone.
-- A meeting recording survives when Relay crashes, quits or updates in the middle of it: the kept recording can be transcribed again, also one an earlier version left behind. Settings › Updates does not install while a meeting is being recorded.
-- When your microphone disappears during a recording (a headset that disconnects), Relay goes on with the microphone that is there, and says so in the recording bar while there is none.
-- Two quick messages in the same Slack thread go to one conversation instead of starting two.
-- A direct message to Relay in Slack with a screenshot or file gets an answer; Relay says it can't open the file itself.
-- An answer that Slack refused for a moment, or that found no network, is posted a little later instead of never.
-- Settings › Mentions lists every channel the bot is in, also past the first 200.
-- An agent that reads a long list from Productive, such as the hours of a quarter, is told when there are more pages and can read them, so a total no longer stops at the first 200.
-- A mail with a large attachment opens on a slow connection too.
-- With a paired phone, Relay no longer downloads every calendar and searches the whole vault each minute.
-- A point of a meeting's briefing that you edit is saved when you click elsewhere, not only when you press Enter.
+- Deleting one of My points in a meeting's briefing no longer empties the point after it, and a point with a dollar sign in it is kept as typed (#905).
+- Text with headings pasted into a meeting's notes no longer stops them from saving or doubles a part of them. The headings become smaller ones in the note; what is in a code block stays as pasted (#905).
+- The wrap-ups you still owe from the last two days show on Today again when your meeting notes are kept in a folder of their own, as Relay makes them (#905).
+- Opening another meeting while one is being recorded no longer shows the recorded one (#905).
+- Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten (#905).
+- Each mail on Today keeps its own reply: starting one under another mail no longer replaces the draft you were writing or mixes up who it goes to. With "Mark read after" unticked the mail stays unread (#905).
+- A comment on a ticket under Today is sent once, however often you press Comment while it is on its way (#905).
+- When a reminder cannot be ticked or moved, Relay says why instead of 'Done', and it stays on Today. Undoing a snooze brings the reminder back to Today at once (#905).
+- A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why (#905).
+- After a restart, removing one comment of a review or taking over a finding no longer touches another one (#905).
+- A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read (#905).
+- Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch (#905).
+- You can type a folder with a space in its name as the destination of an Inbox note (#905).
+- A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first (#905).
+- A Trello card shows its due date in your own time zone (#905).
+- A meeting recording survives when Relay crashes, quits or updates in the middle of it: the kept recording can be transcribed again, also one an earlier version left behind. Settings › Updates does not install while a meeting is being recorded (#905).
+- When your microphone disappears during a recording (a headset that disconnects), Relay goes on with the microphone that is there, and says so in the recording bar while there is none (#905).
+- Two quick messages in the same Slack thread go to one conversation instead of starting two (#905).
+- A direct message to Relay in Slack with a screenshot or file gets an answer; Relay says it can't open the file itself (#905).
+- An answer that Slack refused for a moment, or that found no network, is posted a little later instead of never (#905).
+- Settings › Mentions lists every channel the bot is in, also past the first 200 (#905).
+- An agent that reads a long list from Productive, such as the hours of a quarter, is told when there are more pages and can read them, so a total no longer stops at the first 200 (#905).
+- A mail with a large attachment opens on a slow connection too (#905).
+- With a paired phone, Relay no longer downloads every calendar and searches the whole vault each minute (#905).
+- A point of a meeting's briefing that you edit is saved when you click elsewhere, not only when you press Enter (#905).
 
 ## [0.0.106] - 2026-12-25
 
