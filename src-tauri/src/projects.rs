@@ -185,7 +185,7 @@ pub fn set_state(side: &Side, name: &str, state: &str) -> Result<(), String> {
         return fs::write(&note, set_field(&text, "status", state)).map_err(err);
     }
     let row = migrate::row_of(&side.work_state, name).ok_or_else(|| format!("no row for {name}"))?;
-    let cell = Regex::new(r"^(\|[^|]*\| )\w+( \|)").unwrap();
+    let cell = Regex::new(r"^(\|[^|]*\|\s*)\w+(\s*\|)").unwrap();
     let new = cell.replace(&row, format!("${{1}}{state}${{2}}")).into_owned();
     let text = fs::read_to_string(&side.work_state).map_err(err)?;
     let text = text.replacen(&format!("{row}\n"), &format!("{new}\n"), 1);
@@ -264,6 +264,11 @@ mod tests {
 
         set_state(&s, "Beta", "Paused").unwrap();
         assert!(r(&v, "State/ws.md").contains("| [[Beta]] | Paused | 2026-10-29 |  |\n"));
+        // the page editor aligns the columns: the row is still found and set
+        w(&v, "State/ws.md", &r(&v, "State/ws.md").replace("| [[Beta]] | Paused | 2026-10-29 |", "| [[Beta]]  | Paused | 2026-10-29   |"));
+        set_state(&s, "Beta", "Quiet").unwrap();
+        assert!(r(&v, "State/ws.md").contains("| [[Beta]]  | Quiet | 2026-10-29   |"));
+        w(&v, "State/ws.md", &r(&v, "State/ws.md").replace("| [[Beta]]  | Quiet | 2026-10-29   |", "| [[Beta]] | Paused | 2026-10-29 |"));
         let row = drop_row(&s, "Beta").unwrap().unwrap();
         assert!(!r(&v, "State/ws.md").contains("Beta"));
         restore_row(&s, "Work", &row).unwrap();

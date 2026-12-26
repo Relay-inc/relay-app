@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Projects stay in the sidebar after you edit the project table on its page: a table with aligned columns is read like any other.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

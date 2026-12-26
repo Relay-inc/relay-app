@@ -67,7 +67,7 @@ fn through_link(vault: &Path, p: &Path) -> bool {
 
 /// The project's row in a work-state table: the line whose first cell is `[[name]]` or `name`.
 pub fn row_of(work_state: &str, name: &str) -> Option<String> {
-    let row = Regex::new(&format!(r"^\| (?:\[\[{0}(?:\|[^\]]*)?\]\][^|]*|{0}) \| ", regex::escape(name))).unwrap();
+    let row = Regex::new(&format!(r"^\|\s*(?:\[\[{0}(?:\|[^\]]*)?\]\][^|]*|{0})\s*\|", regex::escape(name))).unwrap();
     fs::read_to_string(work_state).ok()?.lines().find(|l| row.is_match(l)).map(String::from)
 }
 /// `text` with `line` added to the table under the `## ctx` or `### ctx` heading, or under a new heading at the end.
