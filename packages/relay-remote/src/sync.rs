@@ -332,7 +332,14 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
     local.retain(|p, _| !hold.contains(p));
     rm.retain(|p, _| !hold.contains(p));
     let (mut acts, clashes) = plan(mode, base, &local, &rm, copy_name, mergeable);
-    let moved = |p: &String| rm.get(p).is_some_and(|e| guard.moved.iter().any(|(m, h)| m == p && *h == e.hash));
+    // a conflict an earlier round could not finish has its copy already: that one again, not one more every minute
+    for a in &mut acts {
+        let Action::Conflict { path, copy } = a else { continue };
+        let Some((i, end)) = copy.rfind(" (conflict ").zip(copy.rfind(')')) else { continue };
+        let (head, ext) = (&copy[..i + " (conflict ".len()], &copy[end..]);
+        let old = local.range(head.to_string()..).take_while(|(p, _)| p.starts_with(head)).find(|(p, e)| p.ends_with(ext) && e.hash == rm[path.as_str()].hash).map(|(p, _)| p.clone());
+        if let Some(old) = old { *copy = old; }
+    }
     // a delete whose content arrives at another path in this same round is a move (a rename, Tidy structure), not a loss:
     // matched one to one (each arrival covers one delete of that content), and never for empty or blank content
     let hash_of = |m: &Manifest, p: &String| m.get(p).map(|e| e.hash.clone());
@@ -466,15 +473,23 @@ fn exec(root: &Path, no_links: bool, local: &Manifest, rm: &Manifest, remote: &d
             Ok(vec![(p.clone(), None)])
         }
         Action::Conflict { path, copy } => {
-            if fs::symlink_metadata(abs(copy)).is_ok() || local.contains_key(copy) || rm.contains_key(copy) { return Err(format!("conflict copy {copy} already exists")); }
-            let (d, r) = fetch(path)?;
-            let c = Entry { path: copy.clone(), ..r };
-            put_local(&c, &d)?; // the remote version is safe on this disk before the remote one is overwritten
-            remote.put(copy, &d, c.mtime, "")?;
+            let mut ups = vec![];
+            if local.get(copy).is_some_and(|e| e.hash == rm[path].hash) {
+                // an earlier round's copy (`run`): on this disk still, and on the remote already or by its own push
+                same(copy)?;
+            } else {
+                if fs::symlink_metadata(abs(copy)).is_ok() || local.contains_key(copy) || rm.contains_key(copy) { return Err(format!("conflict copy {copy} already exists")); }
+                let (d, r) = fetch(path)?;
+                let c = Entry { path: copy.clone(), ..r };
+                put_local(&c, &d)?; // the remote version is safe on this disk before the remote one is overwritten
+                remote.put(copy, &d, c.mtime, "")?;
+                ups.push((copy.clone(), Some(c)));
+            }
             let l = same(path)?.ok_or("gone locally")?;
             let le = local[path].clone();
             remote.put(path, &l, le.mtime, &rm[path].hash)?;
-            Ok(vec![(copy.clone(), Some(c)), (path.clone(), Some(le))])
+            ups.push((path.clone(), Some(le)));
+            Ok(ups)
         }
         Action::Merge(p) => {
             let (rd, _) = fetch(p)?;
