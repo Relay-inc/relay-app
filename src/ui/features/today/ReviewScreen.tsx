@@ -19,6 +19,7 @@ import {
   takeFinding,
   useReviewStore,
   type Finding,
+  type Review,
   type Verdict,
 } from "../../../application/today/review";
 import { useDetailsStore } from "../../../application/today/details";
@@ -28,6 +29,7 @@ import { timeOf } from "../../../application/calendar/calendar";
 import { agent } from "../../../shared/plugins";
 import { writeAgents } from "../../../application/agents/agents";
 import { agreed, finder } from "../../../domain/pull-requests/findings";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 import { Glyph } from "../../components/Glyph";
 import { Icon } from "../../components/Icon";
@@ -509,38 +511,45 @@ export function ReviewScreen({ id, entries }: { id: string; entries: Entry[] }) 
         </aside>
       </div>
 
-      {r.confirm ? (
-        // the design's dialog: small, over the screen; only a click on the backdrop closes it
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]"
-          onClick={e => e.target === e.currentTarget && !r.busy && askConfirm(id, false)}
-        >
-          <div className="w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl">
-            <div className="flex items-center gap-2.5">
-              <span className="grid place-items-center size-7.5 rounded-lg bg-fill-2 text-soon">
-                <Icon name="bell" className="glyph size-4" />
-              </span>
-              <b className="text-[15px] font-semibold">{t("review.confirmTitle")}</b>
-            </div>
-            <span className="text-[13px] leading-relaxed text-secondary">
-              {t("review.confirmBody", {
-                pr: prs.map(pr => `${pr.repo} #${pr.number}`).join(", "),
-                verdict: t(`review.verdict.${r.verdict}`),
-                n: r.comments.length,
-              })}
-            </span>
-            {r.err ? <div className="err-box">{r.err}</div> : null}
-            <div className="flex justify-end gap-2 mt-1">
-              <button className="btn cursor-pointer" disabled={r.busy} onClick={() => askConfirm(id, false)}>
-                {t("review.cancel")}
-              </button>
-              <button className="btn btn-primary cursor-pointer" disabled={r.busy} onClick={() => submitReview(id)}>
-                {r.busy ? t("today.saving") : t("review.post")}
-              </button>
-            </div>
-          </div>
+      {r.confirm ? <ConfirmDialog id={id} r={r} /> : null}
+    </div>
+  );
+}
+
+/** The design's dialog before a review is posted: small, over the screen; a click on the backdrop or Escape closes it. */
+function ConfirmDialog({ id, r }: { id: string; r: Review }) {
+  const { t } = useT();
+  const cancel = () => !r.busy && askConfirm(id, false);
+  const dialog = useDialog<HTMLDivElement>(t("review.confirmTitle"), cancel);
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]"
+      onClick={e => e.target === e.currentTarget && cancel()}
+    >
+      <div {...dialog} className="outline-0 w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl">
+        <div className="flex items-center gap-2.5">
+          <span className="grid place-items-center size-7.5 rounded-lg bg-fill-2 text-soon">
+            <Icon name="bell" className="glyph size-4" />
+          </span>
+          <b className="text-[15px] font-semibold">{t("review.confirmTitle")}</b>
         </div>
-      ) : null}
+        <span className="text-[13px] leading-relaxed text-secondary">
+          {t("review.confirmBody", {
+            pr: r.prs.map(pr => `${pr.repo} #${pr.number}`).join(", "),
+            verdict: t(`review.verdict.${r.verdict}`),
+            n: r.comments.length,
+          })}
+        </span>
+        {r.err ? <div className="err-box">{r.err}</div> : null}
+        <div className="flex justify-end gap-2 mt-1">
+          <button className="btn cursor-pointer" disabled={r.busy} onClick={cancel}>
+            {t("review.cancel")}
+          </button>
+          <button className="btn btn-primary cursor-pointer" disabled={r.busy} onClick={() => submitReview(id)}>
+            {r.busy ? t("today.saving") : t("review.post")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   sharedWorkspace,
   trashPage,
 } from "../../../application/navigation/pages";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 
 /** What the dialog does: a new page or folder in `folder`, a rename of `path`, a move of `path` (to `into` when it
@@ -109,6 +110,7 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
       : ask.kind === "move"
         ? to === from || !counted
         : !name.trim() || (!!from && (to === from || !counted)));
+  const dialog = useDialog<HTMLFormElement>(title, onClose);
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -117,15 +119,11 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
       }}
     >
       <form
-        role="dialog"
-        aria-label={title}
-        className="w-100 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
+        {...dialog}
+        className="outline-0 w-100 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
         onSubmit={e => {
           e.preventDefault();
           if (!blocked) void go();
-        }}
-        onKeyDown={e => {
-          if (e.key === "Escape") onClose();
         }}
       >
         <h2 className="text-base font-semibold">{title}</h2>

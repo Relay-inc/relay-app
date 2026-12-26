@@ -31,6 +31,7 @@ import {
   toggleSplit,
   toggleStaged,
 } from "../../../application/git/git";
+import { useDialog } from "../../hooks/useDialog";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
@@ -123,7 +124,7 @@ export function GitPanel() {
       {/* over the whole window, not inside the drawer */}
       {repo && file
         ? createPortal(
-            <Modal onClose={() => openFile("", "")}>
+            <Modal label={file.path} onClose={() => openFile("", "")}>
               <ModalHeader
                 left={
                   <span className="flex items-center gap-2 min-w-0 font-mono text-xs">
@@ -164,7 +165,7 @@ function CommitWindow({ open }: { open: OpenCommit }) {
   const { commit, files, body, err } = open;
   const file = files?.[at];
   return (
-    <Modal onClose={closeCommit}>
+    <Modal label={commit.subject} onClose={closeCommit}>
       <ModalHeader
         left={
           <span className="flex items-center gap-2 min-w-0 text-[13px]">
@@ -239,9 +240,13 @@ function CommitWindow({ open }: { open: OpenCommit }) {
 function DiscardDialog({ what }: { what: string }) {
   const { t } = useT();
   const path = what.split("\n")[1];
+  const dialog = useDialog<HTMLDivElement>(t("git.discardTitle"));
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]">
-      <div role="alertdialog" className="w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl"
+      <div
+        {...dialog}
+        role="alertdialog"
+        className="outline-0 w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl"
       >
         <b className="text-[15px] font-semibold">{t("git.discardTitle")}</b>
         <span className="text-[13px] leading-relaxed text-secondary">

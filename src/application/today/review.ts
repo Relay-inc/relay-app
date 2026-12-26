@@ -58,7 +58,7 @@ export type LineComment = {
   code?: string;
 };
 export type Verdict = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
-type Review = {
+export type Review = {
   title: string; // what the sidebar shows: "Review #412 · …"
   project: string | null; // the PR's vault project, the sidebar section it sits in
   prs: ReviewPr[]; // one, or the PRs of one ticket
