@@ -437,10 +437,18 @@ impl Vaults {
             all.retain(|v, _| dir(&self.data).join(v).is_dir());
             all.remove(id).unwrap_or_default()
         };
-        for e in fs::read_dir(self.blobs(id)).into_iter().flatten().flatten() {
+        let dir = match fs::read_dir(self.blobs(id)) { Ok(d) => Some(d), Err(e) if e.kind() == std::io::ErrorKind::NotFound => None, Err(e) => return Err(e.to_string()) };
+        for e in dir.into_iter().flatten() {
+            let e = e.map_err(|e| e.to_string())?;
             // a write's temp file is no record
             let Some(name) = e.file_name().to_str().filter(|n| hex(n, 64)).map(String::from) else { continue };
-            let (p, Ok(m)) = (e.path(), e.metadata()) else { continue };
+            let p = e.path();
+            let m = match e.metadata() {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // there, only not readable now: a record left out would read as a file somebody deleted
+                Err(_) => { out.push(json!({"name": name, "etag": "", "size": 0, "meta": ""})); continue; }
+            };
             let stamp = stamp(&m);
             if let Some((s, v)) = seen.get(&name).filter(|(s, _)| *s == stamp) { out.push(v.clone()); listed.insert(name, (*s, v.clone())); continue; }
             let v = match fs::read(&p) {

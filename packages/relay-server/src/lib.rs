@@ -340,6 +340,13 @@ enum HostEnd { Old, Dropped(bool), Exited(i64) }
 const OPEN_WAIT: Duration = Duration::from_secs(10);
 
 impl Server {
+    /// A restore (backup.sh) puts older files under Macs that saw newer ones: it writes a new value here, and a Relay
+    /// that made its base with another one compares everything afresh, deleting nothing. A server that never was
+    /// restored has none. One that cannot be read refuses, for without it the older files would win.
+    fn with_generation(&self, mut v: Value) -> Result<Value, String> {
+        if let Some(g) = relay_remote::sync::read_state(&self.data.join("generation"))? { v["gen"] = json!(String::from_utf8_lossy(&g).trim()); }
+        Ok(v)
+    }
     pub fn new(data: &Path) -> io::Result<Server> {
         fs::create_dir_all(data.join("pending"))?;
         fs::remove_file(data.join("perm_server.py")).ok(); // the Python tool of before
@@ -443,7 +450,12 @@ impl Server {
             // the GitHub token's RAM copy comes back with the rest of the working copy
             "unlock" => reply(&mut w, self.mirror.unlock(ns, req["key"].as_str().unwrap_or("")).map(|_| { self.github.materialise(ns); self.orch_opened(ns); json!({"in_ram": self.mirror.in_ram}) })),
             // `rev`: the revision the app holds; an app from before sends none and gets the manifest as always
-            "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).map(|(m, rev)| match m { Some(m) => json!({"manifest": m, "rev": rev}), None => json!({"unchanged": true, "rev": rev}) })),
+            "sync_manifest" => reply(&mut w, self.mirror.manifest_rev(ns, req["root"].as_str().unwrap_or(""), req["rev"].as_str()).and_then(|l| {
+                let mut v = match l.manifest { Some(m) => json!({"manifest": m, "rev": l.rev}), None => json!({"unchanged": true, "rev": l.rev}) };
+                if !l.skipped.is_empty() { v["skipped"] = json!(l.skipped); }
+                if l.unreadable > 0 { v["unreadable"] = json!(l.unreadable); }
+                self.with_generation(v)
+            })),
             "sync_get" => match self.mirror.get(ns, req["root"].as_str().unwrap_or(""), req["path"].as_str().unwrap_or("")) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e)),
@@ -657,7 +669,7 @@ impl Server {
                 let body = proto::read_body(&mut r, req["len"].as_u64().unwrap_or(0), relay_remote::vault::MAX_RECORD)?;
                 reply(&mut w, self.vaults.doc_snapshot(&fp, s("vault"), s("doc"), req["upto"].as_u64().unwrap_or(0), &body).map(|_| json!({})))
             }
-            "doc_list" => reply(&mut w, self.vaults.doc_list(&fp, s("vault"))),
+            "doc_list" => reply(&mut w, self.vaults.doc_list(&fp, s("vault")).and_then(|v| self.with_generation(v))),
             "doc_bind" => {
                 let names: Vec<String> = req["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
                 reply(&mut w, self.vaults.doc_bind(&fp, s("vault"), &names).map(|_| json!({})))

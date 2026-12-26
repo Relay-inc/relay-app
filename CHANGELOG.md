@@ -19,6 +19,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet.
 - A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in.
 - A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute.
+- A file on your Mac is no longer deleted when an agent on the server makes it bigger than the sync limit, or when the server cannot read its sealed copy.
+- After a relay-server is restored from a backup, Relay deletes nothing and keeps both versions of a file that differs. Update Relay on every Mac before you restore.
+- `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails.
+- One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds.
+- Turning off your last plugin no longer leaves a sync error on a paired machine.
 
 ## [0.0.106] - 2026-12-25
 

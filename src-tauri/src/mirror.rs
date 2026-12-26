@@ -194,7 +194,8 @@ impl Mirrors {
                 let keep = |p: &str, d: &[u8]| sync::write_atomic(&to.join(p), d, None);
                 let guard = Guard { allow_deletes, allowed: &[], moved: &[], keep: &keep };
                 let rev_key = format!("{id}/{root}");
-                let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned());
+                let at = Self::base_path(data, &id, root);
+                let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned()).since_gen(sync::generation(&at));
                 let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, w, &filter(root, m), &remote, &copy, &mergeable, &guard, &progress);
                 drop(walkers);
                 // a round with anything left to retry (an error, a held delete, a change not sent) asks in full next time
@@ -203,7 +204,8 @@ impl Mirrors {
                     None => { self.revs.lock().unwrap().remove(&rev_key); }
                 }
                 // only a round that changed something writes: the manifests are megabytes and a round comes every few seconds
-                if next != base { if let Err(e) = Self::save_base(data, &id, root, &next) { st.errors.push(format!("{root}: {e}")); } }
+                let saved = if next != base { Self::save_base(data, &id, root, &next) } else { Ok(()) };
+                if let Err(e) = saved.and_then(|_| if r.restored { sync::keep_generation(&at, &remote.gen()).map_err(|e| e.to_string()) } else { Ok(()) }) { st.errors.push(format!("{root}: {e}")); }
                 st.pushed += r.pushed.len() + r.deleted_remote.len();
                 st.pulled += r.pulled.len() + r.deleted_local.len() + r.merged.len();
                 st.conflicts.extend(r.conflicts.into_iter().map(|c| format!("{root}/{c}")));

@@ -88,7 +88,8 @@ fn migrate(store: &Path, old: &LessSafeKey, key: &LessSafeKey, names: &hmac::Key
         let dir = store.join(root);
         let blobs: Vec<PathBuf> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
         for path in blobs {
-            let Ok(bytes) = fs::read(&path) else { continue };
+            // skipped, it would stay sealed with the old key and be lost
+            let bytes = fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
             // already migrated by an earlier run, or unreadable: the unlock that follows deals with it
             let Some(plain) = open(old, root.as_bytes(), &bytes) else { continue };
             let Some((rel, _)) = unpack(&plain) else { continue };
@@ -114,10 +115,23 @@ struct Open {
     // `sessions` path -> how its sealed copy is laid out; paths whose chunks did not all prove out at the last load
     tails: HashMap<String, Tail>,
     damaged: HashSet<String>,
+    // root -> blobs that could not be read or opened: a file is missing from the working copy that nobody deleted
+    unreadable: HashMap<String, HashSet<String>>,
     // root -> what the manifest last was: its digest and how many times it changed
     revs: HashMap<String, (Vec<u8>, u64)>,
     // names this unlock's revisions: a restart or a new unlock never repeats one the app may still hold
     epoch: String,
+}
+
+/// A root's manifest as the app asks for it.
+pub struct Listing {
+    /// None: the revision the app holds is still the current one.
+    pub manifest: Option<Manifest>,
+    pub rev: String,
+    /// Files that are here and not in the manifest (too big, a name that cannot travel): not to be taken for deleted.
+    pub skipped: Vec<String>,
+    /// How many sealed files cannot be read, so are missing from the manifest without anybody having deleted them.
+    pub unreadable: usize,
 }
 
 /// A chunked file's sealed layout: the length of its whole blob (`head`, and the hash of it that chunks name), the
@@ -202,7 +216,7 @@ impl Mirror {
             Some(_) => return Err(format!("the store id {} is damaged", store.join(ID).display())),
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
-        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new(), revs: HashMap::new(), epoch: relay_remote::tls::random_key()[..16].into() };
+        let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new(), unreadable: HashMap::new(), revs: HashMap::new(), epoch: relay_remote::tls::random_key()[..16].into() };
         self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
@@ -222,6 +236,7 @@ impl Mirror {
         fs::remove_file(self.work_of(ns).join(MARKER)).ok();
         o.tails.clear();
         o.damaged.clear();
+        o.unreadable.clear();
         for root in SEALED {
             let (dir, work) = (store.join(root), self.work_of(ns).join(root));
             if clear { fs::remove_dir_all(&work).ok(); }
@@ -229,9 +244,18 @@ impl Mirror {
             fs::create_dir_all(&work).ok();
             let mut sealed = HashMap::new();
             let index = if root == CHUNKED { self.chunk_index(ns, &o.key) } else { HashMap::new() };
-            for blob in fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let Ok(bytes) = fs::read(blob.path()) else { continue };
-                let Some(plain) = open(&o.key, root.as_bytes(), &bytes) else { eprintln!("relay-server: unreadable blob {}", blob.path().display()); continue };
+            let mut blobs = vec![];
+            for e in fs::read_dir(&dir).map_err(|e| format!("reading {}: {e}", dir.display()))? {
+                let e = e.map_err(|e| format!("reading {}: {e}", dir.display()))?;
+                blobs.push((e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()));
+            }
+            for (_, blob) in blobs {
+                let bytes = match fs::read(&blob) { Ok(b) => Some(b), Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(_) => None };
+                let Some(plain) = bytes.and_then(|b| open(&o.key, root.as_bytes(), &b)) else {
+                    eprintln!("relay-server: unreadable blob {}", blob.display());
+                    if let Some(n) = blob.file_name() { o.unreadable.entry(root.into()).or_default().insert(n.to_string_lossy().into()); }
+                    continue
+                };
                 let Some((path, content)) = unpack(&plain) else { continue };
                 if !sync::safe_rel(&path) { continue; }
                 let target = work.join(&path);
@@ -264,24 +288,32 @@ impl Mirror {
     }
 
     /// The manifest of a root's working copy, as the app compares it.
-    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> { self.manifest_rev(ns, root, None).map(|(m, _)| m.unwrap_or_default()) }
+    pub fn manifest(&self, ns: &str, root: &str) -> Result<Manifest, String> { self.manifest_rev(ns, root, None).map(|l| l.manifest.unwrap_or_default()) }
     /// The manifest and its revision, which goes up whenever the manifest differs from the one before (each answer scans
     /// the working copy, so an agent's write is seen at once, not at the next flush). With `seen`, the revision the app
     /// holds, no manifest when it is still the current one. Revisions live in memory and carry this unlock's epoch, so a
     /// restart can only make the next answer a full one.
-    pub fn manifest_rev(&self, ns: &str, root: &str, seen: Option<&str>) -> Result<(Option<Manifest>, String), String> {
+    pub fn manifest_rev(&self, ns: &str, root: &str, seen: Option<&str>) -> Result<Listing, String> {
         let mut open = self.open.lock().unwrap();
         let o = open.get_mut(ns).ok_or("mirror locked")?;
-        let w = o.walkers.get_mut(root).ok_or("unknown root")?;
-        let (m, _) = w.scan(&self.work_of(ns).join(root), &Filter::for_root(root)).map_err(|e| e.to_string())?;
+        if !o.walkers.contains_key(root) { return Err("unknown root".into()); }
+        let (m, mut skipped) = self.scan(o, ns, root).map_err(|e| e.to_string())?;
+        // looked at after the scan: a copy that is gone or half restored would read as files the user deleted
+        if !self.marked(ns, o) { return Err("the working copy is being restored: try again".into()); }
+        skipped.sort();
         let mut ctx = digest::Context::new(&digest::SHA256);
         for e in m.values() { ctx.update(format!("{}\0{}\0{}\0{}\n", e.path, e.size, e.mtime, e.hash).as_bytes()); }
+        for p in &skipped { ctx.update(format!("{p}\0\n").as_bytes()); }
         let d = ctx.finish().as_ref().to_vec();
         let r = o.revs.entry(root.into()).or_insert_with(|| (d.clone(), 0));
         if r.0 != d { *r = (d, r.1 + 1); }
         let rev = format!("{}.{}", o.epoch, r.1);
-        Ok(((seen != Some(&rev)).then_some(m), rev))
+        Ok(Listing { manifest: (seen != Some(&rev)).then_some(m), rev, skipped, unreadable: o.unreadable.get(root).map_or(0, HashSet::len) })
     }
+    fn scan(&self, o: &mut Open, ns: &str, root: &str) -> std::io::Result<(Manifest, Vec<String>)> {
+        o.walkers.get_mut(root).unwrap().scan(&self.work_of(ns).join(root), &Filter::for_root(root))
+    }
+    fn marked(&self, ns: &str, o: &Open) -> bool { sync::read_state(&self.work_of(ns).join(MARKER)).ok().flatten().as_deref() == Some(o.id.as_bytes()) }
     /// A write of the app's changes the manifest whatever the next scan will say.
     fn bump(o: &mut Open, root: &str) { if let Some(r) = o.revs.get_mut(root) { r.1 += 1; } }
     pub fn get(&self, ns: &str, root: &str, rel: &str) -> Result<Vec<u8>, String> {
@@ -317,6 +349,7 @@ impl Mirror {
         Self::bump(o, root);
         if let Some(h) = o.sealed.get(root).and_then(|s| s.get(rel)) { self.journal(ns, &o.key, root, rel, h)?; }
         fs::remove_file(self.blob(o, ns, root, rel)).ok();
+        if let Some(u) = o.unreadable.get_mut(root) { u.remove(&blob_name(&o.names, root, rel)); }
         if let Some(s) = o.sealed.get_mut(root) { s.remove(rel); }
         Ok(())
     }
@@ -405,6 +438,7 @@ impl Mirror {
         let blob = seal(&o.key, root.as_bytes(), &pack(rel, data))?;
         sync::write_atomic(&self.blob(o, ns, root, rel), &blob, None).map_err(|e| e.to_string())?;
         o.sealed.entry(root.into()).or_default().insert(rel.into(), sync::sha256_hex(data));
+        if let Some(u) = o.unreadable.get_mut(root) { u.remove(&blob_name(&o.names, root, rel)); }
         if root == CHUNKED {
             o.damaged.remove(rel);
             // the new whole blob holds everything: the chunks of the old one go after it, so a crash in between leaves both
@@ -530,7 +564,7 @@ impl Mirror {
         // Absence reads as "deleted" below, so only a working copy with its marker is trusted: one without (a RAM disk
         // that came back empty) gets what it lacks restored from the sealed store, another store's is cleared first;
         // neither round seals or removes anything.
-        if sync::read_state(&self.work_of(ns).join(MARKER)).ok().flatten().as_deref() != Some(o.id.as_bytes()) {
+        if !self.marked(ns, o) {
             eprintln!("relay-server: the working copy of {ns} has no marker of this store: restoring it from the sealed store");
             let clear = self.foreign_marker(ns, &o.id);
             if let Err(e) = self.load(ns, o, clear) { eprintln!("relay-server: rebuilding the working copy of {ns}: {e}"); }
@@ -540,7 +574,7 @@ impl Mirror {
         }
         for root in SEALED {
             let dir = self.work_of(ns).join(root);
-            let Ok((now, _)) = o.walkers.get_mut(root).unwrap().scan(&dir, &Filter::for_root(root)) else { o.gone.remove(root); o.hold.remove(root); continue };
+            let Ok((now, _)) = self.scan(o, ns, root) else { o.gone.remove(root); o.hold.remove(root); continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
             for (path, e) in &now {
                 if sealed.get(path) == Some(&e.hash) || e.size > if root == CHUNKED { MAX_CHUNKED } else { MAX_FILE } { continue; }
@@ -1632,7 +1666,7 @@ mod tests {
         let m = mirror("rev");
         m.unlock("dev", &hex(&RAW)).unwrap();
         m.put("dev", "vault", "a.md", b"one", 0, None).unwrap();
-        let rev = |m: &Mirror, seen: Option<&str>| m.manifest_rev("dev", "vault", seen).unwrap();
+        let rev = |m: &Mirror, seen: Option<&str>| { let l = m.manifest_rev("dev", "vault", seen).unwrap(); (l.manifest, l.rev) };
         let (full, r0) = rev(&m, None);
         assert_eq!(full.unwrap().len(), 1);
         let (none, again) = rev(&m, Some(&r0));
@@ -1663,7 +1697,7 @@ mod tests {
         let r6 = rev(&m, Some(&r5.1));
         assert!(r6.0.is_some() && r6.1 != r5.1);
         // each root has its own
-        assert_eq!(m.manifest_rev("dev", "memory", Some(&r6.1)).unwrap().0.map(|m| m.len()), Some(0), "another root's revision is not this one's");
+        assert_eq!(m.manifest_rev("dev", "memory", Some(&r6.1)).unwrap().manifest.map(|m| m.len()), Some(0), "another root's revision is not this one's");
         // a restart: the same files, a revision that was never given out
         m.open.lock().unwrap().clear();
         m.unlock("dev", &hex(&RAW)).unwrap();
@@ -1671,6 +1705,35 @@ mod tests {
         assert!(full.is_some() && r7 != r6.1, "the next round after a restart is a full one");
         // and a manifest that is the same by content as before the restart is still not the old revision
         assert_ne!(r7, r0);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    /// What the app would take for a delete says why it is not there: a file over the limit, a blob that does not open.
+    #[test]
+    fn a_file_missing_for_another_reason_than_a_delete_is_reported() {
+        let m = mirror("missing");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        for f in ["a.md", "b.md"] { m.put("dev", "vault", f, f.as_bytes(), 0, None).unwrap(); }
+        let before = m.manifest_rev("dev", "vault", None).unwrap();
+        assert_eq!((before.skipped.len(), before.unreadable), (0, 0));
+        fs::File::create(m.work_of("dev").join("vault/a.md")).unwrap().set_len(Filter::for_root("vault").max_size + 1).unwrap();
+        let l = m.manifest_rev("dev", "vault", Some(&before.rev)).unwrap();
+        assert_eq!((l.manifest.unwrap().into_keys().collect::<Vec<_>>(), &l.skipped), (vec!["b.md".to_string()], &vec!["a.md".to_string()]));
+        let l = m.manifest_rev("dev", "vault", Some(&l.rev)).unwrap();
+        assert!(l.manifest.is_none() && l.skipped == ["a.md"], "said with every answer");
+        // a restart with a blob that rotted: counted until the file is sealed again
+        let blob = m.store("dev").join("vault").join(blob_name(&derive(&RAW).1, "vault", "b.md"));
+        m.open.lock().unwrap().clear();
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        fs::write(&blob, b"rotten").unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let l = m.manifest_rev("dev", "vault", None).unwrap();
+        assert_eq!((l.unreadable, l.manifest.unwrap().contains_key("b.md"), blob.exists()), (1, false, true));
+        m.put("dev", "vault", "b.md", b"b.md", 0, Some("")).unwrap();
+        assert_eq!(m.manifest_rev("dev", "vault", None).unwrap().unreadable, 0);
+        // the working copy is gone and not restored yet: no manifest at all, never an empty one
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        assert!(m.manifest_rev("dev", "vault", None).is_err());
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 

@@ -330,7 +330,7 @@ an agent. Its edits merge; there are no conflict copies for it.
   rules): `doc_push {vault, doc, updates: [len…]}` with the parts after the line (each at most 4 MiB, one push at
   most 16 MiB, under the vault's current key, else `key changed` / `no such key epoch`), answers `{seq, seqs}`;
   `doc_pull {vault, doc, since, limit}` answers a page of the updates after `since` (at most 1000 and 32 MiB, `more`
-  past either), each with `from`; `doc_list {vault}`. `doc_snapshot_put {vault, doc, upto, len}` stores a member's
+  past either), each with `from`; `doc_list {vault}` (with `gen` once the server was restored). `doc_snapshot_put {vault, doc, upto, len}` stores a member's
   snapshot (a place the log has, at least 200 updates past the last, none replaced) as an unchecked hint for the
   history to come: no pull hands one out, and Relay writes none yet. Limits: 10 000 documents a workspace, 512 MiB a
   member may push into a workspace a day (counted in memory, so a restart starts the day over). A push also goes at

@@ -297,7 +297,7 @@ impl Client {
     /// One mirrored folder there, as the other side of a sync round.
     pub fn root(&self, root: &str) -> RemoteRoot { self.root_since(root, None) }
     /// The same, asking for the manifest only when it is not the revision `seen` (an earlier answer's `RemoteRoot::rev`).
-    pub fn root_since(&self, root: &str, seen: Option<String>) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into(), seen, rev: Mutex::new(None) } }
+    pub fn root_since(&self, root: &str, seen: Option<String>) -> RemoteRoot { RemoteRoot { c: self.clone(), root: root.into(), seen, rev: Mutex::new(None), gen: String::new(), said: Mutex::default() } }
 
     // ---------- shared vaults there (docs/workspaces.md): ciphertext only, the key stays with the members
     /// A new shared vault there, with this device as its admin.
@@ -737,8 +737,16 @@ enum Refused { Old, Failed }
 const OLD_FOR: Duration = Duration::from_secs(600);
 
 /// A mirrored folder on the server, for sync::run.
-pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>> }
+/// `gen`: the server's store generation at the last settled round. `said`: what the last answer said besides the files
+/// (all of it missing from an older server).
+pub struct RemoteRoot { c: Client, root: String, seen: Option<String>, rev: Mutex<Option<String>>, gen: String, said: Mutex<Said> }
+#[derive(Default)]
+struct Said { left_out: Vec<String>, unreadable: usize, gen: String }
 impl RemoteRoot {
+    /// The store generation the base was made with ("" none yet), to notice a server put back from a backup.
+    pub fn since_gen(self, gen: String) -> RemoteRoot { RemoteRoot { gen, ..self } }
+    /// The generation the last answer named; "" when it named none.
+    pub fn gen(&self) -> String { self.said.lock().unwrap().gen.clone() }
     /// The revision of the manifest the last answer was about; None from a server that has none.
     pub fn rev(&self) -> Option<String> { self.rev.lock().unwrap().clone() }
     fn ask(&self, seen: Option<&String>) -> Result<Option<Manifest>, String> {
@@ -746,6 +754,7 @@ impl RemoteRoot {
         if let Some(s) = seen { req["rev"] = json!(s); }
         let v = self.c.call(req)?;
         *self.rev.lock().unwrap() = v["rev"].as_str().map(String::from);
+        *self.said.lock().unwrap() = Said { left_out: serde_json::from_value(v["skipped"].clone()).unwrap_or_default(), unreadable: v["unreadable"].as_u64().unwrap_or(0) as usize, gen: v["gen"].as_str().unwrap_or("").into() };
         if v["unchanged"] == true && seen.is_some() { return Ok(None); }
         serde_json::from_value(v["manifest"].clone()).map(Some).map_err(|e| e.to_string())
     }
@@ -753,6 +762,9 @@ impl RemoteRoot {
 impl sync::Remote for RemoteRoot {
     fn manifest(&self) -> Result<Manifest, String> { self.ask(None).map(Option::unwrap_or_default) }
     fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.ask(self.seen.as_ref()) }
+    fn left_out(&self) -> Vec<String> { self.said.lock().unwrap().left_out.clone() }
+    fn unreadable(&self) -> usize { self.said.lock().unwrap().unreadable }
+    fn restored(&self) -> bool { let g = self.gen(); !g.is_empty() && g != self.gen }
     fn get(&self, path: &str) -> Result<Vec<u8>, String> {
         self.c.call_bin(json!({"op": "sync_get", "root": self.root, "path": path}), None, Some(MAX_REPLY), Duration::ZERO).map(|(_, b)| b)
     }
@@ -832,10 +844,18 @@ mod tests {
         assert_eq!(r.rev(), None, "and nothing to remember");
         assert_eq!(got.lock().unwrap()[0]["rev"], "e.3", "it was asked with the revision, which an older server does not read");
         // with revisions
-        let (new, got) = canned(&srv, json!({"ok": true, "unchanged": true, "rev": "e.3"}));
+        let (new, _) = canned(&srv, json!({"ok": true, "unchanged": true, "rev": "e.3", "skipped": ["big.mov"], "unreadable": 2, "gen": "g1"}));
         let r = client(&[&new], &srv).root_since("vault", Some("e.3".into()));
         assert_eq!(r.manifest_unless_same().unwrap(), None);
         assert_eq!(r.rev().as_deref(), Some("e.3"));
+        assert_eq!((r.left_out(), r.unreadable(), r.gen(), r.restored()), (vec!["big.mov".to_string()], 2, "g1".to_string(), true));
+        let r = client(&[&new], &srv).root_since("vault", None).since_gen("g1".into());
+        r.manifest_unless_same().unwrap_err();
+        assert!(!r.restored(), "the generation the base was made with");
+        // an older server says none of it, also to an app that knew a generation
+        let r = client(&[&old], &srv).root("vault").since_gen("g1".into());
+        r.manifest().unwrap();
+        assert_eq!((r.left_out().len(), r.unreadable(), r.restored()), (0, 0, false));
         // a round that cannot say unchanged (something changed here) asks without it, as does one with no revision known
         let (full, got) = canned(&srv, json!({"ok": true, "manifest": {}, "rev": "e.4"}));
         let r = client(&[&full], &srv).root_since("vault", Some("e.3".into()));

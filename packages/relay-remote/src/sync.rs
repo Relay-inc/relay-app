@@ -247,11 +247,25 @@ pub fn merge_lines(local: &str, remote: &str) -> String {
     s
 }
 
+/// The store generation the base file `base` was made with (`Remote::restored`), kept beside it; "" when none was named.
+pub fn generation(base: &Path) -> String { fs::read_to_string(base.with_extension("gen")).unwrap_or_default() }
+/// Kept once the base of a round that took the store for restored is saved: the other way round, a crash in between
+/// would leave the old base trusted.
+pub fn keep_generation(base: &Path, gen: &str) -> io::Result<()> { write_atomic(&base.with_extension("gen"), gen.as_bytes(), None) }
+
 pub trait Remote {
     fn manifest(&self) -> Result<Manifest, String>;
     /// The manifest, or None when the remote says it has not changed since the last answer this round was started from.
     /// Only asked when nothing changed here either; a remote with no revisions always answers in full.
     fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.manifest().map(Some) }
+    /// Of the last manifest: paths it leaves out though they are there (too big, a name that cannot travel): no deletes.
+    fn left_out(&self) -> Vec<String> { vec![] }
+    /// Of the last manifest: how many files the remote holds but cannot read, so it cannot say which. While there are
+    /// any, a file it lacks may be one of them.
+    fn unreadable(&self) -> usize { 0 }
+    /// Whether the last manifest is of a store put back from a backup since the base was made: what is older or missing
+    /// there is no change or delete of anybody's.
+    fn restored(&self) -> bool { false }
     fn get(&self, path: &str) -> Result<Vec<u8>, String>;
     /// write only if the remote file still has `expect` ("" = it must not exist), else Err: an agent there wrote it
     /// after the manifest was taken, and the next round sees both changes
@@ -281,6 +295,8 @@ pub struct Report {
     pub held: Vec<String>,
     /// Pull: changes here that were not sent (they keep their base, so every round finds them again)
     pub unsent: Vec<String>,
+    /// the round took the remote for restored (`Remote::restored`) and the returned base is of the store as it is now
+    pub restored: bool,
 }
 
 /// What a round may destroy on this side. More deletes than `max(5, a fifth of the base)` in one TwoWay round wait for
@@ -300,18 +316,22 @@ fn shrinks(old: &[u8], new: &[u8]) -> bool { old.len() >= 200 && new.len() * 5 <
 /// hold with the same hash; a path whose action failed or was skipped keeps its old base entry and is retried next
 /// round). Per-action errors land in `report.errors` and the round goes on. Remote paths are filtered like local ones
 /// and unsafe ones dropped. A round refuses to start when a side is empty while the base is not (a missing disk or a
-/// wiped server, which would otherwise be mirrored as "delete everything"); a Replica only checks the local side.
+/// wiped server, which would otherwise be mirrored as "delete everything"); a Replica only checks that its folder exists.
 /// `progress(done, total)` follows the actions; (0, 0) while it scans and compares.
 #[allow(clippy::too_many_arguments)] // the round's inputs, each one needed
 pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter: &Filter, remote: &dyn Remote, copy_name: &dyn Fn(&str) -> String, mergeable: &dyn Fn(&str) -> bool, guard: &Guard, progress: &dyn Fn(usize, usize)) -> (Manifest, Report) {
     progress(0, 0);
     let mut rep = Report::default();
     let (mut local, mut skipped) = match walker.scan(root, filter) { Ok(x) => x, Err(e) => { rep.errors.push(format!("scan: {e}")); return (base.clone(), rep); } };
-    // nothing here changed since the last round settled (every path as the base has it) and the remote may say the same: no plan
-    let same_here = skipped.is_empty() && local.len() == base.len() && local.iter().all(|(p, e)| base.get(p).is_some_and(|b| b.hash == e.hash));
+    // nothing here changed since the last round settled (every path as the base has it, or too big for a round) and the
+    // remote may say the same: no plan
+    let same_here = local.iter().all(|(p, e)| base.get(p).is_some_and(|b| b.hash == e.hash)) && base.keys().all(|p| local.contains_key(p) || skipped.contains(p));
     let fetched = if same_here { remote.manifest_unless_same() } else { remote.manifest().map(Some) };
-    let all = match fetched { Ok(Some(m)) => m, Ok(None) => return (base.clone(), rep), Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
+    let fetched = match fetched { Ok(m) => m, Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
     let (mut rm, folded) = (Manifest::new(), filter.folded());
+    for p in remote.left_out() { if !skipped.contains(&p) && !folded.skips_folded(&fold(&p), false) { skipped.push(p); } }
+    rep.restored = remote.restored();
+    let Some(all) = fetched else { rep.skipped = skipped; return (base.clone(), rep) };
     for (p, e) in all {
         // a name NTFS refuses would land as another file there (`a:b` a stream of `a`, `a.` as `a`, `CON` a device)
         if cfg!(windows) && safe_rel(&p) && !windows_name(&p) { rep.names.push(p.clone()); skipped.push(p); }
@@ -322,10 +342,17 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
     // either (a vault synced before no_links has such paths in its base, and the server would lose them)
     let linked: BTreeSet<String> = if filter.no_links { base.keys().chain(rm.keys()).filter(|p| through_link(root, p)).cloned().collect() } else { BTreeSet::new() };
     let had = base.keys().filter(|p| !linked.contains(*p)).count();
-    if had > 0 && (local.is_empty() || (mode != Mode::Replica && rm.is_empty())) {
+    // a Replica's folder is made by Relay: there and empty, the user switched the last plugin off
+    let lost = local.is_empty() && !(mode == Mode::Replica && root.is_dir());
+    if had > 0 && (lost || (mode != Mode::Replica && rm.is_empty() && !rep.restored)) {
+        rep.restored = false;
         rep.errors.push(format!("{} side is empty while the last sync had {had} files: refusing to mirror that", if local.is_empty() { "local" } else { "remote" }));
         return (base.clone(), rep);
     }
+    // a restored store went back in time: against the old base its old files would read as newer and its missing ones as
+    // deleted. Without a base a file that differs keeps both, and one only one side has goes to the other.
+    let none = Manifest::new();
+    let base = if rep.restored { &none } else { base };
     // too big or unsyncable on either side: out of this round on both, or a file grown past the limit would read as deleted
     skipped.extend(linked);
     let hold: BTreeSet<String> = skipped.iter().cloned().collect();
@@ -368,6 +395,13 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
         Action::DeleteLocal(p) | Action::DeleteRemote(p) => !guard.allowed.contains(p),
         _ => false,
     };
+    // files there that cannot be read are missing from its manifest: what looks deleted there waits for the user
+    let blind = if mode == Mode::Replica || guard.allow_deletes { 0 } else { remote.unreadable() };
+    if blind > 0 {
+        let n = rep.held.len();
+        acts.retain(|a| { let wait = matches!(a, Action::DeleteLocal(_)) && braked(a); if wait { rep.held.push(target(a).into()); } !wait });
+        if rep.held.len() > n { rep.errors.push(format!("{blind} files there are damaged and cannot be read: {} files missing there are kept here", rep.held.len() - n)); }
+    }
     let deletes = acts.iter().filter(|a| braked(a)).count();
     if mode != Mode::Replica && !guard.allow_deletes && deletes > delete_cap(base) {
         acts.retain(|a| { if braked(a) { rep.held.push(target(a).into()); } !braked(a) });
@@ -881,6 +915,112 @@ mod tests {
         mem.set("edited.md", "v2");
         let (_, r) = run_pull(&mut w, &next);
         assert_eq!((r.unsent, t.read("edited.md").as_deref()), (vec![s("edited.md"), s("new.md")], Some("mine")));
+    }
+
+    // a server that says more about its manifest than the files in it
+    #[derive(Default)]
+    struct Says<'a> { mem: Option<&'a Mem>, left_out: Vec<String>, unreadable: usize, restored: bool, refuse: Cell<bool>, full: Cell<usize>, same: bool }
+    impl Remote for Says<'_> {
+        fn manifest(&self) -> Result<Manifest, String> { self.full.set(self.full.get() + 1); self.mem.unwrap().manifest() }
+        fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { if self.same { Ok(None) } else { self.manifest().map(Some) } }
+        fn left_out(&self) -> Vec<String> { self.left_out.clone() }
+        fn unreadable(&self) -> usize { self.unreadable }
+        fn restored(&self) -> bool { self.restored }
+        fn get(&self, p: &str) -> Result<Vec<u8>, String> { self.mem.unwrap().get(p) }
+        fn put(&self, p: &str, d: &[u8], t: i64, x: &str) -> Result<(), String> { if self.refuse.get() && p == "a.md" { Err("busy".into()) } else { self.mem.unwrap().put(p, d, t, x) } }
+        fn delete(&self, p: &str, h: &str) -> Result<(), String> { self.mem.unwrap().delete(p, h) }
+    }
+    fn says(t: &Tmp, base: &Manifest, r: &Says, g: &Guard, stamp: &str) -> (Manifest, Report) {
+        run(Mode::TwoWay, &t.0, base, &mut Walker::default(), &Filter::vault_default(), r, &|p| conflict_copy(p, "srv", stamp), &|_| false, g, &|_, _| {})
+    }
+    const ASK: &Guard = &Guard { allow_deletes: false, allowed: &[], moved: &[], keep: &|_, _| Ok(()) };
+    #[test] fn a_file_the_server_leaves_out_is_not_a_delete() {
+        let (t, _, mem, base) = synced("left-out");
+        mem.files.borrow_mut().remove("a.md"); // grown past the limit there
+        let (next, r) = says(&t, &base, &Says { mem: Some(&mem), left_out: vec![s("a.md")], ..Default::default() }, ASK, "x");
+        assert_eq!((t.read("a.md").as_deref(), r.deleted_local.len(), r.skipped), (Some("a"), 0, vec![s("a.md")]));
+        assert_eq!(next, base);
+        // gone there for real: a delete again
+        let (_, r) = says(&t, &next, &Says { mem: Some(&mem), ..Default::default() }, ASK, "x");
+        assert_eq!((t.read("a.md"), r.deleted_local), (None, vec![s("a.md")]));
+    }
+    #[test] fn a_file_missing_from_a_damaged_store_waits_for_the_user() {
+        let (t, _, mem, base) = synced("damaged");
+        for p in ["a.md", "c.md"] { mem.files.borrow_mut().remove(p); }
+        let r = Says { mem: Some(&mem), unreadable: 1, ..Default::default() };
+        let (next, rep) = says(&t, &base, &r, ASK, "x");
+        assert_eq!((t.read("a.md").as_deref(), t.read("c.md").as_deref(), rep.held, next == base), (Some("a"), Some("c"), vec![s("a.md"), s("c.md")], true));
+        assert!(rep.errors[0].contains("damaged"), "{:?}", rep.errors);
+        // only what the user saw and let through goes
+        let (_, rep) = says(&t, &base, &r, &Guard { allowed: &[s("c.md")], ..Guard { allow_deletes: false, allowed: &[], moved: &[], keep: &|_, _| Ok(()) } }, "x");
+        assert_eq!((t.read("a.md").as_deref(), t.read("c.md"), rep.deleted_local), (Some("a"), None, vec![s("c.md")]));
+    }
+    #[test] fn a_restored_server_takes_nothing_back() {
+        let (t, _, mem, base) = synced("restored");
+        // the day since the backup: an edit, a new file and a delete, all synced; the server is then last night's
+        t.put("a.md", "edited today");
+        t.put("new.md", "made today");
+        fs::remove_file(t.0.join("c.md")).unwrap();
+        let mut today = base.clone();
+        for (p, d) in [("a.md", "edited today"), ("new.md", "made today")] { today.insert(s(p), Entry { path: s(p), size: 0, mtime: 0, hash: sha256_hex(d.as_bytes()) }); }
+        today.remove("c.md");
+        let (next, r) = says(&t, &today, &Says { mem: Some(&mem), restored: true, ..Default::default() }, ASK, "x");
+        assert!(r.restored && r.errors.is_empty() && r.deleted_local.is_empty() && r.deleted_remote.is_empty(), "{r:?}");
+        assert_eq!((t.read("a.md").as_deref(), t.read("a (conflict srv x).md").as_deref(), t.read("new.md").as_deref(), t.read("c.md").as_deref()), (Some("edited today"), Some("a"), Some("made today"), Some("c")));
+        assert_eq!((mem.read("a.md").as_deref(), mem.read("new.md").as_deref()), (Some("edited today"), Some("made today")));
+        // settled on the new base: an ordinary round again
+        let (_, r) = says(&t, &next, &Says { mem: Some(&mem), ..Default::default() }, ASK, "y");
+        assert_eq!(r, Report::default());
+        // a restored server that is empty gets everything; an empty folder here still stops the round
+        let empty = Mem::default();
+        let (_, r) = says(&t, &today, &Says { mem: Some(&empty), restored: true, ..Default::default() }, ASK, "x");
+        assert!(r.errors.is_empty() && empty.read("a.md").is_some());
+        let none = Tmp::new("restored-none");
+        let (b, r) = says(&none, &today, &Says { mem: Some(&mem), restored: true, ..Default::default() }, ASK, "x");
+        assert!(b == today && !r.restored && r.errors[0].contains("local side is empty"));
+    }
+    #[test] fn a_file_too_big_here_keeps_the_unchanged_shortcut() {
+        let (t, _, mem, base) = synced("big");
+        t.put("video.mov", "");
+        File::options().write(true).open(t.0.join("video.mov")).unwrap().set_len(21 << 20).unwrap();
+        let r = Says { mem: Some(&mem), same: true, ..Default::default() };
+        let (next, rep) = says(&t, &base, &r, ASK, "x");
+        assert_eq!((r.full.get(), rep.skipped, next == base), (0, vec![s("video.mov")], true));
+        // a synced file that grew past the limit here is held, and nothing else asks for the whole list
+        File::options().write(true).open(t.0.join("a.md")).unwrap().set_len(21 << 20).unwrap();
+        assert_eq!(says(&t, &base, &r, ASK, "x").0, base);
+        assert_eq!(r.full.get(), 0);
+        t.put("c.md", "edited");
+        says(&t, &base, &r, ASK, "x");
+        assert_eq!((r.full.get(), mem.read("c.md").as_deref(), mem.read("a.md").as_deref()), (1, Some("edited"), Some("a")));
+    }
+    #[test] fn a_conflict_that_cannot_finish_makes_one_copy() {
+        let (t, _, mem, base) = synced("one-copy");
+        t.put("a.md", "mine");
+        mem.set("a.md", "theirs");
+        let r = Says { mem: Some(&mem), refuse: Cell::new(true), ..Default::default() };
+        let mut b = base.clone();
+        for stamp in ["10", "11", "12"] { b = says(&t, &b, &r, ASK, stamp).0; }
+        let copies = |m: &Mem| m.files.borrow().keys().filter(|p| p.contains("(conflict")).cloned().collect::<Vec<_>>();
+        assert_eq!(copies(&mem), vec![s("a (conflict srv 10).md")]);
+        assert_eq!((t.read("a (conflict srv 10).md").as_deref(), t.read("a (conflict srv 11).md"), mem.read("a.md").as_deref()), (Some("theirs"), None, Some("theirs")));
+        r.refuse.set(false);
+        // another version there meanwhile is another copy: neither is lost
+        mem.set("a.md", "theirs again");
+        let (b, rep) = says(&t, &b, &r, ASK, "13");
+        assert_eq!((rep.errors.len(), mem.read("a.md").as_deref(), t.read("a (conflict srv 13).md").as_deref()), (0, Some("mine"), Some("theirs again")));
+        assert_eq!(says(&t, &b, &r, ASK, "14").1, Report::default());
+    }
+    #[test] fn a_replica_whose_last_file_went_is_emptied_there() {
+        let (t, mem) = (Tmp::new("replica-empty"), Mem::default());
+        t.put("plugin/x.md", "x");
+        let go = |root: &Path, base: &Manifest| run(Mode::Replica, root, base, &mut Walker::default(), &Filter::default(), &mem, &|p| p.into(), &|_| false, ASK, &|_, _| {});
+        let (base, _) = go(&t.0, &Manifest::new());
+        // the folder itself gone is a missing disk, not a choice
+        assert!(go(&t.0.join("gone"), &base).1.errors[0].contains("local side is empty") && mem.read("plugin/x.md").is_some());
+        fs::remove_dir_all(t.0.join("plugin")).unwrap();
+        let (next, r) = go(&t.0, &base);
+        assert_eq!((r.errors.len(), mem.read("plugin/x.md"), next.len()), (0, None, 0));
     }
 
     const COPY: &str = "a (conflict srv 2026-10-02 1530).md";
