@@ -137,7 +137,7 @@ export function ciOf(checks: PrCheck[] | null | undefined): Ci {
   return "passed";
 }
 
-/** What reviewers wrote on a worker's PRs since its run ended, counted: reviews with words, comments, line comments. */
+/** What reviewers wrote on a worker's PRs that it was not sent yet (rules.ts commentsSince), counted: reviews with words, comments, line comments. */
 export const newComments = (prs: PrStatus[], since: number) =>
   prs.reduce((n, pr) => {
     const f = fresh(pr, since);

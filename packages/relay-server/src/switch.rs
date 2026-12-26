@@ -153,6 +153,11 @@ impl Server {
         let mut st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
         if st.retries.iter().any(|r| r.key == key) { st.retries.retain(|r| r.key != key); self.save_switch(&st); }
     }
+    /// Whether a conversation without a process gets one again by itself: it moves to another login, or waits for a reset.
+    pub(crate) fn goes_on(&self, key: &str) -> bool {
+        let st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
+        st.moving.contains(key) || st.retries.iter().any(|r| r.key == key)
+    }
     /// The logins here with their limits read now (network), the marks that went stale dropped.
     fn read_logins(&self) -> Vec<Login> { serde_json::from_value(self.claude_accounts()["accounts"].clone()).unwrap_or_default() }
     /// Those of `agent` for conversation `key`, with the name the conversation's own login has among them: an agent whose
@@ -334,7 +339,7 @@ impl Server {
                 st.marks.retain(|m| !(m.dir == r.account && m.model == r.model));
                 self.save_switch(&st);
             }
-            if let Err(e) = self.move_to(&r.key, &r.account, &r.text) { eprintln!("relay-server: {}: retry not sent: {e}", r.key); }
+            if let Err(e) = self.move_to(&r.key, &r.account, &r.text) { eprintln!("relay-server: {}: retry not sent: {e}", r.key); self.orch_refused(&r.key); }
         }
     }
 }

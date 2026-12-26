@@ -223,3 +223,11 @@ export function ensureWorkerChat(chats: Record<string, Chat>, worker: Worker): b
   };
   return true;
 }
+
+/** Workers running at once when the settings name no number (packages/relay-orch MAX_DEFAULT). */
+const MAX_WORKERS = 12;
+/** A worker that counts against that number: it runs on this Mac. */
+export const runsHere = (w: Pick<Worker, "state" | "machine">) => w.state === "running" && !w.machine;
+/** How many more workers may start now: the backend refuses one past the limit. */
+export const workersLeft = (workers: Pick<Worker, "state" | "machine">[], max = MAX_WORKERS) =>
+  max - workers.filter(runsHere).length;

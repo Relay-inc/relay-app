@@ -600,6 +600,7 @@ export default {
   "kb.buildRunning": "Agent bouwt",
   "pl.hidden": "Commentaar verbergen voor de klant",
   "pl.hiddenHelp": "Relays commentaar op tickets blijft intern, buiten het klantenportaal van Productive.",
+  "pl.fullAll": "Er draaien {n} agents, het maximum van de orchestrator: start dit zodra er een klaar is.",
   "pl.error": "Bordpipeline {project}: {error}",
   "pl.noBoard": "geen bord gekoppeld aan dit project",
   "pl.noColumn": "een kolom van de pipeline staat niet meer op het bord, kijk Instellingen › Projecten na",
@@ -607,7 +608,7 @@ export default {
     "Niet opgepikt: het ticket heeft geen beschrijving, reacties of bestanden om van te vertrekken. Vul aan wat nodig is en zet het terug in {column}.",
   "pl.unclear":
     "Niet opgepikt: een agent zou hier moeten gokken. Beantwoord dit op het ticket en zet het dan terug in {column}.\n\n{questions}",
-  "pl.usedUp": "{project}: het Claude-abonnement is op, de pipeline neemt geen tickets tot er weer ruimte is.",
+  "pl.usedUp": "{project}: het abonnement van zijn agent is op, de pipeline neemt geen tickets tot er weer ruimte is.",
   "pl.stalled":
     "{project}: de laatste drie agent-runs eindigden zonder PR, dus de pipeline neemt geen nieuwe tickets. Bekijk de tickets in de inputkolom; er een terugzetten of er zelf een starten zet het weer in gang.",
   "pl.picked": "Opgepikt door Relay: een agent bouwt dit op branch {branch}.",

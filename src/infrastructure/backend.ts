@@ -516,9 +516,10 @@ export const orchDispatchTicket = (a: {
   plan: boolean;
   skill: string;
 }) => invoke<Worker>("orch_dispatch_ticket", a);
-/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it) */
-export const orchMessage = (key: string, text: string, task: string | null = null) =>
-  invoke<void>("orch_message", { key, text, task });
+/** `task`: the worker's brief from now on, for a ticket that changed since it started (its review judges against it).
+ *  `read`: up to when (ms) the comments on its PR are in `text`, so the next look takes only later ones */
+export const orchMessage = (key: string, text: string, task: string | null = null, read: number | null = null) =>
+  invoke<void>("orch_message", { key, text, task, read });
 /** Every automation with its project, next run and runs (automations.rs). */
 export const automations = () => invoke<Listed[]>("automations");
 /** Run now: at once, without the precheck. */
