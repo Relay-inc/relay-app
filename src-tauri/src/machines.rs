@@ -62,6 +62,8 @@ pub struct Machines {
     file: PathBuf,
     pub binds: Mutex<HashMap<String, Bind>>,
     pub seen: Mutex<HashMap<String, Seen>>,
+    /// The machines a poll waits for.
+    asking: Mutex<std::collections::HashSet<String>>,
     /// Per machine its claude.ai logins as last read (session/account.rs read_there) and when: [{dir, email, limits}].
     logins: Mutex<HashMap<String, (Instant, Vec<Value>)>>,
     /// Requests the Mac answered on its own card, as (conversation, request id): the server's twin of that card stays
@@ -152,7 +154,7 @@ impl Machines {
     pub fn new(data: &Path, binds: HashMap<String, Bind>) -> std::io::Result<Machines> {
         let id = Identity::load_or_create(data, "remote-identity")?;
         let file = data.join(BINDS);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), asking: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
     }
     fn save(&self, b: &HashMap<String, Bind>) { if let Err(e) = crate::util::write_file(&self.file, serde_json::to_string(b).unwrap_or_default()) { eprintln!("{BINDS}: {e}"); } }
 
@@ -254,23 +256,28 @@ impl Machines {
         json!(b.iter().filter_map(|(k, x)| Some((k.clone(), json!({"machine": Self::find(settings, &x.machine)?["name"], "id": x.machine, "cwd": x.cwd})))).collect::<serde_json::Map<_, _>>())
     }
 
-    /// One round of the poller: each machine's cards every time, its Info when there is none or it is a minute old. One
-    /// for shared vaults only runs no conversation, so has no cards: its Info alone says whether it answers (a vault
-    /// admin may not ask a server for cards).
-    pub fn poll(&self, settings: &Value) {
+    /// The machines to `poll` now, each on a thread of its own: not one whose last poll still waits for its answer.
+    pub fn to_poll(&self, settings: &Value) -> Vec<Value> {
         let list = settings["machines"].as_array().cloned().unwrap_or_default();
-        let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
-        self.seen.lock().unwrap().retain(|k, _| ids.contains(k));
-        for m in list {
-            let (id, c) = (m["id"].as_str().unwrap_or("").to_string(), self.client(&m));
-            let stale = self.seen.lock().unwrap().get(&id).is_none_or(|s| s.info_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)));
-            let info = if stale { Some(c.info()) } else { None };
-            let pending = if shared_only(&m) { None } else { Some(c.pending()) };
+        self.seen.lock().unwrap().retain(|k, _| list.iter().any(|m| m["id"] == k.as_str()));
+        let mut asking = self.asking.lock().unwrap();
+        list.into_iter().filter(|m| asking.insert(m["id"].as_str().unwrap_or("").into())).collect()
+    }
+    /// One machine asked: its cards every time, its Info when there is none or it is a minute old. One for shared vaults
+    /// only runs no conversation, so has no cards: its Info alone says whether it answers (a vault admin may not ask a
+    /// server for cards). A machine that just did not answer is not asked twice.
+    pub fn poll(&self, m: &Value) {
+        let (id, c) = (m["id"].as_str().unwrap_or("").to_string(), self.client(m));
+        let stale = self.seen.lock().unwrap().get(&id).is_none_or(|s| s.info_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)));
+        let info = if stale { Some(c.info()) } else { None };
+        let pending = match &info { _ if shared_only(m) => None, Some(Err(e)) => Some(Err(e.clone())), _ => Some(c.pending()) };
+        {
             let mut seen = self.seen.lock().unwrap();
-            let s = seen.entry(id).or_default();
+            let s = seen.entry(id.clone()).or_default();
             match info { Some(Ok(i)) => { s.info = Some(i); s.info_at = Some(Instant::now()); s.error = None; } Some(Err(e)) => { s.error = Some(e); s.info_at = None; } None => {} }
             if let Some(r) = pending { s.heard_cards(r); }
         }
+        self.asking.lock().unwrap().remove(&id);
         // a twin the server has closed is gone for good: forget its answer
         let all: Vec<Value> = self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect();
         self.answered.lock().unwrap().retain(|a| all.iter().any(|c| is_answered(std::slice::from_ref(a), c)));
@@ -290,6 +297,17 @@ fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_machine_that_does_not_answer_holds_up_no_other() {
+        let d = std::env::temp_dir().join(format!("relay-to-poll-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let ms = Machines::new(&d, Default::default()).unwrap();
+        let s = json!({"machines": [{"id": "asleep"}, {"id": "on"}]});
+        assert_eq!(ms.to_poll(&s).len(), 2);
+        ms.asking.lock().unwrap().remove("on"); // it answered
+        assert_eq!(ms.to_poll(&s), [json!({"id": "on"})], "the other one is still being asked");
+        std::fs::remove_dir_all(&d).ok();
+    }
     #[test]
     fn one_failed_poll_keeps_the_cards_three_clear_them() {
         let mut s = Seen::default();

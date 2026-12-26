@@ -260,7 +260,8 @@ impl Hub {
         // the user's own moves count for this round only, also when it fails: a later one may meet another server
         // side by then, where they count as any delete
         let moved = std::mem::take(&mut one.moved);
-        let mut st = Status { at: chrono::Utc::now().timestamp(), ..Default::default() };
+        // the role saved with the vault, until the server says it: a key check that fails lets no reader write
+        let mut st = Status { at: chrono::Utc::now().timestamp(), reader: v.role == "reader", ..Default::default() };
         match load_key(data, &v.id).and_then(|k| Ok((k, filter(Path::new(&v.folder))?, crate::mirror::read_base(&base_path(data, &v.id))?))) {
             Err(e) => st.errors.push(e),
             Ok((key, mut f, base)) => {
