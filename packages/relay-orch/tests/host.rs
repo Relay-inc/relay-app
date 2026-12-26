@@ -325,6 +325,133 @@ impl Board {
 impl Drop for Board { fn drop(&mut self) { std::fs::remove_dir_all(&self.root).ok(); } }
 
 #[test]
+fn a_done_that_fails_at_once_goes_round_again() {
+    let b = Board::new("round", "");
+    // a file it forgot: Relay's message waits for the turn that still closes, whose end is not the worker's
+    std::fs::write(PathBuf::from(b.tree()).join("loose"), "x").unwrap();
+    assert_eq!(b.report("done")["isError"], Value::Null);
+    until("the round", || b.w().rounds == 1);
+    assert_eq!((b.w().state.as_str(), b.w().phase, b.heard()), ("running", None, 1));
+    b.turn_ends();
+    assert_eq!((b.w().state.as_str(), b.heard()), ("running", 2));
+    assert!(b.last().contains("Not everything is committed"), "{}", b.last());
+    b.commit(&b.tree(), "loose");
+    b.report("done");
+    b.turn_ends();
+    until("done", || b.w().state == "done");
+    let w = b.w();
+    assert_eq!((w.pr.as_deref(), w.pr_error, w.phase), (Some("https://github.com/acme/shop/pull/7"), None, None));
+    assert_eq!(b.git("hub/acme/shop.git", &["rev-parse", w.branch.as_deref().unwrap()]), b.git(&b.tree(), &["rev-parse", "HEAD"]));
+
+    // the same round, stopped before the message is delivered: it stays stopped, and nothing starts it again
+    relay_orch::pipe_message(&b.host, &b.key, "More").unwrap();
+    std::fs::write(PathBuf::from(b.tree()).join("loose2"), "x").unwrap();
+    b.report("done");
+    until("the round", || b.w().rounds == 1);
+    let heard = b.heard();
+    assert!(relay_orch::stop(&b.host, &b.key));
+    relay_orch::exited(&b.host, &b.key);
+    relay_orch::flush_all(&b.host);
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!((b.w().state.as_str(), b.heard()), ("stopped", heard));
+}
+
+#[test]
+fn a_message_during_a_turn_is_the_next_turn_not_the_end() {
+    let b = Board::new("midturn", "");
+    relay_orch::pipe_message(&b.host, &b.key, "One more thing").unwrap();
+    b.turn_ends();
+    assert_eq!((b.w().state.as_str(), b.heard()), ("running", 2), "no report yet, and none was due");
+    // sent before its report, delivered after it: it works again
+    relay_orch::pipe_message(&b.host, &b.key, "And this").unwrap();
+    b.report("blocked");
+    assert_eq!(b.w().state, "blocked");
+    b.turn_ends();
+    assert_eq!((b.w().state.as_str(), b.w().ended, b.heard()), ("running", None, 3));
+    b.turn_ends();
+    assert_eq!(b.w().state, "silent", "a turn without a report and nothing waiting");
+    // the process dies with a message waiting: a new one gets it
+    relay_orch::pipe_message(&b.host, &b.key, "Again").unwrap();
+    relay_orch::pipe_message(&b.host, &b.key, "And again").unwrap();
+    b.fake.kill(&b.key);
+    relay_orch::exited(&b.host, &b.key);
+    assert_eq!((b.w().state.as_str(), b.heard()), ("running", 5));
+}
+
+#[test]
+fn a_done_after_the_user_wrote_to_it_directly_counts() {
+    let b = Board::new("direct", "sleep 1");
+    b.report("blocked");
+    b.turn_ends();
+    b.user_writes();
+    b.commit(&b.tree(), "a");
+    b.report("done");
+    assert_eq!((b.w().state.as_str(), b.w().phase.as_deref()), ("running", Some("checks")));
+    b.turn_ends();
+    until("done", || b.w().state == "done");
+    assert!(b.w().pr.is_some());
+
+    // stopped while Relay checks it: the outcome is dropped
+    b.user_writes();
+    b.commit(&b.tree(), "b");
+    b.report("done");
+    let before = b.git("hub/acme/shop.git", &["rev-parse", b.w().branch.as_deref().unwrap()]);
+    assert!(relay_orch::stop(&b.host, &b.key));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!((b.w().state.as_str(), b.w().phase), ("stopped", None));
+    assert_eq!(b.git("hub/acme/shop.git", &["rev-parse", b.w().branch.as_deref().unwrap()]), before, "not pushed");
+    // a report that was still on its way changes nothing, one after the user wrote again does
+    assert_eq!(b.report("done")["isError"], true);
+    b.user_writes();
+    b.report("done");
+    until("done again", || b.w().state == "done");
+}
+
+#[test]
+fn a_restart_ends_only_the_workers_that_are_gone() {
+    let b = Board::new("restart", "");
+    let state = || b.w().state;
+    // still there, followed or not, or on a machine that does not answer: it runs
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!(state(), "running");
+    b.fake.kill(&b.key);
+    relay_orch::recover(&b.host, |_| true);
+    assert_eq!(state(), "running");
+    b.set(|w| w["machine"] = json!("m1"));
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!(state(), "running");
+    b.set(|w| w["machine"] = Value::Null);
+    // a turn that waits, as when the vault is still locked: it runs once that goes out
+    let queue = b.root.join("orch-queue.json");
+    std::fs::write(&queue, json!([{"key": b.key, "name": "", "model": "", "taint": false, "text": "Go"}]).to_string()).unwrap();
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!(state(), "running");
+    std::fs::write(&queue, "[]").unwrap();
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!((state().as_str(), b.w().ended.is_some()), ("silent", true));
+}
+
+#[test]
+fn a_restart_goes_on_with_a_validation() {
+    let b = Board::new("revalidate", "");
+    b.commit(&b.tree(), "a");
+    b.fake.kill(&b.key);
+    b.set(|w| { w["phase"] = json!("checks"); w["report"] = json!({"status": "done", "summary": "Added", "flags": []}); });
+    // its idle process ends when the app quits: that is not the worker's end
+    relay_orch::exited(&b.host, &b.key);
+    assert_eq!(b.w().state, "running");
+    relay_orch::recover(&b.host, |_| false);
+    until("done", || b.w().state == "done");
+    assert!(b.w().pr.is_some() && b.heard() == 1);
+
+    // stopped before the restart stays stopped
+    b.set(|w| { w["state"] = json!("running"); w["phase"] = json!("checks"); });
+    relay_orch::stop(&b.host, &b.key);
+    relay_orch::recover(&b.host, |_| false);
+    assert_eq!((b.w().state.as_str(), b.w().phase), ("stopped", None));
+}
+
+#[test]
 fn damaged_records_are_kept_aside_and_restrict() {
     let b = Board::new("damaged", "");
     let aside = |name: &str| std::fs::read_dir(&b.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{name}.damaged-"))).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<Vec<_>>();

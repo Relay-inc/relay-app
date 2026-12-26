@@ -174,6 +174,11 @@ pub struct Origin {
 pub enum Destination { #[default] Coordinator, Ticket, Thread, Waiting }
 
 impl Worker {
+    /// It works again.
+    fn reopen(&mut self) {
+        self.state = "running".into();
+        self.ended = None;
+    }
     /// Its origin: as set at its start, else derived the way a worker from before origins ran: a ticket's worker came
     /// from the board, any other from the user through the coordinator.
     pub fn origin(&self) -> Origin {
@@ -300,10 +305,12 @@ pub fn load(host: &Handle) -> Vec<Worker> {
 }
 fn save(host: &Handle, w: &Vec<Worker>) { write_json(&file(host), w); }
 /// Change one worker on disk and tell the webview.
-fn update(host: &Handle, key: &str, f: impl FnOnce(&mut Worker)) -> Option<Worker> {
+fn update(host: &Handle, key: &str, f: impl FnOnce(&mut Worker)) -> Option<Worker> { update_if(host, key, |_| true, f) }
+/// `update`, only while `ok` holds for the record as it is now: what the user did since it was read (a stop) wins.
+fn update_if(host: &Handle, key: &str, ok: impl FnOnce(&Worker) -> bool, f: impl FnOnce(&mut Worker)) -> Option<Worker> {
     let _g = host.lock(); // one writer of orch.json at a time
     let mut all = load(host);
-    let w = all.iter_mut().find(|w| w.key == key)?;
+    let w = all.iter_mut().find(|w| w.key == key).filter(|w| ok(w))?;
     f(w);
     let out = w.clone();
     save(host, &all);
@@ -528,11 +535,7 @@ pub fn pipe_reset(host: &Handle, project: &str, t: &str) -> Result<(), String> {
 pub fn forget(host: &Handle, key: &str) {
     host.kill(key);
     host.forget_session(key);
-    {
-        let _g = host.lock();
-        let q: Vec<Queued> = queue(host).into_iter().filter(|x| x.key != key).collect();
-        save_queue(host, &q);
-    }
+    { let _g = host.lock(); drop_queued(host, key); }
     turn_ended(key);
 }
 /// How a coordinator's conversation is named for its process.
@@ -784,27 +787,27 @@ const CHECKS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20 * 
 /// A done of a pipeline worker: what it left uncommitted, the checks, the review. A failure goes back to the worker
 /// as its next message, until the rounds are used up: then the ticket goes to a person. All passed: push and PR.
 /// With several repos each step runs per repo the agent changed, and what it says names the repo.
-fn validate(host: &Handle, key: &str) {
+fn validate(host: &Handle, key: &str, n: u64) {
     let Some(w) = load(host).into_iter().find(|w| w.key == key) else { return };
     let v = w.validate.clone().unwrap_or_default();
     let all = trees(&w);
-    if all.is_empty() { return finish(host, &w, Vec::new()) }
+    if all.is_empty() { return finish(host, key, n, Vec::new()) }
     let many = all.len() > 1;
     let what = |t: &Tree| if many { format!(" in {}", name(&t.repo)) } else { String::new() };
     for t in &all {
         let open = git(&t.worktree, &["status", "--porcelain"]).unwrap_or_default();
-        if !open.is_empty() { return retry(host, &w, &v, &format!("Not everything is committed{}, and only commits reach the PR:\n{open}\nCommit it (or remove what should not be there) and report done again.", what(t))); }
+        if !open.is_empty() { return retry(host, &w, n, &v, &format!("Not everything is committed{}, and only commits reach the PR:\n{open}\nCommit it (or remove what should not be there) and report done again.", what(t))); }
     }
     // a repo the agent left alone has nothing to check or review
     let changed: Vec<&Tree> = all.iter().filter(|t| committed(t)).collect();
     for t in changed.iter().filter(|t| !t.checks.trim().is_empty()) {
         if let Err(out) = checks(&host.path(), &t.worktree, t.checks.trim(), CHECKS_TIMEOUT) {
-            return retry(host, &w, &v, &format!("The checks{} failed: `{}`\n\n{out}\n\nFix them, commit, and report done again.", what(t), t.checks.trim()));
+            return retry(host, &w, n, &v, &format!("The checks{} failed: `{}`\n\n{out}\n\nFix them, commit, and report done again.", what(t), t.checks.trim()));
         }
     }
     let mut notes = Vec::new();
     if v.review != "off" && !changed.is_empty() {
-        update(host, key, |w| w.phase = Some("review".into()));
+        if update_if(host, key, |w| going(host, w, n), |w| w.phase = Some("review".into())).is_none() { return; }
         let mut found = Findings::default();
         for t in &changed {
             let others: Vec<&str> = changed.iter().filter(|o| o.repo != t.repo).map(|o| name(&o.repo)).collect();
@@ -824,13 +827,13 @@ fn validate(host: &Handle, key: &str) {
         if !blocking.is_empty() {
             // ponytail: one commit to diff the next round from, so with several repos the next round reads each whole diff again
             let head = if many { String::new() } else { git(&changed[0].worktree, &["rev-parse", "HEAD"]).unwrap_or_default() };
-            update(host, key, |w| w.last_review = Some(LastReview { head, blocking: blocking.clone(), checked }));
-            return retry(host, &w, &v, &format!("A review of your diff found what must be fixed first:\n\n{}\n\nFix it, commit, and report done again.", blocking.join("\n")));
+            update_if(host, key, |w| going(host, w, n), |w| w.last_review = Some(LastReview { head, blocking: blocking.clone(), checked }));
+            return retry(host, &w, n, &v, &format!("A review of your diff found what must be fixed first:\n\n{}\n\nFix it, commit, and report done again.", blocking.join("\n")));
         }
         if !minor.is_empty() { notes.push(format!("Notes:\n{}", minor.join("\n"))); }
         if !checked.is_empty() { notes.push(format!("Checked and found right:\n{}", checked.join("\n"))); }
     }
-    finish(host, &w, notes)
+    finish(host, key, n, notes)
 }
 /// The last blocking review for one repo's next review: with several repos only its own lines, their repo dropped.
 fn last_for(w: &Worker, t: &Tree, many: bool) -> Option<LastReview> {
@@ -841,33 +844,54 @@ fn last_for(w: &Worker, t: &Tree, many: bool) -> Option<LastReview> {
     Some(LastReview { head: String::new(), blocking: mine(last.blocking), checked: mine(last.checked) })
 }
 /// Push and PR, the worker done.
-fn finish(host: &Handle, w: &Worker, notes: Vec<String>) {
-    if !still_running(host, &w.key) { return; }
+fn finish(host: &Handle, key: &str, n: u64, notes: Vec<String>) {
+    let Some(w) = load(host).into_iter().find(|w| w.key == key && going(host, w, n)) else { return };
     let notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
-    let w = Worker { review_notes: notes.clone(), ..w.clone() };
+    let w = Worker { review_notes: notes.clone(), ..w };
     let r = w.report.clone().unwrap_or(Report { status: "done".into(), ..Default::default() });
     let (done, err) = publish(host, &w, &r);
     let pr = done.iter().find_map(|t| t.pr.clone()).or(w.pr.clone());
     let kept = if w.trees.is_empty() { vec![] } else { done };
-    update(host, &w.key, |x| { x.state = "done".into(); x.ended = Some(now()); x.phase = None; x.pr = pr; x.pr_error = err; x.trees = kept; x.review_notes = notes; x.rounds = 0; x.last_review = None; });
+    update(host, key, |x| {
+        // stopped, or reported again, while it was pushed: only the PR that is there now is kept
+        let over = going(host, x, n);
+        x.pr = pr; x.trees = kept;
+        if over { x.state = "done".into(); x.ended = Some(now()); x.phase = None; x.pr_error = err; x.review_notes = notes; x.rounds = 0; x.last_review = None; }
+    });
 }
 /// A failed validation: back to the worker, or after the last round to a person with what failed.
-fn retry(host: &Handle, w: &Worker, v: &Validate, what: &str) {
-    if !still_running(host, &w.key) { return; }
+fn retry(host: &Handle, w: &Worker, n: u64, v: &Validate, what: &str) {
     let max = if v.rounds == 0 { 3 } else { v.rounds };
     let round = w.rounds + 1;
     if round >= max {
-        update(host, &w.key, |x| {
+        update_if(host, &w.key, |x| going(host, x, n), |x| {
             x.state = "blocked".into(); x.ended = Some(now()); x.phase = None; x.rounds = 0;
             if let Some(r) = x.report.as_mut() { r.status = "blocked".into(); r.questions = Some(format!("Relay's validation still fails after {max} rounds:\n\n{}", tail(what, 3000))); }
         });
         return;
     }
-    update(host, &w.key, |x| { x.phase = None; x.rounds = round; });
-    if let Err(e) = pipe_message(host, &w.key, &format!("Validation, round {round} of {max}: {}", tail(what, 8000))) { eprintln!("orch: {}: {e}", w.key); }
+    let text = format!("Validation, round {round} of {max}: {}", tail(what, 8000));
+    // the round and its message are saved together: a restart finds both or neither
+    if let Err(e) = send_here(host, &w.key, &pipe_text(&text), |x| { let go = going(host, x, n); if go { x.phase = None; x.rounds = round; } go }) { eprintln!("orch: {}: {e}", w.key); }
 }
-/// Stopped while Relay validated: what the user did wins, the validation's outcome is dropped.
-fn still_running(host: &Handle, key: &str) -> bool { load(host).iter().any(|w| w.key == key && w.state == "running") }
+/// The validations of this process by their worker, each with its number: a later done of the worker takes over from
+/// the one still running.
+static VALIDATING: std::sync::Mutex<Option<HashMap<PathBuf, u64>>> = std::sync::Mutex::new(None);
+fn validating(host: &Handle, key: &str) -> Option<u64> { VALIDATING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&host.data().join(key)).copied()) }
+fn start_validation(host: &Handle, key: &str) {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let (host, key, n) = (host.clone(), key.to_string(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let id = host.data().join(&key);
+    VALIDATING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id.clone(), n);
+    std::thread::spawn(move || {
+        validate(&host, &key, n);
+        let mut all = VALIDATING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = all.as_mut().filter(|m| m.get(&id) == Some(&n)) { m.remove(&id); }
+    });
+}
+/// Whether validation `n` still counts for its worker. Stopped, or reported again, while Relay validated: what came
+/// later wins, this outcome is dropped.
+fn going(host: &Handle, w: &Worker, n: u64) -> bool { w.state == "running" && w.phase.is_some() && validating(host, &w.key) == Some(n) }
 fn head_cut(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
@@ -884,7 +908,9 @@ fn tail(s: &str, n: usize) -> String {
 /// The pipeline's check command in the worktree, with the login PATH, output to a file (no pipe to fill up), killed
 /// after CHECKS_TIMEOUT. Err: the end of its output.
 pub fn checks(path: &str, dir: &str, cmd: &str, timeout: std::time::Duration) -> Result<(), String> {
-    let out = std::env::temp_dir().join(format!("relay-checks-{}.log", radix36(now())));
+    // a name of its own: two workers' checks may start in the same millisecond
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let out = std::env::temp_dir().join(format!("relay-checks-{}-{}-{}.log", radix36(now()), std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
     let mut child = Command::new("/bin/sh").arg("-c").arg(cmd).current_dir(dir).env("PATH", path)
         .stdin(std::process::Stdio::null()).stdout(file.try_clone().map_err(|e| e.to_string())?).stderr(file).spawn().map_err(|e| e.to_string())?;
@@ -1592,26 +1618,42 @@ pub fn retask(host: &Handle, worker: &str, task: String) -> Result<(), String> {
 }
 /// The pipeline's follow-up for one of its workers (moved back on the board, review comments on its PR).
 pub fn pipe_message(host: &Handle, worker: &str, t: &str) -> Result<(), String> {
-    send_to(host, worker, &format!("{PREFIX}From Relay's board pipeline:\n\n{t}"), t)
+    send_to(host, worker, &pipe_text(t), t)
 }
+fn pipe_text(t: &str) -> String { format!("{PREFIX}From Relay's board pipeline:\n\n{t}") }
 pub fn send_to(host: &Handle, worker: &str, full: &str, t: &str) -> Result<(), String> {
     if t.is_empty() { return Err("text is empty".into()); }
     if let Some(m) = machine_of(host, worker) {
         if tainted(host, COORD) { return Err(format!("{worker} runs on a work machine and this conversation holds mail or another stranger's text: that stays on this Mac")); }
         return there(host, &m, json!({"do": "message", "worker": worker, "full": full, "text": t})).map(|_| ());
     }
-    let guard = host.lock();
-    let mut all = load(host);
-    let w = all.iter().find(|w| w.key == worker).cloned().ok_or_else(|| format!("no worker {worker}"))?;
-    // a worker that works again writes again: the same one-writer rule as dispatch
-    if let Some(h) = holder(&all, Some(worker), w.repo.as_deref(), w.project.as_deref()).filter(|_| w.ticket.is_none()) {
-        return Err(format!("{} is working in {} now: message {worker} after its report", h.key, w.repo.as_deref().or(w.project.as_deref()).unwrap_or("")));
+    send_here(host, worker, full, |_| true)
+}
+/// `send_to` for a worker of this Mac. `ready`, under the lock: whether it still goes, and what else changes on the record.
+fn send_here(host: &Handle, worker: &str, full: &str, ready: impl FnOnce(&mut Worker) -> bool) -> Result<(), String> {
+    let coord = tainted(host, COORD);
+    {
+        let _g = host.lock();
+        let mut all = load(host);
+        let i = all.iter().position(|w| w.key == worker).ok_or_else(|| format!("no worker {worker}"))?;
+        // a worker that works again writes again: the same one-writer rule as dispatch
+        let w = &all[i];
+        if let Some(h) = holder(&all, Some(worker), w.repo.as_deref(), w.project.as_deref()).filter(|_| w.ticket.is_none()) {
+            return Err(format!("{} is working in {} now: message {worker} after its report", h.key, w.repo.as_deref().or(w.project.as_deref()).unwrap_or("")));
+        }
+        let x = &mut all[i];
+        if !ready(x) { return Ok(()); }
+        x.reopen();
+        (x.reported, x.step, x.last) = (false, None, None);
+        let w = x.clone();
+        // the record and its turn together: a worker that runs without a process has one waiting (see recover). The turn
+        // first, for a turn end that reads both meanwhile
+        enqueue(host, Queued { key: worker.into(), name: format!("{}: {}", w.project.as_deref().unwrap_or("Algemeen"), w.title), model: w.model.clone(), taint: w.ticket.is_some() || guest(&w.origin()) || coord, text: full.into() });
+        save(host, &all);
+        host.emit(json!({"type": "worker", "worker": w}));
     }
-    if let Some(x) = all.iter_mut().find(|x| x.key == worker) { x.state = "running".into(); x.ended = None; x.reported = false; x.step = None; x.last = None; }
-    save(host, &all);
-    drop(guard);
-    if let Some(x) = all.iter().find(|x| x.key == worker) { host.emit(json!({"type": "worker", "worker": x})); }
-    inject(host, worker, &format!("{}: {}", w.project.as_deref().unwrap_or("Algemeen"), w.title), full, &w.model, w.ticket.is_some() || guest(&w.origin()) || tainted(host, COORD))
+    flush(host, worker);
+    Ok(())
 }
 
 /// The work machine a worker runs on, None for one of this Mac.
@@ -1622,8 +1664,11 @@ pub fn stop(host: &Handle, worker: &str) -> bool {
     if let Some(m) = machine_of(host, worker) {
         return there(host, &m, json!({"do": "stop", "worker": worker})).map_err(|e| eprintln!("orch: stopping {worker}: {e}")).is_ok();
     }
-    // first the record: the process's end finds it stopped, not running (see exited)
-    let known = update(host, worker, |w| { if w.state == "running" { w.state = "stopped".into(); w.ended = Some(now()); } }).is_some();
+    // first the record: the process's end finds it stopped, not running (see exited). What waited for it goes too
+    let known = update(host, worker, |w| {
+        if w.state == "running" { w.state = "stopped".into(); w.ended = Some(now()); w.phase = None; }
+        drop_queued(host, worker);
+    }).is_some();
     host.kill(worker);
     known
 }
@@ -1658,6 +1703,8 @@ fn decision(host: &Handle, key: &str, decision: Option<String>, why: Option<Stri
 fn asks(q: &Option<String>) -> bool { q.as_deref().is_some_and(|q| !q.trim().is_empty()) }
 fn report(host: &Handle, key: &str, status: Option<String>, summary: Option<String>, questions: Option<String>, options: Vec<String>, pr_body: HashMap<String, String>) -> Result<Value, String> {
     let w = load(host).into_iter().find(|w| w.key == key).ok_or("this conversation is no worker of the orchestrator")?;
+    // stopped, and this call came in just before its process went. One the user wrote to after a stop has a process
+    if w.state == "stopped" && !host.runs(key) { return Err(STOPPED.into()); }
     let allowed = statuses(w.destination());
     let status = status.filter(|s| allowed.contains(&s.as_str())).ok_or_else(|| format!("status must be {}", or_list(allowed)))?;
     let summary = summary.ok_or("summary is required")?;
@@ -1686,21 +1733,25 @@ fn or_list(items: &[&str]) -> String {
 /// it is told apart from a done with something to read).
 fn ended_state(status: &str) -> &str { if status == "nothing" { "done" } else { status } }
 
+const STOPPED: &str = "the user stopped this worker";
 /// How a worker's turn ended: with its report, or without one ("silent"), with its last words.
 enum End { Report(Report), Silent(String) }
 /// The end of a worker's turn, sent where its destination says (see sink). Every end goes through here. A report
 /// returns what its `report` call answers the worker.
 fn deliver(host: &Handle, w: &Worker, end: End) -> Result<Option<String>, String> {
     let key = w.key.as_str();
+    // stopped since `w` was read: that stays
+    let kept = |x: &Worker| x.state != "stopped" || w.state == "stopped";
     let r = match end {
         // a thread's conversation answers in its last message: that goes to the thread, and it is done
         End::Silent(last) if thread_conv(w) && !last.trim().is_empty() => {
-            let w = update(host, key, |w| { w.state = "done".into(); w.ended = Some(now()); }).ok_or("worker gone")?;
+            let w = update_if(host, key, kept, |w| { w.state = "done".into(); w.ended = Some(now()); }).ok_or(STOPPED)?;
             host.post_answer(&w.origin().reference, &last);
             return Ok(None);
         }
         End::Silent(last) => {
-            let Some(w) = update(host, key, |w| { w.state = "silent".into(); w.ended = Some(now()); }) else { return Ok(None) };
+            let over = |x: &Worker| kept(x) && x.phase.is_none() && !queued(host, key);
+            let Some(w) = update_if(host, key, over, |w| { w.state = "silent".into(); w.ended = Some(now()); }) else { return Ok(None) };
             // the pipeline sees the state and puts the ticket in front of a person; a kept one shows as it is
             if sink(&w) != Sink::Coordinator { return Ok(None); }
             let last: String = last.chars().take(1500).collect();
@@ -1715,22 +1766,29 @@ fn deliver(host: &Handle, w: &Worker, end: End) -> Result<Option<String>, String
     };
     let status = ended_state(&r.status).to_string();
     let (pr, pr_error) = if sink(w) == Sink::Pipeline { (w.pr.clone(), w.pr_error.clone()) } else { pushed(host, w, &r) };
-    let ended = |w: &mut Worker| { w.state = status.clone(); w.ended = Some(now()); w.report = Some(r.clone()); w.reported = true; w.answer = None; w.pr = pr.clone(); w.pr_error = pr_error.clone(); };
+    let ended = || {
+        let over = update_if(host, key, kept, |w| { w.state = status.clone(); w.ended = Some(now()); w.phase = None; w.report = Some(r.clone()); w.reported = true; w.answer = None; w.pr = pr.clone(); w.pr_error = pr_error.clone(); });
+        // stopped while it was pushed: the PR is there all the same
+        if over.is_none() && pr.is_some() { update(host, key, |w| w.pr = pr.clone()); }
+        over.ok_or_else(|| STOPPED.to_string())
+    };
     match sink(w) {
         Sink::Pipeline => {
             // the pipeline's worker: a done is validated first (it stays running meanwhile), then Relay pushes and opens
             // the PR; the webview moves the ticket when it sees the new state
             if r.status == "done" {
-                update(host, key, |w| { w.report = Some(r.clone()); w.reported = true; w.answer = None; w.phase = Some("checks".into()); }).ok_or("worker gone")?;
-                let (host, key) = (host.clone(), key.to_string());
-                std::thread::spawn(move || validate(&host, &key));
+                // a validation of its earlier done no longer counts
+                VALIDATING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(&host.data().join(key));
+                // running, also when it had ended and the user wrote to it directly
+                update_if(host, key, kept, |w| { w.reopen(); w.report = Some(r.clone()); w.reported = true; w.answer = None; w.phase = Some("checks".into()); }).ok_or(STOPPED)?;
+                start_validation(host, key);
                 return Ok(Some("Report received: Relay now runs the checks and a review. If anything fails it comes back to you as the next message. End your turn now.".into()));
             }
-            update(host, key, ended).ok_or("worker gone")?;
+            ended()?;
             Ok(Some("Report received. End your turn now.".into()))
         }
         Sink::Coordinator => {
-            let w = update(host, key, ended).ok_or("worker gone")?;
+            let w = ended()?;
             if host.away() { return Ok(Some("Report received: the coordinator gets it when Relay on the laptop connects. End your turn now.".into())); }
             let tainted = tainted(host, key);
             let mut t = report_text(&w, &r);
@@ -1741,12 +1799,12 @@ fn deliver(host: &Handle, w: &Worker, end: End) -> Result<Option<String>, String
         // stored on the worker and sent to the webview by update, nothing written anywhere: the webview lists it
         // under Waiting for you when it needs the user, a `nothing` not at all
         Sink::Keep => {
-            update(host, key, ended).ok_or("worker gone")?;
+            ended()?;
             Ok(Some("Report received. End your turn now.".into()))
         }
         // kept like waiting (a blocked or failed one is listed under Waiting for you), and posted in the thread
         Sink::Thread => {
-            let w = update(host, key, ended).ok_or("worker gone")?;
+            let w = ended()?;
             match thread_text(&w, &r) {
                 Some(t) => host.post_answer(&w.origin().reference, &t),
                 // nothing to post: the Slack panel still stops showing the turn as running
@@ -1774,8 +1832,10 @@ fn thread_text(w: &Worker, r: &Report) -> Option<String> {
 pub fn turn_end(host: &Handle, key: &str, last: &str) {
     let Some(w) = load(host).into_iter().find(|w| w.key == key) else { return };
     if w.machine.is_some() { return; } // the machine's to say (synced)
-    // a thread's conversation also answers a turn the user started in the app (steering it privately)
-    if w.reported || (w.state != "running" && !thread_conv(&w)) {
+    // Relay validates its done, or a turn for it waits and comes next (flush): not its end. A thread's conversation
+    // answers each turn, also one the user started in the app (steering it privately)
+    let goes_on = w.phase.is_some() || queued(host, key) || w.state != "running";
+    if w.reported || (goes_on && !thread_conv(&w)) {
         if w.reported { update(host, key, |w| w.reported = false); }
         return;
     }
@@ -1789,10 +1849,24 @@ pub fn resume(host: &Handle, key: &str, model: &str) {
     };
     if let Err(e) = inject(host, key, &name, agent_core::account::RESUME, model, false) { eprintln!("orch: {key}: {e}"); }
 }
-/// A worker's process ended while it still ran.
+/// A worker's process ended while it still ran. What waited for its turn to end starts a new one.
 pub fn exited(host: &Handle, key: &str) {
-    if machine_of(host, key).is_some() { return; }
-    update(host, key, |w| { if w.state == "running" { w.state = "silent".into(); w.ended = Some(now()); } });
+    if machine_of(host, key).is_some() || host.runs(key) { return; }
+    flush(host, key);
+    gone(host, key);
+}
+/// A worker that runs with nothing behind it (no process, no turn that waits, no validation) has ended.
+fn gone(host: &Handle, key: &str) {
+    update_if(host, key, |w| w.state == "running" && w.machine.is_none() && w.phase.is_none() && !queued(host, key) && !host.runs(key), |w| { w.state = "silent".into(); w.ended = Some(now()); });
+}
+/// At start, after `flush_all`: the records against what is really there. A worker whose process went meanwhile has
+/// ended, a validation that was cut off starts again. One on a work machine is that machine's to say (synced), whether
+/// it answers or not. `there`: whether a conversation still has an agent the host does not follow.
+pub fn recover(host: &Handle, there: impl Fn(&str) -> bool) {
+    for w in load(host).into_iter().filter(|w| w.state == "running" && w.machine.is_none()) {
+        if w.phase.is_some() { if validating(host, &w.key).is_none() { start_validation(host, &w.key); } }
+        else if !there(&w.key) { gone(host, &w.key); }
+    }
 }
 
 // ---------- stalled workers: a card nobody answers, or a turn that runs without output
@@ -1835,6 +1909,8 @@ pub fn watch(host: &Handle) {
 }
 /// One round of `watch`.
 pub fn stalls(host: &Handle) {
+    // a turn left waiting for a conversation that is idle by now (its turn end came as a replay): it goes out
+    if host.can_push().is_ok() { flush_all(host); }
     let cards = host.cards();
     let busy: Vec<String> = host.processes().into_iter().filter(|(_, busy)| *busy).map(|(k, _)| k).collect();
     let now = epoch_s();
@@ -1863,21 +1939,27 @@ pub fn stalls(host: &Handle) {
 /// Write a turn into a conversation as Relay, starting its process when needed, and tell the webview so it
 /// shows the message and counts the turn. `taint`: the text may hold a stranger's words.
 pub fn inject(host: &Handle, key: &str, name: &str, t: &str, model: &str, taint: bool) -> Result<(), String> {
-    if taint { mark(host, key); }
     // never into a running turn: Claude Code folds a message written mid-turn into that turn, so two reports would
     // end in one turn end and the conversation would stay busy. Queued on disk, delivered at its next turn end
-    let item = Queued { key: key.into(), name: name.into(), model: model.into(), taint, text: t.into() };
-    let first = {
-        let _g = host.lock();
-        let mut q = queue(host);
-        let first = !q.iter().any(|x| x.key == key);
-        q.push(item);
-        save_queue(host, &q);
-        first
-    };
-    if first { flush(host, key); }
+    { let _g = host.lock(); enqueue(host, Queued { key: key.into(), name: name.into(), model: model.into(), taint, text: t.into() }); }
+    flush(host, key);
     Ok(())
 }
+/// A turn behind the ones waiting for its conversation, under the host's lock.
+fn enqueue(host: &Handle, item: Queued) {
+    if item.taint { mark(host, &item.key); }
+    let mut q = queue(host);
+    q.push(item);
+    save_queue(host, &q);
+}
+/// The turns waiting for `key` go, under the host's lock.
+fn drop_queued(host: &Handle, key: &str) {
+    let mut q = queue(host);
+    let n = q.len();
+    q.retain(|x| x.key != key);
+    if q.len() < n { save_queue(host, &q); }
+}
+fn queued(host: &Handle, key: &str) -> bool { queue(host).iter().any(|x| x.key == key) }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Queued { key: String, name: String, model: String, taint: bool, text: String }
@@ -1889,17 +1971,37 @@ fn save_queue(host: &Handle, q: &Vec<Queued>) { write_json(&host.data().join("or
 /// Deliver the oldest turn waiting for `key` when it is idle (its turn ended, or it does not run). Called at every turn
 /// end of an orchestrator conversation and at start, for what waited while the app was closed.
 pub fn flush(host: &Handle, key: &str) {
-    let _g = host.lock();
-    let mut q = queue(host);
-    let Some(i) = q.iter().position(|x| x.key == key) else { return };
-    let x = q[i].clone();
-    match host.turn(&x.key, &x.name, &x.model, x.taint, &x.text) {
-        Ok(false) => return, // still busy: the next turn end tries again
-        Ok(true) => { host.emit(json!({"type": "sent", "key": key, "text": x.text})); }
-        Err(e) => eprintln!("orch: {key}: {e}"),
-    }
-    q.remove(i);
-    save_queue(host, &q);
+    let failed = {
+        let _g = host.lock();
+        let mut q = queue(host);
+        let Some(i) = q.iter().position(|x| x.key == key) else { return };
+        let mut all = load(host);
+        let w = all.iter_mut().find(|w| w.key == key);
+        // the user stopped it: what still waited is not for it any more
+        if w.as_ref().is_some_and(|w| w.state == "stopped") { drop_queued(host, key); return; }
+        let x = q[i].clone();
+        let sent = host.turn(&x.key, &x.name, &x.model, x.taint, &x.text);
+        if let Ok(false) = sent { return; } // still busy: the next turn end tries again
+        q.remove(i);
+        save_queue(host, &q);
+        if sent.is_ok() {
+            host.emit(json!({"type": "sent", "key": key, "text": x.text}));
+            // it works again, also when it reported in the turn before this one
+            if let Some(w) = w.filter(|w| w.state != "running" || (w.reported && w.phase.is_none())) {
+                w.reopen();
+                w.reported = false;
+                host.emit(json!({"type": "worker", "worker": w}));
+                save(host, &all);
+            }
+        }
+        sent.err()
+    };
+    let Some(e) = failed else { return };
+    eprintln!("orch: {key}: {e}");
+    let Some(w) = worker_of(host, key).filter(|w| w.state == "running" && w.phase.is_none()) else { return };
+    // not as a thread's answer: that would post the error there
+    let last = if thread_conv(&w) { String::new() } else { format!("It could not start: {e}") };
+    deliver(host, &w, End::Silent(last)).ok();
 }
 /// At start: every conversation with turns waiting.
 pub fn flush_all(host: &Handle) {

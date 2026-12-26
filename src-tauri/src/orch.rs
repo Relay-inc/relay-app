@@ -88,6 +88,8 @@ pub fn exited(app: &AppHandle, key: &str) { relay_orch::exited(&host(app), key) 
 pub fn resume(app: &AppHandle, key: &str, model: &str) { relay_orch::resume(&host(app), key, model) }
 pub fn flush(app: &AppHandle, key: &str) { relay_orch::flush(&host(app), key) }
 pub fn flush_all(app: &AppHandle) { relay_orch::flush_all(&host(app)) }
+/// At start, after `reattach` and `flush_all`. An agent whose broker still answers has not ended, followed here or not.
+pub fn recover(app: &AppHandle) { relay_orch::recover(&host(app), |key| relay_remote::broker::dial(key).is_some()) }
 pub fn watch(app: &AppHandle) { relay_orch::watch(&host(app)) }
 pub fn forget(app: &AppHandle, key: &str) { relay_orch::forget(&host(app), key) }
 pub fn stop(app: &AppHandle, worker: &str) -> bool { relay_orch::stop(&host(app), worker) }

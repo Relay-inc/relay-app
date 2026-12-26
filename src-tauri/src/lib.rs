@@ -4105,6 +4105,7 @@ pub fn run() {
             reattach(app.handle());
             std::thread::spawn(host::refresh); // a new Relay restarts this Mac's relay-server on its own binary
             orch::flush_all(app.handle()); // briefs and reports that waited while the app was closed
+            orch::recover(app.handle()); // workers whose agent went meanwhile, validations that were cut off
             orch::watch(app.handle()); // workers stuck on a card or without output
             automations::start(app.handle()); // the automations' schedules
             actions::start(app.handle());
