@@ -86,7 +86,7 @@ impl AgentProvider for OpenCode {
 
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
         if !store::valid(sid) { return (vec![], 0); }
-        store::query(&store::db(env.home), &store::history_sql(sid)).map_or((vec![], from), |r| store::history(&r, from))
+        store::query(&store::db(env.home), &store::history_sql(sid, from)).map_or((vec![], from), |r| store::history(&r, from))
     }
     /// The child sessions of the `task` calls; a subagent's id is its session's.
     fn subagents(&self, env: &Env, sid: &str) -> Vec<Value> {
