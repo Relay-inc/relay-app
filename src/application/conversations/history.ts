@@ -29,8 +29,11 @@ const set = useConversationsStore.setState;
 
 /** A terminal conversation: first the whole transcript, then only what was added since the last read. */
 export async function tailTerm(key: string): Promise<boolean> {
-  const transcript = await backend.historySid(termSid(key), cs().termOffset[key] ?? 0);
-  const fresh = cs().termOffset[key] === undefined;
+  const from = cs().termOffset[key];
+  const transcript = await backend.historySid(termSid(key), from ?? 0);
+  // another read got here first: what this one holds is on screen already, the next one goes on from there
+  if (cs().termOffset[key] !== from) return false;
+  const fresh = from === undefined;
   const added = toItems(transcript.items, imageUrl, t);
   set(draft => {
     draft.termOffset[key] = transcript.next;
@@ -172,9 +175,13 @@ async function finishOutsideTurn(key: string) {
   notify(key, lastAi(key));
 }
 /** What a turn running outside the app added to its transcript since the last read. */
-export async function tailOutside(key: string) {
+export async function tailOutside(key: string): Promise<void> {
   const { sid, provider } = cs().sidOf[key];
-  const transcript = await backend.historySid(sid, cs().outside[key], provider);
+  const from = cs().outside[key];
+  const transcript = await backend.historySid(sid, from, provider);
+  if (!(key in cs().outside)) return;
+  // another read got here first: read on from where it ended, this one may be the turn's last
+  if (cs().outside[key] !== from) return tailOutside(key);
   const added = toItems(transcript.items as AgentEvent[], imageUrl, t);
   set(draft => {
     draft.outside[key] = transcript.next;
