@@ -39,10 +39,6 @@ restore)
   if [ "${3:-}" != --force ] && volume test relay-server -e /home/relay/data/identity.key.der; then
     echo "this volume already has a server identity, add --force to replace it" >&2; exit 1
   fi
-  # a file that is no whole backup must not cost what is in the volume
-  tar tzf "$file" ./data/identity.key.der >/dev/null 2>&1 || { echo "$file is not a backup of relay-server" >&2; exit 1; }
-  # emptied first: a record made after the backup would stay between the restored ones. Not what a backup leaves out
-  volume find relay-server /home/relay -mindepth 1 -maxdepth 1 ! -name work ! -name .local ! -name .cache -exec rm -rf {} +
   volume tar relay-server xzf - -C /home/relay < "$file"
   echo "restored $file, start it with: docker compose -f $dir/compose.yml up -d"
   ;;
