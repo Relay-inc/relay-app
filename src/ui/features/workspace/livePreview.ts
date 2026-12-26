@@ -89,7 +89,7 @@ const HEADINGS: Record<string, number> = {
   ATXHeading5: 5,
   ATXHeading6: 6,
 };
-const WIKILINK = /\[\[([^\]\n|]+)(\|[^\]\n]*)?\]\]/g;
+const WIKILINK = /\[\[([^\]\n|]+?)(\\?\|[^\]\n]*)?\]\]/g; // in a table the | before an alias is \|
 const CALLOUT = /^>\s*\[!(\w+)\]/;
 // the nodes whose marks hide in pairs: Backspace takes one away whole when nothing is left of it
 const INLINE = new Set(["StrongEmphasis", "Emphasis", "InlineCode", "Strikethrough", "Link"]);
@@ -102,6 +102,13 @@ type SyntaxNodeRef = Parameters<NonNullable<Parameters<Tree["iterate"]>[0]["ente
 
 // a [bracketed word] is a Link to Lezer too (a reference without its definition): a link has an address, or a label to one
 const isLink = (node: SyntaxNode) => !!(node.getChild("URL") ?? node.getChild("LinkLabel"));
+
+/** Whether `pos` is in code, inline or a block: what looks like a link or an embed there is text. */
+export const inCode = (state: EditorState, pos: number) => {
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent)
+    if (node.name === "InlineCode" || node.name === "FencedCode" || node.name === "CodeBlock") return true;
+  return false;
+};
 
 /** Where the hidden mark of a block (a heading's #s, a quote's >, a list's marker, a to-do's box) ends, with the space
  *  after it: null when it is not one or not complete (`#` without the space is still text). */
@@ -234,7 +241,9 @@ function decorate(view: EditorView): Built {
             const widget = task ? new Check(done) : new Bullet(/^[-*+]$/.test(text) ? "•" : text);
             widgets.push(Decoration.replace({ widget }).range(node.from, end));
           }
-          if (done) out.push(mark("cm-done").range(Math.max(end ?? 0, task!.to), state.doc.lineAt(node.to).to));
+          const text = Math.max(end ?? 0, task?.to ?? 0);
+          const stop = state.doc.lineAt(node.to).to;
+          if (done && stop > text) out.push(mark("cm-done").range(text, stop)); // CodeMirror refuses an empty mark
         } else if (name === "HorizontalRule") {
           out.push(line("cm-hr").range(state.doc.lineAt(node.from).from));
           if (!raw && node.to > node.from)
@@ -249,8 +258,9 @@ function decorate(view: EditorView): Built {
       const start = from + m.index;
       const end = start + m[0].length;
       if (text[m.index - 1] === "!") continue; // ![[embed]]: embeds.ts
+      if (inCode(state, start)) continue; // a shell's [[ -f x ]]
       const target = m[1].replace(/#.*$/, "").trim();
-      const labelFrom = m[2] ? start + 2 + m[1].length + 1 : start + 2;
+      const labelFrom = m[2] ? start + 2 + m[1].length + m[2].indexOf("|") + 1 : start + 2;
       const labelTo = end - 2;
       if (labelTo > labelFrom) out.push(mark("cm-wikilink", { "data-link": target }).range(labelFrom, labelTo));
       hideInline(start, labelFrom, true);
@@ -316,7 +326,7 @@ export function linkAt(state: EditorState, pos: number): { from: number; to: num
   const l = state.doc.lineAt(pos);
   for (const m of l.text.matchAll(WIKILINK)) {
     const from = l.from + m.index;
-    if (l.text[m.index - 1] === "!") continue;
+    if (l.text[m.index - 1] === "!" || inCode(state, from)) continue;
     if (pos >= from && pos <= from + m[0].length) return { from, to: from + m[0].length, src: m[0] };
   }
   for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent)

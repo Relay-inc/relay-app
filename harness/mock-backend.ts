@@ -1444,7 +1444,8 @@ function handle(cmd: string, a: Args): unknown {
       lastPage = String(a.target);
       const note = vault.noteText(a.target);
       const read = { ...note, modified, ...written.get(String(a.target)), ...written.get(note.path) };
-      return team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      const answer = team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      return readsAfter ? new Promise(done => setTimeout(() => done(answer), readsAfter)) : answer;
     }
     case "property_values":
       return (
@@ -1541,8 +1542,10 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     }
     case "write_note": {
-      // a file changed on disk since the page read it (set with __harness.changeOnDisk): refused unless forced
-      if (diskChanged && !a.force) return Promise.reject("changed");
+      // a file changed on disk since the page read it (its hash, or __harness.changeOnDisk): refused unless forced
+      const held = written.get(String(a.target))?.hash;
+      if (!a.force && (diskChanged || (held && held !== a.expect))) return Promise.reject("changed");
+      if (writeFails) return Promise.reject(writeFails);
       diskChanged = false;
       const hash = `h${++writes}`;
       written.set(String(a.target), { text: String(a.text), hash });
@@ -3471,6 +3474,8 @@ let fileFetchFails = ""; // why a conversation's file does not come (file_fetch)
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
 let lastSaved = ""; // the page write_note saved last, which __harness.written gives
+let readsAfter = 0; // ms a note's read takes (__harness.slowReads)
+let writeFails = ""; // why a page's save fails (__harness.failWrites), "" when it works
 let lastPage = ""; // the page read_note last read, which __harness.editOutside changes
 // Tauri gives a drop's position in physical pixels; the harness is given the page's own
 const physical = (at: { x: number; y: number }) => ({ x: at.x * devicePixelRatio, y: at.y * devicePixelRatio });
@@ -3633,6 +3638,10 @@ const harness = {
   written: () => (lastSaved ? written.get(lastSaved)?.text : [...written.values()].pop()?.text) ?? null,
   /** someone changed a note on disk: the next save without force is refused */
   changeOnDisk: () => void (diskChanged = true),
+  /** a note's read takes this long from now on (ms) */
+  slowReads: (ms: number) => void (readsAfter = ms),
+  /** a page's saves fail with this error from now on, "" for not any more */
+  failWrites: (why: string) => void (writeFails = why),
   teamComments: () => void (teamComments = true),
   // the page last read changed outside Relay: its text through `edit`, then the file watcher's event (watch.rs)
   editOutside: (find: string, put: string) => {

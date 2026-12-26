@@ -53,3 +53,10 @@ export const KEYS: [MapKey, boolean, boolean][] = [
 ];
 /** The vault's notes as vault_notes lists them: the vault folder and every note path in it. */
 export type VaultNotes = { root: string; notes: string[] };
+
+/** A page's note as read or written: its text with "\n" line endings (`crlf` when the file has "\r\n"), the hash of the
+ *  file, which a save checks it against, and when it was changed. */
+export type PageFile = { path: string; text: string; hash: string; modified: number; crlf?: boolean };
+/** What an editor holds that its file does not: the head and the body as typed, and the file they were made from with
+ *  its own head and body as that editor had them. */
+export type UnsavedPage = { head: string; body: string; headRead: string; saved: string; base: PageFile };

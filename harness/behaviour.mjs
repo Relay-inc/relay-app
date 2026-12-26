@@ -1375,6 +1375,202 @@ const SCENARIOS = {
         ),
     );
   },
+  // a page changed on disk while another one was open: opened again it takes the change in before anything typed is saved
+  async pageReopen(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    const open = async name => {
+      await page.locator(`[data-project="${name}"]`).click();
+      await page.locator("header, h1", { hasText: name }).first().waitFor();
+      await page.locator(".cm-content").waitFor();
+    };
+    const editor = () => page.locator(".cm-content").textContent();
+    const type = async text => {
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Meta+End");
+      await page.keyboard.type(text);
+    };
+    const outside = (find, put) =>
+      page.evaluate(
+        async ([target, find, put]) => {
+          await window.__TAURI_INTERNALS__.invoke("read_note", { target });
+          window.__harness.editOutside(find, put);
+        },
+        [NOTE, find, put],
+      );
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    const saved = async re => {
+      for (let i = 0; i < 20 && !re.test(await written()); i++) await page.waitForTimeout(200);
+      return re.test(await written());
+    };
+    const shows = text =>
+      page
+        .locator(".cm-content", { hasText: text })
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    await open("Northwind Portal");
+    await open("Beacon Billing");
+    await outside("- [ ] First open loop", "- [ ] First open loop, by Claude");
+    await open("Northwind Portal");
+    s.check("the page opens with the file's text", await shows("First open loop, by Claude"));
+    await type("\nMy line");
+    s.check("and a save keeps it", await saved(/First open loop, by Claude[\s\S]*My line/));
+    // typed before the fresh read arrived
+    await open("Beacon Billing");
+    await outside("- [ ] Second open loop", "- [ ] Second open loop, by Claude");
+    await page.evaluate(() => window.__harness.slowReads(700));
+    await open("Northwind Portal");
+    await type("\nEarly line");
+    s.check("typed over the old text", !(await editor()).includes("Second open loop, by Claude"));
+    s.check("the change comes in under it", await shows("Second open loop, by Claude"));
+    s.check("both are saved", await saved(/Second open loop, by Claude[\s\S]*Early line/));
+    await page.evaluate(() => window.__harness.slowReads(0));
+    // an older version restored from the history shows in the page
+    await page.getByRole("button", { name: "History" }).click();
+    await page.getByRole("button", { name: /Ben Lauwers/ }).click();
+    await page.getByRole("button", { name: "Restore this version" }).click();
+    await page.locator(".cm-content").waitFor();
+    for (let i = 0; i < 20 && (await editor()).includes("Early line"); i++) await page.waitForTimeout(100);
+    s.check("a restored version shows", !(await editor()).includes("Early line"));
+    await type("\nAfter it");
+    s.check("and is what a save adds to", (await saved(/After it/)) && !/Early line/.test(await written()));
+  },
+
+  // what is typed in a page that can't be saved (the file changed on the same line, or the save fails) is there again
+  // when the page is
+  async pageUnsaved(s) {
+    await s.load();
+    const { page } = s;
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    const open = async name => {
+      await page.locator(`[data-project="${name}"]`).click();
+      await page.locator("header, h1", { hasText: name }).first().waitFor();
+      await page.locator(".cm-content").waitFor();
+    };
+    const editor = () => page.locator(".cm-content").textContent();
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    const bar = () =>
+      page
+        .getByText("Keep mine")
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    const today = async () => {
+      await page.locator(".cm-line", { hasText: "Second open loop" }).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" today");
+    };
+    const told = () =>
+      page
+        .getByText("are not saved")
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    await open("Northwind Portal");
+    await today();
+    await page.evaluate(() => window.__harness.editOutside("- [ ] Second open loop", "- [ ] Second open loop, moved"));
+    s.check("the bar shows", await bar());
+    await open("Beacon Billing");
+    s.check("leaving says it is not saved", await told());
+    s.check("and did not write over the file", !/today/.test(await written()));
+    await open("Northwind Portal");
+    s.check("the typed text is there again", (await editor()).includes("Second open loop today"));
+    s.check("with the choice", await bar());
+    await page.waitForTimeout(1300);
+    s.check("the file waits for it", !/today/.test(await written()));
+    await page.getByText("Keep mine").click();
+    for (let i = 0; i < 20 && !/today/.test(await written()); i++) await page.waitForTimeout(100);
+    s.check("Keep mine saves it", /Second open loop today/.test(await written()));
+    // Reload drops it for good
+    await page.keyboard.press("Escape");
+    await open("Beacon Billing");
+    await open("Northwind Portal");
+    await today();
+    await page.evaluate(() => window.__harness.editOutside("- [ ] Second open loop", "- [ ] Second open loop, again"));
+    await bar();
+    await page.getByRole("button", { name: "Reload", exact: true }).click();
+    await page.locator(".cm-content", { hasText: "Second open loop, again" }).waitFor({ timeout: 3000 });
+    await open("Beacon Billing");
+    await open("Northwind Portal");
+    s.check("Reload takes the file's text", !(await editor()).includes("today today"));
+    // a save that fails
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Meta+End");
+    await page.evaluate(() => window.__harness.failWrites("Permission denied"));
+    await page.keyboard.type("\nKept line");
+    await open("Beacon Billing");
+    s.check("a failed save is told too", await told());
+    await page.evaluate(() => window.__harness.failWrites(""));
+    await open("Northwind Portal");
+    s.check("its text is there again", (await editor()).includes("Kept line"));
+    for (let i = 0; i < 20 && !/Kept line/.test(await written()); i++) await page.waitForTimeout(200);
+    s.check("and saves now", /Second open loop, again[\s\S]*Kept line/.test(await written()));
+  },
+  // a note with Windows line endings: only read, it is not written; a property changed, it keeps its endings
+  async pageLineEndings(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    await page.evaluate(
+      path => window.__harness.setNote(path, "---\r\ntype: Product\r\n---\r\n\r\nOne line\r\nAnother\r\n"),
+      NOTE,
+    );
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Another" }).waitFor();
+    await page.locator('[data-project="Beacon Billing"]').click();
+    await page.locator(".cm-content", { hasText: "First open loop" }).waitFor();
+    const writes = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "write_note").length);
+    s.check("a page only read is not written", (await writes()) === 0);
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Another" }).click();
+    await page.keyboard.press("Meta+End");
+    await page.keyboard.type("Typed");
+    for (let i = 0; i < 20 && !(await writes()); i++) await page.waitForTimeout(200);
+    s.check(
+      "a save keeps the line endings",
+      (await page.evaluate(() => window.__harness.written())) ===
+        "---\r\ntype: Product\r\n---\r\n\r\nOne line\r\nAnother\r\nTyped",
+    );
+  },
+  // list properties YAML reads as numbers or nothing show; a title typed in a new page stays one when a property is added
+  async pageHeads(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    await page.evaluate(path => window.__harness.setNote(path, "---\nyears:\n  - 2024\n  -\n---\n\nText\n"), NOTE);
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Text" }).waitFor({ timeout: 4000 });
+    s.check("a number in a list shows", await page.getByRole("button", { name: "Remove: 2024" }).isVisible());
+    await page.locator('[data-project="Beacon Billing"]').click();
+    await page.locator(".cm-content", { hasText: "First open loop" }).waitFor();
+    await page.evaluate(path => window.__harness.setNote(path, ""), NOTE);
+    await page.locator('[data-project="Northwind Portal"]').click();
+    for (let i = 0; i < 20 && (await page.locator(".cm-content").textContent()); i++) await page.waitForTimeout(100);
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("# Plan");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Some text");
+    for (let i = 0; i < 20 && !/Some text/.test(await written()); i++) await page.waitForTimeout(200);
+    await page.getByRole("button", { name: "Add property" }).click();
+    const other = page.getByRole("button", { name: "Other", exact: true });
+    if (await other.isVisible()) await other.click();
+    await page.locator('input[name="key"]').fill("status");
+    await page.locator('input[name="key"]').press("Enter");
+    for (let i = 0; i < 20 && !/status:/.test(await written()); i++) await page.waitForTimeout(200);
+    s.check("the title is in the file once", (await written()) === "---\nstatus:\n---\n# Plan\nSome text");
+  },
   async pageBlocks(s) {
     await s.load();
     const { page } = s;
