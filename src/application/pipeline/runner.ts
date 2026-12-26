@@ -530,9 +530,9 @@ async function runOne(project: string, p: Pipeline) {
   // runs that ended: their ticket to review or to a person. First Relay's own steps on a fact it found itself, once
   // per worker: a push that failed on something passing goes once more, an agent that ended its turn without a report
   // is asked for one
-  for (const w of workersOf(allWorkers(), project)) {
+  await each(workersOf(allWorkers(), project), project, async w => {
     const s = step(w);
-    if (!s) continue;
+    if (!s) return;
     if (pushAgain(w) && !tried.has(`push:${w.key}`)) {
       tried.add(`push:${w.key}`);
       const again = await backend.orchRepublish(w.key).catch(() => null);
@@ -544,7 +544,7 @@ async function runOne(project: string, p: Pipeline) {
       if (next) {
         adopt(again);
         await land(b, again, next);
-        continue;
+        return;
       }
     }
     if (w.state === "silent" && !tried.has(`report:${w.key}`)) {
@@ -552,10 +552,10 @@ async function runOne(project: string, p: Pipeline) {
       await backend.orchAskReport(w.key);
       adopt({ ...w, state: "running", ended: null });
       note(project, `${refOf(w)}: its agent ended its turn without a report, Relay asked it for one`);
-      continue;
+      return;
     }
     await land(b, w, s);
-  }
+  });
   // tickets a person took on from the agent: merged or done, the worker is through; in review, its PR is followed
   for (const w of panelTickets(allWorkers(), project)) {
     const column = b.columns.find(c => c.id === usePipelineStore.getState().columns[project]?.of[ticketOf(w)!.card]);
@@ -573,20 +573,26 @@ async function runOne(project: string, p: Pipeline) {
     }
   }
   // PRs in review: merged, closed, or comments for the worker
-  for (const w of workersOf(allWorkers(), project).filter(inReview)) {
+  await each(workersOf(allWorkers(), project).filter(inReview), project, async w => {
     const prs = await backend.orchPr(w.key).catch(() => null);
     const r = prs && reviewAll(prs, commentsSince(w));
-    if (!r) continue;
+    if (!r) return;
     const id = ticketOf(w)!.card;
     const links = prsOf(w).join("\n");
     if (r.kind === "merged") {
-      const moved = !!p.merged && (await follow(b, w, p.merged));
-      await comment(b, id, t("pl.merged", { pr: links }));
+      let moved = false;
+      await onTicket(b, w, async () => {
+        moved = !!p.merged && (await follow(b, w, p.merged));
+        await comment(b, id, t("pl.merged", { pr: links }));
+      });
       adopt(await backend.orchBoard(w.key, "merged"));
       note(project, `${refOf(w)}: its PR was merged${moved ? `, Relay moved it to the merged column` : ""}`);
     } else if (r.kind === "closed") {
-      const moved = await follow(b, w, p.input);
-      await comment(b, id, t("pl.closed", { pr: links }));
+      let moved = false;
+      await onTicket(b, w, async () => {
+        moved = await follow(b, w, p.input);
+        await comment(b, id, t("pl.closed", { pr: links }));
+      });
       adopt(await backend.orchBoard(w.key, "closed"));
       note(project, `${refOf(w)}: its PR was closed without a merge${moved ? ", Relay moved it to Input" : ""}`);
     } else if (heldAt(b, w, p.busy)) {
@@ -609,7 +615,7 @@ async function runOne(project: string, p: Pipeline) {
       await comment(b, id, t("pl.feedback"));
       note(project, `${refOf(w)}: review comments on its PR, Relay sent them to its agent`);
     }
-  }
+  });
   // the pick column: tickets moved back go to their worker again, new ones get a worker while there is room
   if (manual(p)) return;
   const mine = workersOf(allWorkers(), project);
@@ -638,6 +644,34 @@ async function runOne(project: string, p: Pipeline) {
   for (const card of fresh) {
     if (room-- <= 0 || !startsNow(settings(), project)) return;
     await claim(b, project, card);
+  }
+}
+
+/** A pass over workers, each by itself: what fails for one (its ticket, its tracker) is said once and tried again at
+ *  the next pass, the others go on. */
+async function each(workers: Worker[], project: string, f: (w: Worker) => Promise<void>) {
+  for (const w of workers) {
+    try {
+      await f(w);
+      delete lastError[w.key];
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e);
+      if (lastError[w.key] !== msg) {
+        toast(t("pl.error", { project: projectName(project), error: `${refOf(w)}: ${msg}` }));
+        note(project, `${refOf(w)}: a step for it failed, Relay tries it again at every pass`);
+      }
+      lastError[w.key] = msg;
+    }
+  }
+}
+/** A change on a worker's ticket. One that fails for a ticket that is not on the board any more (deleted, no access)
+ *  is let go, so its run ends there; any other failure is the caller's. */
+async function onTicket(b: Board, w: Worker, f: () => Promise<void>) {
+  try {
+    await f();
+  } catch (e) {
+    if (usePipelineStore.getState().columns[b.project]?.of[ticketOf(w)!.card] !== "") throw e;
+    note(b.project, `${refOf(w)}: its ticket is not on the board any more, Relay left it at that`);
   }
 }
 
@@ -812,8 +846,10 @@ async function land(b: Board, w: Worker, s: Step) {
     merged: () => "",
     closed: () => "",
   }[s.kind]();
-  await follow(b, w, s.to === "review" ? b.p.review : s.to === "merged" ? b.p.merged : b.p.input);
-  await comment(b, id, text.trim());
+  await onTicket(b, w, async () => {
+    await follow(b, w, s.to === "review" ? b.p.review : s.to === "merged" ? b.p.merged : b.p.input);
+    await comment(b, id, text.trim());
+  });
   adopt(await backend.orchBoard(w.key, s.mark));
 }
 
