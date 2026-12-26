@@ -31,6 +31,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account (#902).
 - A conversation no longer hangs when an agent or a tool writes a byte that is not valid text (#902).
 - A server with a very long conversation stays quick for your other devices: it reads only what was added to it (#902).
+- A server with many conversations no longer holds all of them up while a phone opens its list, a sign-in waits for its code, or a command there is slow to answer.
 - An organisation's server keeps answering everyone while the sign-in provider is slow to respond.
 
 ## [0.0.106] - 2026-12-25

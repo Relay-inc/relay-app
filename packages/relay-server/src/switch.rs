@@ -171,8 +171,10 @@ impl Server {
     /// The login a conversation starts on: with `switch.auto`, the first free one when the one it would take is spent
     /// (as the limits were last read and the turns refused since), else `asked`.
     pub(crate) fn first_free(&self, asked: &str, model: &str, switch: Switch) -> String {
+        // listing them can take a while (the keychain): not under the lock
+        let here = self.logins();
         let st = self.sw.lock().unwrap_or_else(|e| e.into_inner());
-        let logins: Vec<Login> = self.logins().into_iter().map(|a| Login { limits: st.seen.get(&a.dir).cloned().unwrap_or_default(), dir: a.dir }).collect();
+        let logins: Vec<Login> = here.into_iter().map(|a| Login { limits: st.seen.get(&a.dir).cloned().unwrap_or_default(), dir: a.dir }).collect();
         match plan(&logins, asked, model, switch.auto, false, &st.marks, now_ms()) { Plan::Switch(d) => d, _ => asked.to_string() }
     }
 

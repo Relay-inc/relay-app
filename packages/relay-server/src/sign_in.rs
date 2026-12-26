@@ -20,8 +20,9 @@ const LOGIN_MAX: Duration = Duration::from_secs(600);
 const URL_WAIT: Duration = Duration::from_secs(15);
 const CODE_WAIT: Duration = Duration::from_secs(30);
 
-/// A sign-in under way: the CLI, its prompt, what it printed so far, and when it started (which also tells two apart).
-struct Flow { agent: &'static str, child: Child, stdin: ChildStdin, out: Arc<Mutex<String>>, started: Instant }
+/// A sign-in under way: the CLI, its prompt, what it printed so far, when it started (which also tells two apart), and
+/// whether `code` waits for its verdict.
+struct Flow { agent: &'static str, child: Child, stdin: ChildStdin, out: Arc<Mutex<String>>, started: Instant, checking: bool }
 static FLOW: Mutex<Option<Flow>> = Mutex::new(None);
 
 fn stop(flow: Option<Flow>) { if let Some(mut f) = flow { agent_core::stop(&mut f.child, Duration::from_millis(500)); } }
@@ -69,7 +70,7 @@ pub fn start(agent: &'static dyn AgentProvider, bin: &str, path: &str) -> Result
     }
     let stdin = child.stdin.take().unwrap();
     let started = Instant::now();
-    let mut f = Flow { agent: agent.id(), child, stdin, out, started };
+    let mut f = Flow { agent: agent.id(), child, stdin, out, started, checking: false };
     let asks = loop {
         if let Some(a) = agent.sign_in_asks(&plain(&f.out.lock().unwrap())) { break a; }
         let exited = f.child.try_wait().ok().flatten().is_some();
@@ -94,19 +95,31 @@ pub fn start(agent: &'static dyn AgentProvider, bin: &str, path: &str) -> Result
 pub fn code(code: &str) -> Result<(), String> {
     let code: String = code.trim().chars().filter(|c| !c.is_control()).take(1024).collect();
     if code.is_empty() { return Err("paste the code the sign-in page shows".into()); }
-    let mut flow = FLOW.lock().unwrap();
-    let f = flow.as_mut().ok_or("no sign-in is under way here: start it again")?;
-    writeln!(f.stdin, "{code}").and_then(|_| f.stdin.flush()).map_err(|e| e.to_string())?;
+    const NONE: &str = "no sign-in is under way here: start it again";
+    let (started, out) = {
+        let mut flow = FLOW.lock().unwrap();
+        let f = flow.as_mut().ok_or(NONE)?;
+        if f.checking { return Err("the code is being checked".into()); }
+        writeln!(f.stdin, "{code}").and_then(|_| f.stdin.flush()).map_err(|e| e.to_string())?;
+        f.checking = true;
+        (f.started, f.out.clone())
+    };
     let at = Instant::now();
     let status = loop {
-        if let Some(s) = f.child.try_wait().map_err(|e| e.to_string())? { break Some(s); }
-        if at.elapsed() > CODE_WAIT { break None; }
+        {
+            // taken for a look only: `status` and `cancel` do not wait for the CLI
+            let mut flow = FLOW.lock().unwrap();
+            let f = flow.as_mut().filter(|f| f.started == started).ok_or(NONE)?;
+            match f.child.try_wait() {
+                Ok(None) if at.elapsed() <= CODE_WAIT => {}
+                Ok(None) => { stop(flow.take()); return Err("it did not answer: start the sign-in again".into()); }
+                done => { *flow = None; break done.map_err(|e| e.to_string())?.expect("it ended"); }
+            }
+        }
         std::thread::sleep(Duration::from_millis(100));
     };
     std::thread::sleep(Duration::from_millis(100)); // its last words, from the reader threads
-    let said = said(&f.out.lock().unwrap());
-    let f = flow.take();
-    let Some(status) = status else { stop(f); return Err("it did not answer: start the sign-in again".into()) };
+    let said = said(&out.lock().unwrap());
     if status.success() { Ok(()) } else { Err(if said.is_empty() { "the sign-in failed".into() } else { said }) }
 }
 
@@ -128,6 +141,7 @@ pub fn status(agent: &dyn AgentProvider, home: &str) -> Value {
 fn under_way(agent: &str) -> (bool, Option<String>) {
     let mut flow = FLOW.lock().unwrap();
     let Some(f) = flow.as_mut().filter(|f| f.agent == agent) else { return (false, None) };
+    if f.checking { return (true, None); } // its end is `code`'s to say
     let Some(status) = f.child.try_wait().ok().flatten() else { return (true, None) };
     std::thread::sleep(Duration::from_millis(100)); // its last words, from the reader threads
     let said = said(&f.out.lock().unwrap());
@@ -153,7 +167,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("relay-claude-login-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let claude = dir.join("claude");
-        std::fs::write(&claude, "#!/bin/sh\necho 'If the browser did not open, visit:'\necho 'https://claude.ai/oauth/authorize?z-test'\nprintf 'Paste code here if prompted > '\nread code\n[ \"$code\" = good ] && { echo 'Login successful.'; exit 0; }\necho \"Couldn't log in: That code wasn't accepted.\"\nexit 1\n").unwrap();
+        std::fs::write(&claude, "#!/bin/sh\necho 'If the browser did not open, visit:'\necho 'https://claude.ai/oauth/authorize?z-test'\nprintf 'Paste code here if prompted > '\nread code\n[ \"$code\" = slow ] && { sleep 2; code=good; }\n[ \"$code\" = good ] && { echo 'Login successful.'; exit 0; }\necho \"Couldn't log in: That code wasn't accepted.\"\nexit 1\n").unwrap();
         std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let claude = claude.to_string_lossy().into_owned();
         if !crate::upgrade::can() {
@@ -170,6 +184,17 @@ mod tests {
             start(&agent_claude::PROVIDER, &claude, "/usr/bin:/bin").unwrap();
             cancel();
             assert!(code("good").is_err(), "cancelled");
+            // while a code is checked, the status answers at once and leaves the verdict to it; a cancel ends the wait
+            for (cancelled, done) in [(false, Ok(())), (true, Err("no sign-in is under way here: start it again".to_string()))] {
+                start(&agent_claude::PROVIDER, &claude, "/usr/bin:/bin").unwrap();
+                let wait = std::thread::spawn(|| code("slow"));
+                std::thread::sleep(Duration::from_millis(500));
+                assert_eq!(under_way("claude"), (true, None));
+                assert!(code("good").unwrap_err().contains("being checked"));
+                assert!(!wait.is_finished());
+                if cancelled { cancel(); }
+                assert_eq!(wait.join().unwrap(), done);
+            }
         }
         std::fs::remove_dir_all(&dir).ok();
     }
