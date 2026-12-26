@@ -345,8 +345,9 @@ ChaCha20-Poly1305(enc_key, aad, …)`. The meta's aad is `"docmeta:" + epoch + "
 - **What a Mac checks.** A Mac builds a document from the log alone, a page at a time. A part is opened as the device
   the server says pushed it; one that does not open (another author, another key, tampered with) or does not apply is
   left out with a warning naming its place, and the next is taken. An update under an older key than the Mac's newest,
-  past where it had the log when it took that key, is left out (a removed member still holds the old key); before a
-  Mac's first pull on the new key it cannot tell, as with records. A gap in an author's counter is warned ("held
+  past where the log ended when it took that key, is left out (a removed member still holds the old key); before a
+  Mac's first pull on the new key it cannot tell, as with records. An update under a key the Mac does not have yet
+  stops the pull there until it has. A gap in an author's counter is warned ("held
   back"). A meta naming a longer member list than the Mac's is warned, as for records and frames. Edits Yjs cannot
   place, because they build on an update the Mac left out or never got, make it read the log again from the start once
   per sync; while they stay missing, every round warns which author's edits are missing.
