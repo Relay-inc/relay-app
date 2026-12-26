@@ -716,6 +716,25 @@ const flows = {
     await openChart();
     await page.getByPlaceholder("Message Claude Code").waitFor();
   },
+  "polling: nobody looks, nothing is asked, and coming back asks at once": async () => {
+    await start();
+    await button("Chats").click();
+    const show = state =>
+      page.evaluate(to => {
+        Object.defineProperty(document, "visibilityState", { value: to, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    const asks = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "conversations").length);
+    await page.getByText("Pipeline chart").first().waitFor();
+    await show("hidden");
+    const before = await asks();
+    await page.waitForTimeout(6_000);
+    assert.equal(await asks(), before);
+    await show("visible");
+    await page.waitForFunction(n => window.__harness.calls.filter(c => c.cmd === "conversations").length > n, before, {
+      timeout: 2_000,
+    });
+  },
   "moving: an archived row leaves, undo and the hold menu too": async () => {
     await moving();
     await start();

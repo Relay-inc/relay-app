@@ -43,6 +43,7 @@ import { useAgentsStore } from "../agents/store";
 import { startable } from "../../domain/agents/rules";
 import { storage } from "../../infrastructure/storage";
 import { nameOf } from "../../shared/plugins";
+import { singleFlight } from "../../shared/single-flight";
 import { closeReview, refreshWork, useWorkStore } from "./work";
 import { withAddress, withoutAddress } from "../../domain/settings/machines";
 import {
@@ -312,16 +313,8 @@ export async function bootPhone() {
   setInterval(() => pollPending().catch(() => {}), 1000);
   void bootRecording();
   // the list keeps itself current while it shows
-  setInterval(() => {
-    if (usePhoneStore.getState().paired !== false && !useNavigationStore.getState().selected) {
-      refresh();
-      void refreshWork();
-      void refreshToday();
-    } else if (usePhoneStore.getState().paired)
-      void refreshList().then(answers => {
-        if (answers) void reconnect();
-      });
-  }, 5000);
+  setInterval(() => void poll(), 5000);
+  document.addEventListener("visibilitychange", () => void poll());
   await booted;
   void refreshWork();
   void refreshToday();
@@ -359,6 +352,18 @@ function syncMeetingWidget() {
   meetingShown = shown;
   widgetMeetingSet(meeting, updated).catch(() => {});
 }
+
+// one at a time: with a machine that does not answer a round takes longer than the pause between them
+const poll = singleFlight(async () => {
+  const { paired, failure } = usePhoneStore.getState();
+  const { selected } = useNavigationStore.getState();
+  if (paired === false) return;
+  // nobody looks: only an open conversation whose agent works still needs its connection back when it drops
+  const works = useConversationsStore.getState().status[selected] === "busy" || !!failure?.running;
+  if (document.visibilityState === "hidden" && !works) return;
+  if (!selected) await Promise.allSettled([refresh(), refreshWork(), refreshToday()]);
+  else if (paired && (await refreshList())) void reconnect();
+});
 
 /** Whether it is paired, the machine, and the conversations there. A machine that does not answer is not "not paired":
  *  the phone says so (`unreachable`) and keeps what it has, and the next refresh tries again. */

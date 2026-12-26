@@ -167,6 +167,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A message that waits on the server for your usage limit is no longer lost when the server restarts while your Mac is asleep: it goes out once your Mac connects. When it cannot be sent for another reason, your phone gets a notification (#911).
 - A server with many conversations no longer holds all of them up while a phone opens its list, a sign-in waits for its code, or a command there is slow to answer (#911).
 - An organisation's server keeps answering everyone while the sign-in provider is slow to respond (#911).
+- Relay on a new phone, or installed again, asks to pair instead of saying the server cannot be reached. Android no longer backs up or moves its data, which only opens on the phone that made it (#913).
+- The phone app asks the server nothing while it is in the background and no agent works in the open conversation, and a server that does not answer is no longer asked again before the last try ended (#913).
 
 ## [0.0.106] - 2026-12-25
 
