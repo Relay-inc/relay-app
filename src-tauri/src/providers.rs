@@ -13,7 +13,7 @@
 
 use serde_json::{json, Value};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::{trc, trc_v};
 
@@ -113,7 +113,7 @@ pub fn send_with(p: &Provider, cfg: &Value, method: &str, url: &str, body: Optio
     let mut conf = format!("globoff\nurl = {}\nrequest = {method}\n", curl_quote(url));
     for h in (p.headers)(cfg, token) { conf += &format!("header = {}\n", curl_quote(&h)); }
     if let Some(b) = body { conf += &format!("data-binary = {}\n", curl_quote(&b.to_string())); }
-    let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
+    let mut ch = crate::platform::curl().args(["-sS", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;
@@ -162,7 +162,7 @@ fn upload_file(p: &Provider, url: &str, fields: &serde_json::Map<String, Value>,
         conf += &format!("request = PUT\ndata-binary = {}\n", curl_quote(&format!("@{}", tmp.display())));
     }
     let out = (|| {
-        let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--max-time", "120", "-K", "-", "-w", "\n%{http_code} %header{location}"])
+        let mut ch = crate::platform::curl().args(["-sS", "--max-time", "120", "-K", "-", "-w", "\n%{http_code} %header{location}"])
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
         ch.wait_with_output().map_err(|e| e.to_string())
@@ -182,7 +182,7 @@ fn upload_file(p: &Provider, url: &str, fields: &serde_json::Map<String, Value>,
 /// provider's `thumb` allows, without the secrets and without following a redirect (one to a login page is no picture).
 pub fn thumb(p: &Provider, url: &str) -> Result<String, String> {
     if !(p.thumb)(url) { return Err(trc_v("err.call", p.name)); }
-    let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--fail", "--proto", "=https", "--max-time", "30", "--max-filesize", "2097152", "-K", "-"])
+    let mut ch = crate::platform::curl().args(["-sS", "--fail", "--proto", "=https", "--max-time", "30", "--max-filesize", "2097152", "-K", "-"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(format!("url = {}\n", curl_quote(url)).as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;
@@ -206,7 +206,7 @@ pub fn original_bytes(p: &Provider, url: &str, jar: &str) -> Result<(&'static st
     }
     let conf = format!("url = {}\ncookie = {}\n", curl_quote(url), curl_quote(&file.display().to_string()));
     let out = (|| {
-        let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--fail", "-L", "--max-redirs", "5", "--proto", "=https", "--proto-redir", "=https", "--max-time", "60", "--max-filesize", "20000000", "-K", "-"])
+        let mut ch = crate::platform::curl().args(["-sS", "--fail", "-L", "--max-redirs", "5", "--proto", "=https", "--proto-redir", "=https", "--max-time", "60", "--max-filesize", "20000000", "-K", "-"])
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
         ch.wait_with_output().map_err(|e| e.to_string())
