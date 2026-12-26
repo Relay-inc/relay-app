@@ -14,6 +14,17 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Pasting a long text in an embedded terminal no longer freezes Relay when the program there does not read its input.
+- Answering a card and forgetting a machine no longer freeze Relay while they wait for the network. A machine you forget and pair again syncs from the start.
+- A work machine that sleeps no longer delays the cards of your other machines.
+- Archiving a conversation no longer removes a git worktree that another conversation made.
+- A mistyped password while you connect a mail account again no longer removes the one that worked.
+- Relay starts when your shell's profile hangs or an agent's process is stuck: it goes on with the PATH of the time before.
+- An agent that asks about a recording gets the answer from the window that records, also when you last used another one.
+- On Windows the integrations, calendar feeds and version checks can reach their services.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

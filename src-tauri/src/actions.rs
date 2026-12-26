@@ -443,7 +443,9 @@ fn in_window(app: &AppHandle, key: &str, action: &str, args: &Value, check: bool
     let vault = app.state::<crate::App>().sids.lock().unwrap().get(key).map(|s| s.vault.clone()).ok_or("this conversation is still starting, try again")?;
     let call = json!({ "from": key, "vault": vault, "action": action, "args": args, "mail": crate::orch::tainted(app, key), "check": check, "shown": shown });
     // archiving stops an agent and clears its worktrees first
-    let answer = crate::windows::ask(app, &crate::windows::active(), "relay-command", call, Duration::from_secs(120))?;
+    let recorder = crate::tray::recorder();
+    let to = if action.starts_with("meeting.") && app.get_webview_window(&recorder).is_some() { recorder } else { crate::windows::active() };
+    let answer = crate::windows::ask(app, &to, "relay-command", call, Duration::from_secs(120))?;
     serde_json::from_str(&answer).map_err(|e| e.to_string())
 }
 /// A conversation that gets mail text: its running session, and its record in the window.

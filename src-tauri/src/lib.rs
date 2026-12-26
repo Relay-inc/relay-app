@@ -555,18 +555,31 @@ fn save_worktrees(app: &AppHandle, w: &HashMap<String, Vec<String>>) {
 }
 
 /// The user's own login shell, not zsh: a fish or bash user's PATH (npm, Homebrew) lives in that shell's config.
-/// The last line, in case the rc files print something first.
+/// The last line, in case the rc files print something first. A shell that does not answer in time (its config waits for a
+/// network folder) gives the PATH of the start before, kept in `kept`.
 #[cfg(unix)]
-fn login_path() -> String {
+fn login_path(kept: &std::path::Path) -> String {
     let sh = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    Command::new(sh).args(["-lic", "printf '\\n%s' \"$PATH\""]).stdin(Stdio::null()).output()
-        .ok().map(|o| String::from_utf8_lossy(&o.stdout).lines().last().unwrap_or("").trim().to_string())
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin".into())
+    if let Some(p) = shell_path(&sh, std::time::Duration::from_secs(15)) {
+        if fs::read_to_string(kept).ok().as_deref() != Some(&p) { util::write_file(kept, &p).ok(); }
+        return p;
+    }
+    fs::read_to_string(kept).ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin".into())
+}
+#[cfg(unix)]
+fn shell_path(sh: &str, wait: std::time::Duration) -> Option<String> {
+    let mut c = Command::new(sh).args(["-lic", "printf '\\n%s' \"$PATH\""]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = c.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let mut b = vec![]; std::io::Read::read_to_end(&mut out, &mut b).ok(); tx.send(b).ok(); });
+    let b = rx.recv_timeout(wait);
+    if b.is_err() { eprintln!("{sh}: no PATH within {} s", wait.as_secs()); c.kill().ok(); }
+    c.wait().ok();
+    Some(String::from_utf8_lossy(&b.ok()?).lines().last().unwrap_or("").trim().to_string()).filter(|p| !p.is_empty())
 }
 /// Windows: the stored PATH of this machine and user (agent_core::stored_path), the app's own PATH when that fails.
 #[cfg(windows)]
-fn login_path() -> String { agent_core::stored_path().unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()) }
+fn login_path(_: &std::path::Path) -> String { agent_core::stored_path().unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()) }
 
 /// A mapped path of a vault status as an absolute one, "" when it is not there.
 fn mapped(st: &Value, k: &str) -> String {
@@ -2116,7 +2129,8 @@ fn orch_pipe_reset(app: AppHandle, project: String, text: String) -> Result<(), 
 /// kept stay linked, a next close tries again. Returns {removed, kept}.
 #[tauri::command]
 async fn drop_worktrees(app: AppHandle, state: State<'_, App>, project: String) -> Result<Value, String> {
-    let Some(paths) = state.worktrees.lock().unwrap().get(&project).cloned() else { return Ok(json!({"removed": 0, "kept": 0})) };
+    // one another conversation lists too stays for that one
+    let paths = worktrees::own(&state.worktrees.lock().unwrap(), &project);
     let path = state.path.clone();
     let (removed, kept) = tauri::async_runtime::spawn_blocking(move || worktrees::remove(&paths, &path)).await.map_err(|e| e.to_string())?;
     let mut w = state.worktrees.lock().unwrap();
@@ -2560,8 +2574,9 @@ fn merge_cards(mut list: Vec<Value>, machines: Vec<Value>) -> Vec<Value> {
 
 /// The user's decision. A provider that raised the request in its own protocol gets it over stdin.
 #[tauri::command]
-fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    answer_from(&app, &state, &id, &decision, slack::approve::Place::Relay)
+async fn answer(app: AppHandle, id: String, decision: Value) -> Result<(), String> {
+    // a card on a work machine is answered over the network
+    tauri::async_runtime::spawn_blocking(move || answer_from(&app, &app.state::<App>(), &id, &decision, slack::approve::Place::Relay)).await.map_err(|e| e.to_string())?
 }
 /// One answer at a time: the app and a Slack click on the same card, the first one wins (the second finds it taken).
 static ANSWERING: Mutex<()> = Mutex::new(());
@@ -3620,7 +3635,7 @@ async fn mail_move(state: State<'_, App>, account: String, ids: Vec<String>, tra
 
 /// Settings › Mail the guided way: the app password goes straight into the keychain (service relay-mail, account
 /// the email, over stdin so it never shows in the process list), then a login test. A password the server refuses
-/// is removed again. No host is Gmail (app password), else any IMAP server. Returns the account for the settings,
+/// is removed again, the one saved before it put back. No host is Gmail (app password), else any IMAP server. Returns the account for the settings,
 /// the window adds and saves it.
 #[tauri::command]
 async fn mail_connect(state: State<'_, App>, email: String, password: String, host: Option<String>, port: Option<u16>) -> Result<Value, String> {
@@ -3637,11 +3652,13 @@ async fn mail_connect(state: State<'_, App>, email: String, password: String, ho
         if !(1..=256).contains(&password.chars().count()) || password.chars().any(char::is_control) { return Err(trc("err.mail_pw_any")); }
         password
     };
+    let before = secrets::get("relay-mail", &email);
     secrets::set("relay-mail", &email, &pw)?;
     match state.mail.test(&a).await {
         Ok(n) => Ok(json!({"account": account, "result": n})),
         Err(e) => {
-            if e.starts_with("Login failed") { secrets::delete("relay-mail", &email).ok(); }
+            // a typo while connecting again: the password that worked comes back
+            if e.starts_with("Login failed") { match before { Some(old) => secrets::set("relay-mail", &email, &old), None => secrets::delete("relay-mail", &email) }.ok(); }
             Err(e)
         }
     }
@@ -3868,18 +3885,27 @@ async fn host_pair() -> Result<String, String> { tauri::async_runtime::spawn_blo
 /// Forget a machine here. Its conversations there stop (nothing would ever reach them again) and lose their bind; on
 /// the machine `relay-server revoke` unpairs this Mac.
 #[tauri::command]
-fn machine_forget(app: AppHandle, state: State<App>, id: String) -> Result<(), String> {
-    for k in state.machines.keys_on(&id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
-    orch::unpaired(&app, &id);
-    let mut s = state.settings.lock().unwrap();
+async fn machine_forget(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || forget_machine(&app, &app.state::<App>(), &id)).await.map_err(|e| e.to_string())?
+}
+fn forget_machine(app: &AppHandle, state: &App, id: &str) -> Result<(), String> {
+    for k in state.machines.keys_on(id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
+    orch::unpaired(app, id);
+    let m = {
+        let mut s = state.settings.lock().unwrap();
+        let m = machines::Machines::find(&s, id);
+        s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id);
+        machines::Machines::unset(&mut s, id);
+        save_settings(app, &s)?;
+        m
+    };
+    // out of the settings first, so no new round starts for it
+    state.mirrors.forget(&data_dir(app), id);
+    state.machines.forget(id);
+    share::forget(app, id);
     // its mirror there goes too, when it still answers
-    if let Some(m) = machines::Machines::find(&s, &id) { state.machines.client(&m).wipe().ok(); }
-    s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id.as_str());
-    machines::Machines::unset(&mut s, &id);
-    state.mirrors.forget(&data_dir(&app), &id);
-    state.machines.forget(&id);
-    share::forget(&app, &id);
-    save_settings(&app, &s)
+    if let Some(m) = m { state.machines.client(&m).wipe().ok(); }
+    Ok(())
 }
 /// The vault folders that stay on this Mac, out of a machine's mirror, and the minutes between its rounds (0 = all the
 /// time). The next round comes at once.
@@ -4088,7 +4114,7 @@ pub fn run() {
             let pins = serde_json::from_str(&fs::read_to_string(data_dir(app.handle()).join("pins.json")).unwrap_or_default()).unwrap_or_default();
             let worktrees = worktrees::load(&fs::read_to_string(data_dir(app.handle()).join("worktrees.json")).unwrap_or_default());
             let machines = machines::Machines::load(&data_dir(app.handle()))?;
-            app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
+            app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(&data_dir(app.handle()).join("login-path")), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
             app.manage(pty::Ptys::default());
             app.manage(plugins::Plugins::default());
             app.manage(dictation::Dictation::default());
@@ -4130,14 +4156,20 @@ pub fn run() {
             let h = app.handle().clone();
             std::thread::spawn(move || {
                 reattach_remote(&h);
-                for tick in 1u64.. {
-                    let s = h.state::<App>().settings.lock().unwrap().clone();
-                    if s["machines"].as_array().is_some_and(|m| !m.is_empty()) {
-                        h.state::<App>().machines.poll(&s);
-                        if tick % 5 == 0 { reattach_remote(&h); orch::sync(&h); }
-                    }
-                    std::thread::sleep(std::time::Duration::from_secs(1));
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    if h.state::<App>().settings.lock().unwrap()["machines"].as_array().is_some_and(|m| !m.is_empty()) { reattach_remote(&h); orch::sync(&h); }
                 }
+            });
+            // each machine on a thread of its own: one that sleeps takes seconds to fail, the others' cards do not wait
+            let h = app.handle().clone();
+            std::thread::spawn(move || loop {
+                let s = h.state::<App>().settings.lock().unwrap().clone();
+                for m in h.state::<App>().machines.to_poll(&s) {
+                    let h = h.clone();
+                    std::thread::spawn(move || h.state::<App>().machines.poll(&m));
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
             });
             // the work machines' claude.ai logins, each every 5 minutes, on a thread of their own (a read waits for
             // Anthropic there): the accounts a conversation there picks from (session/account.rs account_there)
@@ -4466,6 +4498,25 @@ mod terminal_tests {
     }
 }
 
+#[cfg(all(test, unix))]
+mod path_tests {
+    #[test]
+    fn a_shell_that_hangs_gives_no_path_instead_of_waiting() {
+        let d = std::env::temp_dir().join(format!("relay-shell-path-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sh = |name: &str, body: &str| {
+            let p = d.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            crate::platform::set_mode(&p, 0o755).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        assert_eq!(super::shell_path(&sh("fine", "echo hello; printf '\\n/a:/b'"), std::time::Duration::from_secs(30)).as_deref(), Some("/a:/b"));
+        let t = std::time::Instant::now();
+        assert_eq!(super::shell_path(&sh("hangs", "exec sleep 60"), std::time::Duration::from_millis(300)), None);
+        assert!(t.elapsed().as_secs() < 30);
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
 #[cfg(test)]
 mod ttl_tests {
     use super::*;

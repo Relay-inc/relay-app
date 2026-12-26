@@ -191,12 +191,17 @@ pub enum Greeted {
 }
 /// `dial` and read the broker's greeting; a broker that is not there, or hangs up, is `Old`. Err with the broker's own words when it could not start its agent.
 pub fn greet(key: &str) -> Result<Greeted, String> { greet_at(&sock_path(key)) }
+/// How long a broker's greeting may take: it says it at once.
+const GREETING: Duration = Duration::from_secs(5);
 /// `greet` for the broker listening at `sock`.
 pub fn greet_at(sock: &Path) -> Result<Greeted, String> {
     let Ok(s) = UnixStream::connect(sock) else { return Ok(Greeted::Old) };
     let Ok(c) = s.try_clone() else { return Ok(Greeted::Old) };
+    // a broker that hangs (a stopped process) does not hold up the app's start
+    s.set_read_timeout(Some(GREETING)).ok();
     let mut first = String::new();
     if BufReader::new(c).read_line(&mut first).is_err() { return Ok(Greeted::Old) }
+    s.set_read_timeout(None).ok();
     let mut p = first.trim_end().splitn(3, ' ');
     // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
     match (p.next(), p.next(), p.next()) {

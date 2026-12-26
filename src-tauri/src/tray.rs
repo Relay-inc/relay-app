@@ -18,10 +18,15 @@ const ID: &str = "reminders";
 static SHOWN: Mutex<String> = Mutex::new(String::new());
 /// The meeting being recorded, by title; set by the window that records it (application/calendar/recording.ts).
 static RECORDING: Mutex<Option<String>> = Mutex::new(None);
+/// The label of that window: the only one that knows how the recording is.
+static RECORDER: Mutex<String> = Mutex::new(String::new());
+/// The window an agent's `meeting.*` command goes to: the one that records, "" while nothing records.
+pub fn recorder() -> String { if RECORDING.lock().unwrap().is_some() { RECORDER.lock().unwrap().clone() } else { String::new() } }
 
 /// A recording started (its title), was renamed, or ended (None).
 #[tauri::command]
-pub fn tray_recording(app: AppHandle, title: Option<String>) {
+pub fn tray_recording(app: AppHandle, window: tauri::Window, title: Option<String>) {
+    if title.is_some() { *RECORDER.lock().unwrap() = window.label().into(); }
     *RECORDING.lock().unwrap() = title;
     refresh(&app);
 }
