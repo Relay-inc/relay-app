@@ -447,15 +447,18 @@ function attach(items: Item[], entry: AgentEvent, imageUrl: EventEnv["imageUrl"]
   if (!tool) return;
   if (entry.type === "patch") tool.hunks = entry.hunks;
   else if (entry.type === "tool_images") tool.imgs = toolImgs(entry, imageUrl);
-  // only a command shows what it printed: a transcript read from halfway cannot tell whose output this is
-  else if (entry.type === "tool_output" && tool.tool?.name === "Bash") tool.output = entry.text;
+  else if (entry.type === "tool_output") tool.output = entry.text;
   else if (entry.type === "sent_files")
     tool.sent = { files: entry.files, ...(entry.caption ? { caption: entry.caption } : {}) };
   else if (entry.type === "artifact") tool.artifact = entry.artifact;
 }
 /** A followed transcript is read in pieces: the results in this one of the tool calls `shown` from earlier ones. */
 export function attachLate(shown: Item[], history: AgentEvent[], imageUrl: EventEnv["imageUrl"]) {
-  for (const entry of history) attach(shown, entry, imageUrl);
+  for (const entry of history) {
+    // only a command shows what it printed: the reader, without the call, could not tell whose output this is
+    if (entry.type === "tool_output" && shown.find(x => x.id === entry.id)?.tool?.name !== "Bash") continue;
+    attach(shown, entry, imageUrl);
+  }
 }
 
 // ---------- history from the transcript, when a conversation opens for the first time
