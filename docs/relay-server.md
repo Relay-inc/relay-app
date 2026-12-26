@@ -294,6 +294,9 @@ workspaces.
 
 ## Backup and restore
 
+A damaged `clients.json`, `team.json` or `vault.json` (a full disk, a power cut) is never written over: the server says
+at its start which file it is and on which line, and refuses what would change it. Repair the file or restore a backup.
+
 ```sh
 ./backup.sh backup                          # relay-server-<date>.tar.gz in this folder
 ./backup.sh backup /mnt/backup/relay.tar.gz

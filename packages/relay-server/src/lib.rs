@@ -155,9 +155,12 @@ pub fn clients(data: &Path) -> Vec<Client> {
 /// Like `clients`, but an error for a file that is missing, unreadable or does not parse: only a list that was read counts as
 /// the truth where absence would mean "revoked" (the sweeps in `run`).
 fn clients_checked(data: &Path) -> Result<Vec<Client>, String> {
-    let p = data.join("clients.json");
-    let b = relay_remote::sync::read_state(&p)?.ok_or_else(|| format!("{} is missing", p.display()))?;
-    serde_json::from_slice(&b).map_err(|e| format!("{} does not parse: {e}", p.display()))
+    relay_remote::sync::read_json_state(&data.join("clients.json"))?.ok_or_else(|| "clients.json is missing".into())
+}
+/// The list for whoever saves it again: empty when there is none yet, an error for one that cannot be read, so a damaged
+/// file is never written over with a list that starts from nothing.
+pub(crate) fn clients_to_change(data: &Path) -> Result<Vec<Client>, String> {
+    Ok(relay_remote::sync::read_json_state(&data.join("clients.json"))?.unwrap_or_default())
 }
 /// Whether a conversation key belongs to a device that is no longer paired. Every conversation an agent runs here for starts
 /// from a connection of a paired device (`conn`: its fingerprint's first 16 characters, or its parent's, are the key's namespace),
@@ -181,7 +184,7 @@ fn save_clients(data: &Path, c: &[Client]) -> io::Result<()> { write_private(&da
 /// linked to them, with their memberships of shared vaults. Returns them.
 pub fn revoke(data: &Path, who: &str) -> io::Result<Vec<Client>> {
     let who = who.trim();
-    let all = clients(data);
+    let all = clients_to_change(data).map_err(io::Error::other)?;
     let hit: Vec<String> = all.iter().filter(|c| c.name == who || (who.len() >= 8 && c.fp.starts_with(&who.to_lowercase()))).map(|c| c.fp.clone()).collect();
     let (gone, keep): (Vec<Client>, Vec<Client>) = all.into_iter().partition(|c| hit.contains(&c.fp) || c.parent.as_ref().is_some_and(|p| hit.contains(p)));
     if !gone.is_empty() { save_clients(data, &keep)?; }
@@ -210,17 +213,19 @@ fn open_pairing_for(data: &Path, parent: Option<&str>) -> io::Result<String> {
     Ok(secret)
 }
 
-/// A file only this user reads: mode 0600, on Windows the data folder's DACL (private_dir) covers it.
+/// A file only this user reads: mode 0600, on Windows the data folder's DACL (private_dir) covers it. Through a temp file
+/// of its own, on the disk before it takes the name: two writers never mix, a power cut leaves the old file or the new one.
 pub(crate) fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(d) = path.parent() { fs::create_dir_all(d)?; }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let mut f = o.open(&tmp)?;
-    f.write_all(text.as_bytes())?;
-    fs::rename(tmp, path)
+    let r = o.open(&tmp).and_then(|mut f| { f.write_all(text.as_bytes())?; f.sync_all() }).and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() { fs::remove_file(&tmp).ok(); }
+    r
 }
 
 /// Windows: `dir` (made when missing) for this user only, a protected DACL with one entry: full control for the user,
@@ -350,6 +355,8 @@ impl Server {
     pub fn new(data: &Path) -> io::Result<Server> {
         fs::create_dir_all(data.join("pending"))?;
         fs::remove_file(data.join("perm_server.py")).ok(); // the Python tool of before
+        // nothing writes over these while they are damaged: whoever runs the server repairs them or puts a backup back
+        for e in clients_to_change(data).err().into_iter().chain(team::load_to_change(data).err()).chain(vaults::damaged(data)) { eprintln!("relay-server: {e}"); }
         let id = identity(data)?;
         let (info, mirror) = (info(data, &login_path()), mirror::Mirror::new(data));
         let github = github::Hub::new(mirror.clone(), &info.host);
@@ -361,7 +368,7 @@ impl Server {
         };
         Ok(Server { data: data.into(), acceptor: Acceptor::new(&id), fp: id.fingerprint(), info, mirror, github, vaults: vaults::Vaults::new(data, &id.fingerprint()), slack: slack::Hub::new(data),
             attached: Mutex::default(), watching: Mutex::default(),
-            sids: Mutex::new(fs::read_to_string(data.join("sids.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
+            sids: Mutex::new(relay_remote::sync::load_state(&data.join("sids.json")).0),
             titles: Mutex::default(), shares: Mutex::default(), opens: Mutex::default(), cards: Mutex::default(), busy: Mutex::default(), pushed: Mutex::new(pushed), tasks: Mutex::default(), today: Mutex::default(), sup: Arc::default(), sw: Mutex::new(Server::load_switch(data)), orch_gates: Mutex::default() })
     }
     pub fn fingerprint(&self) -> &str { &self.fp }
@@ -884,7 +891,7 @@ impl Server {
             return Err("wrong pairing code".into());
         }
         fs::remove_file(self.data.join("pairing.json")).ok();
-        let mut list = clients(&self.data);
+        let mut list = clients_to_change(&self.data)?;
         // the device that opened the pairing was revoked meanwhile: nothing to link to
         if p.parent.as_ref().is_some_and(|pf| !list.iter().any(|c| &c.fp == pf)) { return Err("the device this pairing was for is no longer paired".into()); }
         list.retain(|c| c.fp != fp);
@@ -1905,9 +1912,11 @@ mod sweep_tests {
         fs::remove_file(&p).ok();
         assert!(clients_checked(&d).unwrap_err().contains("missing"));
         fs::write(&p, r#"[{"name":"a","fp":"0123456789abcdef0123","added":1"#).unwrap();
-        assert!(clients_checked(&d).unwrap_err().contains("does not parse"));
+        assert!(clients_checked(&d).unwrap_err().contains("damaged"));
         fs::write(&p, "garbage").unwrap();
         assert!(clients_checked(&d).is_err());
+        assert!(revoke(&d, "laptop").is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "garbage", "a damaged list is never written over");
         fs::write(&p, "[]").unwrap();
         assert_eq!(clients_checked(&d).unwrap().len(), 0, "a genuinely empty list is an answer");
         fs::remove_dir_all(&d).ok();
