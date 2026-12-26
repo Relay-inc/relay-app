@@ -6,10 +6,12 @@ import {
   type BoardForm,
   type IntegrationConfig,
   type MailAcct,
+  type MailCfg,
   type MailNew,
   type Message,
   type Settings,
 } from "../../domain/settings/types";
+import { droppedPasswords } from "../../domain/settings/mail";
 import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { checkCloudbuild } from "./cloudbuild";
@@ -270,12 +272,18 @@ export const dropMailAccount = (account: MailAcct) =>
     draft.mail.edit.accounts = draft.mail.edit.accounts.filter(x => x.email !== account.email);
     if (draft.mail.edit.account === account.email) draft.mail.edit.account = "";
   });
+// the mail settings saved, then the passwords of the accounts that went out of the keychain: a refused save removes none
+async function storeMail(mail: MailCfg) {
+  const gone = droppedPasswords(current().mail?.accounts ?? [], mail.accounts);
+  await store({ ...current(), mail });
+  if (gone.length) await backend.mailForget(gone);
+  loadMail();
+}
 // add an account that passed its test and save at once, so nothing is left half set up; the add fields empty
 async function keep(account: MailAcct, testResult: string) {
   const edit = st().integrations.mail.edit;
   const others = edit.accounts.filter(x => x.email.toLowerCase() !== account.email.toLowerCase());
-  await store({ ...current(), mail: { ...edit, accounts: [...others, account], on: true } });
-  loadMail();
+  await storeMail({ ...edit, accounts: [...others, account], on: true });
   change(draft => {
     draft.mail.tests[account.email] = { text: testResult, ok: true };
     draft.mail.draft = { ...NO_MAIL_DRAFT };
@@ -364,8 +372,7 @@ export async function testMail(account: MailAcct) {
 }
 export async function saveMail() {
   try {
-    await store({ ...current(), mail: st().integrations.mail.edit });
-    loadMail();
+    await storeMail(st().integrations.mail.edit);
     mailSaid({ text: t("set.saved"), ok: true });
   } catch (error) {
     mailSaid(fail(error));
