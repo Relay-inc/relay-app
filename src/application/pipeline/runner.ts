@@ -32,6 +32,7 @@ import {
   preflightOf,
   prsOf,
   pushAgain,
+  readNow,
   readUpTo,
   ready,
   reposFor,
@@ -610,7 +611,7 @@ async function runOne(project: string, p: Pipeline) {
       // changed the ticket meanwhile (a ticket that cannot be read stays too)
       const view = await viewOf(b, id).catch(() => null);
       const text = fill(prompts.pipeline.reviewComments, { pr: prsOf(w).join(", "), text: r.text });
-      await sendWorker(w, text, view && retask(w.task, view, w.at), readUpTo(prs, commentsSince(w)));
+      await sendWorker(w, text, view && retask(w.task, view, w.at), readNow(prs, w));
       await move(b, id, p.busy);
       await comment(b, id, t("pl.feedback"));
       note(project, `${refOf(w)}: review comments on its PR, Relay sent them to its agent`);

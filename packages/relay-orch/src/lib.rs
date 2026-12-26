@@ -148,8 +148,8 @@ pub struct Worker {
     /// what happens to it is that machine's to say: the app's record follows it (see synced).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
-    /// up to when the comments on its PR were read (ms), so that what is written while it works is read after; None: its
-    /// end, as before there was this
+    /// up to when the comments on its PR were read (ms), so that what is written while it works is read after; None or 0:
+    /// its end
     #[serde(default)]
     pub pr_read: Option<i64>,
     /// its last words when it ended without a report on a machine: the coordinator hears them later

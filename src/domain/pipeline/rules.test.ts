@@ -53,6 +53,7 @@ import {
   retask,
   review,
   commentsSince,
+  readNow,
   readUpTo,
   reviewAll,
   stalled,
@@ -793,4 +794,11 @@ test("comments written while the agent works on earlier ones are read after it",
   assert.ok(said?.kind === "feedback" && said.text.includes("10:10") && said.text.includes("10:12"));
   assert.ok(!said.text.includes("10:05"), "the first was sent already");
   assert.equal(readUpTo([], 7), 7);
+  // those two start one more run; what is said during that one starts no other, what is said after it does
+  assert.equal(readNow([first], done), at("10:05:00"));
+  assert.equal(readNow([later], next), 0);
+  const again = { ...next, ended: at("10:50:00"), pr_read: 0 };
+  const own = pr("2027-01-01T10:12:00Z", "2027-01-01T10:40:00Z");
+  assert.equal(reviewAll([own], commentsSince(again)), null);
+  assert.ok(reviewAll([pr("2027-01-01T10:55:00Z")], commentsSince(again)));
 });

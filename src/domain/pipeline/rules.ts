@@ -298,7 +298,7 @@ export function reviewAll(prs: PrStatus[], since: number): Review {
 
 /** From when a worker's PR comments are news: the last ones it was sent, else the end of its run. What is written while
  *  it works on earlier ones comes after those, not after its next end. */
-export const commentsSince = (w: Pick<Worker, "pr_read" | "ended">) => w.pr_read ?? w.ended ?? 0;
+export const commentsSince = (w: Pick<Worker, "pr_read" | "ended">) => w.pr_read || w.ended || 0;
 /** The time of the newest thing said on the PRs as just read, for `pr_read`. */
 export const readUpTo = (prs: PrStatus[], since: number) =>
   Math.max(
@@ -312,6 +312,11 @@ export const readUpTo = (prs: PrStatus[], since: number) =>
       .map(at => Date.parse(at))
       .filter(at => !Number.isNaN(at)),
   );
+
+/** What `pr_read` becomes when the comments on its PRs go to a worker. Were they all written while it ran, 0: of this
+ *  run its end counts again. An agent that comments with the user's login would else start itself over and over. */
+export const readNow = (prs: PrStatus[], w: Pick<Worker, "pr_read" | "ended">) =>
+  reviewAll(prs, w.ended ?? 0)?.kind === "feedback" ? readUpTo(prs, commentsSince(w)) : 0;
 
 /** What people wrote on a PR since `since` (commentsSince): reviews that are not an approval, comments, line
  *  comments; bots left out, they would start a loop. */
