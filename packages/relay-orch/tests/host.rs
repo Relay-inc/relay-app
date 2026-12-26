@@ -531,6 +531,37 @@ fn damaged_records_are_kept_aside_and_restrict() {
 }
 
 #[test]
+fn an_event_whose_run_could_not_start_is_news_again() {
+    let mut b = Board::new("again", "");
+    let repo = b.root.join("shop");
+    *b.fake.set.lock().unwrap() = json!({"Shop": [{"id": "a1", "name": "Fix CI", "on": true, "prompt": "Find out why.", "permissions": "edits", "repo": repo, "trigger": {"kind": "issue-labeled", "label": "bug"}}]});
+    let of = || automations::list(&b.host).remove(0);
+    let runs = || of()["runs"].as_array().unwrap().len();
+    let polls = |t: i64| { automations::tick_at(&b.host, t); std::thread::sleep(Duration::from_millis(300)); };
+    let (t, step) = (1_800_000_000_000i64, 180_000);
+    // the board's own worker holds the repo
+    *b.fake.github.lock().unwrap() = json!([]);
+    polls(t);
+    polls(t + step);
+    *b.fake.github.lock().unwrap() = json!([{"number": 5}]);
+    polls(t + 2 * step);
+    until("why it waits", || runs() == 1);
+    assert!(of()["runs"][0]["summary"].as_str().unwrap().ends_with("(https://github.com/acme/shop/issues/5)"), "{}", of()["runs"][0]);
+    polls(t + 3 * step);
+    assert_eq!(runs(), 1, "the same reason is said once");
+    relay_orch::stop(&b.host, &b.key);
+    polls(t + 4 * step);
+    until("the run", || runs() == 2);
+    assert!(b.fake.turns.lock().unwrap().last().unwrap().1.contains("issues/5"));
+    // started: not again, also not after it ended
+    b.key = of()["runs"][0]["worker"].as_str().unwrap().into();
+    b.report("done");
+    b.fake.kill(&b.key);
+    polls(t + 5 * step);
+    assert_eq!(of()["runs"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn starts_at_the_same_moment_keep_to_the_limit() {
     let b = Board::new("limit", "");
     let started = std::thread::scope(|s| (0..14).map(|_| s.spawn(|| b.dispatch("").map_err(|e| assert!(e.contains("the limit is 12"), "{e}")).is_ok())).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count());
