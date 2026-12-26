@@ -874,6 +874,8 @@ export default {
   "page.updatedByClaude": "Aangepast door Claude",
   "page.updatedOnDisk": "Aangepast op schijf",
   "page.changedOnDisk": "Deze note is op schijf gewijzigd sinds je ze opende. Er is niets bewaard.",
+  "page.leftUnsaved": "Je laatste wijzigingen in “{name}” zijn niet bewaard. Open de pagina om ze te bewaren.",
+  "page.unsavedText": "Dit typte je hier en is niet bewaard. Kopieer wat je wil houden.",
   "page.reload": "Opnieuw laden",
   "page.keepMine": "Mijn versie houden",
   "page.tooBig": "Deze note is groter dan 1 MB: ze is alleen te lezen.",

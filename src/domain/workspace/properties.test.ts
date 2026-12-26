@@ -157,3 +157,13 @@ test("the note's type gives its keys their editors: a select with its values, a 
     ["last", "text", null, ""],
   ]);
 });
+
+test("a note with Windows line endings keeps one frontmatter and its endings", () => {
+  const note = "---\r\ntype: Meeting\r\nwith: Ann\r\n---\r\nBody\r\n";
+  const yaml = frontmatterOf(note)!;
+  assert.equal(yaml, "type: Meeting\nwith: Ann");
+  assert.equal(
+    withFrontmatter(note, setProperty(yaml, "with", "Ben")),
+    "---\r\ntype: Meeting\r\nwith: Ben\r\n---\r\nBody\r\n",
+  );
+});

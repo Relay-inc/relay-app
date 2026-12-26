@@ -14,6 +14,13 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- A page that changed on disk while another one was open (an agent, another app, a sync, a version restored from its history) opens with that change. Before, it could show its old text, and the next edit wrote that over the file.
+- What you typed in a page that could not be saved is there again when you come back to it, with the same Reload or Keep mine, and a message says so when you leave. Before, it was gone.
+- Saving a page twice in a row no longer says that the note changed on disk when only your own edit did.
+- A note with Windows line endings stays as it is when you only read it, keeps its line endings when you edit it, and shows its properties. A property change no longer gives it a second frontmatter.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

@@ -4,7 +4,7 @@ import { typeOf, type FieldKind, type Registry } from "../types/registry.ts";
 // A page's properties: its frontmatter as rows to edit. An edit rewrites only the lines of the key it touches, the
 // rest of the frontmatter (comments, quoting, order, keys Relay does not understand) stays byte for byte.
 
-export const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?/;
 
 export type PropertyKind = "text" | "date" | "list" | "link" | "check" | "select" | "raw";
 export type PropertyValue = string | number | boolean | null | string[];
@@ -24,12 +24,14 @@ export function kindOf(value: unknown): PropertyKind {
   return "raw";
 }
 
-/** The frontmatter between the `---` lines of a head (what comes before a page's body), or null when it has none. */
-export const frontmatterOf = (head: string) => FRONTMATTER.exec(head)?.[1] ?? null;
+/** The frontmatter between the `---` lines of a head (what comes before a page's body), or null when it has none; with
+ *  "\n" line endings, whatever the file has. */
+export const frontmatterOf = (head: string) => FRONTMATTER.exec(head)?.[1].replace(/\r\n/g, "\n") ?? null;
 
-/** Replace the frontmatter of a head with `yaml`; a head without one gets it on top. */
+/** Replace the frontmatter of a head with `yaml`, in the head's own line endings; a head without one gets it on top. */
 export function withFrontmatter(head: string, yaml: string) {
-  const block = yaml.trim() ? `---\n${yaml.replace(/\n+$/, "")}\n---\n` : "";
+  const lf = yaml.trim() ? `---\n${yaml.replace(/\n+$/, "")}\n---\n` : "";
+  const block = /^[^\n]*\r\n/.test(head) ? lf.replace(/\n/g, "\r\n") : lf;
   const match = FRONTMATTER.exec(head);
   return match ? block + head.slice(match[0].length) : block + head;
 }

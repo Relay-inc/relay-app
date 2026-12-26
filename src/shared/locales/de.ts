@@ -880,6 +880,9 @@ export default {
   "page.updatedOnDisk": "Auf der Festplatte geändert",
   "page.changedOnDisk":
     "Diese Notiz wurde auf der Festplatte geändert, seit du sie geöffnet hast. Nichts wurde gespeichert.",
+  "page.leftUnsaved":
+    "Deine letzten Änderungen an „{name}“ sind nicht gespeichert. Öffne die Seite, um sie zu speichern.",
+  "page.unsavedText": "Das hast du hier getippt und es wurde nicht gespeichert. Kopiere, was du behalten willst.",
   "page.reload": "Neu laden",
   "page.keepMine": "Meine behalten",
   "page.tooBig": "Diese Notiz ist größer als 1 MB: sie ist nur lesbar.",

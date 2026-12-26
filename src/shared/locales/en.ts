@@ -866,6 +866,8 @@ const en = {
   "page.updatedByClaude": "Updated by Claude",
   "page.updatedOnDisk": "Updated on disk",
   "page.changedOnDisk": "This note changed on disk since you opened it. Nothing was saved.",
+  "page.leftUnsaved": "Your last changes to “{name}” are not saved. Open the page to save them.",
+  "page.unsavedText": "This is what you typed here and was not saved. Copy what you want to keep.",
   "page.reload": "Reload",
   "page.keepMine": "Keep mine",
   "page.tooBig": "This note is over 1 MB: it shows read-only.",
