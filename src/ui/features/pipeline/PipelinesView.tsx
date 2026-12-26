@@ -23,7 +23,7 @@ export function PipelinesView() {
     <div className="flex flex-col gap-3 pt-2">
       <div className="flex items-center gap-2.5">
         <span className="ml-auto text-xs text-secondary">{t("auto.runPipelines")}</span>
-        <Switch id="pipes-all" on={!all} label={t("auto.runPipelines")} onToggle={on => void pauseAllPipelines(!on)} />
+        <Switch id="pipes-all" on={!all} label={t("auto.runPipelines")} onToggle={on => pauseAllPipelines(!on)} />
       </div>
       <table className="w-full table-fixed border-collapse text-[13px]">
         <thead>
@@ -85,7 +85,7 @@ export function PipelinesView() {
                     id={`pipe-on-${row.project}`}
                     on={!row.own}
                     label={projectLabel(row.project)}
-                    onToggle={on => void pausePipeline(row.project, !on)}
+                    onToggle={on => pausePipeline(row.project, !on)}
                   />
                 </td>
               </tr>

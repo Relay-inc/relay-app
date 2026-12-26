@@ -71,10 +71,10 @@ export function MachineUses({ machine }: { machine: Machine }) {
   const { t } = useT();
   const status = useStatus(machine);
   const phone = useSettingsStore(s => s.machinesPage.phone[machine.id]);
-  // a pairing works for 10 minutes: while the code shows, a new one replaces it just before that
+  // a pairing works for 10 minutes from when it was made: while the code shows, a new one replaces it just before that
   useEffect(() => {
     if (!phone) return;
-    const timer = setTimeout(() => pairPhone(machine.id), 9 * 60_000);
+    const timer = setTimeout(() => pairPhone(machine.id), phone.at + 9 * 60_000 - Date.now());
     return () => clearTimeout(timer);
   }, [phone, machine.id]);
   const online = !!status?.ok;

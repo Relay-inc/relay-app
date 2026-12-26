@@ -11,6 +11,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
+use unicode_normalization::UnicodeNormalization;
 
 /// `asked` as (its root, its real path, its path relative to the root). The folder it sits in is resolved (a link out
 /// of the workspace is refused); the last part is not, so a link itself is never moved or written through.
@@ -41,11 +42,18 @@ fn folder(roots: &[String], asked: &str) -> Result<(PathBuf, PathBuf), String> {
     if !real.is_dir() { return Err(format!("not a folder: {asked}")); }
     Ok((root, real))
 }
-/// A name for one new thing in a folder: plain, no slash, not hidden.
+/// What a [[link]] cannot hold in a name: a heading, an alias, its own brackets, a block.
+pub(crate) const NOT_IN_LINKS: [char; 5] = ['#', '|', '[', ']', '^'];
+/// A name for one new thing in a folder: plain, no slash, not hidden, one a link can hold.
 fn plain(name: &str) -> Result<&str, String> {
     let n = name.trim();
     if n.is_empty() || n.contains('/') || n.starts_with('.') { return Err(format!("not a name: {name:?}")); }
+    if n.contains(NOT_IN_LINKS) { return Err(format!("a name cannot have # | [ ] ^, links to it would not work: {n}")); }
     Ok(n)
+}
+/// Whether `to` may be the name of `from` after a rename the user asked for; a move that keeps a name keeps any name.
+pub fn may_rename(from: &str, to: &str) -> Result<(), String> {
+    if base(from) == base(to) { Ok(()) } else { plain(base(to)).map(|_| ()) }
 }
 fn rel_of(root: &Path, p: &Path) -> String { p.strip_prefix(root).unwrap().to_string_lossy().into_owned() }
 /// Make `stem.ext` in `dir`, or `stem 1.ext`, `stem 2.ext`… when taken, with `make` (which must fail with
@@ -194,27 +202,42 @@ pub struct Plan {
 
 // a [[link]], its target up to `#` or `|` (a `\|` in a table cell: the backslash goes with the rest)
 pub(crate) static WIKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]\|#\n\\]+)((?:\\?#[^\]\|\n\\]*)?(?:\\?\|[^\]\n]*)?)\]\]").unwrap());
-// a markdown link's destination: <…> or up to a space or `)`, then an optional title
-pub(crate) static MDLINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\]\((<[^>\n]+>|[^)\s]+)((?:\s+"[^"\n]*")?)\)"#).unwrap());
+// a markdown link's destination: <…> or up to a space or a `)` it did not open, then an optional title
+pub(crate) static MDLINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\]\((<[^>\n]+>|(?:\([^()\s]*\)|[^)\s])+)((?:\s+"[^"\n]*")?)\)"#).unwrap());
 
-pub(crate) fn lower(s: &str) -> String { s.to_lowercase() }
+/// One spelling of an accented letter: a disk may hold é as e and an accent, a keyboard types it as one character.
+pub(crate) fn nfc(s: &str) -> String { s.nfc().collect() }
+/// A name or path as links are compared: any case, any spelling of its accents.
+pub(crate) fn lower(s: &str) -> String { if s.is_ascii() { s.to_ascii_lowercase() } else { nfc(s).to_lowercase() } }
 pub(crate) fn base(p: &str) -> &str { p.rsplit('/').next().unwrap_or(p) }
 fn dir(p: &str) -> &str { p.rfind('/').map_or("", |i| &p[..i]) }
-/// The file a [[link]] or ![[embed]] resolves to among `all`, as Obsidian does: a path from the root, else the one file
-/// ending in that path (a bare name: the one file of that name). A name with no extension is a note. Two files it could
-/// be: none, so an ambiguous link is left alone.
-fn wiki_target<'a>(link: &str, all: &'a [String]) -> Option<&'a String> {
-    let t = link.trim().trim_start_matches('/');
-    let md = if lower(t).ends_with(".md") { t.to_string() } else { format!("{t}.md") };
-    // `Photo.png` is that file, `Notes v1.2` is not: the note is tried second
-    [t.to_string(), md].iter().find_map(|c| {
-        let c = lower(c);
-        if let Some(p) = all.iter().find(|p| lower(p) == c) { return Some(p); }
-        let tail = format!("/{c}");
-        let mut hits = all.iter().filter(|p| lower(p).ends_with(&tail));
-        let one = hits.next()?;
-        hits.next().is_none().then_some(one)
-    })
+/// A workspace's files by lowercase name, so a link is looked up without walking them all: (lowercase path, path).
+struct Names<'a>(HashMap<String, Vec<(String, &'a str)>>);
+impl<'a> Names<'a> {
+    fn new(all: &'a [String]) -> Self {
+        let mut by: HashMap<String, Vec<(String, &str)>> = HashMap::new();
+        for p in all { let low = lower(p); by.entry(base(&low).to_string()).or_default().push((low, p)); }
+        Names(by)
+    }
+    /// The file a [[link]] or ![[embed]] resolves to, as Obsidian does: a path from the root, else the one file ending
+    /// in that path (a bare name: the one file of that name). A name with no extension is a note. Two files it could
+    /// be: none, so an ambiguous link is left alone.
+    fn find(&self, link: &str) -> Option<&'a str> { self.look(link, false) }
+    /// `whole`: `link` is the path from the root, not the end of one.
+    fn look(&self, link: &str, whole: bool) -> Option<&'a str> {
+        let t = lower(link.trim().trim_start_matches('/'));
+        let md = if t.ends_with(".md") { t.clone() } else { format!("{t}.md") };
+        // `Photo.png` is that file, `Notes v1.2` is not: the note is tried second
+        [t, md].iter().find_map(|c| {
+            let same = self.0.get(base(c))?;
+            if let Some((_, p)) = same.iter().find(|(low, _)| low == c) { return Some(*p); }
+            if whole { return None; }
+            let tail = format!("/{c}");
+            let mut hits = same.iter().filter(|(low, _)| low.ends_with(&tail));
+            let (_, one) = hits.next()?;
+            hits.next().is_none().then_some(*one)
+        })
+    }
 }
 /// `p` (relative to the root) as seen from the folder `from`: "../B/C.md".
 fn relative(from: &str, p: &str) -> String {
@@ -235,28 +258,41 @@ pub(crate) fn join(folder: &str, rel: &str) -> Option<String> {
 enum Form { Relative, Root, Slash, Short }
 /// The file a markdown link's destination (decoded) names, from the note in `folder`: relative to the note, else from
 /// the root ("/…" or without the slash), else, for a page, the one note ending in it (Obsidian's shortest path).
-fn md_target(dest: &str, folder: &str, files: &HashSet<&str>, notes: &[String]) -> Option<(String, Form)> {
-    if let Some(abs) = dest.strip_prefix('/') { return files.contains(abs).then(|| (abs.to_string(), Form::Slash)); }
-    if let Some(p) = join(folder, dest).filter(|p| files.contains(p.as_str())) { return Some((p, Form::Relative)); }
-    if files.contains(dest) { return Some((dest.to_string(), Form::Root)); }
-    if lower(dest).ends_with(".md") && !dest.contains("../") { return wiki_target(dest, notes).map(|p| (p.clone(), Form::Short)); }
+fn md_target<'a>(dest: &str, folder: &str, ctx: &Ctx<'a>) -> Option<(&'a str, Form)> {
+    let file = |p: &str| ctx.files.get(&nfc(p)).copied();
+    if let Some(abs) = dest.strip_prefix('/') { return file(abs).map(|p| (p, Form::Slash)); }
+    if let Some(p) = join(folder, dest).and_then(|p| file(&p)) { return Some((p, Form::Relative)); }
+    if let Some(p) = file(dest) { return Some((p, Form::Root)); }
+    if lower(dest).ends_with(".md") && !dest.contains("../") { return ctx.names.find(dest).map(|p| (p, Form::Short)); }
     None
 }
-struct Ctx<'a> { notes: Vec<String>, all: &'a [String], after: Vec<String>, files: HashSet<&'a str>, map: HashMap<&'a str, &'a str> }
+/// What a move reads its links with. `after`: how many files have a name (lowercase) once it is done.
+struct Ctx<'a> { names: Names<'a>, after: HashMap<String, usize>, files: HashMap<String, &'a str>, map: HashMap<&'a str, &'a str> }
 /// One name among the files after the move: a bare name or a shortest path may stay short.
-fn unique(ctx: &Ctx, p: &str) -> bool { ctx.after.iter().filter(|q| lower(base(q)) == lower(base(p))).count() == 1 }
+fn unique(ctx: &Ctx, p: &str) -> bool { ctx.after.get(&lower(base(p))) == Some(&1) }
 
-/// A [[link]] rewritten when it resolves to a moved note.
-fn wiki(c: &regex::Captures, ctx: &Ctx, n: &mut usize) -> String {
+/// A [[link]] rewritten when it resolves to a moved note, or, in a note that moved, when it is relative ([[../Notes/A]]).
+fn wiki(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize) -> String {
     let (link, rest) = (&c[1], &c[2]);
-    let Some(new) = wiki_target(link, ctx.all).and_then(|p| ctx.map.get(p.as_str())) else { return c[0].to_string() };
+    let relative_link = link.trim().starts_with("../") || link.trim().starts_with("./");
+    let old = if relative_link { join(dir(note), link.trim()).and_then(|p| ctx.names.look(&p, true)) } else { ctx.names.find(link) };
+    let Some(old) = old else { return c[0].to_string() };
+    let new = ctx.map.get(old).copied().unwrap_or(old);
+    if new == old && (at == note || !relative_link) { return c[0].to_string(); }
     // a note is named without .md (unless the link had it), any other file with its extension
     let stem = if lower(new).ends_with(".md") { new.strip_suffix(".md").or(new.strip_suffix(".MD")).unwrap_or(new) } else { new };
-    let mut form = if link.contains('/') || !unique(ctx, new) { stem.to_string() } else { base(stem).to_string() };
+    let mut form = if relative_link {
+        let r = relative(dir(at), stem);
+        if r.starts_with("../") { r } else { format!("./{r}") }
+    } else if link.contains('/') || !unique(ctx, new) { stem.to_string() } else { base(stem).to_string() };
     if lower(new).ends_with(".md") && lower(link).ends_with(".md") { form.push_str(".md"); }
-    if form == link { return c[0].to_string(); }
+    if nfc(&form) == nfc(link) { return c[0].to_string(); }
     *n += 1;
     format!("[[{form}{rest}]]")
+}
+/// A path as a markdown link's destination: what would end the link or read as an escape or a heading is percent-encoded.
+fn encode(p: &str) -> String {
+    p.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29").replace('#', "%23").replace('<', "%3C").replace('>', "%3E")
 }
 /// A markdown link rewritten when it names a moved file, or, in a note that moved, when it is relative.
 fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize) -> String {
@@ -264,10 +300,9 @@ fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize)
     let (angled, inner) = match raw.strip_prefix('<').and_then(|r| r.strip_suffix('>')) { Some(i) => (true, i), None => (false, raw) };
     let (path, hash) = inner.split_once('#').unwrap_or((inner, ""));
     if path.is_empty() || path.contains("://") || path.starts_with("mailto:") { return c[0].to_string(); }
-    let spaced = path.contains("%20");
-    let plain = path.replace("%20", " ");
-    let Some((old, form)) = md_target(&plain, dir(note), &ctx.files, &ctx.notes) else { return c[0].to_string() };
-    let target = ctx.map.get(old.as_str()).copied().unwrap_or(old.as_str());
+    let plain = crate::attach::pct_decode(path);
+    let Some((old, form)) = md_target(&plain, dir(note), ctx).or_else(|| md_target(path, dir(note), ctx)) else { return c[0].to_string() };
+    let target = ctx.map.get(old).copied().unwrap_or(old);
     if target == old && (at == note || form != Form::Relative) { return c[0].to_string(); }
     let new = match form {
         Form::Relative => relative(dir(at), target),
@@ -276,8 +311,9 @@ fn markdown(c: &regex::Captures, note: &str, at: &str, ctx: &Ctx, n: &mut usize)
         Form::Short if unique(ctx, target) => base(target).to_string(),
         Form::Short => target.to_string(),
     };
-    let new = if spaced { new.replace(' ', "%20") } else { new };
-    if new == path { return c[0].to_string(); }
+    if nfc(&new) == nfc(&plain) || new == path { return c[0].to_string(); }
+    // a destination between < > may hold spaces, a bare one ends at the first
+    let new = if angled && plain == path { new } else { encode(&new) };
     *n += 1;
     let hash = if hash.is_empty() { String::new() } else { format!("#{hash}") };
     if angled { format!("](<{new}{hash}>{})", &c[2]) } else { format!("]({new}{hash}{})", &c[2]) }
@@ -301,9 +337,11 @@ fn rewrite(text: &str, note: &str, at: &str, ctx: &Ctx) -> (String, usize) {
             _ => {}
         }
         // ponytail: inline code by single backticks; ``a ` b`` splits at its inner backtick
+        let ticks = line.matches('`').count();
         let parts: Vec<String> = line.split('`').enumerate().map(|(i, part)| {
-            if i % 2 == 1 { return part.to_string(); }
-            let part = WIKI.replace_all(part, |c: &regex::Captures| wiki(c, ctx, &mut n));
+            // code is between two backticks: what follows one that is never closed is text
+            if i % 2 == 1 && i < ticks { return part.to_string(); }
+            let part = WIKI.replace_all(part, |c: &regex::Captures| wiki(c, note, at, ctx, &mut n));
             MDLINK.replace_all(&part, |c: &regex::Captures| markdown(c, note, at, ctx, &mut n)).into_owned()
         }).collect();
         out.push_str(&parts.join("`"));
@@ -316,13 +354,13 @@ fn rewrite(text: &str, note: &str, at: &str, ctx: &Ctx) -> (String, usize) {
 /// file that leaves its place.
 fn changes(root: &Path, all: &[String], moved: &[(String, String)]) -> (Vec<(String, String, String)>, usize, Vec<(String, String)>) {
     let gone = moved.iter().filter_map(|(p, _)| fs::read(root.join(p)).ok().map(|d| (p.clone(), relay_remote::sync::sha256_hex(&d)))).collect();
-    let notes: Vec<String> = all.iter().filter(|p| lower(p).ends_with(".md")).cloned().collect();
     let map: HashMap<&str, &str> = moved.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let after = all.iter().map(|p| map.get(p.as_str()).map_or(p.clone(), |n| n.to_string())).collect();
-    let ctx = Ctx { notes, all, after, files: all.iter().map(String::as_str).collect(), map };
+    let mut after: HashMap<String, usize> = HashMap::new();
+    for p in all { *after.entry(lower(base(map.get(p.as_str()).copied().unwrap_or(p)))).or_default() += 1; }
+    let ctx = Ctx { names: Names::new(all), after, files: all.iter().map(|p| (nfc(p), p.as_str())).collect(), map };
     let mut edits = vec![];
     let mut links = 0;
-    for note in &ctx.notes {
+    for note in all.iter().filter(|p| lower(p).ends_with(".md")) {
         let Ok(text) = fs::read_to_string(root.join(note)) else { continue };
         let at = ctx.map.get(note.as_str()).copied().unwrap_or(note);
         let (new, n) = rewrite(&text, note, at, &ctx);
@@ -568,11 +606,43 @@ mod tests {
         mv(&v, "Notes/A.md", "Notes/My B.md").unwrap();
         assert_eq!(
             read(&v, "Deep/N.md"),
-            "[s](My B.md) [r](Notes/My B.md) [l](/Notes/My B.md) [b](<../Notes/My B.md>) [e](../Notes/My B.md#Part \"t\")\n"
+            "[s](My%20B.md) [r](Notes/My%20B.md) [l](/Notes/My%20B.md) [b](<../Notes/My B.md>) [e](../Notes/My%20B.md#Part \"t\")\n"
         );
         put(&v, "Deep/P.md", "[x](../Notes/My%20B.md)\n");
         mv(&v, "Notes/My B.md", "Notes/C D.md").unwrap();
         assert_eq!(read(&v, "Deep/P.md"), "[x](../Notes/C%20D.md)\n");
+        // every link written is one a later rename finds again
+        mv(&v, "Notes/C D.md", "Notes/E.md").unwrap();
+        assert_eq!(read(&v, "Deep/N.md"), "[s](E.md) [r](Notes/E.md) [l](/Notes/E.md) [b](<../Notes/E.md>) [e](../Notes/E.md#Part \"t\")\n");
+    }
+
+    #[test]
+    fn a_stray_backtick_escapes_parentheses_and_relative_wikilinks_are_followed() {
+        let v = vault("missed");
+        put(&v, "Notes/Café (old).md", "");
+        put(&v, "Notes/Plan.md", "");
+        put(&v, "Deep/N.md", "Type ` and open [[Plan]]\n`[[Plan]]` [[../Notes/Plan|p]] [[./M]]\n[c](../Notes/Caf%C3%A9%20%28old%29.md) [d](<../Notes/Café (old).md>)\n");
+        put(&v, "Deep/M.md", "");
+        mv(&v, "Notes/Plan.md", "Notes/Roadmap.md").unwrap();
+        mv(&v, "Notes/Café (old).md", "Notes/Bar_(new).md").unwrap();
+        assert_eq!(read(&v, "Deep/N.md"), "Type ` and open [[Roadmap]]\n`[[Plan]]` [[../Notes/Roadmap|p]] [[./M]]\n[c](../Notes/Bar_%28new%29.md) [d](<../Notes/Bar_(new).md>)\n");
+        put(&v, "P.md", "[x](Notes/Bar_(new).md)\n");
+        mv(&v, "Notes/Bar_(new).md", "Notes/Bar.md").unwrap();
+        assert_eq!(read(&v, "P.md"), "[x](Notes/Bar.md)\n");
+        // the note itself moves: its relative wikilinks are made from its new folder
+        mv(&v, "Deep/N.md", "A/B/N.md").unwrap();
+        assert!(read(&v, "A/B/N.md").contains("[[../../Notes/Roadmap|p]] [[../../Deep/M]]"));
+        mv(&v, "A/B/N.md", "Notes/N.md").unwrap();
+        assert!(read(&v, "Notes/N.md").contains("[[./Roadmap|p]] [[../Deep/M]]"));
+    }
+
+    #[test]
+    fn a_name_with_an_accent_is_found_however_the_disk_spells_it() {
+        let v = vault("accent");
+        put(&v, "Notes/Cafe\u{301}.md", "");
+        put(&v, "N.md", "[[Caf\u{e9}]] [c](Notes/Caf\u{e9}.md)\n");
+        mv(&v, "Notes/Cafe\u{301}.md", "Notes/Bar.md").unwrap();
+        assert_eq!(read(&v, "N.md"), "[[Bar]] [c](Notes/Bar.md)\n");
     }
 
     #[test]
@@ -619,6 +689,19 @@ mod tests {
     }
 
     #[test]
+    fn counting_links_in_a_big_workspace_is_quick() {
+        let v = vault("many");
+        for i in 0..3000 { put(&v, &format!("F{}/Note {i}.md", i % 60), &(0..10).map(|k| format!("[[Note {}]] ", (i + k) % 3000)).collect::<String>()); }
+        let t = std::time::Instant::now();
+        let p = plan(&[s(&v)], &s(&v.join("F0/Note 0.md")), &s(&v.join("F0/Other.md"))).unwrap();
+        let took = t.elapsed();
+        println!("3000 notes, 30000 links: {took:?}");
+        assert_eq!(p.links, 10);
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}"); // looking each link up in the whole list takes far longer
+        fs::remove_dir_all(&v).ok();
+    }
+
+    #[test]
     fn a_change_of_case_renames() {
         let v = vault("case");
         put(&v, "note.md", "");
@@ -637,6 +720,9 @@ mod tests {
         assert_eq!(create(&roots, &s(&v.join("Untitled")), "Page", false).unwrap(), "Untitled/Page.md");
         assert!(create(&roots, &s(&v.join("Untitled")), "Page", false).is_err());
         assert!(create(&roots, &s(&v), ".hidden", false).is_err());
+        for bad in ["Release #4", "A|B", "[x]", "a^b"] { assert!(create(&roots, &s(&v), bad, false).is_err() && may_rename("/w/A.md", &format!("/w/{bad}.md")).is_err(), "{bad}"); }
+        // a page that has such a name already can still be moved, or renamed out of it
+        assert!(may_rename("/w/Release #4.md", "/w/Old/Release #4.md").is_ok() && may_rename("/w/Release #4.md", "/w/Release 4.md").is_ok());
         assert_eq!(free_name(&roots, &s(&v.join("Untitled")), "Page").unwrap(), "Page 1");
         put(&v, "Untitled/Page copy.md", "taken");
         assert_eq!(duplicate(&roots, &s(&v.join("Untitled/Page.md"))).unwrap(), "Untitled/Page copy 1.md");

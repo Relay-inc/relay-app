@@ -4,13 +4,16 @@ use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::time::Duration;
 
-fn connect(sock: &std::path::Path) -> (UnixStream, BufReader<UnixStream>, String) {
+// Connected as one app: the agent's pid and how many lines this app missed
+fn connect(sock: &std::path::Path) -> (UnixStream, BufReader<UnixStream>, u32, String) {
     for _ in 0..100 {
-        if let Ok(s) = UnixStream::connect(sock) {
+        if let Ok(mut s) = UnixStream::connect(sock) {
             let mut r = BufReader::new(s.try_clone().unwrap());
-            let mut hello = String::new();
-            r.read_line(&mut hello).unwrap();
-            return (s, r, hello.trim_end().to_string());
+            let hello = line(&mut r);
+            let pid = hello.strip_prefix("p ").and_then(|h| h.strip_suffix(" ?")).unwrap_or_else(|| panic!("{hello}")).parse().unwrap();
+            writeln!(s, "i test-app").unwrap();
+            let missed = line(&mut r);
+            return (s, r, pid, missed);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -27,9 +30,8 @@ fn survives_the_app_and_replays_what_it_missed() {
     let mut b = Command::new(env!("CARGO_BIN_EXE_relay")).arg("--broker").arg(&sock).arg(spec).spawn().unwrap();
 
     // the app: hello, a line in, the answer out
-    let (mut w, mut r, hello) = connect(&sock);
-    let pid: u32 = hello.strip_prefix("p ").unwrap().split(' ').next().unwrap().parse().unwrap();
-    assert!(hello.ends_with(" 0"), "{hello}");
+    let (mut w, mut r, pid, missed) = connect(&sock);
+    assert_eq!(missed, "n 0");
     writeln!(w, "hi").unwrap();
     let mut got = vec![line(&mut r), line(&mut r)];
     got.sort();
@@ -39,8 +41,8 @@ fn survives_the_app_and_replays_what_it_missed() {
     std::thread::sleep(Duration::from_millis(1500));
 
     // the app is back: the line it missed, then the agent is stopped and the broker says so
-    let (_w, mut r, hello) = connect(&sock);
-    assert_eq!(hello, format!("p {pid} 1"));
+    let (_w, mut r, again, missed) = connect(&sock);
+    assert_eq!((again, missed.as_str()), (pid, "n 1"));
     assert_eq!(line(&mut r), "o late");
     Command::new("/bin/kill").args(["-9", &pid.to_string()]).status().unwrap();
     assert!(line(&mut r).starts_with("x "));

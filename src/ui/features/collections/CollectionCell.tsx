@@ -8,7 +8,7 @@ import {
   type CollectionId,
   type Row,
 } from "../../../domain/collections/rules";
-import { openRow, setCell } from "../../../application/collections/collections";
+import { openRow, setLinks, setValue } from "../../../application/collections/collections";
 import { useT } from "../../hooks/useT";
 import { StageGlyph } from "../today/StageGlyph";
 import { LinkEditor } from "./LinkEditor";
@@ -22,9 +22,13 @@ const initials = (name: string) =>
     .join("")
     .slice(0, 2)
     .toUpperCase();
-/** Whether a click on this cell edits it: a column of a stored property, never a derived value, the title or the mtime. */
-export const editable = (collection: CollectionId, column: Column) =>
-  !isDerived(collection, column.key) && column.kind !== "title" && column.kind !== "time";
+/** Whether a click on this cell edits it: a column of a stored property, never a derived value, the title or the mtime,
+ *  nor several values in a cell whose editor takes one. */
+export const editable = (collection: CollectionId, column: Column, row: Row) =>
+  !isDerived(collection, column.key) &&
+  column.kind !== "title" &&
+  column.kind !== "time" &&
+  (column.kind === "links" || column.kind === "people" || valuesOf(row, column.key).length < 2);
 
 /** What a cell shows, by its column's kind. */
 export function CellValue({ row, column, today }: { row: Row; column: Column; today: string }) {
@@ -124,13 +128,7 @@ export function CellEditor({
         note={file}
         values={values}
         onClose={onClose}
-        onChange={next =>
-          void setCell(
-            row.p,
-            column.key,
-            next.length > 1 ? next.map(v => `[[${v}]]`) : next.length ? `[[${next[0]}]]` : null,
-          )
-        }
+        onChange={next => void setLinks(row.p, column.key, next)}
       />
     );
   return <TextCell row={row} column={column} value={values[0] ?? ""} onClose={onClose} />;
@@ -144,7 +142,7 @@ function TextCell({ row, column, value, onClose }: { row: Row; column: Column; v
     if (done) return;
     setDone(true);
     const next = input.current?.value.trim() ?? "";
-    if (next !== value) void setCell(row.p, column.key, next || null);
+    if (next !== value) void setValue(row.p, column.key, value, next);
     onClose();
   };
   return (

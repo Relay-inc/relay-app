@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { Glyph } from "../../components/Glyph";
 
@@ -27,7 +27,8 @@ export type MenuItem = {
 };
 
 const MARGIN = 8;
-const ICON = "glyph size-3.75 flex-none text-secondary group-hover:text-on-accent";
+const ITEM = "[role^='menuitem']:not(:disabled)";
+const ICON = "glyph size-3.75 flex-none text-secondary group-hover:text-on-accent group-focus:text-on-accent";
 const PANEL =
   "fixed z-20 min-w-45 max-h-screen overflow-y-auto grid p-1 bg-bg border border-separator rounded-lg shadow-lg";
 
@@ -71,14 +72,14 @@ function Rows({
       );
     const lit = open === i; // its submenu is open
     const colour = item.danger
-      ? "text-late hover:bg-late"
+      ? "text-late hover:bg-late focus:bg-late"
       : lit
         ? "bg-accent text-on-accent"
-        : "text-label hover:bg-accent";
+        : "text-label hover:bg-accent focus:bg-accent";
     return (
       <button
         key={i}
-        className={`group max-w-2xs flex items-center gap-2 px-2.5 py-1 rounded-sm text-sm text-left disabled:opacity-50 disabled:pointer-events-none ${colour} hover:text-on-accent`}
+        className={`group max-w-2xs flex items-center gap-2 px-2.5 py-1 rounded-sm text-sm text-left disabled:opacity-50 disabled:pointer-events-none ${colour} hover:text-on-accent focus:text-on-accent outline-0`}
         disabled={item.disabled}
         role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
         aria-checked={item.checked}
@@ -102,12 +103,16 @@ function Rows({
         ) : null}
         <span className="truncate flex-1">{item.label}</span>
         {item.hint ? (
-          <span className={`pl-3 text-xs ${lit ? "" : "text-tertiary"} group-hover:text-on-accent`}>{item.hint}</span>
+          <span
+            className={`pl-3 text-xs ${lit ? "" : "text-tertiary"} group-hover:text-on-accent group-focus:text-on-accent`}
+          >
+            {item.hint}
+          </span>
         ) : null}
         {item.sub ? (
           <Icon
             name="right"
-            className={`glyph size-3 -mr-1 ${lit ? "" : "text-tertiary"} group-hover:text-on-accent`}
+            className={`glyph size-3 -mr-1 ${lit ? "" : "text-tertiary"} group-hover:text-on-accent group-focus:text-on-accent`}
           />
         ) : null}
       </button>
@@ -133,6 +138,7 @@ export function SidebarMenu({
   const own = useRef<HTMLDivElement>(null);
   const subEl = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => own.current!);
+  const byKey = useRef(false); // → asked for the submenu: its first item takes the focus
   const [open, setOpen] = useState<{ i: number; row: DOMRect } | null>(null);
   useLayoutEffect(() => {
     Object.assign(own.current!.style, fit(own.current!, x, y));
@@ -144,8 +150,49 @@ export function SidebarMenu({
   useLayoutEffect(() => {
     if (subEl.current && open) Object.assign(subEl.current.style, fit(subEl.current, subX, subY, open.row.left));
   }, [open, subX, subY]);
+  // the arrows walk the items, → opens a submenu and ← goes back to its row
+  const [before] = useState(() => document.activeElement);
+  useEffect(() => {
+    own.current?.focus({ preventScroll: true });
+    return () => {
+      // back to where it was, unless what was picked took the focus
+      if (before instanceof HTMLElement && before.isConnected && document.activeElement === document.body)
+        before.focus({ preventScroll: true });
+    };
+  }, [before]);
+  useEffect(() => {
+    if (byKey.current) subEl.current?.querySelector<HTMLElement>(ITEM)?.focus();
+    byKey.current = false;
+  }, [open]);
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = document.activeElement;
+    const inSub = !!subEl.current?.contains(at);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...(inSub ? subEl : own).current!.querySelectorAll<HTMLElement>(ITEM)].filter(
+        el => inSub || !subEl.current?.contains(el),
+      );
+      const i = items.indexOf(at as HTMLElement);
+      const to = e.key === "ArrowDown" ? (i + 1) % items.length : i <= 0 ? items.length - 1 : i - 1;
+      items[to]?.focus();
+    } else if (e.key === "ArrowRight" && !inSub && at instanceof HTMLElement && at.ariaHasPopup) {
+      byKey.current = true;
+      if (at.ariaExpanded === "true") subEl.current?.querySelector<HTMLElement>(ITEM)?.focus();
+      else at.click();
+    } else if (e.key === "ArrowLeft" && inSub) {
+      own.current?.querySelector<HTMLElement>("[aria-expanded='true']")?.focus();
+      setOpen(null);
+    } else return;
+    e.preventDefault();
+  };
   return (
-    <div ref={own} role="menu" className={PANEL} style={{ left: x, top: y }}>
+    <div
+      ref={own}
+      role="menu"
+      tabIndex={-1}
+      onKeyDown={onKey}
+      className={`${PANEL} outline-0`}
+      style={{ left: x, top: y }}
+    >
       <Rows
         items={items}
         onPick={onPick}

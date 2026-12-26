@@ -14,7 +14,7 @@
 //! Plain data in one file, `team.json` (0600), in the data folder, so `deploy/relay-server/backup.sh` covers it.
 
 use crate::vaults::{hex, Vaults};
-use crate::{clients, device_name, now, save_clients, write_private, Client, CLIENTS};
+use crate::{clients, clients_to_change, device_name, now, save_clients, write_private, Client, CLIENTS};
 use relay_remote::team::Sso;
 use relay_remote::tls;
 use serde_json::{json, Value};
@@ -59,11 +59,14 @@ pub struct Space { key: String, #[serde(default)] pub nohistory: bool, pub membe
 /// Held around every read-modify-write of team.json.
 static TEAM: Mutex<()> = Mutex::new(());
 pub fn is_team(data: &Path) -> bool { data.join("team.json").is_file() }
-pub fn load(data: &Path) -> Team {
-    let mut t: Team = std::fs::read_to_string(data.join("team.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+pub fn load(data: &Path) -> Team { load_to_change(data).unwrap_or_default() }
+/// The same for whoever saves it again: an error for a file that is there and cannot be read, so a damaged one is never
+/// written over with a team that starts from nothing.
+pub(crate) fn load_to_change(data: &Path) -> Result<Team, String> {
+    let mut t: Team = relay_remote::sync::read_json_state(&data.join("team.json"))?.unwrap_or_default();
     let n = now();
     t.invites.retain(|i| i.expires > n && i.fails < INVITE_TRIES);
-    t
+    Ok(t)
 }
 fn save(data: &Path, t: &Team) -> Result<(), String> { write_private(&data.join("team.json"), &serde_json::to_string_pretty(t).unwrap()).map_err(|e| e.to_string()) }
 /// The account behind device `fp`, by email, when it is on (slack.rs).
@@ -126,7 +129,7 @@ pub fn init(data: &Path, owner: &str, name: Option<&str>) -> Result<Value, Strin
     let _t = TEAM.lock().unwrap_or_else(|e| e.into_inner());
     if !is_team(data) && clients(data).iter().any(|c| !c.vaults_only) { return Err("this server has paired devices: a team server starts on a data folder of its own".into()); }
     if !is_team(data) && !crate::vaults::all(data).is_empty() { return Err("this server has shared vaults: a team server starts on a data folder of its own".into()); }
-    let mut t = load(data);
+    let mut t = load_to_change(data)?;
     if let Some(n) = name { t.name = n; }
     t.ensure(&owner);
     t.accounts.iter_mut().filter(|a| a.email == owner).for_each(|a| { a.admin = true; a.off = false; });
@@ -152,6 +155,7 @@ pub fn convert(vaults: &Vaults, fp: &str, req: &Value) -> Result<Value, String> 
     let data = vaults.data();
     let _t = TEAM.lock().unwrap_or_else(|e| e.into_inner());
     if is_team(data) { return Err("this server is an organisation already".into()); }
+    if let Some(e) = crate::vaults::damaged(data).pop() { return Err(e); }
     let all = crate::vaults::all(data);
     let list = clients(data);
     let me = list.iter().find(|c| c.fp == fp).ok_or("not paired")?;
@@ -192,7 +196,7 @@ pub fn convert(vaults: &Vaults, fp: &str, req: &Value) -> Result<Value, String> 
     }
     {
         let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-        let mut l = clients(data);
+        let mut l = clients_to_change(data)?;
         l.retain(|c| emails.contains_key(&c.fp));
         for c in l.iter_mut() { c.vaults_only = true; c.parent = None; }
         save_clients(data, &l).map_err(|e| e.to_string())?;
@@ -210,9 +214,15 @@ pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Res
     let s = |k: &str| req[k].as_str().unwrap_or("");
     // the name too, so a Mac that pastes an invite says whose it is before it logs in
     if op == "team_info" { let t = load(data); return Ok(json!({"team": true, "name": t.name, "sso": t.sso})); }
+    // before the lock: checking a token may fetch the provider's keys, which takes seconds
+    let signed = if op == "team_login" && !req["invite"].is_string() {
+        let sso = load(data).sso.ok_or("this server takes invite links only")?;
+        let signed = crate::oidc::check(&sso, server, fp, s("id_token"), s("salt"))?;
+        Some((sso, signed))
+    } else { None };
     let _t = TEAM.lock().unwrap_or_else(|e| e.into_inner());
-    let mut t = load(data);
-    if op == "team_login" { return login(vaults, &mut t, server, fp, req); }
+    let mut t = load_to_change(data)?;
+    if op == "team_login" { return login(vaults, &mut t, server, fp, req, signed); }
     let me = t.who(fp)?;
     let out = match op {
         "team_me" => {
@@ -318,9 +328,9 @@ pub fn op(vaults: &Vaults, server: &str, fp: &str, op: &str, req: &Value) -> Res
 }
 
 /// A device logs in: with an invite (`invite`, `proof` of its code over both certificates) or an ID token (`id_token`,
-/// `salt`, checked against the provider set here). The account must be there and on. The device becomes a session of
+/// `salt`, checked against the provider set here: `signed`, with the provider it was checked against). The account must be there and on. The device becomes a session of
 /// it, and a vault-only client here.
-fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value) -> Result<Value, String> {
+fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value, signed: Option<(Sso, crate::oidc::Signed)>) -> Result<Value, String> {
     let data = vaults.data();
     let who = if let Some(id) = req["invite"].as_str() {
         if !hex(id, 16) { return Err("bad invite".into()); }
@@ -332,8 +342,8 @@ fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value) -> 
         }
         t.invites.remove(i).email
     } else {
-        let sso = t.sso.clone().ok_or("this server takes invite links only")?;
-        let signed = crate::oidc::check(&sso, server, fp, req["id_token"].as_str().unwrap_or(""), req["salt"].as_str().unwrap_or(""))?;
+        // the provider may have been changed or taken away since
+        let (_, signed) = signed.filter(|(sso, _)| t.sso.as_ref() == Some(sso)).ok_or("the organisation's sign-in just changed: try again")?;
         // Entra: the sign-in name is the address, the user is `oid`, bound to the account at its first Entra login
         if !signed.oid.is_empty() {
             let a = t.accounts.iter_mut().find(|a| a.email == signed.email).ok_or_else(|| format!("{} has no account on this server: ask an admin to invite you", signed.email))?;
@@ -346,7 +356,7 @@ fn login(vaults: &Vaults, t: &mut Team, server: &str, fp: &str, req: &Value) -> 
     if a.off { save(data, t).ok(); return Err("this account is turned off".into()); }
     {
         let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-        let mut list = clients(data);
+        let mut list = clients_to_change(data)?;
         if !list.iter().any(|c| c.fp == fp) {
             let name = device_name(&list, req["name"].as_str().unwrap_or(""), fp);
             list.push(Client { name, fp: fp.into(), added: now(), parent: None, vaults_only: true });
@@ -365,7 +375,7 @@ fn drop_sessions(vaults: &Vaults, t: &mut Team, gone: impl Fn(&Session) -> bool)
     let fps: Vec<String> = t.sessions.iter().filter(|s| gone(s)).map(|s| s.fp.clone()).collect();
     t.sessions.retain(|s| !fps.contains(&s.fp));
     let _c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = clients(vaults.data());
+    let mut list = clients_to_change(vaults.data())?;
     list.retain(|c| !fps.contains(&c.fp));
     save_clients(vaults.data(), &list).map_err(|e| e.to_string())
 }
@@ -373,7 +383,7 @@ fn drop_sessions(vaults: &Vaults, t: &mut Team, gone: impl Fn(&Session) -> bool)
 /// Every workspace's members in vault.json as `t` says: each session (of a device still paired) of an account that
 /// is on and a member, with its role, named by its email. Who is out loses its open stream now.
 pub fn apply(vaults: &Vaults, t: &Team) -> Result<(), String> {
-    let paired: Vec<String> = clients(vaults.data()).into_iter().map(|c| c.fp).collect();
+    let paired: Vec<String> = clients_to_change(vaults.data())?.into_iter().map(|c| c.fp).collect();
     for (id, w) in &t.workspaces {
         let list: Vec<(String, String, String)> = t.sessions.iter().filter(|s| paired.contains(&s.fp))
             .filter_map(|s| { let role = w.members.get(&s.email)?; t.account(&s.email).filter(|a| !a.off)?; Some((s.fp.clone(), s.email.clone(), role.clone())) }).collect();
@@ -438,6 +448,16 @@ mod tests {
         assert!(login(&ms, "", &|c| entra_claims(c, TENANT)).is_ok());
         let other = |c: &mut Value| { entra_claims(c, TENANT); c["oid"] = json!("ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"); };
         assert!(login(&ms, "", &other).unwrap_err().contains("another Microsoft account"));
+        // the token is checked without the lock, which a slow provider would hold up for everyone
+        let held = TEAM.lock().unwrap_or_else(|e| e.into_inner());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (d2, dev2) = (d.clone(), dev.clone());
+        std::thread::spawn(move || tx.send(op(&Vaults::new(&d2, SERVER), SERVER, &dev2, "team_login", &json!({"id_token": "x", "salt": "5".repeat(64)})).is_err()));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)), Ok(true));
+        drop(held);
+        // the provider changed between the check and the lock
+        let signed = crate::oidc::Signed { email: "ann@example.com".into(), name: String::new(), oid: String::new() };
+        assert!(super::login(&v, &mut load(&d), SERVER, &dev, &json!({}), Some((sso("https://idp.before.test"), signed))).unwrap_err().contains("just changed"));
         std::fs::remove_dir_all(&d).ok();
     }
     /// The organisation's name: set by `relay-server team --name`, changed by an organisation admin and by nobody else,
@@ -480,6 +500,9 @@ mod tests {
         assert_eq!(load(&d).name, "Northwind", "a refused name changes nothing");
         name(&admin, "").unwrap();
         assert!(!std::fs::read_to_string(d.join("team.json")).unwrap().contains("\"name\""), "no name: not written");
+        std::fs::write(d.join("team.json"), "{ \"accounts\": [").unwrap();
+        assert!(init(&d, "ann@example.com", None).unwrap_err().contains("team.json is damaged"));
+        assert_eq!(std::fs::read_to_string(d.join("team.json")).unwrap(), "{ \"accounts\": [", "nor a team that starts from nothing");
         std::fs::remove_dir_all(&d).ok();
     }
     /// A server with a shared vault made an organisation from Relay: only by an admin of every vault, only with the

@@ -79,7 +79,8 @@ function infoOf(state: EditorState, from: number, to: number): Info | null {
 }
 
 function tableAt(state: EditorState, pos: number): Info | null {
-  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
+  // only up to here (the parser ends on a whole block): the rest of a long note is not parsed on every key
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, pos + 1), 50) ?? syntaxTree(state);
   for (const side of [-1, 1] as const)
     for (let n: { name: string; from: number; to: number; parent: unknown } | null = tree.resolveInner(pos, side); n;) {
       if (n.name === "Table") return infoOf(state, n.from, n.to);

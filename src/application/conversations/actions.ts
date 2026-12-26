@@ -22,7 +22,7 @@ import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
 import { useNavigationStore } from "../navigation/store";
 import { addTerminal } from "../terminals/terminals";
-import { select, toast, hideToast, closeProjectPanel } from "../navigation/navigation";
+import { select, toast, hideToast, closeProjectPanel, openDrawer } from "../navigation/navigation";
 import { request } from "../navigation/requests";
 import { chatAgent, chatCaps, chatTextOnly, picks } from "../agents/agents";
 import { saveMainSettings, settings } from "../settings/settings";
@@ -588,6 +588,12 @@ export function clearHeld() {
     delete draft.held[key];
   });
 }
+/** The settings saved, or a toast with why not. Whether it worked. */
+async function saveOrSay(next: Settings) {
+  const failed = await saveMainSettings(next);
+  if (failed) toast(failed);
+  return !failed;
+}
 /** The agent of the open conversation, before it starts. The orchestrator's is kept in the settings too: Relay itself
  *  may write its first turn (a worker's report). */
 export function setAgent(id: string) {
@@ -597,11 +603,11 @@ export function setAgent(id: string) {
     draft.chats[key].provider = id;
   });
   saveChats();
-  if (key === ORCH) void saveMainSettings({ ...settings(), orch: { ...settings().orch, agent: id } });
+  if (key === ORCH) void saveOrSay({ ...settings(), orch: { ...settings().orch, agent: id } });
 }
 /** Where the orchestrator's new workers run: "" this Mac, or a machine id. */
 export const setWorkersOn = (id: string) =>
-  void saveMainSettings({ ...settings(), orch: { ...settings().orch, machine: id } });
+  void saveOrSay({ ...settings(), orch: { ...settings().orch, machine: id } });
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the
  *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. With background tasks still running, a bar
@@ -732,8 +738,7 @@ export async function moveChat(key: string, project: string | null, folder: stri
     if (terminalOf(key)?.project === project) return true;
     const next = structuredClone(settings());
     next.overrides[termSid(key)] = project;
-    await saveMainSettings(next);
-    return true;
+    return saveOrSay(next);
   }
   const conversation = cs().chats[key];
   if (!conversation || (conversation.project === project && (conversation.folder ?? "") === folder)) return true;
@@ -831,9 +836,7 @@ export function openTerminal(external = false) {
   if (external || !project)
     backend.openTerminal(key, null, name, project, (!project && cs().chats[key]?.vault) || null);
   else {
-    useNavigationStore.setState(draft => {
-      draft.drawer = "terminal";
-    });
+    openDrawer("terminal");
     addTerminal(project, { key, name, title: label(key) }).catch(e => toast(String(e)));
   }
   set(draft => {
@@ -1089,7 +1092,8 @@ async function saveProjectFields(next: Settings, project: string, fields: Projec
  *  else `emoji`; empty both resets the icon so the favicon run guesses again. Resolves with an error to show, or "". */
 export async function saveProjectPanel(project: string | null, fields?: ProjectFields): Promise<string> {
   if (leavesVault(selected(), project)) return t("toast.otherVault");
-  const next = structuredClone(settings());
+  const was = settings();
+  const next = structuredClone(was);
   const iconProject = selectedProject(); // the project the icon fields belong to
   assignProject(next, project);
   if (iconProject && fields) {
@@ -1099,7 +1103,7 @@ export async function saveProjectPanel(project: string | null, fields?: ProjectF
       return String(error);
     }
   }
-  const failed = await saveMainSettings(next);
+  const failed = await saveMainSettings(next, was);
   if (failed) return failed;
   closeProjectPanel();
   return "";

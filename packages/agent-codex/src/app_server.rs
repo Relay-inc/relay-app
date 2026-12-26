@@ -277,6 +277,11 @@ pub fn tool_reply(id: &Value, reply: Result<Value, String>) -> Value {
     json!({"id": id, "result": {"contentItems": items, "success": ok}})
 }
 
+/// How much of a running command's output each new piece shows, its end: all of it every time grows with the square of
+/// the output. The finished item shows the whole.
+const RUNNING_OUTPUT: usize = 30_000;
+fn running_output(text: &str) -> &str { &text[text.floor_char_boundary(text.len().saturating_sub(RUNNING_OUTPUT))..] }
+
 /// The parser of one process: streamed items become one block each (the first piece starts it, the rest are deltas).
 #[derive(Default)]
 pub struct State {
@@ -389,7 +394,7 @@ impl State {
                 let id = p["itemId"].as_str().unwrap_or("");
                 let text = self.output.entry(id.into()).or_default();
                 text.push_str(p["delta"].as_str().unwrap_or(""));
-                if !text.trim().is_empty() { out.push(Event::ToolOutput { id: id.into(), text: text.clone() }); }
+                if !text.trim().is_empty() { out.push(Event::ToolOutput { id: id.into(), text: running_output(text).into() }); }
             }
             "item/fileChange/patchUpdated" => { self.changes.insert(p["itemId"].as_str().unwrap_or("").into(), p["changes"].clone()); }
             "item/completed" => {
@@ -407,7 +412,12 @@ impl State {
                     _ if tool_call(it).is_some() => {
                         self.changes.remove(id);
                         let streamed = self.output.remove(id);
-                        out.extend(finished(it).into_iter().filter(|e| !matches!(e, Event::ToolOutput { text, .. } if streamed.as_ref() == Some(text))));
+                        // shown already, whole
+                        let shown = streamed.as_deref().filter(|t| running_output(t).len() == t.len());
+                        let whole = it["aggregatedOutput"].as_str().is_some_and(|t| !t.trim().is_empty());
+                        out.extend(finished(it).into_iter().filter(|e| !matches!(e, Event::ToolOutput { text, .. } if shown == Some(text.as_str()))));
+                        // codex gave no whole output: what it streamed is all there is
+                        if let Some(text) = streamed.filter(|t| !whole && running_output(t).len() < t.len()) { out.push(Event::ToolOutput { id: id.into(), text }); }
                     }
                     _ => {}
                 }
@@ -697,6 +707,28 @@ mod tests {
         assert_eq!(ev[c + 1..].iter().filter(|e| !matches!(e, Event::Context { .. })).next(),
             Some(&Event::Compacted { trigger: None, pre_tokens: Some(12044), post_tokens: Some(14521) }));
         assert!(!ev.iter().any(|e| matches!(e, Event::Text { text, .. } if text.contains("compacted"))));
+    }
+
+    #[test]
+    fn a_long_output_shows_its_end_while_the_command_runs_and_whole_when_it_is_done() {
+        let run = |last: Value| {
+            let mut st = State::default();
+            let piece = json!({"method": "item/commandExecution/outputDelta", "params": {"itemId": "c1", "delta": "é".repeat(5_000)}}).to_string();
+            let mut ev: Vec<Event> = (0..20).flat_map(|_| st.parse(&piece)).collect();
+            let end = json!({"method": "item/commandExecution/outputDelta", "params": {"itemId": "c1", "delta": "x done"}}).to_string();
+            ev.extend(st.parse(&end));
+            let item = json!({"id": "c1", "type": "commandExecution", "status": "completed", "exitCode": 0, "aggregatedOutput": last});
+            ev.extend(st.parse(&json!({"method": "item/completed", "params": {"item": item}}).to_string()));
+            ev.into_iter().filter_map(|e| if let Event::ToolOutput { text, .. } = e { Some(text) } else { None }).collect::<Vec<_>>()
+        };
+        let whole = format!("{}x done", "é".repeat(100_000));
+        // with codex's own whole output, and without one
+        for last in [json!(whole), Value::Null, json!("")] {
+            let out = run(last);
+            assert_eq!(out.len(), 22, "every piece shows at once");
+            assert!(out[..21].iter().all(|t| t.len() <= RUNNING_OUTPUT + 1) && out[20].ends_with("x done"));
+            assert_eq!(out[21], whole);
+        }
     }
 
     #[test]

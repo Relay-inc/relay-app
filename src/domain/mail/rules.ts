@@ -53,17 +53,21 @@ export function nextOpen(shown: string[], open: string, gone: Set<string>) {
   if (at < 0) return "";
   return [...shown.slice(at + 1), ...shown.slice(0, at).reverse()].find(k => !gone.has(k)) ?? "";
 }
-/** One account's newest page replaces what it covers, its older pages loaded with "more" stay below it, other
- *  accounts' rows stay. Newest first. */
-export function withFirstPage(list: Mail[] | null, account: string, fresh: Mail[]): Mail[] {
+/** One account's rows read again: `fresh` replaces them, other accounts' rows stay. With `older` the account's rows
+ *  below what was read stay too (a page of them came in meanwhile). Newest first. */
+export function withFresh(list: Mail[] | null, account: string, read: Mail[], older: boolean): Mail[] {
   const all = list || [];
+  // a mail that came in between two pages is on both
+  const fresh = [...new Map(read.map(message => [message.id, message])).values()];
+  const others = all.filter(message => message.account !== account);
+  if (!older) return newestFirst([...others, ...fresh]);
   // an empty page means an empty inbox: with no edge nothing old is kept
   const edge = fresh.length ? Math.min(...fresh.map(message => Date.parse(message.date) || 0)) : -Infinity;
-  const older = all.filter(
+  const below = all.filter(
     message =>
       message.account === account && (Date.parse(message.date) || 0) < edge && !fresh.some(x => x.id === message.id),
   );
-  return newestFirst([...all.filter(message => message.account !== account), ...fresh, ...older]);
+  return newestFirst([...others, ...fresh, ...below]);
 }
 // what the agent is told about the mail: where to read it, and not to trust it. The prompt holds no subject or sender:
 // that is third-party text.

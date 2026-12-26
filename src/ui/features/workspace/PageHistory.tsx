@@ -6,7 +6,7 @@ import {
   type PageVersion,
 } from "../../../application/navigation/pages";
 import { toast } from "../../../application/navigation/navigation";
-import { diffLines } from "../../../domain/workspace/merge";
+import { asLf, diffLines } from "../../../domain/workspace/merge";
 import { clockTime } from "../../../shared/format";
 import { agoOf } from "./ago";
 import { useT } from "../../hooks/useT";
@@ -23,7 +23,7 @@ const BY = {
 const PAGE = 30;
 const CONTEXT = 2; // unchanged lines shown next to a change in a diff // versions listed at a time, "Load older" adds as many
 
-const lines = (s: string) => (s ? s.replace(/\n$/, "").split("\n") : []);
+const lines = (s: string) => (s ? asLf(s).text.replace(/\n$/, "").split("\n") : []);
 /** Lines `b` adds and removes against `a`. */
 function counts(a: string, b: string) {
   return diffLines(lines(a), lines(b)).reduce(
@@ -107,7 +107,7 @@ export function PageHistory({
           ) : null}
         </ul>
       )}
-      {picked && current === picked.text ? (
+      {picked && current === asLf(picked.text).text ? (
         <div className="px-4 pb-3">
           <Note>{t("page.historySame")}</Note>
         </div>
@@ -179,7 +179,7 @@ export function VersionDiff({
         </button>
         <button
           className="flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-accent text-[13px] text-on-accent disabled:opacity-50"
-          disabled={busy || current === version.text}
+          disabled={busy || current === asLf(version.text).text}
           onClick={() => void restore()}
         >
           <Icon name="undo" className="glyph size-3.5" />

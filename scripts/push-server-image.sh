@@ -1,8 +1,8 @@
 #!/bin/sh
 # relay-server's image for amd64 and arm64, built on this Mac and pushed to GHCR as ghcr.io/relay-inc/relay-server
 # with the release's version and `latest`. CI no longer builds it: arm64 under QEMU took most of a release's minutes,
-# here arm64 is native and amd64 runs under Rosetta. scripts/release.sh runs it at the end, by hand run it from a
-# checkout of the release tag.
+# here arm64 is native and amd64 runs under Rosetta. scripts/release.sh runs it while the release is a draft (its tag
+# comes when it is published), by hand run it from a checkout of the release tag.
 # Needs Docker and a gh login that may write packages (gh auth refresh -h github.com -s write:packages).
 # It also attaches relay-server's Linux binaries to the GitHub release (relay-server-linux-x86_64, -aarch64), from the
 # same build: Relay sends them to a machine that updates remotely (Settings › Machines). Each goes with a `.sig`, signed
@@ -14,19 +14,10 @@ cd "$(dirname "$0")/.."
 version=$(node -p 'require("./package.json").version')
 image=ghcr.io/relay-inc/relay-server
 # the image must be the release's code, or app and server could speak different protocols under one version
-[ "$(git describe --exact-match --tags HEAD 2>/dev/null)" = "v$version" ] || { echo "check out v$version first (git checkout v$version)" >&2; exit 1; }
+[ "$(git describe --exact-match --tags HEAD 2>/dev/null)" = "v$version" ] ||
+  [ "$(gh release view "v$version" --json isDraft,targetCommitish -q 'select(.isDraft) | .targetCommitish' 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "check out v$version first (git checkout v$version)" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "the checkout has changes, the image would not be v$version" >&2; exit 1; }
-: "${TAURI_SIGNING_PRIVATE_KEY:=$HOME/.tauri/relay.key}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:=}"
-export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-[ -n "${TAURI_SIGNING_PRIVATE_KEY##/*}" ] || [ -f "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "no updater key at $TAURI_SIGNING_PRIVATE_KEY" >&2; exit 1; }
-# `tauri signer sign` reads the variable as the key itself, a path goes with -f
-sign() {
-  case $TAURI_SIGNING_PRIVATE_KEY in
-    /*) env -u TAURI_SIGNING_PRIVATE_KEY pnpm --silent tauri signer sign -f "$TAURI_SIGNING_PRIVATE_KEY" "$1" ;;
-    *) pnpm --silent tauri signer sign "$1" ;;
-  esac </dev/null >/dev/null
-  [ -f "$1.sig" ] || { echo "no $1.sig after signing" >&2; exit 1; }
-}
+. scripts/updater-key.sh
 gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin >/dev/null
 # a multi-platform push needs a builder of its own (the docker-container driver)
 docker buildx inspect relay-multi >/dev/null 2>&1 || docker buildx create --name relay-multi --driver docker-container >/dev/null

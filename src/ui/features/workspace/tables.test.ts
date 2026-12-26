@@ -353,3 +353,31 @@ test("text outside tables types as before, and a table in a quote stays text", (
   assert.equal(view.contentDOM.querySelectorAll(".cm-trow").length, 0);
   view.destroy();
 });
+
+test("Enter in the last row keeps the cells past the header", () => {
+  const view = editor("| cmd | what |\n| --- | --- |\n| a | b | extra text |");
+  inCell(view, "extra");
+  assert.ok(press(view, "Enter"));
+  assert.equal(doc(view).split("\n").length, 4);
+  assert.ok(doc(view).includes("extra text"), doc(view));
+  view.destroy();
+});
+
+test("a table far down a long note is found with its whole text", () => {
+  const view = editor(`${"A line of text.\n\n".repeat(20_000)}${TABLE}\n\nAfter`);
+  inCell(view, "Atlas", 5);
+  type(view, " Ltd");
+  assert.ok(
+    doc(view).includes("| Atlas Ltd | Sofie   | 10   |\n| Bluebird  | Tom     | 20   |"),
+    doc(view).slice(-200),
+  );
+  view.destroy();
+});
+
+test("a link with an alias in a cell goes to its note", () => {
+  const view = editor("| a |\n| - |\n| [[Note\\|Alias]] |");
+  const link = view.contentDOM.querySelector<HTMLElement>("[data-link]")!;
+  assert.equal(link.dataset.link, "Note");
+  assert.equal(link.textContent, "Alias");
+  view.destroy();
+});

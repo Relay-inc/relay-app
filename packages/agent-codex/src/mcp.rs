@@ -6,7 +6,6 @@
 
 use agent_core::{Env, Probe};
 use serde_json::{json, Value};
-use std::process::Command;
 use std::time::Duration;
 
 type R<T> = Result<T, String>;
@@ -23,11 +22,7 @@ pub fn run(env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
 }
 
 fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value> {
-    let mut cmd = Command::new(env.bin);
-    crate::on_login(cmd.arg("app-server").current_dir(env.vault), env);
-    let c = p.start(cmd)?;
-    ask(p, c, 0, "initialize", json!({"clientInfo": {"name": "relay", "version": "0.1.0"}}))?;
-    p.send(c, json!({"method": "initialized"}))?;
+    let c = crate::opened(p, env, env.vault.as_ref())?;
     let server = op["server"].as_str().unwrap_or_default();
     match op["op"].as_str().unwrap_or_default() {
         "status" | "reconnect" => {}
@@ -57,7 +52,7 @@ fn session(p: &mut Probe, env: &Env, op: &Value, open: &dyn Fn(&str)) -> R<Value
 }
 
 /// One request and its result, or codex's error message.
-fn ask(p: &mut Probe, c: usize, id: i64, method: &str, params: Value) -> R<Value> {
+pub(crate) fn ask(p: &mut Probe, c: usize, id: i64, method: &str, params: Value) -> R<Value> {
     p.send(c, json!({"id": id, "method": method, "params": params}))?;
     let v = p.receive(c, |v| v["id"] == id && v.get("method").is_none())?;
     match v.get("error") {

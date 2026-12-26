@@ -1126,6 +1126,8 @@ const act = (ext: string, id: string, about: string, write: boolean, def: string
   default: def,
 });
 export const actions = [
+  act("notion", "read", "Read a page as Markdown.", false, "auto"),
+  act("newtool", "list", "An integration the page has no name for.", false, "auto"),
   act(
     "productive",
     "search",

@@ -294,7 +294,7 @@ export function SidebarRow({
       {trail === "spin" ? <span className="spinner group-hover:hidden" /> : null}
       {closable && !closing ? (
         <button
-          className="hidden group-hover:grid place-items-center size-4 ml-1 flex-none rounded-sm text-sm leading-none cursor-default text-secondary hover:bg-fill-2 hover:text-label"
+          className="hidden group-hover:grid group-focus-visible:grid group-has-focus-visible:grid place-items-center size-4 ml-1 flex-none rounded-sm text-sm leading-none cursor-default text-secondary hover:bg-fill-2 hover:text-label"
           title={closeTitle ?? t("nav.close")}
           aria-label={closeTitle ?? t("nav.close")}
           onClick={fromButton(onClose)}
@@ -304,7 +304,7 @@ export function SidebarRow({
       ) : null}
       {addTitle ? (
         <button
-          className="hidden group-hover:block ml-1 w-5 h-4 rounded-md text-base leading-none cursor-default text-secondary hover:bg-fill-2 hover:text-label"
+          className="hidden group-hover:block group-focus-visible:block group-has-focus-visible:block ml-1 w-5 h-4 rounded-md text-base leading-none cursor-default text-secondary hover:bg-fill-2 hover:text-label"
           title={addTitle}
           aria-label={addTitle}
           onClick={fromButton(onAdd)}

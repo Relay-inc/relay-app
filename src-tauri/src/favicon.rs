@@ -8,7 +8,6 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
@@ -95,7 +94,7 @@ fn guess(notes: &Path, skip: &[String], name: &str, aliases: &[String]) -> Strin
 /// One GET by curl (always on a Mac): the body, at most 2 MB, and the URL it ended up at after redirects.
 /// Timeouts: 10 s to connect, 10 s without data, 60 s in all.
 fn get(url: &str) -> Option<(Vec<u8>, String)> {
-    let o = Command::new("/usr/bin/curl").args(["-sSfL", "--proto", "=http,https", "--connect-timeout", "10", "-y", "10", "-Y", "1", "--max-time", "60",
+    let o = crate::platform::curl().args(["-sSfL", "--proto", "=http,https", "--connect-timeout", "10", "-y", "10", "-Y", "1", "--max-time", "60",
         "-A", UA, "-H", "Accept: text/html,image/*,*/*", "-w", "\n%{url_effective}", "--", url]).output().ok()?;
     if !o.status.success() { return None; }
     let i = o.stdout.iter().rposition(|&b| b == b'\n')?;
