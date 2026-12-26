@@ -236,10 +236,16 @@ export async function bootPhone() {
       });
   });
   useNavigationStore.subscribe(backFollows);
-  // back on the phone: the open conversation may have gone on on the Mac, and a stream that resumes skips what it missed
-  document.addEventListener("visibilitychange", () => {
+  // back on the phone: the open conversation may have gone on on the Mac. One followed through its host is read again
+  // once its connection brought what it missed (a resync): before that it would show those twice
+  document.addEventListener("visibilitychange", async () => {
     const key = useNavigationStore.getState().selected;
-    if (document.visibilityState === "visible" && key) ensureHistory(key, true).catch(() => {});
+    if (document.visibilityState !== "visible" || !key) return;
+    const followed = await backend.conversationAnswers(key).then(
+      a => a.live,
+      () => false,
+    );
+    if (!followed) ensureHistory(key, true).catch(() => {});
   });
   useWorkStore.subscribe(backFollows);
   useLockStore.subscribe(backFollows);

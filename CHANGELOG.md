@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - A terminal conversation no longer shows its whole transcript twice.
+- Coming back to a conversation on the phone no longer shows what was said meanwhile twice.
 - An answer to a card on the phone that waits for the connection says so on the card, and your last answer counts when you change your mind meanwhile.
 - A card you just answered no longer comes back for a moment.
 - A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again.

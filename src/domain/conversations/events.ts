@@ -301,6 +301,8 @@ function draftNote(saved: EventOf<"draft_saved">, t: Translate) {
 }
 
 function onToolCall(state: ConversationsState, key: string, call: EventOf<"tool_call">, now: number): Effect[] {
+  // a replay after a reconnect: the transcript read meanwhile has it
+  if (call.id && state.messages[key]?.some(item => item.id === call.id)) return [];
   push(state, key, toolItem(call.id, call.name, call.input, "run", now));
   // Claude Code's Artifact tool opens a page "for the user" only in its own terminal UI: under Relay it does
   // nothing, so Relay shows the page itself, in the Design drawer
