@@ -23,6 +23,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A note with a number or an empty item in a list property opens. Before, it left the whole window blank; a page that can't be shown now says so, with a way back.
 - A heading typed at the top of a new page is no longer written twice when you then change a property, an icon or a cover.
 - In a collection, dragging a card to another lane or editing a cell changes only that value: the other people or links of the note stay, links keep their alias, and a card dropped on a person or a project links to it. A text cell with several values is edited in the note.
+- Sorting a collection of thousands of notes no longer freezes the window.
 - A ticked to-do without text no longer turns off the formatting of the whole page.
 - Adding, moving or removing a table row or column keeps the cells a row has past the header.
 - Double brackets in code (`[[ -f a.txt ]]`) show as written and are no link.
