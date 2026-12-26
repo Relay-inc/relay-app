@@ -652,7 +652,11 @@ export async function deleteProject(key: string) {
   const open = openPagePath();
   try {
     const gone = await backend.trashPath(abs(path));
-    const row = await backend.projectRow(workspace, nameOf(key), project.context, null);
+    const row = await backend.projectRow(workspace, nameOf(key), project.context, null).catch(async e => {
+      // the row stayed, so its folder comes back: a project is deleted whole or not at all
+      await backend.restorePath(gone.root, gone.trash, gone.path);
+      throw e;
+    });
     await loadSnapshot();
     if (open === path || open.startsWith(`${path}/`)) select(VIEW.wait);
     const shared = sharedWorkspace();

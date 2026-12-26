@@ -25,6 +25,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Space presses the button that has the focus, and typing with a dialog open stays in that dialog instead of landing in the message field behind it.
 - One Escape does one thing: closing a menu or a dialog no longer also closes the drawer, leaves the page or starts stopping the turn, and Escape closes the dialog for moving a project to another workspace.
 - Dialogs keep Tab inside, take the focus when they open and give it back, and are announced to a screen reader. The buttons on a sidebar row can be reached with Tab, and the arrow keys work in its right-click menu.
+- Words typed in quick capture while a note is being saved stay in the field.
+- A project that cannot be deleted completely comes back from the trash instead of losing only its folder.
 
 ## [0.0.106] - 2026-12-25
 
