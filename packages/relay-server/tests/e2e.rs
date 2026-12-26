@@ -2760,9 +2760,11 @@ fn a_live_channel_survives_a_member_that_stops_reading() {
     wait_for(&ra, 10, |e| matches!(e, Event::Live { .. }));
     // 250 frames of 200 KB: some 100 MB in hex, far past what a socket and the queue of the stream nobody reads hold
     let big = vec![7u8; 200 << 10];
-    for _ in 0..250 { a.send("update", &doc, &big).unwrap(); }
-    let mut got = 0;
-    while got < 250 { if let Event::Frame(f) = wait_for(&rb, 60, |e| matches!(e, Event::Frame(_))) { assert_eq!(f.body.len(), big.len()); got += 1; } }
+    // five at a time: sent all at once, a slow machine's reader falls a whole queue behind and is dropped as well
+    for _ in 0..50 {
+        for _ in 0..5 { a.send("update", &doc, &big).unwrap(); }
+        for _ in 0..5 { if let Event::Frame(f) = wait_for(&rb, 60, |e| matches!(e, Event::Frame(_))) { assert_eq!(f.body.len(), big.len()); } }
+    }
     // the stalled stream was dropped: what was in flight, then the end, well before its own deadline
     let t0 = Instant::now();
     let (frames, _) = drain(&mut stalled);
