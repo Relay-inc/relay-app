@@ -17,6 +17,20 @@ pub trait OpenOptionsExt { fn mode(&mut self, mode: u32) -> &mut Self; }
 #[cfg(not(unix))]
 impl OpenOptionsExt for std::fs::OpenOptions { fn mode(&mut self, _: u32) -> &mut Self { self } }
 
+/// The system's curl: macOS has it in /usr/bin, Windows 10 and later in System32. By its full path, so nothing on the PATH
+/// takes its place, and without a console window on Windows.
+pub fn curl() -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let mut c = std::process::Command::new(Path::new(&root).join(r"System32\curl.exe"));
+        std::os::windows::process::CommandExt::creation_flags(&mut c, agent_core::job::NO_WINDOW);
+        c
+    }
+    #[cfg(not(windows))]
+    { std::process::Command::new("/usr/bin/curl") }
+}
+
 /// Set a file's mode. Windows has no modes: nothing happens there.
 pub fn set_mode(p: &Path, mode: u32) -> io::Result<()> {
     #[cfg(unix)]

@@ -178,7 +178,7 @@ impl Routes {
         #[derive(serde::Deserialize, Default)]
         struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)>,
             #[serde(default)] devices: Vec<(String, String, String, String)> }
-        let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let s: Saved = relay_remote::sync::load_state(&routes_file(data)).0;
         Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(),
             devices: s.devices.into_iter().map(|(c, t, e, fp)| ((c, t, e), fp)).collect(), ..Default::default() }
     }
@@ -254,7 +254,9 @@ impl Hub {
             _ => format!("{}:{}", i.channel, e["ts"].as_str().unwrap_or("")),
         };
         if key.is_empty() || key.ends_with(':') || !self.routes.lock().unwrap().first(&key) { return; }
-        let person = self.person(&t.bot, &i.user);
+        // once more: "not linked" to somebody who is, because Slack was slow, sends them to their admin for nothing
+        let person = self.person(&t.bot, &i.user).or_else(|_| { std::thread::sleep(std::time::Duration::from_secs(1)); self.person(&t.bot, &i.user) });
+        let (person, unknown) = match person { Ok(p) => (p, false), Err(_) => (None, true) };
         let email = person.as_ref().map(|p| p.0.clone());
         let route = {
             let listeners = self.listeners.lock().unwrap();
@@ -267,6 +269,7 @@ impl Hub {
         let name = person.map(|p| p.1).unwrap_or_default();
         match route {
             Route::Drop => {}
+            Route::NotLinked if unknown => self.say(&t.bot, &i, "Slack didn't answer when Relay asked who you are: try again in a moment."),
             Route::NotLinked => self.say(&t.bot, &i, "You're not linked to Relay: ask your Relay admin for an account with your Slack email address."),
             Route::Offline => self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")),
             Route::To(email) => if !self.deliver(&email, &i) && i.kind != Kind::Opened { self.say(&t.bot, &i, &format!("{name}'s Relay is offline: open Relay on your Mac and try again.")) },
@@ -284,7 +287,8 @@ impl Hub {
     }
     /// The event to `email`'s devices that listen, as one line with the id to claim it by: first to the device that
     /// keeps its conversation alone, and to the others only when that one doesn't listen or doesn't claim it within
-    /// STICKY_WAIT (this runs on the event's own thread, so the wait holds up nothing else). False when none took it.
+    /// STICKY_WAIT (this runs on the event's own thread, so the wait holds up nothing else). False when none claimed it: a
+    /// Mac that sleeps still has its connection, so a line written is not a line read.
     fn deliver(&self, email: &str, i: &Incoming) -> bool {
         let id = tls::random_secret()[..16].to_string();
         let conv = conv_of(i, email);
@@ -297,18 +301,28 @@ impl Hub {
         let listening: Vec<String> = self.listeners.lock().unwrap().iter().filter(|l| l.email == email).map(|l| l.fp.clone()).collect();
         if let Some(fp) = first_wave(keeper.as_deref(), &listening) {
             if self.send(email, &line, |l| l.fp == fp) {
-                let until = std::time::Instant::now() + STICKY_WAIT;
-                while std::time::Instant::now() < until {
-                    if self.routes.lock().unwrap().taken(&id) { return true; }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-                if self.routes.lock().unwrap().taken(&id) { return true; }
+                if self.claimed(&id) { return true; }
                 eprintln!("relay-server: slack: the conversation's device did not claim in time, offering it to the account's others");
-                self.send(email, &line, |l| l.fp != fp);
-                return true;
+                return self.send(email, &line, |l| l.fp != fp) && self.claimed(&id) || self.give_up(&id);
             }
         }
-        self.send(email, &line, |_| true)
+        self.send(email, &line, |_| true) && self.claimed(&id) || self.give_up(&id)
+    }
+    /// Whether a device claims event `id` within STICKY_WAIT.
+    fn claimed(&self, id: &str) -> bool {
+        let until = std::time::Instant::now() + STICKY_WAIT;
+        loop {
+            if self.routes.lock().unwrap().taken(id) { return true; }
+            if std::time::Instant::now() >= until { return false; }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    /// The sender is told to try again, so no device may still take event `id`; true when one just did.
+    fn give_up(&self, id: &str) -> bool {
+        let mut routes = self.routes.lock().unwrap();
+        let taken = routes.taken(id);
+        if !taken { routes.claims.remove(id); }
+        taken
     }
     /// `line` to each listener of `email` that `pick` takes; one that can't be written to is dropped. False when none
     /// got it.
@@ -325,15 +339,20 @@ impl Hub {
         sent
     }
 
-    /// Slack user `id` → (email, name), cached; None without an email (a bot, a guest without one, a lookup failing).
-    fn person(&self, bot: &str, id: &str) -> Option<(String, String)> {
-        if id.is_empty() { return None; }
-        if let Some(p) = self.people.lock().unwrap().get(id) { return Some(p.clone()); }
-        let u = relay_slack::call(bot, "users.info", &[("user", id)]).map_err(|e| eprintln!("relay-server: slack users.info: {e}")).ok()?;
-        let p = (&u["user"], u["user"]["profile"]["email"].as_str()?.trim().to_lowercase());
+    /// Slack user `id` → (email, name), cached; None without an email (a bot, a guest without one, nobody
+    /// Slack knows), an error when the lookup failed.
+    fn person(&self, bot: &str, id: &str) -> Result<Option<(String, String)>, String> {
+        if id.is_empty() { return Ok(None); }
+        if let Some(p) = self.people.lock().unwrap().get(id) { return Ok(Some(p.clone())); }
+        let u = match relay_slack::call(bot, "users.info", &[("user", id)]) {
+            Ok(u) => u,
+            Err(e) => { eprintln!("relay-server: slack users.info: {e}"); return if e.starts_with("user_not_") { Ok(None) } else { Err(e) }; }
+        };
+        let Some(email) = u["user"]["profile"]["email"].as_str() else { return Ok(None) };
+        let p = (&u["user"], email.trim().to_lowercase());
         let name = [&p.0["real_name"], &p.0["profile"]["display_name"], &p.0["name"]].into_iter().filter_map(|n| n.as_str()).find(|n| !n.is_empty()).unwrap_or(id).to_string();
         self.people.lock().unwrap().insert(id.into(), (p.1.clone(), name.clone()));
-        Some((p.1, name))
+        Ok(Some((p.1, name)))
     }
     /// The Slack ID of account `email`: from the senders seen, else users.lookupByEmail. "" when Slack has none.
     fn slack_id(&self, bot: &str, email: &str) -> String {
@@ -437,6 +456,38 @@ mod tests {
         Incoming { kind: Kind::Interactive, channel: channel.into(), user: user.into(), payload: json!({"type": "block_actions", "message": {"ts": ts}}) }
     }
     const ON: fn(&str) -> bool = |e| e == "ann@x.be" || e == "bob@x.be";
+
+    /// A Mac that sleeps with its connection open is written to and claims nothing: the sender hears so, and that Mac
+    /// waking up later does not take the event after all.
+    #[test]
+    fn an_event_nobody_claims_is_not_delivered() {
+        let d = std::env::temp_dir().join(format!("relay-slack-claim-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        let hub = Hub::new(&d);
+        let (srv, mac) = (tls::Identity::generate().unwrap(), tls::Identity::generate().unwrap());
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, fp, acc) = (l.local_addr().unwrap(), srv.fingerprint(), tls::Acceptor::new(&srv));
+        let c = std::thread::spawn(move || tls::connect(&addr.to_string(), &mac, &fp, std::time::Duration::from_secs(5)).unwrap().split());
+        let (duplex, _) = acc.accept(l.accept().unwrap().0, std::time::Duration::from_secs(5), Arc::new(|_| true)).unwrap();
+        let ((_r, w), (r, _w)) = (duplex.split(), c.join().unwrap());
+        hub.listeners.lock().unwrap().push(Listener { email: "ann@x.be".into(), fp: "A".into(), w, gen: 1 });
+        assert!(!hub.deliver("ann@x.be", &mention("U1", "C1", "1.1", None)));
+        assert!(hub.routes.lock().unwrap().claims.is_empty(), "too late to claim");
+        // awake: it claims the next one
+        let h2 = hub.clone();
+        let t = std::thread::spawn(move || {
+            let mut r = std::io::BufReader::new(r);
+            for n in 0..2 {
+                let mut line = String::new();
+                std::io::BufRead::read_line(&mut r, &mut line).unwrap();
+                let v: Value = serde_json::from_str(&line).unwrap();
+                if n == 1 { h2.routes.lock().unwrap().claims.get_mut(v["event"]["id"].as_str().unwrap()).unwrap().taken = true; }
+            }
+        });
+        assert!(hub.deliver("ann@x.be", &mention("U1", "C1", "2.1", None)));
+        t.join().unwrap();
+    }
 
     /// From Relay: a member reads whether there is a bot, only an organisation admin gets the manifest or sets it, and
     /// no reply carries the tokens back.
