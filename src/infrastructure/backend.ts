@@ -121,7 +121,8 @@ export const onFileDrop = (
 
 // ---------- settings, language, windows
 export const getSettings = () => invoke<Settings>("get_settings");
-export const setSettings = (settings: Settings) => invoke<Settings>("set_settings", { settings });
+/** `settings` was made from `base`: only what differs between the two is saved, on top of the newest settings. */
+export const setSettings = (settings: Settings, base: Settings) => invoke<Settings>("set_settings", { settings, base });
 /** The language from the settings ("system" or a code), resolved by the backend: the first macOS preferred language the
  * app has. Not navigator.language: WKWebView derives it from the bundle's localizations, not the macOS language list. */
 export const uiLang = () => invoke<string>("ui_lang");
@@ -1099,7 +1100,7 @@ export const onRetry = (handler: (event: RetryEvent) => void) => listen<RetryEve
 export const onOpenChat = (handler: (key: string) => void) => listenHere<string>("open-chat", e => handler(e.payload));
 /** A link clicked inside a mail's sandboxed frame. */
 export const onMailLink = (handler: (url: string) => void) => listen<string>("mail-link", e => handler(e.payload));
-/** The settings window saved. */
+/** The settings were saved: by a window, or by the backend itself. */
 export const onSettingsChanged = (handler: (settings: Settings) => void) =>
   listen<Settings>("settings-changed", e => handler(e.payload));
 /** A check for Relay updates finished (the daily one too). */

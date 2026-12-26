@@ -2990,9 +2990,28 @@ async fn webview_theme(webview: tauri::Webview, theme: Option<String>) -> Result
 #[tauri::command]
 fn get_settings(state: State<App>) -> Value { state.settings.lock().unwrap().clone() }
 
-/// Validate, save and activate new settings. Returns what was saved.
+/// What a window changed between `base`, the settings it had, and `next`, on top of `now`: everything it left alone
+/// stays as it was saved meanwhile (the other window, a sign-in, a pairing).
+/// shortcut: a list changed on both sides becomes the window's, merge lists by id when that loses something.
+fn merged(base: &Value, next: Value, now: &Value) -> Value {
+    if next == *base { return now.clone(); }
+    let (Value::Object(b), Value::Object(n), Value::Object(have)) = (base, &next, now) else { return next };
+    let mut out = have.clone();
+    out.retain(|k, _| n.contains_key(k) || !b.contains_key(k));
+    for (k, v) in n {
+        if b.get(k) == Some(v) { continue; }
+        let v = match have.get(k) { Some(cur) => merged(b.get(k).unwrap_or(&json!({})), v.clone(), cur), None => v.clone() };
+        out.insert(k.clone(), v);
+    }
+    Value::Object(out)
+}
+
+/// Validate, save and activate a window's change to the settings: `settings` as it wants them, made from `base`, the
+/// ones it had (`merged`). Returns what was saved.
 #[tauri::command]
-fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Result<Value, String> {
+fn set_settings(app: AppHandle, state: State<App>, settings: Value, base: Value) -> Result<Value, String> {
+    let from = state.settings.lock().unwrap().clone();
+    let mut settings = merged(&base, settings, &from);
     // a machine for shared vaults only stays one, whatever the window sends (machine_pair): only Forget and pairing it
     // again changes that. Which ones this Mac keeps as a vault admin (`auto`) is the app's word too (shared_vaults::keepers).
     let only: Vec<Value> = state.settings.lock().unwrap()["machines"].as_array().into_iter().flatten().filter(|m| machines::shared_only(m)).map(|m| m["id"].clone()).collect();
@@ -3062,6 +3081,7 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // the shared vaults as they are now, read, written and set under one lock: a join or leave meanwhile stays
     let (relang, rekey, mentions) = {
         let mut cur = state.settings.lock().unwrap();
+        s = merged(&from, s, &cur); // and anything else saved while this was checked
         s["sharedVaults"] = cur["sharedVaults"].clone();
         s["teams"] = cur["teams"].clone();
         s["slack"] = cur["slack"].clone();
@@ -4561,6 +4581,20 @@ mod ttl_tests {
 #[cfg(test)]
 mod merge_tests {
     use super::*;
+    #[test]
+    fn a_window_saves_only_what_it_changed() {
+        let base = json!({"theme": "dark", "automations": {}, "pipelines": {"Kestrel": {"paused": false, "max": 2}}, "notion": {"Kestrel": {"id": "1"}}});
+        // meanwhile: an automation made, the pipeline paused, a workspace signed in to
+        let now = json!({"theme": "dark", "automations": {"Kestrel": [{"id": "a"}]}, "pipelines": {"Kestrel": {"paused": true, "max": 2}}, "notion": {"Kestrel": {"id": "1"}}, "integrations": {"notion": {"on": true}}});
+        let mut next = base.clone();
+        next["theme"] = json!("light");
+        next["pipelines"]["Kestrel"]["max"] = json!(3);
+        next["notion"].as_object_mut().unwrap().remove("Kestrel");
+        next["integrations"] = json!({"buddy": {"on": true}});
+        assert_eq!(super::merged(&base, next, &now), json!({"theme": "light", "automations": {"Kestrel": [{"id": "a"}]},
+            "pipelines": {"Kestrel": {"paused": true, "max": 3}}, "notion": {}, "integrations": {"notion": {"on": true}, "buddy": {"on": true}}}));
+        assert_eq!(super::merged(&base, base.clone(), &now), now);
+    }
     #[test]
     fn the_repos_merge_method_squash_first() {
         assert_eq!(merge_flag(&json!({"allow_squash_merge": true, "allow_merge_commit": true})), Ok("--squash"));

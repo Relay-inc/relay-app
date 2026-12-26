@@ -1879,6 +1879,7 @@ const en = {
   "set.terminalAuto": "Automatic",
   "set.terminalHelp": "Automatic takes iTerm, WezTerm, then Terminal.",
   "act.conversations": "Conversations",
+  "act.comments": "Comments on pages",
   "act.pages": "Pages",
   "act.today": "Today",
   "act.meetings": "Meetings",

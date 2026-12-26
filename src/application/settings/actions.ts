@@ -65,8 +65,8 @@ export function showAccess(ext: string) {
   go("access");
 }
 
-/** A tool that has actions for the agent: Conversations, Projects, Pages, Today, Meetings, Pull requests, Boards, Reminders, Knowledge workspaces, Mail, Calendar and
- *  each board provider.
+/** A tool that has actions for the agent: Conversations, Projects, Pages, Today, Meetings, Pull requests, Boards, Reminders, Knowledge workspaces, Mail, Calendar,
+ *  Comments, Notion, Buddy, Cloud Build, Aikido and each board provider.
  *  `connected`: in use (Conversations, Projects, Today, Meetings, Reminders and Knowledge always are), so its policies can be set. */
 export type AccessTool = { ext: string; name: string; connected: boolean };
 export function accessTools(): AccessTool[] {
@@ -84,9 +84,20 @@ export function accessTools(): AccessTool[] {
     { ext: "knowledge", name: t("act.knowledge"), connected: true },
     { ext: "mail", name: "Mail", connected: !!settings.mail?.on },
     { ext: "calendar", name: t("cal.name"), connected: !!settings.calendar?.on },
+    { ext: "comments", name: t("act.comments"), connected: filesOn(settings) },
+    ...(
+      [
+        ["notion", "Notion"],
+        ["buddy", "Buddy"],
+        ["cloudbuild", "Cloud Build"],
+        ["aikido", "Aikido"],
+      ] as const
+    ).map(([ext, name]) => ({ ext, name, connected: settings.integrations[ext]?.on === true })),
     ...PROVIDERS.map(provider => ({ ext: provider.id, name: provider.name, connected: isBoardOn(provider) })),
   ];
-  return all.filter(tool => known.has(tool.ext));
+  // one this list does not know is shown by its id: no access agents have stays out of the page
+  const unnamed = [...known].filter(ext => !all.some(tool => tool.ext === ext));
+  return [...all.filter(tool => known.has(tool.ext)), ...unnamed.map(ext => ({ ext, name: ext, connected: true }))];
 }
 
 const SUMMARY = { auto: "act.sumAuto", ask: "act.sumAsk", deny: "act.sumDeny" } as const;

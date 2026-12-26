@@ -97,6 +97,18 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A mail with a large attachment opens on a slow connection too (#905).
 - With a paired phone, Relay no longer downloads every calendar and searches the whole vault each minute (#905).
 - A point of a meeting's briefing that you edit is saved when you click elsewhere, not only when you press Enter (#905).
+- A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay (#906).
+- Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed (#906).
+- A setting that could not be saved goes back to what it was and says why, on every Settings page, in the sidebar and for agents' access to a tool (#906).
+- Escape in a menu or a name or address field in Settings closes only that, not the whole window (#906).
+- Removing a calendar or a Notion workspace no longer switches a disconnected Calendar or Notion back on (#906).
+- Removing a mail account and saving also removes its app password from the keychain (#906).
+- A role change or removal in a team workspace that failed says so (#906).
+- Settings asks first before it turns an account off, takes a member out of a workspace, disconnects Slack, removes the organisation's Slack bot, or removes a plugin or a Notion workspace (#906).
+- Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys (#906).
+- A tracker's form keeps what you typed when saving it fails (#906).
+- The phone pairing code in Settings is renewed before it expires, also after you were on another page (#906).
+- Settings › Privacy & access lists every tool agents can use: Notion, Buddy, Cloud Build, Aikido and comments on pages were missing (#906).
 
 ## [0.0.106] - 2026-12-25
 
