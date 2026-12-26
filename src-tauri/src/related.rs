@@ -733,7 +733,7 @@ mod tests {
 
     #[test]
     fn icons_lists_the_notes_with_an_icon_and_follows_an_edit() {
-        let d = std::env::temp_dir().join(format!("relay-icons-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("relay-icon-index-{}", std::process::id()));
         fs::remove_dir_all(&d).ok();
         fs::create_dir_all(d.join("Docs")).unwrap();
         let v = vault::canon(d.to_str().unwrap());
