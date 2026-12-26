@@ -27,6 +27,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An automation that starts on a GitHub event tries again when another worker is in the way or its run could not start, and says which event it was.
 - Review comments written while the agent works on earlier ones reach it after that run.
 - One deleted or failing ticket no longer stops the rest of its board pipeline.
+- A pipeline that builds with Codex waits for Codex's limit, not for Claude's.
 
 ## [0.0.106] - 2026-12-25
 

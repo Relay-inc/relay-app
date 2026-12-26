@@ -616,7 +616,7 @@ export default {
   "pl.unclear":
     "Pas pris : un agent devrait deviner ici. Répondez à ces questions sur le ticket, puis remettez-le dans {column}.\n\n{questions}",
   "pl.usedUp":
-    "{project} : le forfait Claude est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
+    "{project} : le forfait de son agent est épuisé, le pipeline ne prend plus de tickets jusqu'à ce qu'il ait de la place.",
   "pl.stalled":
     "{project} : les trois derniers passages d'agent se sont terminés sans PR, le pipeline ne prend plus de nouveaux tickets. Regardez les tickets de la colonne d'entrée ; en remettre un ou en lancer un vous-même relance le pipeline.",
   "pl.picked": "Pris par Relay : un agent construit ceci sur la branche {branch}.",

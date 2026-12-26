@@ -334,7 +334,7 @@ export function answerTicket(
       posted[id] = words;
     }
     const busy = workersOf(allWorkers(), project).filter(w => w.state === "running").length;
-    const spent = !!worker && usedUp(await backend.usageLimits().catch(() => []), "claude");
+    const spent = !!worker && usedUp(await backend.usageLimits().catch(() => []), worker.agent || "claude");
     const next = afterAnswer({
       worker: !!worker,
       running: worker?.state === "running",
@@ -627,17 +627,20 @@ async function runOne(project: string, p: Pipeline) {
   // what the pipeline may run, within what the orchestrator may: a ticket that has to wait stays in the pick column
   let room = Math.min(Math.max(1, p.parallel) - mine.filter(w => w.state === "running").length, left());
   if (room <= 0 || (!fresh.length && !back.length)) return;
-  // a run on a spent plan would only stall: wait until the limits read again
-  if (usedUp(await backend.usageLimits().catch(() => []), "claude")) return hold(project, "pl.usedUp");
+  // a run on a spent plan would only stall: wait until the limits read again. A ticket goes on with the agent it had
+  const limits = await backend.usageLimits().catch(() => []);
+  const spent = (agent: string | undefined) => usedUp(limits, agent || "claude");
   // the pause as it is now, before every start: one pressed while this pass runs stops it here
-  for (const { card, worker } of back) {
+  for (const { card, worker } of back.filter(x => !spent(x.worker.agent))) {
     if (room-- <= 0 || !startsNow(settings(), project)) return;
     await resume(b, card.id, worker, "The ticket was moved back to the pick column on the board.");
     note(project, `${refOf(worker)}: moved back to the pick column, its agent picks it up again`);
   }
+  if (spent(p.agent) || back.some(x => spent(x.worker.agent))) hold(project, "pl.usedUp");
+  if (spent(p.agent)) return;
   // runs keep ending without a PR: tickets moved back still go on (a person looked at them), new ones wait
   if (stalled(workersOf(allWorkers(), project))) return hold(project, "pl.stalled");
-  hold(project, "");
+  if (!back.some(x => spent(x.worker.agent))) hold(project, "");
   // no repo to build in: said once, the tickets stay where they are
   if (fresh.length && !reposFor(await backend.pipelineRepos(project, pickedOf(p)), p).length)
     throw new Error(t("pl.noRepos"));

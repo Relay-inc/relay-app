@@ -611,7 +611,8 @@ export default {
     "Nicht übernommen: das Ticket hat keine Beschreibung, keine Kommentare und keine Dateien. Ergänze, was fehlt, und verschiebe es zurück nach {column}.",
   "pl.unclear":
     "Nicht übernommen: ein Agent müsste hier raten. Beantworte diese Fragen im Ticket und verschiebe es dann zurück nach {column}.\n\n{questions}",
-  "pl.usedUp": "{project}: das Claude-Abo ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
+  "pl.usedUp":
+    "{project}: das Abo des Agents ist aufgebraucht, die Pipeline nimmt keine Tickets, bis wieder Platz ist.",
   "pl.stalled":
     "{project}: die letzten drei Agent-Läufe endeten ohne PR, daher nimmt die Pipeline keine neuen Tickets. Sieh dir die Tickets in der Eingabespalte an; eines zurückschieben oder selbst starten bringt sie wieder in Gang.",
   "pl.picked": "Von Relay abgeholt: ein Agent baut das auf Branch {branch}.",
