@@ -22,6 +22,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Escape in a menu or a name or address field in Settings closes only that, not the whole window.
 - Removing a calendar or a Notion workspace no longer switches a disconnected Calendar or Notion back on.
 - Removing a mail account and saving also removes its app password from the keychain.
+- A role change or removal in a team workspace that failed says so.
 
 ## [0.0.106] - 2026-12-25
 
