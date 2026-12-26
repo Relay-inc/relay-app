@@ -8,6 +8,8 @@ import {
   setProperty,
   typed,
   withFrontmatter,
+  withLinks,
+  withValue,
 } from "./properties.ts";
 import { SHIPPED } from "../types/registry.ts";
 
@@ -166,4 +168,31 @@ test("a note with Windows line endings keeps one frontmatter and its endings", (
     withFrontmatter(note, setProperty(yaml, "with", "Ben")),
     "---\r\ntype: Meeting\r\nwith: Ben\r\n---\r\nBody\r\n",
   );
+});
+
+test("one value changed keeps the others, and links as written", () => {
+  const row = (yaml: string) => readProperties(yaml)!.find(p => p.key === "with");
+  const two = row('with:\n  - "[[Ann Vos|Ann]]"\n  - "[[People/Ben]]"\n  - Kim');
+  assert.deepEqual(withValue(two, "Ben", "Cleo")?.value, ["[[Ann Vos|Ann]]", "[[Cleo]]", "Kim"]);
+  assert.deepEqual(withValue(two, "Kim", "Lou")?.value, ["[[Ann Vos|Ann]]", "[[People/Ben]]", "Lou"]);
+  assert.deepEqual(withValue(two, "Kim", "Lou", true)?.value, ["[[Ann Vos|Ann]]", "[[People/Ben]]", "[[Lou]]"]);
+  assert.equal(withValue(two, "Gone", "Lou"), null);
+  assert.deepEqual(withLinks(two, ["Ann Vos", "Kim", "Lou"])?.value, ["[[Ann Vos|Ann]]", "Kim", "[[Lou]]"]);
+  // one value stays one, a list stays a list
+  assert.equal(withValue(row("with: Active"), "Active", "Paused")?.value, "Paused");
+  assert.equal(withValue(row("with: 5.0"), "5.0", "6")?.value, "6");
+  assert.equal(withValue(row("with: Active"), "Active", "")?.value, null);
+  assert.deepEqual(withValue(row("with: [Ann]"), "Ann", "Ben")?.value, ["Ben"]);
+  assert.equal(withValue(undefined, "", "Ann", true)?.value, "[[Ann]]");
+  assert.equal(withLinks(row('with: "[[Ann|A]]"'), [])?.value, null);
+  // links without quotes, which YAML reads as nested lists
+  assert.deepEqual(withLinks(row("with: [[Ann]]"), ["Ann", "Ben"])?.value, ["[[Ann]]", "[[Ben]]"]);
+  assert.deepEqual(withValue(row("with:\n  - [[Ann]]\n  - [[Vos, Ben]]"), "Ann", "Kim")?.value, [
+    "[[Kim]]",
+    "[[Vos, Ben]]",
+  ]);
+  assert.deepEqual(withValue(row("with: [[Ann]], [[Ben]]"), "Ann", "Kim")?.value, ["[[Kim]]", "[[Ben]]"]);
+  // more than values: left alone
+  assert.equal(withValue(row('with: "[[Ann]] after lunch"'), "Ann", "Kim"), null);
+  assert.equal(withLinks(row("with:\n  a: b"), ["Ann"]), null);
 });

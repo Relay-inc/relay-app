@@ -1,4 +1,5 @@
 import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { noteName } from "../navigation/pages.ts";
 import { typeOf, type FieldKind, type Registry } from "../types/registry.ts";
 
 // A page's properties: its frontmatter as rows to edit. An edit rewrites only the lines of the key it touches, the
@@ -153,3 +154,68 @@ export const moveProperty = (yaml: string, key: string, before: string | null) =
     const pos = target ? target.start : rest.length;
     return rest.slice(0, pos) + lines + rest.slice(pos);
   });
+
+// ---------- one value among a property's: a collection's cells and cards name them as the index does, a link by its note
+const lower = (item: unknown) =>
+  String(item ?? "")
+    .replace(/^\[\[|\]\]$/g, "")
+    .split(/[|#]/)[0]
+    .trim()
+    .toLowerCase();
+/** What a property holds, one by one and as written (a list's items, each [[link]] of a text); null when it holds more
+ *  than that (a map, links in a sentence), so no edit drops it. */
+function itemsOf(row: Property | undefined): unknown[] | null {
+  if (!row || row.value === null || row.value === "") return [];
+  if (row.kind === "raw") {
+    try {
+      return unquoted(JSON.parse(String(row.value)));
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(row.value)) return row.value;
+  const links = typeof row.value === "string" ? row.value.match(/\[\[[^\]\n]+\]\]/g) : null;
+  if (!links) return [row.value];
+  return /^[\s,]*$/.test(String(row.value).replace(/\[\[[^\]\n]+\]\]/g, "")) ? links : null;
+}
+/** Links written without quotes, which YAML reads as a list in a list, as the links they are. */
+function unquoted(value: unknown): unknown[] | null {
+  if (!Array.isArray(value)) return typeof value === "object" && value ? null : [value];
+  const inner: unknown = value.length === 1 ? value[0] : null;
+  if (Array.isArray(inner) && inner.every(v => typeof v === "string")) return [`[[${inner.join(", ")}]]`];
+  const items = value.map(unquoted);
+  return items.includes(null) ? null : items.flat();
+}
+// a list stays a list, one value stays one
+const shaped = (row: Property | undefined, items: unknown[]) =>
+  (Array.isArray(row?.value) || items.length > 1 ? items : (items[0] ?? null)) as PropertyValue;
+
+/** A property that links to exactly these notes: the links it has stay as written (their alias), another is added as
+ *  [[name]]. Null when it holds more than links and values. */
+export function withLinks(
+  row: Property | undefined,
+  names: string[],
+): { value: PropertyValue; items: string[] } | null {
+  const items = itemsOf(row);
+  if (!items) return null;
+  const next = names.map(name => items.find(item => lower(item) === lower(name)) ?? `[[${name}]]`);
+  return { value: shaped(row, next), items: next as string[] };
+}
+/** A property with its value `from` made `to` (taken out when that is empty) and its others kept: as a [[link]] when
+ *  `link`, or when the value it replaces is one. Null when it holds more than values or no longer has `from`. */
+export function withValue(
+  row: Property | undefined,
+  from: string,
+  to: string,
+  link = false,
+): { value: PropertyValue } | null {
+  const items = itemsOf(row);
+  if (!items) return null;
+  const at = items.length === 1 ? 0 : items.findIndex(item => noteName(lower(item)) === noteName(lower(from)));
+  if (at < 0 && items.length) return null;
+  const was = items[at];
+  const put = link || (typeof was === "string" && LINK.test(was)) ? `[[${to}]]` : to;
+  const next = [...items];
+  next.splice(Math.max(at, 0), 1, ...(to ? [put] : []));
+  return { value: shaped(row, next) };
+}
