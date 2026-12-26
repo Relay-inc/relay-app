@@ -27,8 +27,10 @@ pub struct Status { pub at: i64, pub pushed: usize, pub pulled: usize, pub confl
 pub struct Progress { pub root: &'static str, pub step: usize, pub done: usize, pub total: usize }
 
 #[derive(Default)]
-/// `allow`: the machines whose next round may delete more than the brake lets through (the user said so).
-pub struct Mirrors { walkers: Mutex<HashMap<String, Walker>>, pub status: Mutex<HashMap<String, Status>>, pub progress: Mutex<HashMap<String, Progress>>, busy: Mutex<std::collections::HashSet<String>>, allow: Mutex<std::collections::HashSet<String>>,
+/// `allow`: per machine the held deletes the user let through (`<root>/<path>`), for its next round that gets through.
+pub struct Mirrors { walkers: Mutex<HashMap<String, Walker>>, pub status: Mutex<HashMap<String, Status>>, pub progress: Mutex<HashMap<String, Progress>>, busy: Mutex<HashMap<String, u64>>, allow: Mutex<HashMap<String, Vec<String>>>,
+    // `busy`: the machines a round runs for, each by its round's number: `forget` takes it out, so a round that is still
+    // at work then keeps nothing (see `runs`)
     // `asked`: the machines whose next round does not wait for its interval; `last`: when each one's last round ended
     asked: Mutex<std::collections::HashSet<String>>, last: Mutex<HashMap<String, std::time::Instant>>,
     // `revs`: "<machine>/<root>" -> the revision of its manifest at the end of a round that settled everything: the next
@@ -146,16 +148,17 @@ fn filter(root: &str, m: &Value) -> Filter {
     }
 }
 
+/// The sync state at `p` (`load_base`), for the shared vaults' too.
+pub fn read_base(p: &Path) -> Result<Manifest, String> {
+    Ok(sync::read_json_state(p).map_err(|e| format!("the sync state {}: {e}. Remove it to sync from scratch", p.display()))?.unwrap_or_default())
+}
+
 impl Mirrors {
     fn base_path(data: &Path, id: &str, root: &str) -> PathBuf { data.join("mirror-base").join(id).join(format!("{root}.json")) }
     /// Empty when there is no base yet (a first round); an error when there is one and it is damaged: a round on an
     /// empty base would treat every difference as new, so it does not run.
     fn load_base(data: &Path, id: &str, root: &str) -> Result<Manifest, String> {
-        let p = Self::base_path(data, id, root);
-        match sync::read_state(&p)? {
-            None => Ok(Manifest::new()),
-            Some(b) => serde_json::from_slice(&b).map_err(|e| format!("the sync state {} is damaged ({e}): remove it to sync from scratch", p.display())),
-        }
+        read_base(&Self::base_path(data, id, root))
     }
     fn save_base(data: &Path, id: &str, root: &str, b: &Manifest) -> Result<(), String> {
         let p = Self::base_path(data, id, root);
@@ -165,7 +168,13 @@ impl Mirrors {
     /// One round for a machine that answers: unlock its mirror when it is locked, then sync every root.
     pub fn round(&self, data: &Path, m: &Value, client: &Client, info: &Info, vault: &str) -> Status {
         let id = m["id"].as_str().unwrap_or("").to_string();
-        if !self.busy.lock().unwrap().insert(id.clone()) { return self.status.lock().unwrap().get(&id).cloned().unwrap_or_default(); }
+        static ROUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let round = ROUND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        {
+            let mut busy = self.busy.lock().unwrap();
+            if busy.contains_key(&id) { return self.status.lock().unwrap().get(&id).cloned().unwrap_or_default(); }
+            busy.insert(id.clone(), round);
+        }
         let mut st = Status { at: chrono::Utc::now().timestamp(), in_ram: info.in_ram, ..Default::default() };
         // every round, not only when the poller saw it locked: a restarted server is locked before the poller knows
         let unlocked = key(data, &id).and_then(|k| client.unlock(&k)).map_err(|e| st.errors.push(format!("unlock: {e}"))).is_ok();
@@ -178,7 +187,7 @@ impl Mirrors {
             for e in std::fs::read_dir(trash(data, &id)).into_iter().flatten().flatten() {
                 if e.file_name().to_string_lossy().as_ref() < cutoff.as_str() { std::fs::remove_dir_all(e.path()).ok(); }
             }
-            let allow_deletes = self.allow.lock().unwrap().remove(&id);
+            let allowed = self.allow.lock().unwrap().remove(&id).unwrap_or_default();
             let copy = |p: &str| sync::conflict_copy(p, &name, &stamp);
             let mergeable = |p: &str| p.rsplit('/').next() == Some("MEMORY.md");
             for (step, (root, mode)) in ROOTS.into_iter().enumerate() {
@@ -188,22 +197,31 @@ impl Mirrors {
                 // a round with nothing to send stays quiet; only a first round shows its (long) comparing
                 let first = base.is_empty();
                 let progress = |done, total| { if total > 0 || first { self.progress.lock().unwrap().insert(id.clone(), Progress { root, step: step + 1, done, total }); } };
-                let mut walkers = self.walkers.lock().unwrap();
-                let w = walkers.entry(format!("{id}/{root}")).or_default();
+                // out of the map for the round: another machine's round, and forgetting this one, do not wait for the network
+                let mut w = self.walkers.lock().unwrap().remove(&format!("{id}/{root}")).unwrap_or_default();
                 let to = trash(data, &id).join(&stamp).join(root);
                 let keep = |p: &str, d: &[u8]| sync::write_atomic(&to.join(p), d, None);
-                let guard = Guard { allow_deletes, allowed: &[], moved: &[], keep: &keep };
+                // exactly what the user saw: a delete that came up since waits for its own answer
+                let mine: Vec<String> = allowed.iter().filter_map(|h| h.strip_prefix(root)?.strip_prefix('/').map(String::from)).collect();
+                let guard = Guard { allow_deletes: false, allowed: &mine, moved: &[], keep: &keep };
                 let rev_key = format!("{id}/{root}");
-                let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned());
-                let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, w, &filter(root, m), &remote, &copy, &mergeable, &guard, &progress);
-                drop(walkers);
+                let at = Self::base_path(data, &id, root);
+                let remote = client.root_since(root, self.revs.lock().unwrap().get(&rev_key).cloned()).since_gen(sync::generation(&at));
+                let (next, r): (Manifest, Report) = sync::run(mode, &src, &base, &mut w, &filter(root, m), &remote, &copy, &mergeable, &guard, &progress);
+                // forgotten meanwhile: a base left behind would stop the first round after pairing it again
+                let busy = self.busy.lock().unwrap();
+                if busy.get(&id) != Some(&round) { return st; }
+                self.walkers.lock().unwrap().insert(rev_key.clone(), w);
                 // a round with anything left to retry (an error, a held delete, a change not sent) asks in full next time
                 match remote.rev().filter(|_| r.errors.is_empty() && r.held.is_empty() && r.unsent.is_empty()) {
                     Some(v) => { self.revs.lock().unwrap().insert(rev_key, v); }
                     None => { self.revs.lock().unwrap().remove(&rev_key); }
                 }
                 // only a round that changed something writes: the manifests are megabytes and a round comes every few seconds
-                if next != base { if let Err(e) = Self::save_base(data, &id, root, &next) { st.errors.push(format!("{root}: {e}")); } }
+                let saved = if next != base { Self::save_base(data, &id, root, &next) } else { Ok(()) };
+                if let Err(e) = saved.and_then(|_| if r.restored { sync::keep_generation(&at, &remote.gen()).map_err(|e| e.to_string()) } else { Ok(()) }) { st.errors.push(format!("{root}: {e}")); }
+                // a round that failed keeps what the user let through for the next one
+                if !r.errors.is_empty() && !mine.is_empty() { self.allow.lock().unwrap().entry(id.clone()).or_default().extend(mine.iter().map(|p| format!("{root}/{p}"))); }
                 st.pushed += r.pushed.len() + r.deleted_remote.len();
                 st.pulled += r.pulled.len() + r.deleted_local.len() + r.merged.len();
                 st.conflicts.extend(r.conflicts.into_iter().map(|c| format!("{root}/{c}")));
@@ -212,8 +230,12 @@ impl Mirrors {
                 st.held.extend(r.held.into_iter().map(|c| format!("{root}/{c}")));
             }
         }
+        {
+            let mut busy = self.busy.lock().unwrap();
+            if busy.get(&id) != Some(&round) { return st; }
+            busy.remove(&id);
+        }
         self.progress.lock().unwrap().remove(&id);
-        self.busy.lock().unwrap().remove(&id);
         self.last.lock().unwrap().insert(id.clone(), std::time::Instant::now());
         let mut all = self.status.lock().unwrap();
         // the counts add up over the rounds since the app started, conflicts stay listed
@@ -225,8 +247,8 @@ impl Mirrors {
         st
     }
 
-    /// The held deletes of a machine go through in its next round.
-    pub fn allow_deletes(&self, id: &str) { self.allow.lock().unwrap().insert(id.into()); self.ask(id); }
+    /// The held deletes of a machine the user saw (`seen`, `<root>/<path>`) go through in its next round.
+    pub fn allow_deletes(&self, id: &str, seen: Vec<String>) { self.allow.lock().unwrap().entry(id.into()).or_default().extend(seen); self.ask(id); }
     /// A machine's next round does not wait for its interval (a choice made in Settings).
     pub fn ask(&self, id: &str) { self.asked.lock().unwrap().insert(id.into()); }
     /// Whether a machine's round is due: asked for, none yet since the app started, or its interval went by.
@@ -250,6 +272,9 @@ impl Mirrors {
 
     /// Forget this Mac's side of a machine's mirror: the bases (so a new mirror starts from nothing) and the stage.
     pub fn forget(&self, data: &Path, id: &str) {
+        let mut busy = self.busy.lock().unwrap(); // held: a round that ends now writes nothing back in between
+        busy.remove(id);
+        self.progress.lock().unwrap().remove(id);
         std::fs::remove_dir_all(data.join("mirror-base").join(id)).ok();
         std::fs::remove_dir_all(data.join("mirror-stage").join(id)).ok();
         std::fs::remove_dir_all(trash(data, id)).ok();

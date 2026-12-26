@@ -28,6 +28,7 @@ import {
   lastTurnIs,
   relayText,
   runningCount,
+  workersLeft,
 } from "./rules.ts";
 
 const worker = (key: string, extra: Partial<Worker> = {}): Worker => ({
@@ -314,4 +315,10 @@ test("who asked a run in Slack: only a thread origin with its ref", () => {
     "a thread that is no Slack one",
   );
   assert.equal(slackAsk(undefined), null);
+});
+
+test("the orchestrator's limit counts the workers of this Mac that run", () => {
+  const w = (state: "running" | "done", machine: string | null = null) => ({ state, machine });
+  assert.equal(workersLeft([w("running"), w("running", "m1"), w("done")], 2), 1);
+  assert.equal(workersLeft([]), 12);
 });

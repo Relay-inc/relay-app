@@ -267,8 +267,10 @@ export async function pollMirrors() {
 /** The deletes a mirror holds back: through in its next round, or undone. Says which until that round. */
 export async function settleHeldDeletes(machine: Machine, allow: boolean) {
   mirrorMessage(machine.id, "");
+  // the ones on the page: what is held since then asks again
+  const shown = st().machinesPage.mirror[machine.id]?.held ?? [];
   try {
-    await (allow ? backend.mirrorAllowDeletes(machine.id) : backend.mirrorRestoreHeld(machine.id));
+    await (allow ? backend.mirrorAllowDeletes(machine.id, shown) : backend.mirrorRestoreHeld(machine.id));
     mirrorMessage(machine.id, t(allow ? "mc.mirrorHeldAllowed" : "mc.mirrorHeldRestored"), true);
     pollMirrors();
   } catch (error) {

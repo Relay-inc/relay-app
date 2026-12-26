@@ -62,6 +62,8 @@ pub struct Machines {
     file: PathBuf,
     pub binds: Mutex<HashMap<String, Bind>>,
     pub seen: Mutex<HashMap<String, Seen>>,
+    /// The machines a poll waits for.
+    asking: Mutex<std::collections::HashSet<String>>,
     /// Per machine its claude.ai logins as last read (session/account.rs read_there) and when: [{dir, email, limits}].
     logins: Mutex<HashMap<String, (Instant, Vec<Value>)>>,
     /// Requests the Mac answered on its own card, as (conversation, request id): the server's twin of that card stays
@@ -145,14 +147,16 @@ pub fn rewrite(t: &str, from: &[String; 2], to: &[String; 2]) -> String {
     s
 }
 
+/// Which conversation runs on which machine, in Relay's data folder.
+pub const BINDS: &str = "remote.json";
 impl Machines {
-    pub fn load(data: &Path) -> std::io::Result<Machines> {
+    /// `binds`: what remote.json holds (`BINDS`).
+    pub fn new(data: &Path, binds: HashMap<String, Bind>) -> std::io::Result<Machines> {
         let id = Identity::load_or_create(data, "remote-identity")?;
-        let file = data.join("remote.json");
-        let binds = crate::util::read_json(&file);
-        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
+        let file = data.join(BINDS);
+        Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), asking: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
     }
-    fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
+    fn save(&self, b: &HashMap<String, Bind>) { if let Err(e) = crate::util::write_file(&self.file, serde_json::to_string(b).unwrap_or_default()) { eprintln!("{BINDS}: {e}"); } }
 
     pub fn client(&self, m: &Value) -> Client {
         Client::with_hosts(&hosts(m), m["port"].as_u64().unwrap_or(0) as u16, m["fp"].as_str().unwrap_or(""), self.id.clone())
@@ -252,23 +256,28 @@ impl Machines {
         json!(b.iter().filter_map(|(k, x)| Some((k.clone(), json!({"machine": Self::find(settings, &x.machine)?["name"], "id": x.machine, "cwd": x.cwd})))).collect::<serde_json::Map<_, _>>())
     }
 
-    /// One round of the poller: each machine's cards every time, its Info when there is none or it is a minute old. One
-    /// for shared vaults only runs no conversation, so has no cards: its Info alone says whether it answers (a vault
-    /// admin may not ask a server for cards).
-    pub fn poll(&self, settings: &Value) {
+    /// The machines to `poll` now, each on a thread of its own: not one whose last poll still waits for its answer.
+    pub fn to_poll(&self, settings: &Value) -> Vec<Value> {
         let list = settings["machines"].as_array().cloned().unwrap_or_default();
-        let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
-        self.seen.lock().unwrap().retain(|k, _| ids.contains(k));
-        for m in list {
-            let (id, c) = (m["id"].as_str().unwrap_or("").to_string(), self.client(&m));
-            let stale = self.seen.lock().unwrap().get(&id).is_none_or(|s| s.info_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)));
-            let info = if stale { Some(c.info()) } else { None };
-            let pending = if shared_only(&m) { None } else { Some(c.pending()) };
+        self.seen.lock().unwrap().retain(|k, _| list.iter().any(|m| m["id"] == k.as_str()));
+        let mut asking = self.asking.lock().unwrap();
+        list.into_iter().filter(|m| asking.insert(m["id"].as_str().unwrap_or("").into())).collect()
+    }
+    /// One machine asked: its cards every time, its Info when there is none or it is a minute old. One for shared vaults
+    /// only runs no conversation, so has no cards: its Info alone says whether it answers (a vault admin may not ask a
+    /// server for cards). A machine that just did not answer is not asked twice.
+    pub fn poll(&self, m: &Value) {
+        let (id, c) = (m["id"].as_str().unwrap_or("").to_string(), self.client(m));
+        let stale = self.seen.lock().unwrap().get(&id).is_none_or(|s| s.info_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)));
+        let info = if stale { Some(c.info()) } else { None };
+        let pending = match &info { _ if shared_only(m) => None, Some(Err(e)) => Some(Err(e.clone())), _ => Some(c.pending()) };
+        {
             let mut seen = self.seen.lock().unwrap();
-            let s = seen.entry(id).or_default();
+            let s = seen.entry(id.clone()).or_default();
             match info { Some(Ok(i)) => { s.info = Some(i); s.info_at = Some(Instant::now()); s.error = None; } Some(Err(e)) => { s.error = Some(e); s.info_at = None; } None => {} }
             if let Some(r) = pending { s.heard_cards(r); }
         }
+        self.asking.lock().unwrap().remove(&id);
         // a twin the server has closed is gone for good: forget its answer
         let all: Vec<Value> = self.seen.lock().unwrap().values().flat_map(|s| s.pending.clone()).collect();
         self.answered.lock().unwrap().retain(|a| all.iter().any(|c| is_answered(std::slice::from_ref(a), c)));
@@ -289,6 +298,17 @@ fn is_answered(answered: &[(Value, Value)], card: &Value) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn a_machine_that_does_not_answer_holds_up_no_other() {
+        let d = std::env::temp_dir().join(format!("relay-to-poll-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let ms = Machines::new(&d, Default::default()).unwrap();
+        let s = json!({"machines": [{"id": "asleep"}, {"id": "on"}]});
+        assert_eq!(ms.to_poll(&s).len(), 2);
+        ms.asking.lock().unwrap().remove("on"); // it answered
+        assert_eq!(ms.to_poll(&s), [json!({"id": "on"})], "the other one is still being asked");
+        std::fs::remove_dir_all(&d).ok();
+    }
+    #[test]
     fn one_failed_poll_keeps_the_cards_three_clear_them() {
         let mut s = Seen::default();
         s.heard_cards(Ok(vec![json!({"id": "a"})]));
@@ -306,7 +326,7 @@ mod tests {
     fn the_polls_cards_of_a_conversation_followed_through_its_host_are_not_shown() {
         let dir = std::env::temp_dir().join(format!("relay-machines-links-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let m = Machines::load(&dir).unwrap();
+        let m = Machines::new(&dir, Default::default()).unwrap();
         m.seen.lock().unwrap().insert("m1".into(), Seen { pending: vec![json!({"id": "a", "project": "c:1"}), json!({"id": "b", "project": "c:2"})], ..Default::default() });
         assert_eq!(m.pending().len(), 2);
         m.host("c:1", Arc::new(Link::new("mac")));
@@ -372,7 +392,7 @@ mod tests {
         }
         let d = std::env::temp_dir().join(format!("relay-machines-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        let ms = Machines::load(&d).unwrap();
+        let ms = Machines::new(&d, Default::default()).unwrap();
         let s = json!({"machines": [m]});
         // without a pick or a default: this Mac, also for a project that had a folder there
         assert!(ms.bind_for(&s, "claude", "c:1", false, None).is_none());
@@ -408,7 +428,7 @@ mod tests {
         assert_eq!(ms.status_list(&o), json!([]));
         ms.set_bind("c:1", Bind { machine: "0123456789ab".into(), cwd: "/x".into() });
         // once bound, the folder in the bind wins, also after a reload
-        assert_eq!(Machines::load(&d).unwrap().bind_for(&s, "claude", "c:1", true, None).unwrap().1.cwd, "/x");
+        assert_eq!(Machines::new(&d, relay_remote::sync::load_state(&d.join(BINDS)).0).unwrap().bind_for(&s, "claude", "c:1", true, None).unwrap().1.cwd, "/x");
         assert_eq!(ms.chat_machines(&s)["c:1"]["machine"], "LServer");
         ms.forget("0123456789ab");
         assert!(ms.bind_of("c:1").is_none());
