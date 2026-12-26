@@ -50,6 +50,7 @@ export default {
   "pages.doDelete": "Löschen",
   "pages.trashedShared": "{name} ist für alle in {workspace} gelöscht",
   "pages.noLinks": "Keine Links darauf anzupassen.",
+  "pages.badName": "Links funktionieren nicht mit # | [ ] oder ^ im Namen.",
   "pages.openChats": "Eine Unterhaltung, die es noch bearbeitet, legt es am alten Ort wieder an.",
   "pages.newPage": "Neue Seite",
   "pages.newFolder": "Neuer Ordner",

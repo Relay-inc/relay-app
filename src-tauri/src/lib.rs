@@ -935,10 +935,7 @@ async fn garden_about(state: State<'_, App>, workspace: String, path: String, pr
     let root = changes_root(&state, &workspace)?;
     changes::note_in(&root, &path)?;
     let (r, p) = (root.clone(), path.clone());
-    on_files(move || {
-        let text = fs::read_to_string(r.join(&p)).map_err(|e| e.to_string())?;
-        fs::write(r.join(&p), projects::set_field(&text, "about", &format!("\"[[{}]]\"", project.trim()))).map_err(|e| e.to_string())
-    }).await?;
+    on_files(move || vault::edit(&r.join(&p), |text| Ok(projects::set_field(text, "about", &format!("\"[[{}]]\"", project.trim()))))).await?;
     absorb_change(&state, &root, &path);
     Ok(())
 }
@@ -1542,7 +1539,7 @@ fn write_note(state: State<App>, target: String, text: String, expect: String, f
     let v = need_vault(&state)?;
     let roots: Vec<String> = std::iter::once(v).chain(extra_vaults(&state.settings.lock().unwrap())).collect();
     let hash = vault::write_note(&roots, &target, &text, &expect, force)?;
-    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &hash);
+    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &text);
     related::touched(&vault::resolve(&vault::canon(&roots[0]), &target)); // the watcher is a moment behind
     watch::wrote(&roots[0], &target, &hash); // not an outside change: the watcher stays quiet about it
     // a shared workspace's note that is a document: the page's save becomes an edit of it
@@ -1770,8 +1767,9 @@ async fn duplicate_note(state: State<'_, App>, target: String) -> Result<String,
 /// left their place pass the next round's delete brake as deletes on the server, while it still has what they held.
 #[tauri::command]
 async fn move_path(app: AppHandle, state: State<'_, App>, from: String, to: String, dry: bool) -> Result<Value, String> {
+    pagefiles::may_rename(&from, &to)?;
     let roots = page_roots(&state)?;
-    let shared = page_roots(&state).ok().and_then(|r| pagefiles::plan(&r, &from, &to).ok()).and_then(|p| shared_at(&state, &p.root).map(|id| (id, p.root.to_string_lossy().into_owned())));
+    let shared = pagefiles::locate(&roots, &from).ok().and_then(|(root, _, _)| shared_at(&state, &root).map(|id| (id, root.to_string_lossy().into_owned())));
     let a = app.clone();
     let plan = on_files(move || {
         let p = pagefiles::plan(&roots, &from, &to)?;

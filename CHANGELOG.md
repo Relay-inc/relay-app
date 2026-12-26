@@ -56,6 +56,21 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Review comments written while the agent works on earlier ones reach it after that run (#903).
 - One deleted or failing ticket no longer stops the rest of its board pipeline (#903).
 - A pipeline that builds with Codex waits for Codex's limit, not for Claude's (#903).
+- Projects stay in the sidebar after you edit the project table on its page: a table with aligned columns is read like any other (#904).
+- Undo of what Claude did in a note keeps the text you typed there while Claude was working (#904).
+- Renaming a page to a name with a space keeps the Markdown links to it working (#904).
+- Renaming a page in a large workspace counts its links in a moment instead of keeping the Mac busy (#904).
+- Notes with Windows line endings keep their one set of properties when Relay sets a project's state, repairs a card or files a note (#904).
+- The project table and the notes Repair changes are never left half written, and an edit someone else made at that moment is kept (#904).
+- A page or folder can no longer get a name with #, |, [, ] or ^, which broke every link to it. A file you drop on a page gets a name without them (#904).
+- An Inbox note with a relative link in it can be filed again (#904).
+- Renaming or moving a page also updates its links after a stray backtick, links with encoded letters or parentheses in them, and relative links like `[[../Notes/Plan]]` (#904).
+- Search, backlinks and collections no longer keep an earlier version of a note that was written twice within a second (#904).
+- A link with its own text inside a table counts in backlinks, the graph and collections (#904).
+- Links to a page with an accent in its name follow a rename, also when the disk stores the accent separately (#904).
+- Pages in folders more than six deep show in Pages, search and backlinks (#904).
+- One project note with a date that does not exist no longer stops the project index from updating (#904).
+- Relay reads a large workspace into its search index much faster the first time (#904).
 
 ## [0.0.106] - 2026-12-25
 
