@@ -19,6 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay.
 - Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed.
 - A setting that could not be saved goes back to what it was and says why, on every Settings page, in the sidebar and for agents' access to a tool.
+- Escape in a menu or a name or address field in Settings closes only that, not the whole window.
 
 ## [0.0.106] - 2026-12-25
 
