@@ -38,6 +38,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An answer that Slack refused for a moment, or that found no network, is posted a little later instead of never.
 - Settings › Mentions lists every channel the bot is in, also past the first 200.
 - An agent that reads a long list from Productive, such as the hours of a quarter, is told when there are more pages and can read them, so a total no longer stops at the first 200.
+- A mail with a large attachment opens on a slow connection too.
 
 ## [0.0.106] - 2026-12-25
 
