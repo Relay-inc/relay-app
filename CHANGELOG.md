@@ -22,6 +22,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Opening another meeting while one is being recorded no longer shows the recorded one.
 - Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten.
 - Each mail on Today keeps its own reply: starting one under another mail no longer replaces the draft you were writing or mixes up who it goes to. With "Mark read after" unticked the mail stays unread.
+- A comment on a ticket under Today is sent once, however often you press Comment while it is on its way.
+- When a reminder cannot be ticked or moved, Relay says why instead of 'Done', and it stays on Today. Undoing a snooze brings the reminder back to Today at once.
+- A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why.
 
 ## [0.0.106] - 2026-12-25
 
