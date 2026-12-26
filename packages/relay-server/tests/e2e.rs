@@ -745,7 +745,8 @@ esac; done
     assert!(now()["pr_error"].is_null());
     assert_eq!(sh(&format!("git -C hub/acme/shop.git log -1 --format=%s {}", w["branch"].as_str().unwrap())), "work");
 
-    // a message starts its next round, a stop ends it
+    // a message starts its next round, a stop ends it (before it reports: `go` is gone)
+    std::fs::remove_file(dir.join("go")).unwrap();
     laptop.orch(json!({"do": "message", "worker": name, "full": "[Relay] More", "text": "More"})).unwrap();
     until("the message", &|| std::fs::read_to_string(dir.join("said")).unwrap().contains("[Relay] More"));
     assert_eq!(laptop.orch(json!({"do": "stop", "worker": name})).unwrap()["workers"][0]["state"], "stopped");
