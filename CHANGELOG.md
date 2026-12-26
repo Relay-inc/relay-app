@@ -27,6 +27,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why (#905).
 - After a restart, removing one comment of a review or taking over a finding no longer touches another one (#905).
 - A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read (#905).
+- When a pull request of yours moves its ticket to the review column, Today knows it at once, so a second pull request of that ticket doesn't move it again (#905).
 - Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch (#905).
 - You can type a folder with a space in its name as the destination of an Inbox note (#905).
 - A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first (#905).
