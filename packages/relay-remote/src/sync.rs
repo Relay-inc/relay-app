@@ -7,13 +7,14 @@
 // could lose data checks first that what it replaces is still what the plan saw, on both sides, so an edit made during
 // a round is kept and picked up by the next one. What a round may destroy here is braked further (`Guard`).
 
+use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// One file: path relative to the root with '/' separators (as found, no leading '/'), size, mtime (unix seconds), lowercase hex sha256.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +83,9 @@ pub fn fold(s: &str) -> String {
     }.to_string()).collect()
 }
 
+/// A name as HFS+ hands it back: canonically decomposed.
+pub fn decomposed(s: &str) -> String { unicode_normalization::UnicodeNormalization::nfd(s).collect() }
+
 /// Scans a root, rehashing only files whose (size, mtime) changed since the last scan.
 #[derive(Default)]
 pub struct Walker {
@@ -89,9 +93,65 @@ pub struct Walker {
     cache: HashMap<String, (u64, i64, String)>,
     /// Files read and hashed so far: what the cache saves is observable.
     pub hashed: u64,
+    /// Of the files that only grow (`Walker::growing`): the hash so far of each, and what the last scan saw grow.
+    grown: Option<HashMap<String, Running>>,
+    grew: HashMap<String, Grew>,
+    /// Bytes of them read so far.
+    pub read: u64,
 }
+/// A file's hash up to `len`, to go on with once it grew. It is taken to have only grown while it is the same file and
+/// its bytes before `len` still end in `tail`; `trusted`: since when that was not checked by reading it all.
+struct Running { ctx: Context, len: u64, ino: u64, tail: Vec<u8>, trusted: Option<Instant> }
+/// What a file that grew was before: its length, the hash of that much of it, and that hash to go on with.
+#[derive(Clone)]
+pub struct Grew { pub len: u64, pub hash: String, pub ctx: Context }
+/// A file that grew is read whole again this long after its last whole read: a change before its end is seen by then.
+const PROVE: Duration = Duration::from_secs(300);
+const TAIL: usize = 512;
+#[cfg(unix)]
+fn inode(m: &fs::Metadata) -> u64 { std::os::unix::fs::MetadataExt::ino(m) }
+#[cfg(not(unix))]
+fn inode(_: &fs::Metadata) -> u64 { 0 }
 struct Out { m: Manifest, skipped: Vec<String>, cache: HashMap<String, (u64, i64, String)> }
 impl Walker {
+    /// For a folder of files that are only written at their end (transcripts): of one that grew only what is new is
+    /// read, and none is held in memory whole.
+    pub fn growing() -> Walker { Walker { grown: Some(HashMap::new()), ..Default::default() } }
+    /// How `rel` grew in the last scan, when it did.
+    pub fn grew(&self, rel: &str) -> Option<&Grew> { self.grew.get(rel) }
+    /// The hash of the first `size` bytes of a file that only grows, read from where its last hash ended or, when that
+    /// may not hold, from the start; and how many bytes there were.
+    fn hash_on(&mut self, rel: &str, path: &Path, size: u64) -> io::Result<(u64, String)> {
+        let mut f = File::open(path)?;
+        let ino = inode(&f.metadata()?);
+        let last = self.grown.as_mut().unwrap().remove(rel).filter(|r| r.len <= size);
+        let mut on = last.as_ref().is_some_and(|r| r.ino == ino && r.len < size && r.trusted.is_none_or(|t| t.elapsed() < PROVE));
+        if let (true, Some(r)) = (on, &last) {
+            let mut b = vec![0u8; r.tail.len()];
+            f.seek(SeekFrom::Start(r.len - r.tail.len() as u64))?;
+            on = f.read_exact(&mut b).is_ok() && b == r.tail;
+        }
+        let (mut ctx, mut at, mut tail, trusted) = match &last {
+            Some(r) if on => (r.ctx.clone(), r.len, r.tail.clone(), r.trusted.or(Some(Instant::now()))),
+            _ => { f.seek(SeekFrom::Start(0))?; (Context::new(&SHA256), 0, vec![], None) }
+        };
+        let was = last.map_or(0, |r| r.len);
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            if at == was && at > 0 && at < size { self.grew.insert(rel.into(), Grew { len: at, hash: hex(&ctx), ctx: ctx.clone() }); }
+            // stops where the last hash ended, to know the hash of what was there before
+            let to = if at < was { was } else { size };
+            let k = f.read(&mut buf[..(to - at).min(1 << 20) as usize])?;
+            if k == 0 { break; }
+            ctx.update(&buf[..k]);
+            (at, self.read) = (at + k as u64, self.read + k as u64);
+            tail.extend_from_slice(&buf[k.saturating_sub(TAIL)..k]);
+            tail.drain(..tail.len().saturating_sub(TAIL));
+        }
+        let hash = hex(&ctx);
+        self.grown.as_mut().unwrap().insert(rel.into(), Running { ctx, len: at, ino, tail, trusted });
+        Ok((at, hash))
+    }
     /// The manifest of `root` (missing root = empty manifest), plus the paths skipped for size or for a name that cannot
     /// travel (not UTF-8, a backslash). A symlinked directory is followed (a vault may link .claude to System), except one
     /// that points back at a directory being walked; a symlinked file is read as a file. Any read error other than a
@@ -102,9 +162,11 @@ impl Walker {
             Err(e) if e.kind() == ErrorKind::NotFound => { self.cache.clear(); return Ok(Default::default()); }
             Err(e) => return Err(e),
         };
+        self.grew.clear();
         let mut out = Out { m: Manifest::new(), skipped: vec![], cache: HashMap::new() };
         self.walk(root, "", &filter.folded(), &mut vec![top], &mut out)?;
         self.cache = out.cache; // deleted files leave the cache
+        if let Some(g) = &mut self.grown { g.retain(|p, _| self.cache.contains_key(p)); }
         Ok((out.m, out.skipped))
     }
     // f: folded; stack: the canonical paths of the directories being walked, to catch a link back up
@@ -132,9 +194,15 @@ impl Walker {
             } else if meta.is_file() {
                 if f.skips_folded(&fold(&rel), false) { continue; }
                 if !safe_rel(&rel) || (f.max_size > 0 && meta.len() > f.max_size) { out.skipped.push(rel); continue; }
-                let (size, mt) = (meta.len(), nanos(meta.modified()?));
+                let (mut size, mt) = (meta.len(), nanos(meta.modified()?));
+                let due = self.grown.as_ref().and_then(|g| g.get(&rel)?.trusted).is_some_and(|t| t.elapsed() >= PROVE);
                 let hash = match self.cache.get(&rel) {
-                    Some((s, t, h)) if *s == size && *t == mt => h.clone(),
+                    Some((s, t, h)) if *s == size && *t == mt && !due => h.clone(),
+                    _ if self.grown.is_some() => match self.hash_on(&rel, &path, size) {
+                        Ok((n, h)) => { self.hashed += 1; size = n; h }
+                        Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                        Err(e) => return Err(e),
+                    },
                     _ => match fs::read(&path) {
                         Ok(d) => { self.hashed += 1; sha256_hex(&d) }
                         Err(e) if e.kind() == ErrorKind::NotFound => continue,
@@ -247,11 +315,25 @@ pub fn merge_lines(local: &str, remote: &str) -> String {
     s
 }
 
+/// The store generation the base file `base` was made with (`Remote::restored`), kept beside it; "" when none was named.
+pub fn generation(base: &Path) -> String { fs::read_to_string(base.with_extension("gen")).unwrap_or_default() }
+/// Kept once the base of a round that took the store for restored is saved: the other way round, a crash in between
+/// would leave the old base trusted.
+pub fn keep_generation(base: &Path, gen: &str) -> io::Result<()> { write_atomic(&base.with_extension("gen"), gen.as_bytes(), None) }
+
 pub trait Remote {
     fn manifest(&self) -> Result<Manifest, String>;
     /// The manifest, or None when the remote says it has not changed since the last answer this round was started from.
     /// Only asked when nothing changed here either; a remote with no revisions always answers in full.
     fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.manifest().map(Some) }
+    /// Of the last manifest: paths it leaves out though they are there (too big, a name that cannot travel): no deletes.
+    fn left_out(&self) -> Vec<String> { vec![] }
+    /// Of the last manifest: how many files the remote holds but cannot read, so it cannot say which. While there are
+    /// any, a file it lacks may be one of them.
+    fn unreadable(&self) -> usize { 0 }
+    /// Whether the last manifest is of a store put back from a backup since the base was made: what is older or missing
+    /// there is no change or delete of anybody's.
+    fn restored(&self) -> bool { false }
     fn get(&self, path: &str) -> Result<Vec<u8>, String>;
     /// write only if the remote file still has `expect` ("" = it must not exist), else Err: an agent there wrote it
     /// after the manifest was taken, and the next round sees both changes
@@ -281,6 +363,8 @@ pub struct Report {
     pub held: Vec<String>,
     /// Pull: changes here that were not sent (they keep their base, so every round finds them again)
     pub unsent: Vec<String>,
+    /// the round took the remote for restored (`Remote::restored`) and the returned base is of the store as it is now
+    pub restored: bool,
 }
 
 /// What a round may destroy on this side. More deletes than `max(5, a fifth of the base)` in one TwoWay round wait for
@@ -300,18 +384,22 @@ fn shrinks(old: &[u8], new: &[u8]) -> bool { old.len() >= 200 && new.len() * 5 <
 /// hold with the same hash; a path whose action failed or was skipped keeps its old base entry and is retried next
 /// round). Per-action errors land in `report.errors` and the round goes on. Remote paths are filtered like local ones
 /// and unsafe ones dropped. A round refuses to start when a side is empty while the base is not (a missing disk or a
-/// wiped server, which would otherwise be mirrored as "delete everything"); a Replica only checks the local side.
+/// wiped server, which would otherwise be mirrored as "delete everything"); a Replica only checks that its folder exists.
 /// `progress(done, total)` follows the actions; (0, 0) while it scans and compares.
 #[allow(clippy::too_many_arguments)] // the round's inputs, each one needed
 pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter: &Filter, remote: &dyn Remote, copy_name: &dyn Fn(&str) -> String, mergeable: &dyn Fn(&str) -> bool, guard: &Guard, progress: &dyn Fn(usize, usize)) -> (Manifest, Report) {
     progress(0, 0);
     let mut rep = Report::default();
     let (mut local, mut skipped) = match walker.scan(root, filter) { Ok(x) => x, Err(e) => { rep.errors.push(format!("scan: {e}")); return (base.clone(), rep); } };
-    // nothing here changed since the last round settled (every path as the base has it) and the remote may say the same: no plan
-    let same_here = skipped.is_empty() && local.len() == base.len() && local.iter().all(|(p, e)| base.get(p).is_some_and(|b| b.hash == e.hash));
+    // nothing here changed since the last round settled (every path as the base has it, or too big for a round) and the
+    // remote may say the same: no plan
+    let same_here = local.iter().all(|(p, e)| base.get(p).is_some_and(|b| b.hash == e.hash)) && base.keys().all(|p| local.contains_key(p) || skipped.contains(p));
     let fetched = if same_here { remote.manifest_unless_same() } else { remote.manifest().map(Some) };
-    let all = match fetched { Ok(Some(m)) => m, Ok(None) => return (base.clone(), rep), Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
+    let fetched = match fetched { Ok(m) => m, Err(e) => { rep.errors.push(format!("remote manifest: {e}")); return (base.clone(), rep); } };
     let (mut rm, folded) = (Manifest::new(), filter.folded());
+    for p in remote.left_out() { if !skipped.contains(&p) && !folded.skips_folded(&fold(&p), false) { skipped.push(p); } }
+    rep.restored = remote.restored();
+    let Some(all) = fetched else { rep.skipped = skipped; return (base.clone(), rep) };
     for (p, e) in all {
         // a name NTFS refuses would land as another file there (`a:b` a stream of `a`, `a.` as `a`, `CON` a device)
         if cfg!(windows) && safe_rel(&p) && !windows_name(&p) { rep.names.push(p.clone()); skipped.push(p); }
@@ -322,17 +410,31 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
     // either (a vault synced before no_links has such paths in its base, and the server would lose them)
     let linked: BTreeSet<String> = if filter.no_links { base.keys().chain(rm.keys()).filter(|p| through_link(root, p)).cloned().collect() } else { BTreeSet::new() };
     let had = base.keys().filter(|p| !linked.contains(*p)).count();
-    if had > 0 && (local.is_empty() || (mode != Mode::Replica && rm.is_empty())) {
+    // a Replica's folder is made by Relay: there and empty, the user switched the last plugin off
+    let lost = local.is_empty() && !(mode == Mode::Replica && root.is_dir());
+    if had > 0 && (lost || (mode != Mode::Replica && rm.is_empty() && !rep.restored)) {
+        rep.restored = false;
         rep.errors.push(format!("{} side is empty while the last sync had {had} files: refusing to mirror that", if local.is_empty() { "local" } else { "remote" }));
         return (base.clone(), rep);
     }
+    // a restored store went back in time: against the old base its old files would read as newer and its missing ones as
+    // deleted. Without a base a file that differs keeps both, and one only one side has goes to the other.
+    let none = Manifest::new();
+    let base = if rep.restored { &none } else { base };
     // too big or unsyncable on either side: out of this round on both, or a file grown past the limit would read as deleted
     skipped.extend(linked);
     let hold: BTreeSet<String> = skipped.iter().cloned().collect();
     local.retain(|p, _| !hold.contains(p));
     rm.retain(|p, _| !hold.contains(p));
     let (mut acts, clashes) = plan(mode, base, &local, &rm, copy_name, mergeable);
-    let moved = |p: &String| rm.get(p).is_some_and(|e| guard.moved.iter().any(|(m, h)| m == p && *h == e.hash));
+    // a conflict an earlier round could not finish has its copy already: that one again, not one more every minute
+    for a in &mut acts {
+        let Action::Conflict { path, copy } = a else { continue };
+        let Some((i, end)) = copy.rfind(" (conflict ").zip(copy.rfind(')')) else { continue };
+        let (head, ext) = (&copy[..i + " (conflict ".len()], &copy[end..]);
+        let old = local.range(head.to_string()..).take_while(|(p, _)| p.starts_with(head)).find(|(p, e)| p.ends_with(ext) && e.hash == rm[path.as_str()].hash).map(|(p, _)| p.clone());
+        if let Some(old) = old { *copy = old; }
+    }
     // a delete whose content arrives at another path in this same round is a move (a rename, Tidy structure), not a loss:
     // matched one to one (each arrival covers one delete of that content), and never for empty or blank content
     let hash_of = |m: &Manifest, p: &String| m.get(p).map(|e| e.hash.clone());
@@ -361,6 +463,13 @@ pub fn run(mode: Mode, root: &Path, base: &Manifest, walker: &mut Walker, filter
         Action::DeleteLocal(p) | Action::DeleteRemote(p) => !guard.allowed.contains(p),
         _ => false,
     };
+    // files there that cannot be read are missing from its manifest: what looks deleted there waits for the user
+    let blind = if mode == Mode::Replica || guard.allow_deletes { 0 } else { remote.unreadable() };
+    if blind > 0 {
+        let n = rep.held.len();
+        acts.retain(|a| { let wait = matches!(a, Action::DeleteLocal(_)) && braked(a); if wait { rep.held.push(target(a).into()); } !wait });
+        if rep.held.len() > n { rep.errors.push(format!("{blind} files there are damaged and cannot be read: {} files missing there are kept here", rep.held.len() - n)); }
+    }
     let deletes = acts.iter().filter(|a| braked(a)).count();
     if mode != Mode::Replica && !guard.allow_deletes && deletes > delete_cap(base) {
         acts.retain(|a| { if braked(a) { rep.held.push(target(a).into()); } !braked(a) });
@@ -466,15 +575,23 @@ fn exec(root: &Path, no_links: bool, local: &Manifest, rm: &Manifest, remote: &d
             Ok(vec![(p.clone(), None)])
         }
         Action::Conflict { path, copy } => {
-            if fs::symlink_metadata(abs(copy)).is_ok() || local.contains_key(copy) || rm.contains_key(copy) { return Err(format!("conflict copy {copy} already exists")); }
-            let (d, r) = fetch(path)?;
-            let c = Entry { path: copy.clone(), ..r };
-            put_local(&c, &d)?; // the remote version is safe on this disk before the remote one is overwritten
-            remote.put(copy, &d, c.mtime, "")?;
+            let mut ups = vec![];
+            if local.get(copy).is_some_and(|e| e.hash == rm[path].hash) {
+                // an earlier round's copy (`run`): on this disk still, and on the remote already or by its own push
+                same(copy)?;
+            } else {
+                if fs::symlink_metadata(abs(copy)).is_ok() || local.contains_key(copy) || rm.contains_key(copy) { return Err(format!("conflict copy {copy} already exists")); }
+                let (d, r) = fetch(path)?;
+                let c = Entry { path: copy.clone(), ..r };
+                put_local(&c, &d)?; // the remote version is safe on this disk before the remote one is overwritten
+                remote.put(copy, &d, c.mtime, "")?;
+                ups.push((copy.clone(), Some(c)));
+            }
             let l = same(path)?.ok_or("gone locally")?;
             let le = local[path].clone();
             remote.put(path, &l, le.mtime, &rm[path].hash)?;
-            Ok(vec![(copy.clone(), Some(c)), (path.clone(), Some(le))])
+            ups.push((path.clone(), Some(le)));
+            Ok(ups)
         }
         Action::Merge(p) => {
             let (rd, _) = fetch(p)?;
@@ -574,6 +691,8 @@ pub fn windows_name(rel: &str) -> bool {
 /// The ntfy topic a machine sends a phone notifications to: made from the mirror's key, so nobody guesses it and the
 /// phone (which has the key from pairing) knows it without being told.
 pub fn ntfy_url(mirror_key: &str) -> String { format!("https://ntfy.sh/relay-{}", &sha256_hex(format!("ntfy:{mirror_key}").as_bytes())[..32]) }
+/// What `ctx` hashed so far; it can go on.
+pub fn hex(ctx: &Context) -> String { crate::tls::hex(ctx.clone().finish().as_ref()) }
 pub fn sha256_hex(data: &[u8]) -> String {
     crate::tls::hex(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
 }
@@ -885,6 +1004,151 @@ mod tests {
         mem.set("edited.md", "v2");
         let (_, r) = run_pull(&mut w, &next);
         assert_eq!((r.unsent, t.read("edited.md").as_deref()), (vec![s("edited.md"), s("new.md")], Some("mine")));
+    }
+
+    /// A change before the end of a file that also grew: seen at once when it is near the old end or the file was
+    /// replaced, else with the next whole read, also when nothing was written since.
+    #[test] fn a_growing_file_is_read_whole_now_and_then() {
+        let (t, f) = (Tmp::new("growing"), Filter::default());
+        let mut w = Walker::growing();
+        let hash = |w: &mut Walker| w.scan(&t.0, &f).unwrap().0["a"].hash.clone();
+        let mut text = "x".repeat(5000);
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        text += "more";
+        t.put("a", &text);
+        assert_eq!((hash(&mut w), w.read), (sha256_hex(text.as_bytes()), 5004));
+        let g = w.grew("a").unwrap();
+        assert_eq!((g.len, g.hash.as_str()), (5000, sha256_hex("x".repeat(5000).as_bytes()).as_str()));
+        // near the old end
+        text.replace_range(4990..4991, "y");
+        text += "z";
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        assert_eq!(w.grew("a").unwrap().hash, sha256_hex(&text.as_bytes()[..5004]), "what is there now, not what was");
+        // written again at the same length: it did not grow, so all of it is read
+        text.replace_range(20..21, "y");
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        // far before it: with the whole read
+        text += "z";
+        t.put("a", &text);
+        hash(&mut w);
+        text.replace_range(10..11, "y");
+        text += "z";
+        t.put("a", &text);
+        hash(&mut w);
+        let Some(old) = Instant::now().checked_sub(PROVE) else { return }; // a machine just started
+        w.grown.as_mut().unwrap().get_mut("a").unwrap().trusted = Some(old);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        let read = w.read;
+        assert_eq!((hash(&mut w), w.read), (sha256_hex(text.as_bytes()), read), "read whole once");
+    }
+
+    // a server that says more about its manifest than the files in it
+    #[derive(Default)]
+    struct Says<'a> { mem: Option<&'a Mem>, left_out: Vec<String>, unreadable: usize, restored: bool, refuse: Cell<bool>, full: Cell<usize>, same: bool }
+    impl Remote for Says<'_> {
+        fn manifest(&self) -> Result<Manifest, String> { self.full.set(self.full.get() + 1); self.mem.unwrap().manifest() }
+        fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { if self.same { Ok(None) } else { self.manifest().map(Some) } }
+        fn left_out(&self) -> Vec<String> { self.left_out.clone() }
+        fn unreadable(&self) -> usize { self.unreadable }
+        fn restored(&self) -> bool { self.restored }
+        fn get(&self, p: &str) -> Result<Vec<u8>, String> { self.mem.unwrap().get(p) }
+        fn put(&self, p: &str, d: &[u8], t: i64, x: &str) -> Result<(), String> { if self.refuse.get() && p == "a.md" { Err("busy".into()) } else { self.mem.unwrap().put(p, d, t, x) } }
+        fn delete(&self, p: &str, h: &str) -> Result<(), String> { self.mem.unwrap().delete(p, h) }
+    }
+    fn says(t: &Tmp, base: &Manifest, r: &Says, g: &Guard, stamp: &str) -> (Manifest, Report) {
+        run(Mode::TwoWay, &t.0, base, &mut Walker::default(), &Filter::vault_default(), r, &|p| conflict_copy(p, "srv", stamp), &|_| false, g, &|_, _| {})
+    }
+    const ASK: &Guard = &Guard { allow_deletes: false, allowed: &[], moved: &[], keep: &|_, _| Ok(()) };
+    #[test] fn a_file_the_server_leaves_out_is_not_a_delete() {
+        let (t, _, mem, base) = synced("left-out");
+        mem.files.borrow_mut().remove("a.md"); // grown past the limit there
+        let (next, r) = says(&t, &base, &Says { mem: Some(&mem), left_out: vec![s("a.md")], ..Default::default() }, ASK, "x");
+        assert_eq!((t.read("a.md").as_deref(), r.deleted_local.len(), r.skipped), (Some("a"), 0, vec![s("a.md")]));
+        assert_eq!(next, base);
+        // gone there for real: a delete again
+        let (_, r) = says(&t, &next, &Says { mem: Some(&mem), ..Default::default() }, ASK, "x");
+        assert_eq!((t.read("a.md"), r.deleted_local), (None, vec![s("a.md")]));
+    }
+    #[test] fn a_file_missing_from_a_damaged_store_waits_for_the_user() {
+        let (t, _, mem, base) = synced("damaged");
+        for p in ["a.md", "c.md"] { mem.files.borrow_mut().remove(p); }
+        let r = Says { mem: Some(&mem), unreadable: 1, ..Default::default() };
+        let (next, rep) = says(&t, &base, &r, ASK, "x");
+        assert_eq!((t.read("a.md").as_deref(), t.read("c.md").as_deref(), rep.held, next == base), (Some("a"), Some("c"), vec![s("a.md"), s("c.md")], true));
+        assert!(rep.errors[0].contains("damaged"), "{:?}", rep.errors);
+        // only what the user saw and let through goes
+        let (_, rep) = says(&t, &base, &r, &Guard { allowed: &[s("c.md")], ..Guard { allow_deletes: false, allowed: &[], moved: &[], keep: &|_, _| Ok(()) } }, "x");
+        assert_eq!((t.read("a.md").as_deref(), t.read("c.md"), rep.deleted_local), (Some("a"), None, vec![s("c.md")]));
+    }
+    #[test] fn a_restored_server_takes_nothing_back() {
+        let (t, _, mem, base) = synced("restored");
+        // the day since the backup: an edit, a new file and a delete, all synced; the server is then last night's
+        t.put("a.md", "edited today");
+        t.put("new.md", "made today");
+        fs::remove_file(t.0.join("c.md")).unwrap();
+        let mut today = base.clone();
+        for (p, d) in [("a.md", "edited today"), ("new.md", "made today")] { today.insert(s(p), Entry { path: s(p), size: 0, mtime: 0, hash: sha256_hex(d.as_bytes()) }); }
+        today.remove("c.md");
+        let (next, r) = says(&t, &today, &Says { mem: Some(&mem), restored: true, ..Default::default() }, ASK, "x");
+        assert!(r.restored && r.errors.is_empty() && r.deleted_local.is_empty() && r.deleted_remote.is_empty(), "{r:?}");
+        assert_eq!((t.read("a.md").as_deref(), t.read("a (conflict srv x).md").as_deref(), t.read("new.md").as_deref(), t.read("c.md").as_deref()), (Some("edited today"), Some("a"), Some("made today"), Some("c")));
+        assert_eq!((mem.read("a.md").as_deref(), mem.read("new.md").as_deref()), (Some("edited today"), Some("made today")));
+        // settled on the new base: an ordinary round again
+        let (_, r) = says(&t, &next, &Says { mem: Some(&mem), ..Default::default() }, ASK, "y");
+        assert_eq!(r, Report::default());
+        // a restored server that is empty gets everything; an empty folder here still stops the round
+        let empty = Mem::default();
+        let (_, r) = says(&t, &today, &Says { mem: Some(&empty), restored: true, ..Default::default() }, ASK, "x");
+        assert!(r.errors.is_empty() && empty.read("a.md").is_some());
+        let none = Tmp::new("restored-none");
+        let (b, r) = says(&none, &today, &Says { mem: Some(&mem), restored: true, ..Default::default() }, ASK, "x");
+        assert!(b == today && !r.restored && r.errors[0].contains("local side is empty"));
+    }
+    #[test] fn a_file_too_big_here_keeps_the_unchanged_shortcut() {
+        let (t, _, mem, base) = synced("big");
+        t.put("video.mov", "");
+        File::options().write(true).open(t.0.join("video.mov")).unwrap().set_len(21 << 20).unwrap();
+        let r = Says { mem: Some(&mem), same: true, ..Default::default() };
+        let (next, rep) = says(&t, &base, &r, ASK, "x");
+        assert_eq!((r.full.get(), rep.skipped, next == base), (0, vec![s("video.mov")], true));
+        // a synced file that grew past the limit here is held, and nothing else asks for the whole list
+        File::options().write(true).open(t.0.join("a.md")).unwrap().set_len(21 << 20).unwrap();
+        assert_eq!(says(&t, &base, &r, ASK, "x").0, base);
+        assert_eq!(r.full.get(), 0);
+        t.put("c.md", "edited");
+        says(&t, &base, &r, ASK, "x");
+        assert_eq!((r.full.get(), mem.read("c.md").as_deref(), mem.read("a.md").as_deref()), (1, Some("edited"), Some("a")));
+    }
+    #[test] fn a_conflict_that_cannot_finish_makes_one_copy() {
+        let (t, _, mem, base) = synced("one-copy");
+        t.put("a.md", "mine");
+        mem.set("a.md", "theirs");
+        let r = Says { mem: Some(&mem), refuse: Cell::new(true), ..Default::default() };
+        let mut b = base.clone();
+        for stamp in ["10", "11", "12"] { b = says(&t, &b, &r, ASK, stamp).0; }
+        let copies = |m: &Mem| m.files.borrow().keys().filter(|p| p.contains("(conflict")).cloned().collect::<Vec<_>>();
+        assert_eq!(copies(&mem), vec![s("a (conflict srv 10).md")]);
+        assert_eq!((t.read("a (conflict srv 10).md").as_deref(), t.read("a (conflict srv 11).md"), mem.read("a.md").as_deref()), (Some("theirs"), None, Some("theirs")));
+        r.refuse.set(false);
+        // another version there meanwhile is another copy: neither is lost
+        mem.set("a.md", "theirs again");
+        let (b, rep) = says(&t, &b, &r, ASK, "13");
+        assert_eq!((rep.errors.len(), mem.read("a.md").as_deref(), t.read("a (conflict srv 13).md").as_deref()), (0, Some("mine"), Some("theirs again")));
+        assert_eq!(says(&t, &b, &r, ASK, "14").1, Report::default());
+    }
+    #[test] fn a_replica_whose_last_file_went_is_emptied_there() {
+        let (t, mem) = (Tmp::new("replica-empty"), Mem::default());
+        t.put("plugin/x.md", "x");
+        let go = |root: &Path, base: &Manifest| run(Mode::Replica, root, base, &mut Walker::default(), &Filter::default(), &mem, &|p| p.into(), &|_| false, ASK, &|_, _| {});
+        let (base, _) = go(&t.0, &Manifest::new());
+        // the folder itself gone is a missing disk, not a choice
+        assert!(go(&t.0.join("gone"), &base).1.errors[0].contains("local side is empty") && mem.read("plugin/x.md").is_some());
+        fs::remove_dir_all(t.0.join("plugin")).unwrap();
+        let (next, r) = go(&t.0, &base);
+        assert_eq!((r.errors.len(), mem.read("plugin/x.md"), next.len()), (0, None, 0));
     }
 
     const COPY: &str = "a (conflict srv 2026-10-02 1530).md";

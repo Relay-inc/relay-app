@@ -622,7 +622,7 @@ export const setMachineHosts = (id: string, hosts: string[]) => invoke("set_mach
 /** The last sync round of a machine's mirror, null before the first. */
 export const mirrorStatus = (id: string) => invoke<MirrorStatus | null>("mirror_status", { id });
 /** The deletes a machine's mirror holds back go through in its next round. */
-export const mirrorAllowDeletes = (id: string) => invoke("mirror_allow_deletes", { id });
+export const mirrorAllowDeletes = (id: string, paths: string[]) => invoke("mirror_allow_deletes", { id, paths });
 /** Or are undone: the next round copies those files back. */
 export const mirrorRestoreHeld = (id: string) => invoke("mirror_restore_held", { id });
 /** Where the running round of a machine's mirror is, null between rounds. */

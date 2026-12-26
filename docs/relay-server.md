@@ -315,7 +315,8 @@ The backup holds the server's private key and the list of paired devices: keep i
 
 1. Install Docker, put `compose.yml`, `.env`, `backup.sh` and the backup in a folder.
 2. `./backup.sh restore relay-2026-11-10.tar.gz`. It refuses a volume that already holds a server identity, unless you
-   add `--force`.
+   add `--force`: then the data there is set aside until the backup is unpacked, and put back when that fails. A file
+   that is damaged or holds no server is refused before anything changes.
 3. `docker compose up -d --wait`.
 4. Point the DNS name at the new box, or give it the old address. The Macs connect to the address in their pairing
    line.
@@ -323,6 +324,14 @@ The backup holds the server's private key and the list of paired devices: keep i
 The server comes back with the same certificate, so every Mac accepts it without a new pairing. What changed after
 the backup is not on it: a device paired later pairs again, and each member's Mac still holds its own copy of every
 workspace file.
+
+A restore writes a new random value to `data/generation`, which the server names in its answers. A Mac that synced
+with another one compares everything afresh: nothing is deleted on either side, a file only one side has goes to the
+other (so one deleted since the backup comes back), and one that differs keeps both, the server's as a conflict copy.
+Workspace documents are read again from the start, and each Mac sends what the restored log lacks. Relay has to be as
+new as the server for that: an older one takes the backup's files for changes. A copy of the volume put back by hand
+does not write the value, so restore with `backup.sh`. A backup from before a workspace's key changed (a member left)
+holds the older key only: Macs on the newer one cannot send to it, so make a new backup after a member leaves.
 
 **Without the certificate** there is no way back to the same server. Every Mac refuses it during the handshake,
 because it no longer is the server they paired with, and nothing on the server can change that. Treat it as a new

@@ -3949,7 +3949,7 @@ fn set_machine_hosts(app: AppHandle, state: State<App>, id: String, hosts: Vec<S
 fn mirror_status(state: State<App>, id: String) -> Value { json!(state.mirrors.status.lock().unwrap().get(&id)) }
 /// The deletes a machine's mirror holds back go through in its next round.
 #[tauri::command]
-fn mirror_allow_deletes(state: State<App>, id: String) { state.mirrors.allow_deletes(&id) }
+fn mirror_allow_deletes(state: State<App>, id: String, paths: Vec<String>) { state.mirrors.allow_deletes(&id, paths) }
 /// Or they are undone: the next round copies those files back where they were deleted.
 #[tauri::command]
 fn mirror_restore_held(app: AppHandle, state: State<App>, id: String) { state.mirrors.restore_held(&data_dir(&app), &id) }

@@ -471,7 +471,7 @@ pub fn main(sock: &str, spec: &str) {
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
     let pipe = |r: Box<dyn std::io::Read + Send>, tag: &'static str| {
         let (st, hub, stdin) = (st.clone(), hub.clone(), stdin.clone());
-        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) {
+        spawn(move || for l in lines(r) {
             st.lock().unwrap().send(format!("{tag} {l}"));
             let writes = held(&hub).line(tag == "o", l); // the hub's lock is let go before the agent's stdin is taken
             if !writes.is_empty() { if let Some(i) = &mut *stdin.lock().unwrap() { for w in &writes { if writeln!(i, "{w}").and_then(|_| i.flush()).is_err() { break; } } } }
@@ -563,8 +563,24 @@ pub fn main(sock: &str, spec: &str) {
     }
 }
 
+/// The agent's output by the line, to its end. Bytes that are no UTF-8 (a tool's raw output) are replaced: a line that
+/// is refused would end the reading, and the agent then blocks on a pipe nobody empties.
+fn lines(r: impl std::io::Read) -> impl Iterator<Item = String> {
+    let mut r = BufReader::new(r);
+    std::iter::from_fn(move || {
+        let mut b = Vec::new();
+        r.read_until(b'\n', &mut b).ok().filter(|n| *n > 0)?;
+        if b.ends_with(b"\n") { b.pop(); if b.ends_with(b"\r") { b.pop(); } }
+        Some(String::from_utf8_lossy(&b).into_owned())
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_byte_that_is_no_text_does_not_end_the_output() {
+        assert_eq!(lines(&b"one\r\nt\xFFwo\n\nlast"[..]).collect::<Vec<_>>(), ["one", "t\u{FFFD}wo", "", "last"]);
+    }
     use super::*;
     // the first message after an account switch said "broker: no socket": the old broker's exit removed the new socket
     #[test]
