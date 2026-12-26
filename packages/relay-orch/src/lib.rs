@@ -674,6 +674,27 @@ fn git_with(dir: &str, env: &[(String, String)], args: &[&str]) -> Option<String
     let o = Command::new("git").arg("-C").arg(dir).args(args).env("PATH", path).envs(env.iter().map(|(k, v)| (k, v))).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
+/// Most a fetch may take: a connection that hangs must not hold a start for ever.
+const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// The remote's branches as they are now, in a checkout that has a remote. One at a time: two in one repo clash on its refs.
+fn fetch(host: &Handle, dir: &str) -> Result<(), String> { fetch_within(dir, &host.git_env(), FETCH_TIMEOUT) }
+fn fetch_within(dir: &str, env: &[(String, String)], timeout: std::time::Duration) -> Result<(), String> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    if git(dir, &["remote", "get-url", "origin"]).is_none() { return Ok(()); }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let null = std::process::Stdio::null;
+    let mut child = Command::new("git").arg("-C").arg(dir).args(["fetch", "-q", "origin"]).env("GIT_TERMINAL_PROMPT", "0").envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(null()).stdout(null()).stderr(null()).spawn().map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(s) if s.success() => return Ok(()),
+            Some(_) => return Err(format!("git fetch failed in {dir}")),
+            None if start.elapsed() > timeout => { child.kill().ok(); child.wait().ok(); return Err(format!("git fetch in {dir} took over {} s, stopped", timeout.as_secs())); }
+            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+}
 /// A checkout path the coordinator may use: a git top level, listed in (or inside a folder listed in) the
 /// vault's index/repos.json. Returns the project note name it belongs to.
 /// Returns the checkout's real path and the project note name it belongs to.
@@ -797,6 +818,12 @@ fn validate(host: &Handle, key: &str, n: u64) {
     for t in &all {
         let open = git(&t.worktree, &["status", "--porcelain"]).unwrap_or_default();
         if !open.is_empty() { return retry(host, &w, n, &v, &format!("Not everything is committed{}, and only commits reach the PR:\n{open}\nCommit it (or remove what should not be there) and report done again.", what(t))); }
+    }
+    // someone pushed to its PR's branch meanwhile: their commits go in before Relay pushes over them
+    let branch = w.branch.as_deref().unwrap_or("");
+    for t in all.iter().filter(|t| t.pr.is_some()) {
+        if let Err(e) = fetch(host, &t.worktree) { eprintln!("orch: {key}: {e}"); }
+        if foreign(&t.worktree, branch) { return retry(host, &w, n, &v, &format!("The branch on GitHub{} has commits from someone else that yours does not have. Take them in with `git merge origin/{branch}` (Relay fetched them), keep their changes, and report done again.", what(t))); }
     }
     // a repo the agent left alone has nothing to check or review
     let changed: Vec<&Tree> = all.iter().filter(|t| committed(t)).collect();
@@ -1053,10 +1080,24 @@ fn moved_branch<'a>(flags: &'a [String], all: &[Tree], changed: &[usize]) -> Opt
         changed.contains(&i) || git(&t.repo, &["merge-base", "--is-ancestor", &format!("refs/heads/{b}"), &format!("refs/remotes/origin/{b}")]).is_none()
     }))
 }
+fn remote_tip(worktree: &str, branch: &str) -> Option<String> { git(worktree, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{branch}")]) }
+/// The remote's branch, as last fetched, has commits this one never held: someone else's. What it did hold is in its
+/// reflog, also after a rebase or an amend. (`--force-if-includes` asks the same, but needs git 2.30.)
+fn foreign(worktree: &str, branch: &str) -> bool {
+    let Some(tip) = remote_tip(worktree, branch) else { return false };
+    let own = format!("refs/heads/{branch}");
+    let held = git(worktree, &["log", "-g", "--format=%H", &own, "--"]).unwrap_or_default();
+    let args: Vec<&str> = ["rev-list", "--ignore-missing", "-1", &tip, "--not", &own].into_iter().chain(held.lines()).collect();
+    git(worktree, &args).is_none_or(|new| !new.is_empty())
+}
 /// One repo of `publish`: push, and the PR when it has none yet. `others`: the repos the same ticket changed too.
 fn publish_one(host: &Handle, w: &Worker, r: &Report, t: &Tree, branch: &str, others: &[&str]) -> Result<String, String> {
-    // with lease: the worker may have rebased between two runs, someone else's push to the branch is never overwritten
-    git_with(&t.worktree, &host.git_env(), &["push", "-q", "--force-with-lease", "-u", "origin", branch]).ok_or_else(|| format!("git push of {branch} failed"))?;
+    if t.pr.is_some() { fetch(host, &t.worktree).ok(); }
+    // the worker may have rebased between two runs, someone else's push to the branch is never overwritten: the lease is
+    // on the very commit that was looked at, a fetch by anyone after that does not move it
+    let tip = remote_tip(&t.worktree, branch);
+    if foreign(&t.worktree, branch) { return Err(format!("not pushed: {branch} has commits from someone else on GitHub that this worktree does not have, take them in first (git merge origin/{branch})")); }
+    git_with(&t.worktree, &host.git_env(), &["push", "-q", &format!("--force-with-lease={branch}:{}", tip.unwrap_or_default()), "-u", "origin", branch]).ok_or_else(|| format!("git push of {branch} failed"))?;
     if let Some(pr) = &t.pr { return Ok(pr.clone()); }
     let slug = gh_repo(&t.repo).ok_or("the repo has no GitHub origin")?;
     let x = |k: &str| w.ticket.as_ref().and_then(|x| x[k].as_str()).unwrap_or("").to_string();

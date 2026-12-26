@@ -20,6 +20,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - An agent you write to directly after it was blocked, failed or stopped has its done handled like any other: checks, push and pull request.
 - After a crash or a restart no worker shows as running with nothing behind it: one whose agent is gone has ended, checks and reviews that were cut off start again, and a worker whose agent cannot start says so.
 - A worker you stop stays stopped, also when Relay is checking or pushing its work at that moment or a message still waited for it.
+- Commits someone else pushed to an agent's pull request branch are never pushed away: the agent takes them in first.
 - The orchestrator's and the automations' records survive a full disk or a crash while they are saved, and a damaged file is kept next to the new one instead of overwritten.
 
 ## [0.0.106] - 2026-12-25

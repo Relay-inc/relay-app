@@ -452,6 +452,41 @@ fn a_restart_goes_on_with_a_validation() {
 }
 
 #[test]
+fn someone_elses_commits_on_the_branch_are_never_pushed_away() {
+    let b = Board::new("foreign", "");
+    b.commit(&b.tree(), "a");
+    b.report("done");
+    b.turn_ends();
+    until("done", || b.w().state == "done");
+    let branch = b.w().branch.unwrap();
+    // a reviewer pushes a fix, and something fetches in the user's checkout
+    b.git(".", &["clone", "-q", "-b", &branch, "hub/acme/shop.git", "theirs"]);
+    b.commit("theirs", "fix");
+    b.git("theirs", &["push", "-q", "origin", &branch]);
+    b.git("shop", &["fetch", "-q", "origin"]);
+    relay_orch::pipe_message(&b.host, &b.key, "Rename it").unwrap();
+    b.commit(&b.tree(), "b");
+    b.report("done");
+    until("sent back", || b.w().rounds == 1);
+    b.turn_ends();
+    assert!(b.last().contains(&format!("git merge origin/{branch}")), "{}", b.last());
+    b.git(&b.tree(), &["merge", "-q", "--no-edit", &format!("origin/{branch}")]);
+    b.report("done");
+    b.turn_ends();
+    until("done again", || b.w().state == "done");
+    assert_eq!(b.w().pr_error, None);
+    b.git("hub/acme/shop.git", &["cat-file", "-e", &format!("{branch}:fix")]);
+    // its own commits rewritten are its own: pushed
+    relay_orch::pipe_message(&b.host, &b.key, "Squash it").unwrap();
+    b.git(&b.tree(), &["reset", "-q", "--soft", "main"]);
+    b.git(&b.tree(), &["commit", "-q", "-m", "all"]);
+    b.report("done");
+    b.turn_ends();
+    until("done once more", || b.w().state == "done");
+    assert_eq!((b.w().pr_error, b.git("hub/acme/shop.git", &["rev-parse", &branch])), (None, b.git(&b.tree(), &["rev-parse", "HEAD"])));
+}
+
+#[test]
 fn damaged_records_are_kept_aside_and_restrict() {
     let b = Board::new("damaged", "");
     let aside = |name: &str| std::fs::read_dir(&b.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{name}.damaged-"))).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<Vec<_>>();
