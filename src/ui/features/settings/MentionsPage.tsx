@@ -378,11 +378,7 @@ function Polled() {
     <Section title={t("mn.polled")} desc={t("mn.polledHint")} rows>
       {sources.flatMap(source => [
         <Field key={source.id} label={source.name} hint={source.hint} id={`mention-${source.id}`}>
-          <Switch
-            id={`mention-${source.id}`}
-            on={!!source.cfg?.on}
-            onToggle={on => void setPolled(source.key, { on })}
-          />
+          <Switch id={`mention-${source.id}`} on={!!source.cfg?.on} onToggle={on => setPolled(source.key, { on })} />
         </Field>,
         <Field
           key={`${source.id}-trusted`}

@@ -509,6 +509,12 @@ export function clearHeld() {
     delete draft.held[key];
   });
 }
+/** The settings saved, or a toast with why not. Whether it worked. */
+async function saveOrSay(next: Settings) {
+  const failed = await saveMainSettings(next);
+  if (failed) toast(failed);
+  return !failed;
+}
 /** The agent of the open conversation, before it starts. The orchestrator's is kept in the settings too: Relay itself
  *  may write its first turn (a worker's report). */
 export function setAgent(id: string) {
@@ -518,11 +524,11 @@ export function setAgent(id: string) {
     draft.chats[key].provider = id;
   });
   saveChats();
-  if (key === ORCH) void saveMainSettings({ ...settings(), orch: { ...settings().orch, agent: id } });
+  if (key === ORCH) void saveOrSay({ ...settings(), orch: { ...settings().orch, agent: id } });
 }
 /** Where the orchestrator's new workers run: "" this Mac, or a machine id. */
 export const setWorkersOn = (id: string) =>
-  void saveMainSettings({ ...settings(), orch: { ...settings().orch, machine: id } });
+  void saveOrSay({ ...settings(), orch: { ...settings().orch, machine: id } });
 /** Moves the open conversation, between two turns, to another place: "" this Mac, or a machine id. Its next message
  *  goes on there; a note says where it went, or the error why it did not. Back to this Mac with repo work left on the
  *  machine, a bar asks first (`answerRepoWork`); `choice` is that answer. With background tasks still running, a bar
@@ -650,8 +656,7 @@ export async function moveChat(key: string, project: string | null, folder: stri
     if (terminalOf(key)?.project === project) return true;
     const next = structuredClone(settings());
     next.overrides[termSid(key)] = project;
-    await saveMainSettings(next);
-    return true;
+    return saveOrSay(next);
   }
   const conversation = cs().chats[key];
   if (!conversation || (conversation.project === project && (conversation.folder ?? "") === folder)) return true;

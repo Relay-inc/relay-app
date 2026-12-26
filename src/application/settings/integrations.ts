@@ -14,7 +14,7 @@ import * as backend from "../../infrastructure/backend";
 import { ctxOf } from "../board/ctx";
 import { checkCloudbuild } from "./cloudbuild";
 import { notionWorkspaces } from "./notion";
-import { store } from "./window";
+import { save, store } from "./window";
 import { useSettingsStore, type SettingsState } from "./store";
 
 // Settings › Integrations: every integration is listed (the board providers, GitHub, Buddy, Cloud Build, Aikido, Mail, Calendar) and its page
@@ -262,21 +262,8 @@ export const setMailAccount = (email: string) =>
     draft.mail.edit.account = email;
   });
 /** Archive, delete, Inbox/Other and bulk actions (Settings › Labs): saved at once, the mail form's copy follows. */
-export async function saveMailExperimental(on: boolean) {
-  const next = structuredClone(current());
-  next.mail = { ...next.mail, experimental: on };
-  try {
-    await store(next);
-    change(draft => {
-      draft.mail.edit.experimental = on;
-      draft.listMessage = null;
-    });
-  } catch (error) {
-    change(draft => {
-      draft.listMessage = fail(error);
-    });
-  }
-}
+export const saveMailExperimental = (experimental: boolean) =>
+  save({ ...current(), mail: { ...current().mail, experimental } });
 export const dropMailAccount = (account: MailAcct) =>
   change(draft => {
     delete draft.mail.tests[account.email];

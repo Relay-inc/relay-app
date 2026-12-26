@@ -145,7 +145,7 @@ export function AutomationsView() {
                             id={`auto-on-${a.id}`}
                             on={a.on}
                             label={a.name}
-                            onToggle={on => void setAutomationOn(a.project, configOf(a), on)}
+                            onToggle={on => setAutomationOn(a.project, configOf(a), on)}
                           />
                         </td>
                       </tr>
