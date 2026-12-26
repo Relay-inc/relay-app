@@ -20,8 +20,6 @@ pub fn snapshot(root: &Path) -> HashSet<PathBuf> {
         .collect()
 }
 
-pub fn load(json: &str) -> HashMap<String, Vec<String>> { serde_json::from_str(json).unwrap_or_default() }
-
 /// The worktrees of `now` that were not there `before` and whose folder `input`, the tool call, names.
 pub fn made(input: &str, before: &HashSet<PathBuf>, now: &HashSet<PathBuf>) -> Vec<String> {
     now.difference(before).filter(|p| p.file_name().is_some_and(|n| input.contains(&*n.to_string_lossy()))).map(|p| p.to_string_lossy().into()).collect()

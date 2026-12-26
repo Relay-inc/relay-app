@@ -16,6 +16,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A mistake in a workspace's `.relay/config.json`, a missing comma for example, no longer resets it. Relay leaves the file alone and shows on which line it is damaged. Until it is repaired, agents cannot use extensions (#899).
+- Relay no longer starts empty over a damaged file of its own (conversations, settings, pinned models, worktrees, machines, the sidebar). It keeps the file next to the new one and tells you. These files are now also written whole, so a full disk leaves the old one (#899).
+- Adding a reminder no longer replaces the reminders file when Relay cannot read it. A file with a character in another encoding still shows its reminders (#899).
+- A shared workspace whose sync state is damaged says so instead of bringing deleted files back (#899).
+- relay-server never writes over a damaged list of devices, accounts or members. It says which file is damaged and on which line, and a power cut can no longer leave one empty (#899).
 - Pasting a long text in an embedded terminal no longer freezes Relay when the program there does not read its input (#900).
 - Answering a card and forgetting a machine no longer freeze Relay while they wait for the network. A machine you forget and pair again syncs from the start (#900).
 - A work machine that sleeps no longer delays the cards of your other machines (#900).

@@ -178,7 +178,7 @@ impl Routes {
         #[derive(serde::Deserialize, Default)]
         struct Saved { threads: Vec<(String, String, Vec<String>)>, dms: HashMap<String, String>, posts: Vec<(String, String, String)>,
             #[serde(default)] devices: Vec<(String, String, String, String)> }
-        let s: Saved = std::fs::read_to_string(routes_file(data)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let s: Saved = relay_remote::sync::load_state(&routes_file(data)).0;
         Routes { threads: s.threads.into_iter().map(|(c, t, o)| ((c, t), o)).collect(), dms: s.dms, posts: s.posts.into_iter().map(|(c, t, e)| ((c, t), e)).collect(),
             devices: s.devices.into_iter().map(|(c, t, e, fp)| ((c, t, e), fp)).collect(), ..Default::default() }
     }

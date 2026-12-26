@@ -148,16 +148,17 @@ fn filter(root: &str, m: &Value) -> Filter {
     }
 }
 
+/// The sync state at `p` (`load_base`), for the shared vaults' too.
+pub fn read_base(p: &Path) -> Result<Manifest, String> {
+    Ok(sync::read_json_state(p).map_err(|e| format!("the sync state {}: {e}. Remove it to sync from scratch", p.display()))?.unwrap_or_default())
+}
+
 impl Mirrors {
     fn base_path(data: &Path, id: &str, root: &str) -> PathBuf { data.join("mirror-base").join(id).join(format!("{root}.json")) }
     /// Empty when there is no base yet (a first round); an error when there is one and it is damaged: a round on an
     /// empty base would treat every difference as new, so it does not run.
     fn load_base(data: &Path, id: &str, root: &str) -> Result<Manifest, String> {
-        let p = Self::base_path(data, id, root);
-        match sync::read_state(&p)? {
-            None => Ok(Manifest::new()),
-            Some(b) => serde_json::from_slice(&b).map_err(|e| format!("the sync state {} is damaged ({e}): remove it to sync from scratch", p.display())),
-        }
+        read_base(&Self::base_path(data, id, root))
     }
     fn save_base(data: &Path, id: &str, root: &str, b: &Manifest) -> Result<(), String> {
         let p = Self::base_path(data, id, root);
