@@ -1747,7 +1747,7 @@ async fn duplicate_note(state: State<'_, App>, target: String) -> Result<String,
 #[tauri::command]
 async fn move_path(app: AppHandle, state: State<'_, App>, from: String, to: String, dry: bool) -> Result<Value, String> {
     let roots = page_roots(&state)?;
-    let shared = page_roots(&state).ok().and_then(|r| pagefiles::plan(&r, &from, &to).ok()).and_then(|p| shared_at(&state, &p.root).map(|id| (id, p.root.to_string_lossy().into_owned())));
+    let shared = pagefiles::locate(&roots, &from).ok().and_then(|(root, _, _)| shared_at(&state, &root).map(|id| (id, root.to_string_lossy().into_owned())));
     let a = app.clone();
     let plan = on_files(move || {
         let p = pagefiles::plan(&roots, &from, &to)?;

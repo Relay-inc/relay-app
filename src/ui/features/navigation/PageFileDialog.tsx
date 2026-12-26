@@ -58,17 +58,22 @@ export function PageFileDialog({ ask, onClose }: { ask: PageFileAsk; onClose: ()
       : ask.kind === "move"
         ? join(into, leaf(ask.path))
         : "";
-  // a move or rename shows how many links follow it, counted again when the target changes
+  // a move or rename shows how many links follow it, counted again when the target changes; a count reads the whole
+  // workspace, so while a name is typed it waits for a pause
+  const typing = ask.kind === "rename";
   useEffect(() => {
     if (!from || !to || to === from) return;
     let live = true;
-    countLinks(from, to)
-      .then(r => live && setLinks({ to, n: r.links, notes: r.notes }))
-      .catch(() => live && setLinks(null));
+    const count = () =>
+      countLinks(from, to)
+        .then(r => live && setLinks({ to, n: r.links, notes: r.notes }))
+        .catch(() => live && setLinks(null));
+    const wait = setTimeout(() => void count(), typing ? 300 : 0);
     return () => {
       live = false;
+      clearTimeout(wait);
     };
-  }, [from, to]);
+  }, [from, to, typing]);
 
   const go = async () => {
     if (busy) return;

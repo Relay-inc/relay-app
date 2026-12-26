@@ -19,6 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Projects stay in the sidebar after you edit the project table on its page: a table with aligned columns is read like any other.
 - Undo of what Claude did in a note keeps the text you typed there while Claude was working.
 - Renaming a page to a name with a space keeps the Markdown links to it working.
+- Renaming a page in a large workspace counts its links in a moment instead of keeping the Mac busy.
 
 ## [0.0.106] - 2026-12-25
 
