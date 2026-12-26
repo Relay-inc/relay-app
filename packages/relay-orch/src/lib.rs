@@ -6,7 +6,8 @@
 // relay-server, goes through `Host`.
 
 use agent_core::prompt;
-use serde::{Deserialize, Serialize};
+use relay_remote::sync::{read_state, write_atomic};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -297,7 +298,7 @@ fn file(host: &Handle) -> PathBuf { host.data().join("orch.json") }
 pub fn load(host: &Handle) -> Vec<Worker> {
     read_json(file(host))
 }
-fn save(host: &Handle, w: &[Worker]) { std::fs::write(file(host), serde_json::to_string(w).unwrap_or_default()).ok(); }
+fn save(host: &Handle, w: &Vec<Worker>) { write_json(&file(host), w); }
 /// Change one worker on disk and tell the webview.
 fn update(host: &Handle, key: &str, f: impl FnOnce(&mut Worker)) -> Option<Worker> {
     let _g = host.lock(); // one writer of orch.json at a time
@@ -619,8 +620,24 @@ fn summary(w: &Worker) -> Value {
 
 // ---------- git
 
-fn read_json<T: serde::de::DeserializeOwned + Default>(path: PathBuf) -> T {
-    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+fn read_json<T: DeserializeOwned + Default>(path: PathBuf) -> T {
+    try_json(&path).unwrap_or_else(|e| { eprintln!("orch: {e}"); T::default() })
+}
+/// A record of the orchestrator, its default when there is none yet. Err: it is there and damaged.
+fn try_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    let Some(b) = read_state(path)? else { return Ok(T::default()) };
+    serde_json::from_slice(&b).map_err(|e| format!("{} is damaged: {e}", path.display()))
+}
+/// Replace a record whole: a reader or a crash sees the old one or the new one. A damaged one is kept aside, never overwritten.
+fn write_json<T: Serialize + DeserializeOwned + Default>(path: &Path, v: &T) {
+    // a server's folder that is not there (its vault is locked): nothing is made
+    if !path.parent().is_some_and(Path::is_dir) { return; }
+    if let Err(e) = try_json::<T>(path) {
+        let aside = path.with_extension(format!("damaged-{}.json", now()));
+        eprintln!("orch: {e}, kept as {}", aside.display());
+        if let Err(e) = std::fs::rename(path, &aside) { eprintln!("orch: {} not written: {e}", path.display()); return; }
+    }
+    if let Err(e) = serde_json::to_vec(v).map_err(std::io::Error::other).and_then(|b| write_atomic(path, &b, None)) { eprintln!("orch: {} not written: {e}", path.display()); }
 }
 /// The path with symlinks resolved, or as given when it does not exist.
 fn canon(p: &str) -> String {
@@ -1158,16 +1175,21 @@ fn holder<'a>(all: &'a [Worker], me: Option<&str>, repo: Option<&str>, project: 
 /// Kept in orch-tainted.json too, so a coordinator whose process ended starts restricted again (see send).
 /// Not to be called while holding the procs lock.
 pub fn tainted(host: &Handle, key: &str) -> bool {
-    born_tainted(key) || host.process_tainted(key) || marked(host).iter().any(|k| k == key)
+    born_tainted(key) || host.process_tainted(key) || marked(host).is_none_or(|m| m.iter().any(|k| k == key))
 }
 /// A pipeline's coordinator reads ticket text in every digest: restricted always, also before its first one.
 fn born_tainted(key: &str) -> bool { pipe_project(key).is_some() }
-fn marked(host: &Handle) -> Vec<String> {
-    read_json(host.data().join("orch-tainted.json"))
+/// The marked conversations; None when the file is damaged: then every one counts as marked.
+fn marked(host: &Handle) -> Option<Vec<String>> {
+    try_json(&host.data().join("orch-tainted.json")).map_err(|e| eprintln!("orch: {e}: every conversation of the orchestrator is restricted")).ok()
 }
+/// Under the host's lock.
 fn mark(host: &Handle, key: &str) {
-    let mut m = marked(host);
-    if !m.iter().any(|k| k == key) { m.push(key.into()); std::fs::write(host.data().join("orch-tainted.json"), json!(m).to_string()).ok(); }
+    // a damaged one starts again with all that may have been in it
+    let mut m = marked(host).unwrap_or_else(|| load(host).into_iter().map(|w| w.key).chain([COORD.to_string()]).collect());
+    if m.iter().any(|k| k == key) && try_json::<Vec<String>>(&host.data().join("orch-tainted.json")).is_ok() { return; }
+    if !m.iter().any(|k| k == key) { m.push(key.into()); }
+    write_json(&host.data().join("orch-tainted.json"), &m);
 }
 
 fn running(host: &Handle) -> usize {
@@ -1862,7 +1884,7 @@ struct Queued { key: String, name: String, model: String, taint: bool, text: Str
 fn queue(host: &Handle) -> Vec<Queued> {
     read_json(host.data().join("orch-queue.json"))
 }
-fn save_queue(host: &Handle, q: &[Queued]) { std::fs::write(host.data().join("orch-queue.json"), serde_json::to_string(q).unwrap_or_default()).ok(); }
+fn save_queue(host: &Handle, q: &Vec<Queued>) { write_json(&host.data().join("orch-queue.json"), q); }
 
 /// Deliver the oldest turn waiting for `key` when it is idle (its turn ended, or it does not run). Called at every turn
 /// end of an orchestrator conversation and at start, for what waited while the app was closed.

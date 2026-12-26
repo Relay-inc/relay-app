@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-use crate::{checks, gh_repo, is_worker, load as workers, now, read_json, start_routed, worker_of, Destination, Handle, Origin, OriginKind, Worker};
+use crate::{checks, gh_repo, write_json, is_worker, load as workers, now, read_json, start_routed, worker_of, Destination, Handle, Origin, OriginKind, Worker};
 
 /// The precheck's limit.
 const PRECHECK_S: u64 = 60;
@@ -285,7 +285,7 @@ struct Kept {
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn file(host: &Handle) -> std::path::PathBuf { host.data().join("automations.json") }
 fn load(host: &Handle) -> HashMap<String, Kept> { read_json(file(host)) }
-fn save(host: &Handle, k: &HashMap<String, Kept>) { std::fs::write(file(host), serde_json::to_string(k).unwrap_or_default()).ok(); }
+fn save(host: &Handle, k: &HashMap<String, Kept>) { write_json(&file(host), k); }
 fn change<T>(host: &Handle, id: &str, f: impl FnOnce(&mut Kept) -> T) -> T {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = load(host);

@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- The orchestrator's and the automations' records survive a full disk or a crash while they are saved, and a damaged file is kept next to the new one instead of overwritten.
+
 ## [0.0.106] - 2026-12-25
 
 ### Added

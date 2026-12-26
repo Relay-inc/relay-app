@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-struct Fake { root: PathBuf, lock: Mutex<()>, busy: Mutex<Vec<String>>, turns: Mutex<Vec<(String, String, bool)>>, replies: Mutex<mpsc::Sender<Value>>, there: Option<Handle>, set: Mutex<Value>, github: Mutex<Value> }
+struct Fake { root: PathBuf, lock: Mutex<()>, busy: Mutex<Vec<String>>, turns: Mutex<Vec<(String, String, bool)>>, replies: Mutex<mpsc::Sender<Value>>, there: Option<Handle>, set: Mutex<Value>, github: Mutex<Value>, broken: Mutex<bool> }
 impl Host for Fake {
     fn data(&self) -> PathBuf { self.root.clone() }
     fn lock(&self) -> MutexGuard<'_, ()> { self.lock.lock().unwrap() }
@@ -34,6 +34,7 @@ impl Host for Fake {
     fn processes(&self) -> Vec<(String, bool)> { self.busy.lock().unwrap().iter().map(|k| (k.clone(), true)).collect() }
     fn process_tainted(&self, _: &str) -> bool { false }
     fn turn(&self, key: &str, _: &str, _: &str, taint: bool, text: &str) -> Result<bool, String> {
+        if *self.broken.lock().unwrap() { return Err("no agent here".into()); }
         let mut busy = self.busy.lock().unwrap();
         if busy.iter().any(|k| k == key) { return Ok(false); }
         busy.push(key.into());
@@ -48,6 +49,7 @@ impl Host for Fake {
     fn post_answer(&self, _: &Value, _: &str) {}
     fn turn_over(&self, _: &Value) {}
     fn gh(&self, args: &[&str]) -> Result<String, String> {
+        if args[0] == "pr" { return Ok("https://github.com/acme/shop/pull/7".into()); }
         let said = self.github.lock().unwrap().clone();
         assert!(args[0] == "api" && args[1].starts_with("repos/acme/shop/"), "{args:?}");
         if said.is_null() { Err("GitHub: no answer".into()) } else { Ok(said.to_string()) }
@@ -62,7 +64,7 @@ fn workers_run_and_report_without_the_app() {
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(root.join("vault")).unwrap();
     let (tx, rx) = mpsc::channel();
-    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::default(), github: Mutex::default() });
+    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::default(), github: Mutex::default(), broken: Mutex::default() });
     let host: Handle = fake.clone();
     let turns = || fake.turns.lock().unwrap().clone();
     // a tool call as the agent makes it, and the text it gets back
@@ -106,7 +108,7 @@ fn a_worker_on_a_machine_is_the_coordinators_here() {
     let (tx, rx) = mpsc::channel();
     let make = |name: &str, there: Option<Handle>| {
         std::fs::create_dir_all(root.join(name).join("vault")).unwrap();
-        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::default(), github: Mutex::default() })
+        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::default(), github: Mutex::default(), broken: Mutex::default() })
     };
     let server = make("server", None);
     let there: Handle = server.clone();
@@ -177,7 +179,7 @@ fn a_red_workflow_starts_its_automation_once() {
     git(&["-C", "shop", "config", &format!("url.file://{}/hub/.insteadOf", root.display()), "https://github.com/"]);
     let (tx, rx) = mpsc::channel();
     let set = json!({"Shop": [{"id": "a1", "name": "Fix CI", "on": true, "prompt": "Find out why.", "permissions": "edits", "repo": repo, "trigger": {"kind": "workflow-failed", "branch": "develop"}}]});
-    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::new(set), github: Mutex::default() });
+    let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::new(set), github: Mutex::default(), broken: Mutex::default() });
     let host: Handle = fake.clone();
     let red = |ids: &[u64]| json!({"workflow_runs": ids.iter().map(|id| json!({"id": id, "workflow_id": id, "run_attempt": 1, "conclusion": "failure", "display_title": "Drop your brief", "repository": {"id": 1}, "head_repository": {"id": 1}})).collect::<Vec<_>>()});
     let of = || automations::list(&host).remove(0);
@@ -227,7 +229,7 @@ fn an_automation_on_a_machine_runs_there_and_tells_here() {
     let (tx, rx) = mpsc::channel();
     let make = |name: &str, there: Option<Handle>, set: Value| {
         std::fs::create_dir_all(root.join(name).join("vault")).unwrap();
-        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::new(set), github: Mutex::default() })
+        Arc::new(Fake { root: root.join(name), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx.clone()), there, set: Mutex::new(set), github: Mutex::default(), broken: Mutex::default() })
     };
     let server = make("server", None, Value::Null);
     let there: Handle = server.clone();
@@ -262,4 +264,80 @@ fn an_automation_on_a_machine_runs_there_and_tells_here() {
     assert_eq!((server.turns.lock().unwrap().len(), mac.turns.lock().unwrap().len()), (2, 1));
     assert_eq!(of("far")["runs"].as_array().unwrap().iter().filter(|r| r["result"] == "running").count(), 1);
     std::fs::remove_dir_all(&root).ok();
+}
+
+/// A board pipeline's host: the repo acme/shop as a checkout with a remote, and one ticket's worker in it.
+struct Board { fake: Arc<Fake>, host: Handle, rx: Mutex<mpsc::Receiver<Value>>, root: PathBuf, key: String }
+impl Board {
+    fn new(name: &str, checks: &str) -> Board {
+        let root = std::env::temp_dir().join(format!("relay-orch-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(root.join("vault")).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let fake = Arc::new(Fake { root: root.clone(), lock: Mutex::new(()), busy: Mutex::default(), turns: Mutex::default(), replies: Mutex::new(tx), there: None, set: Mutex::default(), github: Mutex::default(), broken: Mutex::default() });
+        let mut b = Board { host: fake.clone(), fake, rx: Mutex::new(rx), root, key: String::new() };
+        b.git(".", &["init", "-q", "-b", "main", "shop"]);
+        b.commit("shop", "start");
+        b.git("shop", &["remote", "add", "origin", "https://github.com/acme/shop.git"]);
+        b.git(".", &["clone", "-q", "--bare", "shop", "hub/acme/shop.git"]);
+        b.git("shop", &["config", &format!("url.file://{}/hub/.insteadOf", b.root.display()), "https://github.com/"]);
+        b.key = b.dispatch(checks).unwrap().key;
+        b
+    }
+    fn dispatch(&self, checks: &str) -> Result<relay_orch::Worker, String> {
+        relay_orch::dispatch_ticket(&self.host, "Basket total".into(), "Add it up".into(), "Shop".into(), None, relay_orch::Pipe {
+            repos: vec![relay_orch::RepoIn { path: self.root.join("shop").to_string_lossy().into(), checks: checks.into() }], base: None, into: None, ticket: json!({"pipeline": "Shop", "number": "12"}),
+            validate: relay_orch::Validate { review: "off".into(), rounds: 5, ..Default::default() }, plan: false, skill: String::new() })
+    }
+    fn git(&self, dir: &str, args: &[&str]) -> String {
+        let o = std::process::Command::new("git").arg("-C").arg(self.root.join(dir)).args(["-c", "user.name=T", "-c", "user.email=t@example.com"]).args(args).output().unwrap();
+        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).trim().into()
+    }
+    fn commit(&self, dir: &str, file: &str) {
+        std::fs::write(self.root.join(dir).join(file), file).unwrap();
+        self.git(dir, &["add", "-A"]);
+        self.git(dir, &["commit", "-q", "-m", file]);
+    }
+    fn w(&self) -> relay_orch::Worker { relay_orch::worker_of(&self.host, &self.key).unwrap() }
+    fn tree(&self) -> String { self.w().worktree.unwrap() }
+    fn report(&self, status: &str) -> Value {
+        relay_orch::control(&self.host, &self.key, 1, json!("r"), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "report", "arguments": {"status": status, "summary": "Added"}}}));
+        self.rx.lock().unwrap().recv_timeout(Duration::from_secs(10)).expect("an answer")["result"].clone()
+    }
+    /// Its turn ends, as the app and relay-server tell it. The next one, if any, runs.
+    fn turn_ends(&self) {
+        self.fake.kill(&self.key);
+        relay_orch::turn_end(&self.host, &self.key, "Done.");
+        relay_orch::flush(&self.host, &self.key);
+    }
+    /// A message straight into its conversation, which the orchestrator does not see.
+    fn user_writes(&self) { self.fake.busy.lock().unwrap().push(self.key.clone()); }
+    fn heard(&self) -> usize { self.fake.turns.lock().unwrap().iter().filter(|t| t.0 == self.key).count() }
+    fn last(&self) -> String { self.fake.turns.lock().unwrap().iter().rfind(|t| t.0 == self.key).unwrap().1.clone() }
+    fn set(&self, f: impl Fn(&mut Value)) {
+        let p = self.root.join("orch.json");
+        let mut all: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        f(&mut all[0]);
+        std::fs::write(&p, all.to_string()).unwrap();
+    }
+}
+impl Drop for Board { fn drop(&mut self) { std::fs::remove_dir_all(&self.root).ok(); } }
+
+#[test]
+fn damaged_records_are_kept_aside_and_restrict() {
+    let b = Board::new("damaged", "");
+    let aside = |name: &str| std::fs::read_dir(&b.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{name}.damaged-"))).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<Vec<_>>();
+    assert!(relay_orch::tainted(&b.host, &b.key) && !relay_orch::tainted(&b.host, COORD));
+    // which conversations hold a stranger's text is not known any more: all of them count
+    std::fs::write(b.root.join("orch-tainted.json"), "[\"c:or").unwrap();
+    assert!(relay_orch::tainted(&b.host, COORD) && relay_orch::tainted(&b.host, "c:orch-w-other"));
+    relay_orch::inject(&b.host, &b.key, "", "more", "", true).unwrap();
+    assert_eq!(aside("orch-tainted"), ["[\"c:or"]);
+    assert!(relay_orch::tainted(&b.host, COORD) && relay_orch::tainted(&b.host, &b.key) && !relay_orch::tainted(&b.host, "c:orch-w-later"));
+    // the workers: read as none, and still there to look at after the next write
+    std::fs::write(b.root.join("orch.json"), "[{\"key\"").unwrap();
+    assert!(relay_orch::load(&b.host).is_empty() && aside("orch").is_empty());
+    b.dispatch("").unwrap();
+    assert_eq!((relay_orch::load(&b.host).len(), aside("orch")), (1, vec!["[{\"key\"".to_string()]));
 }
