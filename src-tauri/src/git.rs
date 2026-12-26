@@ -37,15 +37,20 @@ pub fn top_of(path: &str, path_env: &str) -> Option<String> {
     ok(&dir.to_string_lossy(), &["rev-parse", "--show-toplevel"], path_env).filter(|s| !s.is_empty())
 }
 
+/// `git diff` as `split` reads it, whatever the user's own git settings say about prefixes, quoting and colour.
+const DIFF: [&str; 7] = ["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"];
+
 /// One file of a `git diff`: its path, A/M/D/R, the counts, and its hunks from the first `@@` (no header lines).
 fn split(diff: &str) -> Vec<Value> {
     let mut out = vec![];
     for part in diff.split("\ndiff --git ").map(|p| p.trim_start_matches("diff --git ")) {
         let Some(first) = part.lines().next().filter(|l| l.starts_with("a/")) else { continue };
         let head: Vec<&str> = part.lines().take_while(|l| !l.starts_with("@@")).collect();
-        let path = head.iter().find_map(|l| l.strip_prefix("+++ b/"))
+        // git ends these two header lines with a tab when the path has a space
+        let of = |mark: &str| head.iter().find_map(|l| l.strip_prefix(mark)).map(|p| p.strip_suffix('\t').unwrap_or(p));
+        let path = of("+++ b/")
             .or_else(|| head.iter().find_map(|l| l.strip_prefix("rename to ")))
-            .or_else(|| head.iter().find_map(|l| l.strip_prefix("--- a/")))
+            .or_else(|| of("--- a/"))
             .unwrap_or_else(|| first.rsplit(" b/").next().unwrap_or(first));
         let status = if head.iter().any(|l| l.starts_with("new file")) { "A" }
             else if head.iter().any(|l| l.starts_with("deleted file")) { "D" }
@@ -86,28 +91,33 @@ fn status_of(top: &str, path_env: &str) -> Result<Status, String> {
 }
 
 /// A checkout as the drawer shows it: its branch and upstream, how far it is ahead and behind, and per changed file
-/// whether it is staged, its letter, its counts and its diff against HEAD.
+/// whether it is staged (`partial`: and changed again after that, the commit takes the older version), its letter, its counts and its diff against HEAD.
 pub fn status(top: &str, path_env: &str) -> Result<Value, String> {
     let st = status_of(top, path_env)?;
     let name = Path::new(top).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // a repo without a commit yet is compared to the empty tree
     let base = if ok(top, &["rev-parse", "--verify", "-q", "HEAD"], path_env).is_some() { "HEAD" } else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904" };
-    let tracked = git(top, &["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "-M", base], path_env).map(|(_, o)| o).unwrap_or_default();
+    let tracked = git(top, &[&DIFF[..], &["-M", base]].concat(), path_env).map(|(_, o)| o).unwrap_or_default();
     let diffs = split(&tracked);
     // ponytail: every changed file's whole patch, no cap. Cap it if a generated file or a big untracked folder makes the drawer slow
     let files: Vec<Value> = st.files.iter().map(|e| {
         let untracked = e.x == '?';
         let d = if untracked {
             // --no-index exits 1 when the files differ, which they always do here
-            let d = git(top, &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &e.path], path_env).map(|(_, o)| o).unwrap_or_default();
+            let d = git(top, &[&DIFF[..], &["--no-index", "--", "/dev/null", &e.path]].concat(), path_env).map(|(_, o)| o).unwrap_or_default();
             split(&d).into_iter().next()
         } else { diffs.iter().find(|f| f["path"] == e.path.as_str()).cloned() };
         let d = d.unwrap_or_else(|| json!({"add": 0, "del": 0, "patch": "", "binary": false}));
         let letter = if e.x != '.' { e.x } else { e.y };
         json!({"path": e.path, "orig": e.orig, "status": letter.to_string(), "staged": !untracked && e.x != '.', "untracked": untracked,
+               "partial": !untracked && e.x != '.' && e.x != 'U' && e.y != '.',
                "add": d["add"], "del": d["del"], "patch": d["patch"], "binary": d["binary"]})
     }).collect();
-    Ok(json!({"repo": top, "name": name, "branch": st.branch, "upstream": st.upstream, "ahead": st.ahead, "behind": st.behind, "files": files}))
+    // a branch without an upstream (its first push failed, or never ran): the commits origin does not have
+    let ahead = if st.upstream.is_empty() && st.branch != "(detached)" && ok(top, &["remote", "get-url", "origin"], path_env).is_some() {
+        ok(top, &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], path_env).and_then(|n| n.parse().ok()).unwrap_or(0)
+    } else { st.ahead };
+    Ok(json!({"repo": top, "name": name, "branch": st.branch, "upstream": st.upstream, "ahead": ahead, "behind": st.behind, "files": files}))
 }
 
 /// The changed file at `path`, refused when git reports no change there: a path outside the checkout never is one.
@@ -134,11 +144,13 @@ pub fn discard(top: &str, path: &str, path_env: &str) -> Result<(), String> {
     run(top, &args, path_env).map(|_| ())
 }
 
-/// Commit what is staged, then push the branch when asked: to its upstream, or to origin under the same name as its
-/// new upstream when it has none.
-pub fn commit(top: &str, message: &str, push: bool, path_env: &str) -> Result<(), String> {
-    run(top, &["commit", "-q", "-m", message], path_env)?;
-    if !push { return Ok(()); }
+/// Commit what is staged.
+pub fn commit(top: &str, message: &str, path_env: &str) -> Result<(), String> {
+    run(top, &["commit", "-q", "-m", message], path_env).map(|_| ())
+}
+
+/// Push the branch: to its upstream, or to origin under the same name as its new upstream when it has none.
+pub fn push(top: &str, path_env: &str) -> Result<(), String> {
     let upstream = ok(top, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], path_env).is_some();
     run(top, if upstream { &["push"] } else { &["push", "--set-upstream", "origin", "HEAD"] }, path_env).map(|_| ())
 }
@@ -183,7 +195,7 @@ pub fn show(top: &str, hash: &str, path_env: &str) -> Result<Value, String> {
     if !(4..=40).contains(&hash.len()) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(format!("{hash}: not a commit hash")); }
     let body = run(top, &["log", "-1", "--format=%B", hash], path_env)?;
     let parent = ok(top, &["rev-parse", "--verify", "-q", &format!("{hash}^")], path_env).unwrap_or_else(|| "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into());
-    let diff = run(top, &["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "-M", &parent, hash], path_env)?;
+    let diff = run(top, &[&DIFF[..], &["-M", &parent, hash]].concat(), path_env)?;
     Ok(json!({"hash": hash, "body": body.trim_end(), "files": split(&diff)}))
 }
 
@@ -257,13 +269,40 @@ mod tests {
         assert!(!repo.join("loose.txt").exists());
 
         // commit what is staged only, then push with no upstream: it gets one
-        commit(&top, "Plant the apple trees", true, &path).unwrap();
+        commit(&top, "Plant the apple trees", &path).unwrap();
+        // not pushed yet: it counts as ahead without an upstream too
+        assert_eq!(status(&top, &path).unwrap()["ahead"], 2);
+        push(&top, &path).unwrap();
         let v = status(&top, &path).unwrap();
         assert_eq!((v["upstream"].clone(), v["ahead"].clone()), (json!("origin/main"), json!(0)));
         assert_eq!(v["files"].as_array().unwrap().iter().map(|f| f["path"].clone()).collect::<Vec<_>>(), [json!("gone.txt")]);
         assert_eq!(ok(&top, &["log", "-1", "--format=%s"], &path).unwrap(), "Plant the apple trees");
         // nothing staged: git's own words come back
-        assert!(commit(&top, "Empty", false, &path).unwrap_err().contains("no changes added to commit"));
+        assert!(commit(&top, "Empty", &path).unwrap_err().contains("no changes added to commit"));
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// A space or an accent in the name, and git settings that change the diff's prefixes, keep a file's diff; a file
+    /// changed again after it was staged says so.
+    #[test]
+    fn a_diff_finds_its_file_whatever_the_name_and_settings() {
+        let path = std::env::var("PATH").unwrap();
+        let tmp = std::env::temp_dir().join(format!("relay-git-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        sh(&tmp, "git init -q -b main . && git config user.email t@t && git config user.name t && printf 'a\\n' > 'Meeting notes.md' && printf 'a\\n' > gone\\ one.md \
+                  && git add . && git commit -qm base && printf 'b\\n' > 'Meeting notes.md' && rm 'gone one.md' && printf 'n\\n' > 'café plan.md'");
+        let top = tmp.to_string_lossy().into_owned();
+        for set in ["true", "git config diff.noprefix true", "git config --unset diff.noprefix && git config diff.mnemonicPrefix true"] {
+            sh(&tmp, set);
+            let v = status(&top, &path).unwrap();
+            let got: Vec<(&str, u64, u64)> = v["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap(), f["add"].as_u64().unwrap(), f["del"].as_u64().unwrap())).collect();
+            assert_eq!(got, [("Meeting notes.md", 1, 1), ("gone one.md", 0, 1), ("café plan.md", 1, 0)], "{set}");
+        }
+        stage(&top, &["Meeting notes.md".into()], true, &path).unwrap();
+        assert_eq!(status(&top, &path).unwrap()["files"][0]["partial"], false);
+        sh(&tmp, "printf 'c\\n' > 'Meeting notes.md'");
+        assert_eq!(status(&top, &path).unwrap()["files"][0]["partial"], true);
         std::fs::remove_dir_all(&tmp).ok();
     }
 

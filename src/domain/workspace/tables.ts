@@ -50,13 +50,18 @@ export function parseDelimiter(line: string): Align[] | null {
   return cells.map(c => (c.startsWith(":") ? (c.endsWith(":") ? "center" : "left") : c.endsWith(":") ? "right" : null));
 }
 
-/** A table from its lines (header, delimiter, rows); null when they are not one. Rows are cut or padded to the header. */
+/** A table from its lines (header, delimiter, rows); null when they are not one. Every row, the header too, is padded to
+ *  the longest: a cell past the header (an unescaped | in a command) is kept. */
 export function parseTable(lines: string[]): Table | null {
   const head = splitRow(lines[0] ?? "");
   const align = parseDelimiter(lines[1] ?? "");
   if (!head || !align || align.length !== head.length) return null;
-  const rows = [head, ...lines.slice(2).map(l => splitRow(l) ?? [])].map(r => head.map((_, i) => r[i] ?? ""));
-  return { rows, align };
+  const rows = [head, ...lines.slice(2).map(l => splitRow(l) ?? [])];
+  const n = Math.max(...rows.map(r => r.length));
+  return {
+    rows: rows.map(r => [...r, ...blank(n - r.length)]),
+    align: [...align, ...Array<Align>(n - align.length).fill(null)],
+  };
 }
 
 /** Whether every line has exactly the header's cells: only then is the table rewritten without losing text. */

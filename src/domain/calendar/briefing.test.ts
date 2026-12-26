@@ -103,6 +103,7 @@ test("a point is added after another or at the end, edited and removed", () => {
   const mid = addPoint(nl, "Midden", 2);
   assert.ok(mid.includes("- [ ] Hosting migratie\n- [ ] Midden\n- [x] Beveiligingsaudit"));
   assert.equal(editPoint(nl, 2, "Anders").includes("- [ ] Anders\n- [x] Beveiligingsaudit"), true);
+  assert.equal(editPoint(nl, 2, "Vraag $100 of $& meer").includes("- [ ] Vraag $100 of $& meer\n"), true);
   assert.equal(removePoint(nl, 2).includes("Hosting migratie"), false);
   assert.equal(removePoint(nl, 2).includes("- [x] Beveiligingsaudit"), true);
   // the first point of a briefing that has the heading but no points

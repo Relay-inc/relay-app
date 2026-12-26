@@ -8,6 +8,7 @@ import {
   PROJECT_STATES,
   sharedWorkspace,
 } from "../../../application/navigation/pages";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 
 /** What the dialog does: a new context, a new project in `context` (`then` gets its key), or a project deleted. */
@@ -60,6 +61,7 @@ export function ProjectDialog({ ask, onClose }: { ask: ProjectAsk; onClose: () =
         ? t("pages.newProjectTitle", { context: ask.context })
         : tn("pages.deleteProjectTitle", project?.count ?? 0, { name: project?.label ?? "" });
   const blocked = busy || (ask.kind === "delete" ? !project : !name.trim() || (ask.kind === "project" && !kind));
+  const dialog = useDialog<HTMLFormElement>(title, onClose);
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -68,15 +70,11 @@ export function ProjectDialog({ ask, onClose }: { ask: ProjectAsk; onClose: () =
       }}
     >
       <form
-        role="dialog"
-        aria-label={title}
-        className="w-100 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
+        {...dialog}
+        className="outline-0 w-100 grid gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
         onSubmit={e => {
           e.preventDefault();
           if (!blocked) void go();
-        }}
-        onKeyDown={e => {
-          if (e.key === "Escape") onClose();
         }}
       >
         <h2 className="text-base font-semibold">{title}</h2>

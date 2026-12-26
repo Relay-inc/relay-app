@@ -17,6 +17,7 @@ import {
   loadGit,
   openFile,
   pullRepo,
+  pushRepo,
   closeCommit,
   showCommitFile,
   pickLine,
@@ -30,6 +31,7 @@ import {
   toggleSplit,
   toggleStaged,
 } from "../../../application/git/git";
+import { useDialog } from "../../hooks/useDialog";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { Icon } from "../../components/Icon";
@@ -122,7 +124,7 @@ export function GitPanel() {
       {/* over the whole window, not inside the drawer */}
       {repo && file
         ? createPortal(
-            <Modal onClose={() => openFile("", "")}>
+            <Modal label={file.path} onClose={() => openFile("", "")}>
               <ModalHeader
                 left={
                   <span className="flex items-center gap-2 min-w-0 font-mono text-xs">
@@ -163,7 +165,7 @@ function CommitWindow({ open }: { open: OpenCommit }) {
   const { commit, files, body, err } = open;
   const file = files?.[at];
   return (
-    <Modal onClose={closeCommit}>
+    <Modal label={commit.subject} onClose={closeCommit}>
       <ModalHeader
         left={
           <span className="flex items-center gap-2 min-w-0 text-[13px]">
@@ -238,9 +240,14 @@ function CommitWindow({ open }: { open: OpenCommit }) {
 function DiscardDialog({ what }: { what: string }) {
   const { t } = useT();
   const path = what.split("\n")[1];
+  const dialog = useDialog<HTMLDivElement>(t("git.discardTitle"));
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(10,10,14,.32)]">
-      <div role="alertdialog" className="w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl">
+      <div
+        {...dialog}
+        role="alertdialog"
+        className="outline-0 w-110 flex flex-col gap-3 p-5 rounded-[14px] bg-bg shadow-2xl"
+      >
         <b className="text-[15px] font-semibold">{t("git.discardTitle")}</b>
         <span className="text-[13px] leading-relaxed text-secondary">
           <span className="font-mono text-label break-all">{path}</span> {t("git.discardBody")}
@@ -261,7 +268,7 @@ function DiscardDialog({ what }: { what: string }) {
 /** The one message for every repo with staged files: each gets its own commit with it, pushed when asked. */
 function CommitBox({ repos, blocked }: { repos: GitRepo[]; blocked: string[] }) {
   const { t } = useT();
-  const message = useGitStore(s => s.message);
+  const message = useGitStore(s => s.messages[s.project] ?? "");
   const suggesting = useGitStore(s => s.suggesting);
   const running = useGitStore(s => !!s.running);
   const staged = stagedRepos(repos);
@@ -387,6 +394,17 @@ function RepoBox({
             {staged ? `${staged}/${repo.files.length}` : repo.files.length}
           </span>
         ) : null}
+        {repo.ahead ? (
+          <button
+            className="btn-icon size-6! flex-none disabled:opacity-40"
+            disabled={running}
+            title={t("git.push", { n: repo.ahead })}
+            aria-label={t("git.pushRepo", { repo: repo.name })}
+            onClick={() => pushRepo(repo.repo)}
+          >
+            <Icon name="top" className="glyph size-3.5" />
+          </button>
+        ) : null}
         {/* a pull while an agent works in the repo would change files under it */}
         <button
           className="btn-icon size-6! flex-none disabled:opacity-40"
@@ -451,7 +469,13 @@ function Group({
               type="checkbox"
               className="flex-none cursor-pointer"
               checked={f.staged}
-              aria-label={f.staged ? t("git.unstage", { path: f.path }) : t("git.stage", { path: f.path })}
+              ref={box => {
+                if (box) box.indeterminate = f.partial;
+              }}
+              title={f.partial ? t("git.partial") : undefined}
+              aria-label={
+                f.staged && !f.partial ? t("git.unstage", { path: f.path }) : t("git.stage", { path: f.path })
+              }
               onChange={() => toggleStaged(repo.repo, f)}
             />
             <button

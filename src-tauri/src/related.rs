@@ -2,6 +2,7 @@
 // and the other workspaces. Related notes for a conversation, and each note's
 // title, kind, tags and links for the graph. The index follows the folder by mtime on every query, so no watcher.
 
+use crate::pagefiles::{lower, WIKI};
 use crate::vault;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -57,9 +58,11 @@ fn open(db: &Path) -> rusqlite::Result<Connection> {
     Ok(c)
 }
 
+/// In nanoseconds: a note written twice within a second is read again.
 fn mtime(p: &Path) -> i64 {
-    fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
+    fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
 }
+const SECOND: i64 = 1_000_000_000;
 
 /// The `- item` lines under a key, or its inline [a, b].
 fn fm_list(head: &str, k: &str) -> Vec<String> {
@@ -72,6 +75,11 @@ fn fm_list(head: &str, k: &str) -> Vec<String> {
     let mut out = vec![];
     while let Some(item) = lines.next().and_then(|l| l.trim_start().strip_prefix("- ")) { out.push(vault::unquote(item.trim())); }
     out
+}
+
+/// The names every [[link]] of a text points at, without its heading and alias (`\\|` in a table cell too).
+fn linked_names(text: &str) -> impl Iterator<Item = String> + '_ {
+    WIKI.captures_iter(text).map(|c| c[1].trim().to_string()).filter(|t| !t.is_empty())
 }
 
 /// What the graph needs of a note: its title (frontmatter `title:`, else the file name), kind (`kind:` or `type:`),
@@ -87,14 +95,7 @@ pub fn parse(rel: &str, text: &str) -> (String, String, String, String, bool) {
     let kind = Some(get("kind")).filter(|k| !k.is_empty()).unwrap_or_else(|| get("type")).trim_matches(|c| c == '[' || c == ']').to_string();
     let tags = list("tags");
     let mut links: Vec<String> = list("relates");
-    let mut rest = text;
-    while let Some(i) = rest.find("[[") {
-        rest = &rest[i + 2..];
-        let Some(j) = rest.find("]]") else { break };
-        let target = rest[..j].split(['|', '#']).next().unwrap_or("").trim();
-        if !target.is_empty() && !target.contains('\n') { links.push(target.to_string()); }
-        rest = &rest[j + 2..];
-    }
+    links.extend(linked_names(text));
     let hub = body.contains("> Generated index for") || (kind == "person" && tags.iter().any(|t| t == "contributor"));
     (title, kind, tags.join("\n"), links.join("\n"), hub)
 }
@@ -114,14 +115,7 @@ pub fn refs(rel: &str, text: &str) -> String {
         for l in lines.take_while(|l| l.starts_with([' ', '\t']) || l.starts_with("- ")) { value.push('\n'); value.push_str(l); }
         let mut out = vec![];
         if value.contains("[[") {
-            let mut rest = value.as_str();
-            while let Some(i) = rest.find("[[") {
-                rest = &rest[i + 2..];
-                let Some(j) = rest.find("]]") else { break };
-                let target = rest[..j].split(['|', '#']).next().unwrap_or("").trim();
-                if !target.is_empty() { out.push(target.to_string()); }
-                rest = &rest[j + 2..];
-            }
+            out.extend(linked_names(&value));
         } else {
             for part in value.split([',', '\n']) {
                 let part = part.trim().trim_start_matches("- ").trim().trim_matches(['[', ']']).trim();
@@ -169,14 +163,7 @@ pub fn props(text: &str) -> String {
         let mut values: Vec<String> = vec![];
         let mut add = |raw: &str| {
             if raw.contains("[[") {
-                let mut rest = raw;
-                while let Some(i) = rest.find("[[") {
-                    rest = &rest[i + 2..];
-                    let Some(j) = rest.find("]]") else { break };
-                    let target = rest[..j].split(['|', '#']).next().unwrap_or("").trim();
-                    if !target.is_empty() { values.push(target.to_string()); }
-                    rest = &rest[j + 2..];
-                }
+                values.extend(linked_names(raw));
             } else {
                 let v = vault::unquote(raw.trim());
                 if !v.is_empty() { values.push(v); }
@@ -196,27 +183,29 @@ pub fn props(text: &str) -> String {
 fn sync(c: &mut Connection, root: &str) -> rusqlite::Result<usize> {
     let (abs, mut notes) = vault::notes(root);
     notes.retain(|n| !n.starts_with("staging/"));
-    let mut known: HashMap<String, i64> = c
-        .prepare("SELECT path, mtime FROM docs")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let mut known: HashMap<String, (i64, i64)> = c
+        .prepare("SELECT path, mtime, rowid FROM docs")?
+        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
         .collect::<Result<_, _>>()?;
     let tx = c.transaction()?;
     let mut n = 0;
     for rel in notes {
         let p = Path::new(&abs).join(&rel);
         let m = mtime(&p);
-        if known.remove(&rel) == Some(m) { continue; }
+        let was = known.remove(&rel);
+        if was.is_some_and(|w| w.0 == m) { continue; }
         let body = fs::read_to_string(&p).unwrap_or_default();
         let (title, kind, tags, links, hub) = parse(&rel, &body);
         let refs = refs(&rel, &body);
         let props = props(&body);
-        tx.execute("DELETE FROM docs WHERE path = ?1", [&rel])?;
+        // by rowid: `path` has no index, a delete by it reads the whole table
+        if let Some((_, row)) = was { tx.execute("DELETE FROM docs WHERE rowid = ?1", [row])?; }
         tx.execute("INSERT INTO docs (path, mtime, title, body) VALUES (?1, ?2, ?3, ?4)", params![rel, m, title, body])?;
         tx.execute("INSERT OR REPLACE INTO meta (path, title, kind, tags, links, hub, refs, props) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![rel, title, kind, tags, links, hub, refs, props])?;
         n += 1;
     }
-    for gone in known.keys() {
-        tx.execute("DELETE FROM docs WHERE path = ?1", [gone])?;
+    for (gone, (_, row)) in &known {
+        tx.execute("DELETE FROM docs WHERE rowid = ?1", [row])?;
         tx.execute("DELETE FROM meta WHERE path = ?1", [gone])?;
         n += 1;
     }
@@ -280,7 +269,7 @@ pub fn related(dir: &Path, vault: &str, text: &str, limit: usize) -> Result<Vec<
 fn name_map<'a>(paths: impl Iterator<Item = &'a str>) -> HashMap<String, usize> {
     let mut by: HashMap<String, usize> = HashMap::new();
     for (i, p) in paths.enumerate() {
-        let full = p.trim_end_matches(".md").to_lowercase();
+        let full = lower(p.trim_end_matches(".md"));
         let stem = full.rsplit('/').next().unwrap_or(&full).to_string();
         by.entry(stem).or_insert(i);
         by.insert(full, i);
@@ -289,7 +278,7 @@ fn name_map<'a>(paths: impl Iterator<Item = &'a str>) -> HashMap<String, usize> 
 }
 /// The note a link names, like Obsidian: by its path, else by its file name.
 fn lookup(by: &HashMap<String, usize>, link: &str) -> Option<usize> {
-    let l = link.trim_end_matches(".md").to_lowercase();
+    let l = lower(link.trim_end_matches(".md"));
     by.get(&l).or_else(|| by.get(l.rsplit('/').next().unwrap_or(&l))).copied()
 }
 
@@ -330,7 +319,7 @@ pub fn linked(dir: &Path, root: &str) -> Result<Value, String> {
             let (p, t, k, at, refs) = row?;
             let Ok(mut v) = serde_json::from_str::<Value>(&refs) else { continue };
             if ["about", "context", "with"].iter().all(|key| v[key].as_array().is_none_or(|a| a.is_empty())) { continue; }
-            v["p"] = json!(p); v["t"] = json!(t); v["k"] = json!(k); v["at"] = json!(at);
+            v["p"] = json!(p); v["t"] = json!(t); v["k"] = json!(k); v["at"] = json!(at / SECOND);
             out.push(v);
         }
         Ok(Value::from(out))
@@ -353,7 +342,7 @@ pub fn collection(dir: &Path, root: &str) -> Result<Value, String> {
             let refs: Value = refs.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(Value::Null);
             let props: Value = props.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_else(|| json!({}));
             // links and tags: what a page's base view filters on (file.hasLink, file.hasTag; issue 421)
-            out.push(json!({"p": p, "t": t, "k": k, "at": at, "date": refs["date"], "stage": refs["stage"], "props": props, "links": lines(links), "tags": lines(tags)}));
+            out.push(json!({"p": p, "t": t, "k": k, "at": at / SECOND, "date": refs["date"], "stage": refs["stage"], "props": props, "links": lines(links), "tags": lines(tags)}));
         }
         Ok(Value::from(out))
     })
@@ -370,7 +359,7 @@ fn window(chars: &[char], from: usize, to: usize) -> (String, String, String) {
 
 /// The lines of `text` after the frontmatter, with their numbers in the file (from 1), outside code fences.
 fn body_lines(text: &str) -> Vec<(usize, &str)> {
-    let skip = if text.starts_with("---\n") { text.find("\n---").map_or(0, |i| text[..i].lines().count() + 1) } else { 0 };
+    let skip = if vault::split(text).is_some() { text.find("\n---").map_or(0, |i| text[..i].lines().count() + 1) } else { 0 };
     let mut fence = false;
     let mut out = vec![];
     for (i, l) in text.lines().enumerate().skip(skip) {
@@ -388,7 +377,7 @@ fn wikilinks(chars: &[char]) -> Vec<(usize, usize, String)> {
         if chars[i] == '[' && chars[i + 1] == '[' {
             if let Some(j) = (i + 2..chars.len().saturating_sub(1)).find(|&j| chars[j] == ']' && chars[j + 1] == ']') {
                 let inner: String = chars[i + 2..j].iter().collect();
-                out.push((i, j + 2, inner.split(['|', '#']).next().unwrap_or("").trim().to_string()));
+                out.push((i, j + 2, inner.split(['|', '#']).next().unwrap_or("").trim_end_matches('\\').trim().to_string()));
                 i = j + 2;
                 continue;
             }
@@ -559,7 +548,7 @@ fn hit_line(body: &str, terms: &[String]) -> Option<(usize, String, String, Stri
     };
     // a word matches when a term is its prefix, as FTS5 reads "rate"*
     let hit = |w: &(usize, usize, String)| terms.iter().any(|t| w.2.starts_with(t.as_str()));
-    let skip = if body.starts_with("---\n") { body.find("\n---").map_or(0, |i| body[..i].lines().count() + 1) } else { 0 };
+    let skip = if vault::split(body).is_some() { body.find("\n---").map_or(0, |i| body[..i].lines().count() + 1) } else { 0 };
     let lines: Vec<&str> = body.lines().collect();
     let mut best: Option<(usize, usize)> = None;
     for (i, l) in lines.iter().enumerate().skip(skip) {
@@ -677,7 +666,7 @@ pub fn passages(dir: &Path, root: &str, text: &str, limit: usize) -> Result<Vec<
 pub fn times(dir: &Path, root: &str) -> Result<Value, String> {
     with(dir, root, |c| {
         let rows = c.prepare("SELECT path, mtime FROM docs")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
-        Ok(rows.into_iter().map(|(p, t)| (p, json!(t))).collect::<serde_json::Map<_, _>>().into())
+        Ok(rows.into_iter().map(|(p, t)| (p, json!(t / SECOND))).collect::<serde_json::Map<_, _>>().into())
     })
 }
 
@@ -733,7 +722,7 @@ mod tests {
 
     #[test]
     fn icons_lists_the_notes_with_an_icon_and_follows_an_edit() {
-        let d = std::env::temp_dir().join(format!("relay-icons-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("relay-icon-index-{}", std::process::id()));
         fs::remove_dir_all(&d).ok();
         fs::create_dir_all(d.join("Docs")).unwrap();
         let v = vault::canon(d.to_str().unwrap());
@@ -745,7 +734,6 @@ mod tests {
         // the header writes icon: and the save touches the file (lib.rs write_note): the next read has it
         let plain = d.join("Docs/Plain.md");
         fs::write(&plain, "---\ntype: Document\nicon: \"🧭\"\n---\nno icon\n").unwrap();
-        filetime_bump(&plain);
         touched(&vault::canon_path(&plain));
         assert_eq!(icons(&db, &v).unwrap(), json!({"Docs/Launch.md": "🚀", "Docs/Plain.md": "🧭"}));
         fs::remove_dir_all(&d).ok();
@@ -832,7 +820,6 @@ mod tests {
         assert!(p("related").contains(&"Docs/F.md".to_string()));
         assert!(!p("related").contains(&"Docs/Hosting plan.md".to_string()));
         // linking the mention moves it to the backlinks
-        std::thread::sleep(std::time::Duration::from_millis(1100)); // the index follows the mtime, in seconds
         w("Docs/D.md", "Weekly [[Hosting plan|hosting plan]] on Wednesdays.\n");
         // nothing told the index: no new walk, the old answer
         assert_eq!(rail(&db, &v, "Docs/Hosting plan.md").unwrap()["backlinks"].as_array().unwrap().len(), 4);
@@ -884,6 +871,10 @@ mod tests {
         let (title, kind, tags, links, hub) = parse("memory/x-1.md", brain);
         assert_eq!((title.as_str(), kind.as_str(), tags.as_str(), hub), ("It's done", "memory", "northwind\ndms", false));
         assert_eq!(links, "contributor-k\nOther note\na/b");
+        // in a table cell the pipe of an alias is escaped
+        assert_eq!(parse("T.md", "| [[Beacon\\|the project]] | [[Plan]] |\n").3, "Beacon\nPlan");
+        assert_eq!(wikilinks(&"| [[Beacon\\|the project]] |".chars().collect::<Vec<_>>())[0].2, "Beacon");
+        assert_eq!(lookup(&name_map(["Notes/Cafe\u{301}.md"].into_iter()), "Caf\u{e9}"), Some(0));
         let vault = "---\ntype: Meeting\ncontext: \"[[Bluebird]]\"\ntags: [a, b]\n---\n# Hi\n";
         assert_eq!(parse("Calendar/2026-10-08 Sync.md", vault), ("2026-10-08 Sync".into(), "Meeting".into(), "a\nb".into(), "Bluebird".into(), false));
         assert!(parse("northwind/Northwind.md", "# Northwind\n\n> Generated index for `northwind`.\n").4);
@@ -1028,14 +1019,8 @@ mod tests {
         // a note changed on disk is found at once
         fs::write(d.join("Contexts/Clients/Northwind/Notes.md"), "---\ntype: Document\n---\nzebra\n").unwrap();
         touched(&vault::canon_path(&d));
-        filetime_bump(&d.join("Contexts/Clients/Northwind/Notes.md"));
         assert_eq!(paths(&found(&d, "zebra"), "content"), vec!["Notes.md"]);
         fs::remove_dir_all(&d).ok();
-    }
-    // the index follows mtime in whole seconds: a rewrite within the same second would not be seen
-    fn filetime_bump(p: &Path) {
-        let f = fs::OpenOptions::new().write(true).open(p).unwrap();
-        f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
     }
 
     /// Acceptance: results within 150 ms on a 3,000-note vault (the index is warm; the first sync is not the typing path).

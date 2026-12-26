@@ -127,7 +127,8 @@ pub fn read_json<R: BufRead>(r: &mut R, max: u64) -> io::Result<Value> {
     serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 pub fn write_json<W: Write>(w: &mut W, v: &Value) -> io::Result<()> {
-    writeln!(w, "{v}")?;
+    // in one write: piece by piece, a server that answers and closes at once could lose the end of its answer
+    w.write_all(format!("{v}\n").as_bytes())?;
     w.flush()
 }
 

@@ -673,6 +673,7 @@ const machineRepos = structuredClone(vault.machineGit.repos);
 const thumb = `data:image/png;base64,${pngBase64(100, 100, "#dfe7f7", "#2f6fdb")}`;
 const calls: Call[] = [];
 const unmocked = new Set<string>();
+let hostOn = false;
 const sidKeys = () =>
   Object.fromEntries(conv.conversations.map(c => [c.key, { provider: c.provider, sid: conv.sidOf(c.key) }]));
 const terminalAgents = () => [
@@ -912,7 +913,14 @@ function handle(cmd: string, a: Args): unknown {
         setTimeout(() => resolve({ branch: "relay/server", dir: `/Users/demo/Code/${a.name}` }), 600),
       );
     case "host_status": // fixture "github": a development build, This Mac cannot be a machine; else switched off
-      return { supported: fixture !== "github", on: false, running: false, ram: false, fingerprint: "", clients: [] };
+      return { supported: fixture !== "github", on: hostOn, running: hostOn, ram: false, fingerprint: "", clients: [] };
+    case "host_set":
+      hostOn = a.on;
+      return { supported: true, on: hostOn, running: hostOn, ram: false, fingerprint: "", clients: [] };
+    case "host_pair":
+      return `relay://join?server=192.168.1.2:47800&fp=${"0f9534960dd3570a".padEnd(64, "0")}&code=${"c".repeat(32)}`;
+    case "retry_cancel":
+      return null;
     // shared vaults on a relay-server (src-tauri/src/shared_vaults.rs), fixture "shared"
     case "shared_vaults_status":
       return structuredClone(sharedStatus);
@@ -1195,6 +1203,31 @@ function handle(cmd: string, a: Args): unknown {
     case "set_machines_default":
       settings = { ...settings, machines_default: a.id };
       return null;
+    case "set_machine_mirror":
+      settings = {
+        ...settings,
+        machines: settings.machines.map((m: { id: string }) =>
+          m.id === a.id ? { ...m, mirror: { exclude: a.exclude, every: a.every } } : m,
+        ),
+      };
+      return null;
+    case "machine_forget":
+      settings = { ...settings, machines: settings.machines.filter((m: { id: string }) => m.id !== a.id) };
+      return null;
+    case "machine_pair": {
+      const fp = String(a.line).match(/fp=([0-9a-f]{64})/)?.[1];
+      if (!fp) return Promise.reject("That is not a pairing line");
+      const machine = {
+        id: fp.slice(0, 12),
+        name: a.name || "server",
+        host: "192.168.1.2",
+        port: 47800,
+        fp,
+        ...(a.sharedOnly ? { sharedOnly: true } : {}),
+      };
+      settings = { ...settings, machines: [...settings.machines.filter((m: { fp: string }) => m.fp !== fp), machine] };
+      return machine;
+    }
     case "machines_list":
       if (machineDown)
         return [{ id: "a1b2c3d4e5f6", name: "Server", online: false, default: false, runs: ["claude", "codex"] }];
@@ -1449,7 +1482,8 @@ function handle(cmd: string, a: Args): unknown {
       lastPage = String(a.target);
       const note = vault.noteText(a.target);
       const read = { ...note, modified, ...written.get(String(a.target)), ...written.get(note.path) };
-      return team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      const answer = team ? { ...read, path: team, hash: "h0" } : { hash: "h0", ...read };
+      return readsAfter ? new Promise(done => setTimeout(() => done(answer), readsAfter)) : answer;
     }
     case "property_values":
       return (
@@ -1546,8 +1580,10 @@ function handle(cmd: string, a: Args): unknown {
       return null;
     }
     case "write_note": {
-      // a file changed on disk since the page read it (set with __harness.changeOnDisk): refused unless forced
-      if (diskChanged && !a.force) return Promise.reject("changed");
+      // a file changed on disk since the page read it (its hash, or __harness.changeOnDisk): refused unless forced
+      const held = written.get(String(a.target))?.hash;
+      if (!a.force && (diskChanged || (held && held !== a.expect))) return Promise.reject("changed");
+      if (writeFails) return Promise.reject(writeFails);
       diskChanged = false;
       const hash = `h${++writes}`;
       written.set(String(a.target), { text: String(a.text), hash });
@@ -2011,19 +2047,22 @@ function handle(cmd: string, a: Args): unknown {
       return files.read(a.path);
     case "git_stage":
     case "git_discard":
+    case "git_push":
     case "git_commit": {
       const repo = gitRepos.find(r => r.repo === a.repo);
       if (!repo) return Promise.reject(`${a.repo} is not a repo of ${a.project}`);
       if (cmd === "git_stage")
         for (const f of repo.files.filter(f => a.paths.includes(f.path)))
-          Object.assign(f, { staged: a.on, untracked: false, status: f.untracked ? "A" : f.status });
+          Object.assign(f, { staged: a.on, partial: false, untracked: false, status: f.untracked ? "A" : f.status });
       if (cmd === "git_discard") repo.files = repo.files.filter(f => f.path !== a.path);
       if (cmd === "git_commit") {
         if (!repo.files.some(f => f.staged)) return Promise.reject("no changes added to commit");
         repo.files = repo.files.filter(f => !f.staged);
         repo.ahead++;
-        if (a.push && repo.name === "beacon-api") return Promise.reject(git.pushRejected);
-        if (a.push) repo.ahead = 0;
+      }
+      if (cmd === "git_push") {
+        if (repo.name === "beacon-api") return Promise.reject(git.pushRejected);
+        repo.ahead = 0;
       }
       return null;
     }
@@ -2785,7 +2824,7 @@ function handle(cmd: string, a: Args): unknown {
       if (/git commit message/.test(a.system)) return git.commitMessage;
       // a PR to a ticket: the invoice PR is ticket 300, anything else none
       if (/koppelt een pull request/.test(a.system)) return /Invoice/.test(a.text) ? "300" : "geen";
-      if (/JSON-array/.test(a.system)) {
+      if (/experienced code reviewer/.test(a.system)) {
         // a path as the text names it ("acme/web#12/src/a.ts" when the review covers several PRs), the first PR's (the last one's for the third)
         const named = (path: string, last = false) => {
           const all = [...String(a.text).matchAll(new RegExp(`^--- (.*${path.replace(/[.]/g, "\\.")})$`, "gm"))];
@@ -3481,6 +3520,8 @@ let fileFetchFails = ""; // why a conversation's file does not come (file_fetch)
 let wrapupMode: "ok" | "slow" | "fail" = "ok"; // what a meeting's wrap-up draft does (ai_write)
 let machineDown = false; // harness lever: the long conversation's machine is offline
 let lastSaved = ""; // the page write_note saved last, which __harness.written gives
+let readsAfter = 0; // ms a note's read takes (__harness.slowReads)
+let writeFails = ""; // why a page's save fails (__harness.failWrites), "" when it works
 let lastPage = ""; // the page read_note last read, which __harness.editOutside changes
 // Tauri gives a drop's position in physical pixels; the harness is given the page's own
 const physical = (at: { x: number; y: number }) => ({ x: at.x * devicePixelRatio, y: at.y * devicePixelRatio });
@@ -3645,6 +3686,10 @@ const harness = {
   written: () => (lastSaved ? written.get(lastSaved)?.text : [...written.values()].pop()?.text) ?? null,
   /** someone changed a note on disk: the next save without force is refused */
   changeOnDisk: () => void (diskChanged = true),
+  /** a note's read takes this long from now on (ms) */
+  slowReads: (ms: number) => void (readsAfter = ms),
+  /** a page's saves fail with this error from now on, "" for not any more */
+  failWrites: (why: string) => void (writeFails = why),
   teamComments: () => void (teamComments = true),
   // the page last read changed outside Relay: its text through `edit`, then the file watcher's event (watch.rs)
   editOutside: (find: string, put: string) => {

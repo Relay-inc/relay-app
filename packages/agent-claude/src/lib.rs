@@ -203,11 +203,12 @@ fn answered(out: std::process::Output) -> Result<String, String> {
 
 static SUBS: Mutex<Option<subagents::SubCache>> = Mutex::new(None);
 
-/// A short-lived `claude -p` that takes control requests and starts no conversation (`commands`, `mcp`).
+/// A short-lived `claude -p` on the env's account that takes control requests and starts no conversation (`commands`, `skills`, `mcp`).
 fn control_cmd(env: &Env) -> Command {
     let mut cmd = Command::new(env.bin);
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--settings", r#"{"disableAllHooks":true}"#, "--no-session-persistence"]).current_dir(env.vault).env_remove("ANTHROPIC_API_KEY");
+    on_account(&mut cmd, account(env));
     cmd
 }
 
@@ -253,10 +254,7 @@ impl AgentProvider for Claude {
     fn plugins(&self, env: &Env, op: &Value) -> Result<Value, String> { plugins::run(env, op) }
     fn skills(&self, env: &Env) -> Value {
         agent_core::discover_commands(env, |p| {
-            let mut cmd = Command::new(env.bin);
-            cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--settings", r#"{"disableAllHooks":true}"#, "--no-session-persistence"]).current_dir(env.vault).env_remove("ANTHROPIC_API_KEY");
-            let c = p.start(cmd)?;
+            let c = p.start(control_cmd(env))?;
             p.send(c, json!({"type": "control_request", "request_id": "init", "request": {"subtype": "initialize"}}))?;
             p.receive(c, |v| v["type"] == "control_response")?;
             p.send(c, json!({"type": "control_request", "request_id": "skills", "request": {"subtype": "get_skills_dialog"}}))?;
@@ -704,6 +702,28 @@ mod tests {
         let grants = Grants { orch: Some("thread".into()), ..Default::default() };
         let args: Vec<String> = PROVIDER.command(&Env { grants: &grants, ..env(&p) }, &l).unwrap().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args.contains(&"mcp__relay-orch__dispatch".to_string()) && args.contains(&RELAY_TOOL.to_string()), "the user's own mention");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn commands_and_skills_come_from_the_active_account() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("relay-control-account-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a stand-in for claude that names the config folder it was started with in every answer
+        let bin = dir.join("claude");
+        std::fs::write(&bin, r#"#!/bin/sh
+while read -r l; do
+  case "$l" in *get_skills_dialog*) id=skills;; *) id=init;; esac
+  echo "{\"type\":\"control_response\",\"response\":{\"request_id\":\"$id\",\"response\":{\"commands\":[{\"name\":\"$CLAUDE_CONFIG_DIR\"}],\"skills\":[{\"name\":\"$CLAUDE_CONFIG_DIR\"}]}}}"
+done
+"#).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let opts = json!({"account": "/Users/me/.claude-work"});
+        let e = Env { bin: bin.to_str().unwrap(), path: "/usr/bin:/bin", vault: dir.to_str().unwrap(), opts: &opts, ..env(&dir) };
+        let (commands, skills) = (Claude.commands(&e), Claude.skills(&e));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(commands[0]["name"], "/Users/me/.claude-work");
+        assert_eq!(skills[0]["name"], "/Users/me/.claude-work");
     }
     #[test]
     fn one_shot_calls_keep_their_flags() {

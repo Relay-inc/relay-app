@@ -1,6 +1,8 @@
+import type { Settings } from "../../domain/settings/types";
 import {
   bindingLabel,
   bindingsOf,
+  COMMANDS,
   PICK_ID,
   refusal,
   withBindings,
@@ -29,9 +31,9 @@ const dictationKeys = () => {
   );
 };
 
-/** The command's `index`th key, unless it is refused: then the keys stay and the row says why. */
-export async function saveKey(id: CommandId, index: number, binding: string) {
-  const refused = refusal(current(), id, binding, dictationKeys());
+// why a key cannot go on the command, undefined when it can; the row says it
+function refuse(settings: Settings, id: CommandId, binding: string) {
+  const refused = refusal(settings, id, binding, dictationKeys());
   const key = bindingLabel(binding);
   const why = !refused
     ? undefined
@@ -43,24 +45,30 @@ export async function saveKey(id: CommandId, index: number, binding: string) {
   set(draft => {
     draft.error[id] = why;
   });
-  if (refused) return;
+  return why;
+}
+/** The command's `index`th key, unless it is refused: then the keys stay and the row says why. */
+export async function saveKey(id: CommandId, index: number, binding: string) {
+  if (refuse(current(), id, binding)) return;
   const keys = [...bindingsOf(current(), id)];
   keys[index] = binding;
   await save(withBindings(current(), id, keys));
 }
-/** The command back on its default keys. */
+/** The command back on its default keys, unless another one has one of them by now. */
 export async function resetKey(id: CommandId) {
-  set(draft => {
-    delete draft.error[id];
-  });
-  await save(withBindings(current(), id, null));
+  const next = withBindings(current(), id, null);
+  if (bindingsOf(next, id).some(binding => refuse(next, id, binding))) return;
+  await save(next);
 }
-/** Every command back on its default keys (dictation keeps its own, Settings › Voice). */
+/** Every command back on its default keys (dictation keeps its own, Settings › Voice), unless dictation has one. */
 export async function resetAll() {
   set(draft => {
     draft.error = {};
   });
-  await save({ ...current(), shortcuts: {} });
+  const next = { ...current(), shortcuts: {} };
+  const ids = Object.keys(COMMANDS) as CommandId[];
+  if (ids.some(id => bindingsOf(next, id).some(binding => refuse(next, id, binding)))) return;
+  await save(next);
 }
 /** The modifier the answers on a question take. */
 export const savePick = (mod: PickMod) => save(withBindings(current(), PICK_ID, [mod]));

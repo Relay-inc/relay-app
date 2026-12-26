@@ -1,5 +1,6 @@
 import type { Meeting } from "./types";
 import { cleanNotes, parseNotes } from "./meeting-view.ts";
+import { sectionBody, sectionSpan } from "./sections.ts";
 import { fill, prompts, untrusted, untrustedNote } from "../../shared/prompts.ts";
 
 // The wrap-up of a meeting: the draft a one-shot run writes from the notes, the transcript and the briefing, what of it
@@ -81,14 +82,7 @@ export const builtFrom = (notes: string, seconds: number) => ({
 /** `## Summary` as the note has it: the summary, then **Next Steps** as plain bullets (mine only). */
 export function summarySection(summary: string, steps: string[], nextSteps: string) {
   const bullets = steps.map(step => `- ${step}`).join("\n");
-  return `## Summary\n${summary.trim()}${bullets ? `\n\n**${nextSteps}**\n${bullets}` : ""}`;
-}
-const HEADING = (name: string) => new RegExp(`^## ${name}[ \\t]*$`, "m");
-export function sectionSpan(text: string, name: string) {
-  const heading = HEADING(name).exec(text);
-  if (!heading) return null;
-  const next = /^#{1,2} /m.exec(text.slice(heading.index + heading[0].length));
-  return { from: heading.index, end: next ? heading.index + heading[0].length + next.index : text.length };
+  return `## Summary\n${sectionBody(summary)}${bullets ? `\n\n**${nextSteps}**\n${bullets}` : ""}`;
 }
 /** The note with its `## Summary` replaced by `section`; one it has not got goes after `## Notes`, else at the end. The
  *  rest is as it was. */
@@ -107,12 +101,7 @@ export function withSummary(text: string, section: string) {
 /** The summary section's body (without its heading), or null. */
 export function summaryIn(text: string) {
   const s = sectionSpan(text, "Summary");
-  return s
-    ? text
-        .slice(s.from, s.end)
-        .replace(/^## Summary[ \t]*\n?/, "")
-        .trim()
-    : null;
+  return s ? text.slice(s.start, s.end).trim() : null;
 }
 
 // ---------- the recording's files: under the date line, before the first H2, as the vault's notes have them

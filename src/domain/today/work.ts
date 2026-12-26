@@ -17,14 +17,14 @@ export type Work = {
 
 export type WorkInput = {
   reviews: { item: string; title: string; project: string | null }[];
-  compose: { mail: string; title: string; project: string | null } | null;
+  drafts: { mail: string; title: string; project: string | null }[];
   meetings: { id: string; title: string; start: number; end: number; project: string | null; item: string | null }[];
   recording: string | null; // the meeting being recorded, its id
   now: number;
 };
 
-/** The work in progress, reviews first, then the draft, then the meetings running or recorded. */
-export function workItems({ reviews, compose, meetings, recording, now }: WorkInput): Work[] {
+/** The work in progress, reviews first, then the drafts, then the meetings running or recorded. */
+export function workItems({ reviews, drafts, meetings, recording, now }: WorkInput): Work[] {
   return [
     ...reviews.map(r => ({
       key: workKey("review", r.item),
@@ -36,20 +36,16 @@ export function workItems({ reviews, compose, meetings, recording, now }: WorkIn
       busy: false,
       closable: true,
     })),
-    ...(compose
-      ? [
-          {
-            key: workKey("mail", compose.mail),
-            kind: "mail" as const,
-            id: compose.mail,
-            item: `mail:${compose.mail}`,
-            project: compose.project,
-            title: compose.title,
-            busy: false,
-            closable: true,
-          },
-        ]
-      : []),
+    ...drafts.map(d => ({
+      key: workKey("mail", d.mail),
+      kind: "mail" as const,
+      id: d.mail,
+      item: `mail:${d.mail}`,
+      project: d.project,
+      title: d.title,
+      busy: false,
+      closable: true,
+    })),
     ...meetings
       .filter(m => (m.start <= now && now < m.end) || m.id === recording)
       .map(m => ({
