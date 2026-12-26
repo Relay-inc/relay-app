@@ -1481,7 +1481,7 @@ async fn inbox_accept(app: AppHandle, state: State<'_, App>, workspace: String, 
 }
 
 /// A vault note a conversation links to, for the right panel or a page: {path (relative to the vault), text, modified}.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_note(state: State<App>, target: String) -> Result<Value, String> {
     let v = need_vault(&state)?;
     // the main vault first, then the shared ones; a shared vault's note by its absolute path
@@ -1508,7 +1508,7 @@ fn note_home(state: State<App>, kind: String, day: String) -> Result<String, Str
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     Ok(folder.strip_prefix(&vault).map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn note_by_event(state: State<App>, day: String, event: String) -> Result<Option<String>, String> {
     Ok(vault::note_by_event(&need_vault(&state)?, &day, &event))
 }
