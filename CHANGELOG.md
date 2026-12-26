@@ -16,6 +16,34 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A mistake in a workspace's `.relay/config.json`, a missing comma for example, no longer resets it. Relay leaves the file alone and shows on which line it is damaged. Until it is repaired, agents cannot use extensions (#899).
+- Relay no longer starts empty over a damaged file of its own (conversations, settings, pinned models, worktrees, machines, the sidebar). It keeps the file next to the new one and tells you. These files are now also written whole, so a full disk leaves the old one (#899).
+- Adding a reminder no longer replaces the reminders file when Relay cannot read it. A file with a character in another encoding still shows its reminders (#899).
+- A shared workspace whose sync state is damaged says so instead of bringing deleted files back (#899).
+- relay-server never writes over a damaged list of devices, accounts or members. It says which file is damaged and on which line, and a power cut can no longer leave one empty (#899).
+- Pasting a long text in an embedded terminal no longer freezes Relay when the program there does not read its input (#900).
+- Answering a card and forgetting a machine no longer freeze Relay while they wait for the network. A machine you forget and pair again syncs from the start (#900).
+- A work machine that sleeps no longer delays the cards of your other machines (#900).
+- Archiving a conversation no longer removes a git worktree that another conversation made (#900).
+- A mistyped password while you connect a mail account again no longer removes the one that worked (#900).
+- Relay starts when your shell's profile hangs or an agent's process is stuck: it goes on with the PATH of the time before (#900).
+- An agent that asks about a recording gets the answer from the window that records, also when you last used another one (#900).
+- On Windows the integrations, calendar feeds and version checks can reach their services (#900).
+- A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet (#902).
+- A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in (#902).
+- A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute (#902).
+- A file on your Mac is no longer deleted when an agent on the server makes it bigger than the sync limit, or when the server cannot read its sealed copy (#902).
+- After a relay-server is restored from a backup, Relay deletes nothing and keeps both versions of a file that differs. Update Relay on every Mac before you restore (#902).
+- `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails (#902).
+- One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds (#902).
+- Turning off your last plugin no longer leaves a sync error on a paired machine (#902).
+- A big shared workspace uses far less data and battery while nothing changes in it (#902).
+- Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart (#902).
+- Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since (#902).
+- A conversation on the server no longer stalls while a notification to your phone is slow to go out (#902).
+- A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account (#902).
+- A conversation no longer hangs when an agent or a tool writes a byte that is not valid text (#902).
+- A server with a very long conversation stays quick for your other devices: it reads only what was added to it (#902).
 - A board pipeline's agent that reports done with something still to fix no longer shows as ended without a report, and its next done is checked, pushed and gets its pull request (#903).
 - An agent you write to directly after it was blocked, failed or stopped has its done handled like any other: checks, push and pull request (#903).
 - After a crash or a restart no worker shows as running with nothing behind it: one whose agent is gone has ended, checks and reviews that were cut off start again, and a worker whose agent cannot start says so (#903).

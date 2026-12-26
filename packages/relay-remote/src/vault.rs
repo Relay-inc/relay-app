@@ -436,13 +436,27 @@ struct Seen { name: String, etag: String, hash: String, size: u64, e: u32, mtime
 /// `heads`: the member list heads the last manifest's records were written with, and `checked` the list as `keep_keys`
 /// last checked it (with every entry's hash), for `list_warnings`.
 pub struct SealedRemote { vault: String, keys: Mutex<Keys>, call: Call, seen: Mutex<HashMap<String, Seen>>, bad: Mutex<Vec<String>>, known: Mutex<HashMap<String, Entry>>, state: Mutex<Value>,
-    heads: Mutex<BTreeMap<u64, String>>, checked: Mutex<Option<(crate::members::List, Vec<String>)>>, bound: Mutex<std::collections::BTreeSet<String>> }
+    heads: Mutex<BTreeMap<u64, String>>, checked: Mutex<Option<(crate::members::List, Vec<String>)>>, bound: Mutex<std::collections::BTreeSet<String>>,
+    /// `since`: the revision and the store generation this round's base was made with
+    since: (Option<String>, String) }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl SealedRemote {
     pub(crate) fn new(vault: &str, keys: Keys, call: Call) -> SealedRemote {
-        SealedRemote { vault: vault.into(), keys: Mutex::new(keys), call, seen: Default::default(), bad: Default::default(), known: Default::default(), state: Default::default(), heads: Default::default(), checked: Default::default(), bound: Default::default() }
+        SealedRemote { vault: vault.into(), keys: Mutex::new(keys), call, seen: Default::default(), bad: Default::default(), known: Default::default(), state: Default::default(), heads: Default::default(), checked: Default::default(), bound: Default::default(), since: Default::default() }
     }
     fn keys(&self) -> Keys { lock(&self.keys).clone() }
+    /// The revision (`rev`) the last settled round ended on, for a server that then only says nothing changed, and the
+    /// store generation of its base (`sync::generation`).
+    pub fn since(self, rev: Option<String>, gen: String) -> SealedRemote { SealedRemote { since: (rev, gen), ..self } }
+    /// The generation the last manifest named; "" when it named none.
+    pub fn gen(&self) -> String { lock(&self.state)["gen"].as_str().unwrap_or_default().into() }
+    /// The last manifest's revision, None from an older server, or while records of it are broken or under an older
+    /// key, or this Mac lacks the newest: those rounds have something to do or to say that only the whole list shows.
+    pub fn rev(&self) -> Option<String> {
+        let (cur, bound) = (lock(&self.keys).epoch(), lock(&self.bound).clone());
+        if self.behind().is_err() || !lock(&self.bad).is_empty() || lock(&self.seen).values().any(|s| s.e < cur && !bound.contains(&s.name)) { return None; }
+        lock(&self.state)["rev"].as_str().map(String::from)
+    }
     /// The last round's base, so a record that will not open under a known path's name reads as that path unchanged:
     /// left out, it would read as deleted there and be deleted on every member's Mac. A new write over it still goes
     /// through (its etag is the broken record's).
@@ -775,11 +789,14 @@ impl SealedRemote {
         if server > lock(&self.keys).epoch() as u64 { Err("key changed".into()) } else { Ok(()) }
     }
 }
-impl sync::Remote for SealedRemote {
-    fn manifest(&self) -> Result<Manifest, String> {
+impl SealedRemote {
+    fn ask(&self, rev: Option<&String>) -> Result<Option<Manifest>, String> {
         #[derive(Deserialize)]
         struct Blob { name: String, etag: String, meta: String, #[serde(default)] e: u32, #[serde(default)] bound: bool }
-        let (mut v, _) = (self.call)(json!({"op": "vault_manifest", "vault": self.vault}), None, None)?;
+        let mut req = json!({"op": "vault_manifest", "vault": self.vault});
+        if let Some(r) = rev { req["rev"] = json!(r); }
+        let (mut v, _) = (self.call)(req, None, None)?;
+        if rev.is_some() && v["unchanged"] == true { *lock(&self.state) = v; return Ok(None); }
         let blobs: Vec<Blob> = serde_json::from_value(v["blobs"].take()).map_err(|e| format!("blobs: {e}"))?;
         *lock(&self.state) = v;
         let (k, mut m, mut seen, mut bad) = (self.keys(), Manifest::new(), HashMap::new(), vec![]);
@@ -807,8 +824,13 @@ impl sync::Remote for SealedRemote {
         }
         *lock(&self.seen) = seen;
         *lock(&self.bad) = bad;
-        Ok(m)
+        Ok(Some(m))
     }
+}
+impl sync::Remote for SealedRemote {
+    fn manifest(&self) -> Result<Manifest, String> { self.ask(None).map(Option::unwrap_or_default) }
+    fn manifest_unless_same(&self) -> Result<Option<Manifest>, String> { self.ask(self.since.0.as_ref()) }
+    fn restored(&self) -> bool { let g = self.gen(); !g.is_empty() && g != self.since.1 }
     fn get(&self, path: &str) -> Result<Vec<u8>, String> {
         let s = lock(&self.seen).get(path).cloned().ok_or("not in the manifest")?;
         let (_, rec) = (self.call)(json!({"op": "vault_get", "vault": self.vault, "name": s.name}), None, Some(MAX_RECORD))?;
@@ -1092,7 +1114,7 @@ mod tests {
 
     /// What the server keeps: records by name, the etag sha256 of the record, compare-and-swap on every write.
     #[derive(Default)]
-    struct Server { blobs: Mutex<BTreeMap<String, Vec<u8>>>, calls: Mutex<Vec<String>> }
+    struct Server { blobs: Mutex<BTreeMap<String, Vec<u8>>>, calls: Mutex<Vec<String>>, gen: Mutex<Option<String>> }
     impl Server {
         fn etag(&self, name: &str) -> String { lock(&self.blobs).get(name).map(|r| sync::sha256_hex(r)).unwrap_or_default() }
         fn cas(&self, name: &str, expect: &str, rec: Option<Vec<u8>>) -> Result<String, String> {
@@ -1111,7 +1133,10 @@ mod tests {
                         let meta = split(r).map(|(m, _)| hex(m)).unwrap_or_default();
                         json!({"name": n, "etag": sync::sha256_hex(r), "size": r.len(), "meta": meta, "e": epoch(r).unwrap_or(0)})
                     }).collect();
-                    Ok((json!({"ok": true, "blobs": blobs}), vec![]))
+                    let rev = sync::sha256_hex(json!(blobs).to_string().as_bytes());
+                    let mut v = if req["rev"] == rev.as_str() { json!({"ok": true, "unchanged": true, "rev": rev}) } else { json!({"ok": true, "blobs": blobs, "rev": rev}) };
+                    if let Some(g) = &*lock(&self.gen) { v["gen"] = json!(g); }
+                    Ok((v, vec![]))
                 }
                 "vault_get" => {
                     let r = lock(&self.blobs).get(name).cloned().ok_or("no such record")?;
@@ -1168,6 +1193,69 @@ mod tests {
             self.base = base;
             rep
         }
+    }
+
+    /// The server put back from a backup: what changed here since stays, nothing is deleted, and an edit both have is kept twice.
+    #[test]
+    fn a_restored_server_takes_no_file_back() {
+        let (srv, key) = (Arc::new(Server::default()), VaultKey::generate());
+        let mut a = Mac::new("restore", &srv, &key);
+        a.t.put("same.md", "same");
+        a.t.put("edited.md", "old");
+        a.round();
+        let backup = lock(&srv.blobs).clone();
+        a.t.put("edited.md", "new");
+        a.t.put("later.md", "made after the backup");
+        a.round();
+        *lock(&srv.blobs) = backup;
+        *lock(&srv.gen) = Some("g1".into());
+        let r = a.round();
+        assert!(r.restored && r.errors.is_empty() && r.deleted_local.is_empty() && r.deleted_remote.is_empty(), "{r:?}");
+        assert_eq!((a.t.read("later.md").as_deref(), a.t.read("edited.md").as_deref(), r.conflicts.len()), (Some("made after the backup"), Some("new"), 1));
+        // once: with that generation kept, a delete is a delete again
+        a.r = sealed(&srv, &key).since(None, a.r.gen());
+        a.round();
+        fs::remove_file(a.t.0.join("same.md")).unwrap();
+        let r = a.round();
+        assert_eq!((r.restored, r.deleted_remote), (false, vec![s("same.md")]));
+    }
+    /// A round that asks with the revision of the last one gets no list while nothing changed, and all of it once something did.
+    #[test]
+    fn an_unchanged_vault_is_not_listed_again() {
+        let (srv, key) = (Arc::new(Server::default()), VaultKey::generate());
+        let (mut a, mut b) = (Mac::new("rev-a", &srv, &key), Mac::new("rev-b", &srv, &key));
+        a.t.put("n.md", "one");
+        a.t.put("other.md", "x");
+        a.round();
+        b.round();
+        let rev = b.r.rev();
+        assert!(rev.is_some());
+        b.r = sealed(&srv, &key).since(rev.clone(), String::new());
+        assert_eq!((b.r.manifest_unless_same().unwrap(), b.r.rev()), (None, rev));
+        assert_eq!((b.round(), b.t.read("n.md").as_deref()), (Report::default(), Some("one")));
+        a.t.put("n.md", "two");
+        a.round();
+        assert_eq!(b.round().pulled, vec!["n.md"]);
+        // a delete here is planned on the whole list, also with a revision that still holds
+        b.r = sealed(&srv, &key).since(b.r.rev(), String::new());
+        b.r.manifest().unwrap();
+        fs::remove_file(b.t.0.join("n.md")).unwrap();
+        assert_eq!(b.round().deleted_remote, vec!["n.md"]);
+        // records under an older key still have to be sealed again: never settled
+        b.t.put("n.md", "three");
+        b.round();
+        let mut k = Keys::from(key.clone());
+        k.add(1, VaultKey::generate());
+        let r = SealedRemote::new("0123456789abcdef", k, Box::new({ let srv = srv.clone(); move |req, body, _| srv.answer(req, body) }));
+        r.know(&b.base);
+        r.manifest().unwrap();
+        assert_eq!(r.rev(), None);
+        // nor on a Mac that has yet to take the server's newest key
+        let r = sealed(&srv, &key);
+        r.manifest().unwrap();
+        assert!(r.rev().is_some());
+        lock(&r.state)["epoch"] = json!(1);
+        assert_eq!(r.rev(), None);
     }
 
     #[test]
