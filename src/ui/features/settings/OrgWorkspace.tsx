@@ -9,6 +9,7 @@ import { useT } from "../../hooks/useT";
 import { BUTTON_GLYPH, buttonClass, ERROR_MESSAGE, FIELD, HINT, SELECT } from "./blocks";
 import { CommandBlock } from "./MachineSetup";
 import { Section } from "./Section";
+import { SureButton } from "./SureButton";
 import { TrustBadge } from "./TrustBadge";
 
 /** A workspace of the organisation that does not sync to this Mac: its history (fixed), and for an organisation admin
@@ -51,7 +52,7 @@ export function OrgWorkspace({ team, id }: { team: TeamServer; id: string }) {
           <Section title={t("set.sharedMembers")}>
             <div className="grid min-w-0 gap-1.5">
               {Object.entries(members).map(([who, r]) => (
-                <div key={who} className="flex min-h-7 items-center gap-2">
+                <div key={who} className="flex min-h-7 flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-xs text-s-fg">
                     {who}
                     {who === team.email ? <span className="text-s-muted"> · {t("set.teamYou")}</span> : null}
@@ -72,17 +73,17 @@ export function OrgWorkspace({ team, id }: { team: TeamServer; id: string }) {
                       </option>
                     ))}
                   </select>
-                  <button
-                    className={buttonClass("ghost")}
+                  <SureButton
+                    variant="ghost"
+                    label={t("ag.remove")}
+                    name={t("set.extraVaultRemove", { name: who })}
+                    ask={t("set.sharedRemoveSure")}
                     disabled={busy}
-                    aria-label={t("set.extraVaultRemove", { name: who })}
-                    onClick={async () => {
+                    onSure={async () => {
                       await setTeamMember(team.fp, id, who, "");
                       await after();
                     }}
-                  >
-                    {t("ag.remove")}
-                  </button>
+                  />
                 </div>
               ))}
             </div>
