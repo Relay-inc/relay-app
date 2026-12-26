@@ -288,7 +288,7 @@ impl Mirror {
                 for c in cs { fs::remove_file(&c.path).ok(); }
             }
             o.sealed.insert(root.into(), sealed);
-            o.walkers.insert(root.into(), Walker::default());
+            o.walkers.insert(root.into(), if root == CHUNKED { Walker::growing() } else { Walker::default() });
         }
         sync::write_atomic(&self.work_of(ns).join(MARKER), o.id.as_bytes(), None).map_err(|e| e.to_string())
     }
@@ -540,9 +540,9 @@ impl Mirror {
     }
     /// Seal what a `sessions` file grew by since it was sealed as one more chunk (or, with `MAX_CHUNKS` chunks already,
     /// merged into the newest ones). Ok(false): it did not only grow (its sealed prefix is not what it starts with
-    /// now, by hash), so it is sealed whole again. At most `MAX_FILE` new bytes at a time: the next flush takes the rest.
+    /// now, by hash: the scan's, or read again when the scan does not know it), so it is sealed whole again. At most `MAX_FILE` new bytes at a time: the next flush takes the rest.
     fn append(&self, o: &mut Open, ns: &str, rel: &str, src: &Path, size: u64) -> Result<bool, String> {
-        use std::io::Read;
+        use std::io::{Read, Seek};
         let (Some(t), Some(sealed)) = (o.tails.get(rel).cloned(), o.sealed.get(CHUNKED).and_then(|s| s.get(rel)).cloned()) else { return Ok(false) };
         let have = t.len();
         if size <= have { return Ok(false); }
@@ -551,8 +551,12 @@ impl Mirror {
         if n >= MAX_CHUNKS { while a > 1 && t.chunks[a - 2..].iter().sum::<u64>() + new_n <= MAX_FILE { a -= 1; } }
         let start = t.head + t.chunks[..a - 1].iter().sum::<u64>();
         let mut f = fs::File::open(src).map_err(|e| e.to_string())?;
-        // one pass: the prefix before what is merged, the merged part, the whole prefix proven against the sealed hash, the new bytes
-        let (mut ctx, mut buf, mut left) = (digest::Context::new(&digest::SHA256), vec![0u8; 1 << 20], start);
+        // the scan just hashed what was sealed on its way to the new end: only what is merged and what is new is read
+        let known = o.walkers.get(CHUNKED).and_then(|w| w.grew(rel)).filter(|g| g.len == have && g.hash == sealed).map(|g| g.ctx.clone());
+        // else one pass: the prefix before what is merged, the merged part, the whole prefix proven against the sealed hash, the new bytes
+        let mut ctx = digest::Context::new(&digest::SHA256);
+        if known.is_some() { f.seek(std::io::SeekFrom::Start(start)).map_err(|e| e.to_string())?; }
+        let (mut buf, mut left) = (vec![0u8; 1 << 20], if known.is_some() { 0 } else { start });
         while left > 0 {
             let k = f.read(&mut buf[..left.min(1 << 20) as usize]).map_err(|e| e.to_string())?;
             if k == 0 { return Ok(false); }
@@ -561,8 +565,9 @@ impl Mirror {
         }
         let mut data = Vec::new();
         f.by_ref().take(have - start).read_to_end(&mut data).map_err(|e| e.to_string())?;
+        if data.len() as u64 != have - start { return Ok(false); }
         ctx.update(&data);
-        if data.len() as u64 != have - start || relay_remote::tls::hex(ctx.clone().finish().as_ref()) != sealed { return Ok(false); }
+        let mut ctx = match known { Some(c) => c, None if sync::hex(&ctx) == sealed => ctx, None => return Ok(false) };
         let mut fresh = Vec::new();
         f.by_ref().take(new_n).read_to_end(&mut fresh).map_err(|e| e.to_string())?;
         if fresh.is_empty() { return Ok(true); }
@@ -1489,6 +1494,35 @@ mod tests {
         m.flush("dev");
         restart(&m);
         assert_eq!(fs::read(&f).unwrap(), b"zz\n");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    /// A line added to a long transcript reads that line, not the transcript; a rewrite is still sealed whole.
+    #[test]
+    fn only_what_a_transcript_grew_by_is_read() {
+        let m = mirror("reads");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        let read = || m.open.lock().unwrap()["dev"].walkers["sessions"].read;
+        let mut all = b"0123456789abcde\n".repeat(1 << 16); // 1 MB
+        fs::write(&f, &all).unwrap();
+        m.flush("dev");
+        assert_eq!(read(), 1 << 20);
+        // past the chunk limit too, where appends merge
+        for i in 0..MAX_CHUNKS + 5 { let l = format!("line {i}\n"); grow(&f, l.as_bytes()); all.extend(l.as_bytes()); m.flush("dev"); }
+        assert_eq!(read(), all.len() as u64, "each byte once");
+        assert_eq!((nchunks(&m) <= MAX_CHUNKS, sealed_hash(&m, "s1.jsonl")), (true, sync::sha256_hex(&all)));
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), all);
+        // the first growth after a restart, then a file replaced by another that is longer
+        grow(&f, b"more\n");
+        m.flush("dev");
+        let other = b"another file\n".repeat(1 << 17);
+        fs::write(f.with_extension("tmp"), &other).unwrap();
+        fs::rename(f.with_extension("tmp"), &f).unwrap();
+        m.flush("dev");
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), other);
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 

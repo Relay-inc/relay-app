@@ -7,13 +7,14 @@
 // could lose data checks first that what it replaces is still what the plan saw, on both sides, so an edit made during
 // a round is kept and picked up by the next one. What a round may destroy here is braked further (`Guard`).
 
+use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// One file: path relative to the root with '/' separators (as found, no leading '/'), size, mtime (unix seconds), lowercase hex sha256.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,9 +93,65 @@ pub struct Walker {
     cache: HashMap<String, (u64, i64, String)>,
     /// Files read and hashed so far: what the cache saves is observable.
     pub hashed: u64,
+    /// Of the files that only grow (`Walker::growing`): the hash so far of each, and what the last scan saw grow.
+    grown: Option<HashMap<String, Running>>,
+    grew: HashMap<String, Grew>,
+    /// Bytes of them read so far.
+    pub read: u64,
 }
+/// A file's hash up to `len`, to go on with once it grew. It is taken to have only grown while it is the same file and
+/// its bytes before `len` still end in `tail`; `trusted`: since when that was not checked by reading it all.
+struct Running { ctx: Context, len: u64, ino: u64, tail: Vec<u8>, trusted: Option<Instant> }
+/// What a file that grew was before: its length, the hash of that much of it, and that hash to go on with.
+#[derive(Clone)]
+pub struct Grew { pub len: u64, pub hash: String, pub ctx: Context }
+/// A file that grew is read whole again this long after its last whole read: a change before its end is seen by then.
+const PROVE: Duration = Duration::from_secs(300);
+const TAIL: usize = 512;
+#[cfg(unix)]
+fn inode(m: &fs::Metadata) -> u64 { std::os::unix::fs::MetadataExt::ino(m) }
+#[cfg(not(unix))]
+fn inode(_: &fs::Metadata) -> u64 { 0 }
 struct Out { m: Manifest, skipped: Vec<String>, cache: HashMap<String, (u64, i64, String)> }
 impl Walker {
+    /// For a folder of files that are only written at their end (transcripts): of one that grew only what is new is
+    /// read, and none is held in memory whole.
+    pub fn growing() -> Walker { Walker { grown: Some(HashMap::new()), ..Default::default() } }
+    /// How `rel` grew in the last scan, when it did.
+    pub fn grew(&self, rel: &str) -> Option<&Grew> { self.grew.get(rel) }
+    /// The hash of the first `size` bytes of a file that only grows, read from where its last hash ended or, when that
+    /// may not hold, from the start; and how many bytes there were.
+    fn hash_on(&mut self, rel: &str, path: &Path, size: u64) -> io::Result<(u64, String)> {
+        let mut f = File::open(path)?;
+        let ino = inode(&f.metadata()?);
+        let last = self.grown.as_mut().unwrap().remove(rel).filter(|r| r.len <= size);
+        let mut on = last.as_ref().is_some_and(|r| r.ino == ino && r.len < size && r.trusted.is_none_or(|t| t.elapsed() < PROVE));
+        if let (true, Some(r)) = (on, &last) {
+            let mut b = vec![0u8; r.tail.len()];
+            f.seek(SeekFrom::Start(r.len - r.tail.len() as u64))?;
+            on = f.read_exact(&mut b).is_ok() && b == r.tail;
+        }
+        let (mut ctx, mut at, mut tail, trusted) = match &last {
+            Some(r) if on => (r.ctx.clone(), r.len, r.tail.clone(), r.trusted.or(Some(Instant::now()))),
+            _ => { f.seek(SeekFrom::Start(0))?; (Context::new(&SHA256), 0, vec![], None) }
+        };
+        let was = last.map_or(0, |r| r.len);
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            if at == was && at > 0 && at < size { self.grew.insert(rel.into(), Grew { len: at, hash: hex(&ctx), ctx: ctx.clone() }); }
+            // stops where the last hash ended, to know the hash of what was there before
+            let to = if at < was { was } else { size };
+            let k = f.read(&mut buf[..(to - at).min(1 << 20) as usize])?;
+            if k == 0 { break; }
+            ctx.update(&buf[..k]);
+            (at, self.read) = (at + k as u64, self.read + k as u64);
+            tail.extend_from_slice(&buf[k.saturating_sub(TAIL)..k]);
+            tail.drain(..tail.len().saturating_sub(TAIL));
+        }
+        let hash = hex(&ctx);
+        self.grown.as_mut().unwrap().insert(rel.into(), Running { ctx, len: at, ino, tail, trusted });
+        Ok((at, hash))
+    }
     /// The manifest of `root` (missing root = empty manifest), plus the paths skipped for size or for a name that cannot
     /// travel (not UTF-8, a backslash). A symlinked directory is followed (a vault may link .claude to System), except one
     /// that points back at a directory being walked; a symlinked file is read as a file. Any read error other than a
@@ -105,9 +162,11 @@ impl Walker {
             Err(e) if e.kind() == ErrorKind::NotFound => { self.cache.clear(); return Ok(Default::default()); }
             Err(e) => return Err(e),
         };
+        self.grew.clear();
         let mut out = Out { m: Manifest::new(), skipped: vec![], cache: HashMap::new() };
         self.walk(root, "", &filter.folded(), &mut vec![top], &mut out)?;
         self.cache = out.cache; // deleted files leave the cache
+        if let Some(g) = &mut self.grown { g.retain(|p, _| self.cache.contains_key(p)); }
         Ok((out.m, out.skipped))
     }
     // f: folded; stack: the canonical paths of the directories being walked, to catch a link back up
@@ -135,9 +194,15 @@ impl Walker {
             } else if meta.is_file() {
                 if f.skips_folded(&fold(&rel), false) { continue; }
                 if !safe_rel(&rel) || (f.max_size > 0 && meta.len() > f.max_size) { out.skipped.push(rel); continue; }
-                let (size, mt) = (meta.len(), nanos(meta.modified()?));
+                let (mut size, mt) = (meta.len(), nanos(meta.modified()?));
+                let due = self.grown.as_ref().and_then(|g| g.get(&rel)?.trusted).is_some_and(|t| t.elapsed() >= PROVE);
                 let hash = match self.cache.get(&rel) {
-                    Some((s, t, h)) if *s == size && *t == mt => h.clone(),
+                    Some((s, t, h)) if *s == size && *t == mt && !due => h.clone(),
+                    _ if self.grown.is_some() => match self.hash_on(&rel, &path, size) {
+                        Ok((n, h)) => { self.hashed += 1; size = n; h }
+                        Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                        Err(e) => return Err(e),
+                    },
                     _ => match fs::read(&path) {
                         Ok(d) => { self.hashed += 1; sha256_hex(&d) }
                         Err(e) if e.kind() == ErrorKind::NotFound => continue,
@@ -607,6 +672,8 @@ pub fn windows_name(rel: &str) -> bool {
 /// The ntfy topic a machine sends a phone notifications to: made from the mirror's key, so nobody guesses it and the
 /// phone (which has the key from pairing) knows it without being told.
 pub fn ntfy_url(mirror_key: &str) -> String { format!("https://ntfy.sh/relay-{}", &sha256_hex(format!("ntfy:{mirror_key}").as_bytes())[..32]) }
+/// What `ctx` hashed so far; it can go on.
+pub fn hex(ctx: &Context) -> String { crate::tls::hex(ctx.clone().finish().as_ref()) }
 pub fn sha256_hex(data: &[u8]) -> String {
     crate::tls::hex(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
 }
@@ -918,6 +985,45 @@ mod tests {
         mem.set("edited.md", "v2");
         let (_, r) = run_pull(&mut w, &next);
         assert_eq!((r.unsent, t.read("edited.md").as_deref()), (vec![s("edited.md"), s("new.md")], Some("mine")));
+    }
+
+    /// A change before the end of a file that also grew: seen at once when it is near the old end or the file was
+    /// replaced, else with the next whole read, also when nothing was written since.
+    #[test] fn a_growing_file_is_read_whole_now_and_then() {
+        let (t, f) = (Tmp::new("growing"), Filter::default());
+        let mut w = Walker::growing();
+        let hash = |w: &mut Walker| w.scan(&t.0, &f).unwrap().0["a"].hash.clone();
+        let mut text = "x".repeat(5000);
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        text += "more";
+        t.put("a", &text);
+        assert_eq!((hash(&mut w), w.read), (sha256_hex(text.as_bytes()), 5004));
+        let g = w.grew("a").unwrap();
+        assert_eq!((g.len, g.hash.as_str()), (5000, sha256_hex("x".repeat(5000).as_bytes()).as_str()));
+        // near the old end
+        text.replace_range(4990..4991, "y");
+        text += "z";
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        assert_eq!(w.grew("a").unwrap().hash, sha256_hex(&text.as_bytes()[..5004]), "what is there now, not what was");
+        // written again at the same length: it did not grow, so all of it is read
+        text.replace_range(20..21, "y");
+        t.put("a", &text);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        // far before it: with the whole read
+        text += "z";
+        t.put("a", &text);
+        hash(&mut w);
+        text.replace_range(10..11, "y");
+        text += "z";
+        t.put("a", &text);
+        hash(&mut w);
+        let Some(old) = Instant::now().checked_sub(PROVE) else { return }; // a machine just started
+        w.grown.as_mut().unwrap().get_mut("a").unwrap().trusted = Some(old);
+        assert_eq!(hash(&mut w), sha256_hex(text.as_bytes()));
+        let read = w.read;
+        assert_eq!((hash(&mut w), w.read), (sha256_hex(text.as_bytes()), read), "read whole once");
     }
 
     // a server that says more about its manifest than the files in it

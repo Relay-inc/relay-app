@@ -30,6 +30,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A conversation on the server no longer stalls while a notification to your phone is slow to go out.
 - A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account.
 - A conversation no longer hangs when an agent or a tool writes a byte that is not valid text.
+- A server with a very long conversation stays quick for your other devices: it reads only what was added to it.
 
 ## [0.0.106] - 2026-12-25
 
