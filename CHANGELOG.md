@@ -25,6 +25,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A comment on a ticket under Today is sent once, however often you press Comment while it is on its way.
 - When a reminder cannot be ticked or moved, Relay says why instead of 'Done', and it stays on Today. Undoing a snooze brings the reminder back to Today at once.
 - A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why.
+- After a restart, removing one comment of a review or taking over a finding no longer touches another one.
+- A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read.
+- Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch.
+- You can type a folder with a space in its name as the destination of an Inbox note.
 
 ## [0.0.106] - 2026-12-25
 
