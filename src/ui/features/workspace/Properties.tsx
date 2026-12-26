@@ -286,7 +286,7 @@ function ListField({ name, items, set }: { name: string; items: string[]; set: (
           <PropertyValue value={item} />
           <button
             className="size-4 grid place-items-center rounded-sm text-tertiary hover:text-label"
-            aria-label={`${t("props.remove")}: ${item}`}
+            aria-label={`${t("props.remove")}: ${item ?? ""}`}
             onClick={() => set(items.filter((_, j) => j !== i))}
           >
             <Icon name="close" className="glyph size-2.5" />
@@ -441,17 +441,20 @@ const linkLabel = (value: string) =>
   value.replace(/\[\[([^\]\n]+)\]\]/g, (_, inner: string) => inner.split("|").pop()!.trim());
 
 /** A property's value: a [[link]] in it opens the note when it exists, the rest as written. */
-function PropertyValue({ value }: { value: string }) {
-  return value.split(/(\[\[[^\]\n]+\]\])/).map((part, i) => {
-    const link = /^\[\[([^\]\n]+)\]\]$/.exec(part);
-    if (!link) return part;
-    const target = noteOf(link[1]);
-    return noteKnown(target) ? (
-      <a key={i} className="vlink text-accent cursor-pointer" href="#" data-note={target}>
-        {linkLabel(part)}
-      </a>
-    ) : (
-      linkLabel(part)
-    );
-  });
+function PropertyValue({ value }: { value: unknown }) {
+  // YAML gives a number for `2024` and nothing for an empty item
+  return String(value ?? "")
+    .split(/(\[\[[^\]\n]+\]\])/)
+    .map((part, i) => {
+      const link = /^\[\[([^\]\n]+)\]\]$/.exec(part);
+      if (!link) return part;
+      const target = noteOf(link[1]);
+      return noteKnown(target) ? (
+        <a key={i} className="vlink text-accent cursor-pointer" href="#" data-note={target}>
+          {linkLabel(part)}
+        </a>
+      ) : (
+        linkLabel(part)
+      );
+    });
 }

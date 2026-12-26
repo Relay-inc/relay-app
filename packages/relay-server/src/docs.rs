@@ -155,6 +155,13 @@ impl Vaults {
         })
     }
     /// Whether record `name` of vault `id` is a document's (`doc_bind`).
+    pub(crate) fn all_bound(&self, id: &str) -> Result<std::collections::HashSet<String>, String> {
+        match fs::read_dir(dir(self.data()).join(id).join("bound")) {
+            Ok(d) => d.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()).map_err(|e| e.to_string())).collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
     pub(crate) fn bound(&self, id: &str, name: &str) -> bool { hex(name, 64) && dir(self.data()).join(id).join("bound").join(name).exists() }
 
     /// The vault's documents: each one's name, log length and last snapshot.

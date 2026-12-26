@@ -15,7 +15,7 @@ import { WAIT } from "../../domain/navigation/views";
 import { workKey } from "../../domain/navigation/keys";
 import { loadPrs } from "../pull-requests/prs";
 import { reviewWriter } from "../agents/agents";
-import { replaceBy } from "../../domain/pull-requests/findings";
+import { ownIds, replaceBy } from "../../domain/pull-requests/findings";
 
 // The review screen under Today: one or more PRs (those of one ticket, reviewed together), their diff per file, a
 // comment on any line, Claude's findings to add or dismiss, and your review (a summary, a verdict) posted on GitHub
@@ -71,6 +71,7 @@ type ReviewState = { reviews: Record<string, Review> }; // per Today item (the P
 // a started review is kept in Relay's store until it is posted or discarded: the comments, the summary, the verdict and
 // Claude's findings; the files are read again, what runs is not kept
 const KEY = "todayReviews";
+const nextId = () => crypto.randomUUID();
 type Kept = Pick<
   Review,
   "title" | "project" | "prs" | "findings" | "ran" | "by" | "read" | "comments" | "body" | "verdict" | "file"
@@ -80,7 +81,14 @@ const fromKept = (now: Record<string, Review> = {}) =>
   Object.fromEntries(
     Object.entries(storage.get<Record<string, Kept>>(KEY, {})).map(([id, k]) => [
       id,
-      { ...fresh(), ...now[id], ...k, by: k.by ?? (k.ran ? ["claude"] : []) },
+      {
+        ...fresh(),
+        ...now[id],
+        ...k,
+        by: k.by ?? (k.ran ? ["claude"] : []),
+        findings: ownIds(k.findings, nextId),
+        comments: ownIds(k.comments, nextId),
+      },
     ]),
   );
 export const useReviewStore = makeStore<ReviewState>(() => ({ reviews: fromKept() }));
@@ -144,8 +152,6 @@ const change = (id: string, recipe: (review: Review) => void) => {
   save();
 };
 const review = (id: string) => useReviewStore.getState().reviews[id] ?? fresh();
-let seq = 0;
-const nextId = () => `r${++seq}`;
 /** A line of the review: by the file's place in it (two PRs can both have a README), the side and the number. */
 export const lineKey = (file: number, side: Side, line: number) => `${file}|${side}|${line}`;
 

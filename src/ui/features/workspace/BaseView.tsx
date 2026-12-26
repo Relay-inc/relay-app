@@ -97,6 +97,7 @@ export function BaseView({ page, source, viewName }: { page: string; source: str
         <CollectionBoard
           rows={shown.rows.slice(0, MAX_ROWS).map(row => asBase(row, order))}
           view={{ ...newView("documents"), layout: "board", group: lane }}
+          registry={registry}
           today={today}
         />
         {more > 0 ? (

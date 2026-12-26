@@ -13,6 +13,7 @@ import {
   type TodayCommand,
   type TodayResult,
 } from "../../domain/mobile/today";
+import { notesOfDays } from "../../domain/today/day";
 import * as backend from "../../infrastructure/backend";
 import { isPrimary } from "../../infrastructure/window";
 import { calendarOn, meetingChat, meetingNote } from "../calendar/calendar";
@@ -40,6 +41,9 @@ let busy = false;
 let phonesAt = 0;
 let phones = false;
 const WORLD_MS = 60_000;
+// the feeds are downloaded in full: as often as the calendar itself reads them
+const FEEDS_MS = 5 * 60_000;
+let feeds: { at: number; first: string; got: Awaited<ReturnType<typeof backend.calendarDays>> } | null = null;
 const PROBE_MS = 30_000;
 
 const dayFrom = (back: number) => new Date(Date.now() + back * 864e5).toLocaleDateString("sv-SE");
@@ -47,10 +51,19 @@ const dayFrom = (back: number) => new Date(Date.now() + back * 864e5).toLocaleDa
 // the meetings of the days around today, each with what its note says
 async function build(): Promise<World> {
   const first = dayFrom(-1);
-  const got = calendarOn() ? await backend.calendarDays(first, 5) : { meetings: [], errors: [] };
+  if (!calendarOn()) feeds = null;
+  // a feed that failed is asked again the next minute
+  else if (feeds?.first !== first || feeds.got.errors.length || Date.now() - feeds.at > FEEDS_MS)
+    feeds = { at: Date.now(), first, got: await backend.calendarDays(first, 5) };
+  const got = feeds?.got ?? { meetings: [], errors: [] };
+  // a day without a note named after it has none for its meetings: looking for one walks the whole vault
+  const paths = useWorkspaceStore.getState().notes.paths;
+  const days5 = [-1, 0, 1, 2, 3].map(dayFrom);
+  const noted = new Set(notesOfDays(paths, days5).map(n => n.day));
+  const mayHave = (m: Meeting) => !paths.size || noted.has(meetingDay(m.start)) || !days5.includes(meetingDay(m.start));
   const base = await Promise.all(
     got.meetings.map(async (m): Promise<Base> => {
-      const text = (await meetingNote(m).catch(() => null))?.text ?? null;
+      const text = mayHave(m) ? ((await meetingNote(m).catch(() => null))?.text ?? null) : null;
       const wrapped = meetingStage(text, false) === "wrapped" && text !== null;
       return {
         id: m.id,
@@ -65,12 +78,7 @@ async function build(): Promise<World> {
       };
     }),
   );
-  const days = [-1, 0, 1, 2, 3]
-    .map(back => dayFrom(back))
-    .map(date => ({
-      date,
-      meetings: base.filter(b => meetingDay(b.start) === date),
-    }));
+  const days = days5.map(date => ({ date, meetings: base.filter(b => meetingDay(b.start) === date) }));
   return { at: Date.now(), days, meetings: new Map(got.meetings.map(m => [m.id, m])) };
 }
 

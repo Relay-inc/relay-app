@@ -72,7 +72,7 @@ export function MailSection({ entry }: SectionProps<"mail">) {
   const id = entry.subject.mail.id;
   const thread = useDetailsStore(s => s.thread[mailKey]);
   const quick = useDetailsStore(s => s.quick[mailKey]);
-  const composing = useDetailsStore(s => s.compose?.key === mailKey);
+  const composing = useDetailsStore(s => !!s.compose[mailKey]);
   const mail = useMailStore(s => s.list?.find(x => keyOf(x) === mailKey));
   const body = useNavigationStore(s => s.panel.detail[mailKey]) as MailBody | undefined;
   const err = useNavigationStore(s => s.panel.err);
@@ -227,9 +227,9 @@ export function MailSection({ entry }: SectionProps<"mail">) {
 // one empty list, so the selector below returns the same snapshot (a new [] would render forever)
 const NO_ONE: Addr[] = [];
 
-function Recipients({ field }: { field: "to" | "cc" }) {
+function Recipients({ mailKey, field }: { mailKey: string; field: "to" | "cc" }) {
   const { t } = useT();
-  const list = useDetailsStore(s => s.compose?.[field] ?? NO_ONE);
+  const list = useDetailsStore(s => s.compose[mailKey]?.[field] ?? NO_ONE);
   const [typed, setTyped] = useState("");
   const [adding, setAdding] = useState(false);
   return (
@@ -245,7 +245,7 @@ function Recipients({ field }: { field: "to" | "cc" }) {
           <button
             className="hidden group-hover:inline cursor-pointer text-tertiary hover:text-label"
             aria-label={t("today.remove")}
-            onClick={() => removeRecipient(field, a.email)}
+            onClick={() => removeRecipient(mailKey, field, a.email)}
           >
             <Icon name="close" className="glyph size-3" />
           </button>
@@ -257,14 +257,18 @@ function Recipients({ field }: { field: "to" | "cc" }) {
           value={typed}
           onChange={e => setTyped(e.target.value)}
           onKeyDown={e => {
-            if ((e.key === "Enter" || e.key === "," || e.key === "Tab") && typed && addRecipient(field, typed)) {
+            if (
+              (e.key === "Enter" || e.key === "," || e.key === "Tab") &&
+              typed &&
+              addRecipient(mailKey, field, typed)
+            ) {
               e.preventDefault();
               setTyped("");
             }
             if (e.key === "Escape") setAdding(false);
           }}
           onBlur={() => {
-            if (typed) addRecipient(field, typed);
+            if (typed) addRecipient(mailKey, field, typed);
             setTyped("");
             setAdding(false);
           }}
@@ -297,9 +301,9 @@ const TWEAKS = [
 ] as const;
 /** The reply under a mail, docked at the bottom of the detail as in the design: Reply, Reply all or Forward, who it
  *  goes to, Claude's draft to edit, rewrites, Archive after, and Save to Drafts (⌘↵). Relay never sends it. */
-export function MailComposer() {
+export function MailComposer({ mailKey }: { mailKey: string }) {
   const { t } = useT();
-  const compose = useDetailsStore(s => s.compose);
+  const compose = useDetailsStore(s => s.compose[mailKey]);
   if (!compose) return null;
   const experimental = mailExperimental();
   return (
@@ -310,21 +314,21 @@ export function MailComposer() {
             {MODES.map(([how, label]) => (
               <button
                 key={how}
-                onClick={() => setComposeHow(how)}
+                onClick={() => setComposeHow(mailKey, how)}
                 className={`h-6 px-2.5 rounded-[5px] text-xs font-medium cursor-pointer ${compose.how === how ? "bg-raised shadow-sm text-label" : "text-secondary"}`}
               >
                 {t(label)}
               </button>
             ))}
           </div>
-          <Recipients field="to" />
-          {compose.how === "all" || compose.cc.length ? <Recipients field="cc" /> : null}
+          <Recipients mailKey={mailKey} field="to" />
+          {compose.how === "all" || compose.cc.length ? <Recipients mailKey={mailKey} field="cc" /> : null}
           <span className="flex-1" />
           <button
             className="grid place-items-center size-6.5 rounded-md text-secondary cursor-pointer hover:bg-fill-2"
             title={t("today.discard")}
             aria-label={t("today.discard")}
-            onClick={closeCompose}
+            onClick={() => closeCompose(mailKey)}
           >
             <Icon name="close" className="glyph size-3.5" />
           </button>
@@ -332,11 +336,11 @@ export function MailComposer() {
         <textarea
           autoFocus
           value={compose.text}
-          onChange={e => setComposeText(e.target.value)}
+          onChange={e => setComposeText(mailKey, e.target.value)}
           onKeyDown={e => {
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
-              saveCompose();
+              saveCompose(mailKey);
             }
             if (e.key === "Escape") e.currentTarget.blur();
           }}
@@ -356,7 +360,7 @@ export function MailComposer() {
               <button
                 key={id}
                 disabled={!!compose.busy || !compose.text.trim()}
-                onClick={() => tweakCompose(id)}
+                onClick={() => tweakCompose(mailKey, id)}
                 className={`h-6 px-2.25 rounded-full border text-[11px] font-medium cursor-pointer disabled:opacity-45 ${on ? "border-accent bg-accent-soft text-accent-text" : "border-separator-strong"}`}
               >
                 {t(label)}
@@ -365,7 +369,7 @@ export function MailComposer() {
           })}
           <span className="flex-1" />
           <button
-            onClick={toggleArchiveAfter}
+            onClick={() => toggleArchiveAfter(mailKey)}
             className="inline-flex items-center gap-1.5 h-7 px-2 rounded-[7px] text-xs text-secondary cursor-pointer"
           >
             <span
@@ -377,7 +381,7 @@ export function MailComposer() {
           </button>
           <button
             disabled={!!compose.busy || !compose.text.trim()}
-            onClick={saveCompose}
+            onClick={() => saveCompose(mailKey)}
             className="inline-flex items-center gap-2 h-7.5 px-3 rounded-lg bg-accent text-on-accent text-[13px] font-medium cursor-pointer hover:bg-accent-hover disabled:opacity-50"
           >
             {compose.busy === "save" ? t("today.saving") : t("today.saveDraft")}

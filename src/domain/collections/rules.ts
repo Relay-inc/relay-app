@@ -154,7 +154,8 @@ export function inCollection(row: Row, collection: CollectionId, grouped = false
 const matches = (row: Row, f: Filter) => {
   const values = valuesOf(row, f.key);
   if (f.is !== undefined) return values.some(v => same(v, f.is!));
-  return values.some(v => (!f.from || v >= f.from) && (!f.to || v <= f.to));
+  // the day alone: a date with a time is on its day
+  return values.some(v => (!f.from || v.slice(0, 10) >= f.from) && (!f.to || v.slice(0, 10) <= f.to));
 };
 
 function linkedTest(rows: Row[], f: Filter, collection: CollectionId) {
@@ -180,7 +181,8 @@ export const scoped = (rows: Row[], view: Pick<View, "collection" | "context"> &
       (!view.context || (row.props.context ?? []).some(c => same(c, view.context))),
   );
 
-const compare = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+/** The order of names in a list: one collator, since localeCompare with options makes a new one for every comparison. */
+export const { compare: byName } = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 /** What a view lists: its scope, then every filter, ordered by its sort (the collection's own until one is picked). A row
  *  without a value for the sort key goes last, whichever way it runs. */
 export function evaluate(rows: Row[], view: View, registry: Registry = SHIPPED): Row[] {
@@ -193,8 +195,8 @@ export function evaluate(rows: Row[], view: View, registry: Registry = SHIPPED):
   return kept.sort((a, b) => {
     const [x, y] = [first(a), first(b)];
     if (!x !== !y) return x ? -1 : 1;
-    const order = sort.key === "updated" ? a.at - b.at : compare(x, y);
-    return (sort.dir === "asc" ? order : -order) || compare(a.t, b.t);
+    const order = sort.key === "updated" ? a.at - b.at : byName(x, y);
+    return (sort.dir === "asc" ? order : -order) || byName(a.t, b.t);
   });
 }
 
@@ -283,5 +285,5 @@ export function linkOptions(rows: Row[], key: string, target?: string[]): string
   const add = (name: string) => names.has(name.toLowerCase()) || names.set(name.toLowerCase(), name);
   for (const row of rows) if (kinds !== "rest" && kinds.includes(row.k.toLowerCase())) add(row.t);
   if (!target) for (const row of rows) for (const value of row.props[key] ?? []) add(value);
-  return [...names.values()].sort(compare);
+  return [...names.values()].sort(byName);
 }

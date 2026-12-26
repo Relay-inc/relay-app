@@ -160,7 +160,7 @@ fn token_call(body: Value) -> Result<Value, String> {
     let conf = format!("url = {}\nrequest = POST\nheader = {}\nheader = {}\nheader = {}\ndata-binary = {}\n", providers::curl_quote(TOKEN_URL),
         providers::curl_quote(&format!("Authorization: Basic {basic}")), providers::curl_quote("Content-Type: application/json"),
         providers::curl_quote(&format!("Notion-Version: {}", notion::VERSION)), providers::curl_quote(&body.to_string()));
-    let mut ch = std::process::Command::new("/usr/bin/curl").args(["-sS", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
+    let mut ch = crate::platform::curl().args(["-sS", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;

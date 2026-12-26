@@ -215,6 +215,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("about", ["About Relay", "Over Relay", "À propos de Relay", "Über Relay"]),
     ("check_updates", ["Check for Updates…", "Zoek naar updates…", "Rechercher des mises à jour…", "Nach Updates suchen…"]),
     ("upd.nothing", ["No update to install, check again first.", "Geen update om te installeren, zoek eerst opnieuw.", "Aucune mise à jour à installer, vérifiez d'abord à nouveau.", "Kein Update zum Installieren, zuerst erneut suchen."]),
+    ("upd.recording", ["A meeting is being recorded: install the update when it is done.", "Er wordt een meeting opgenomen: installeer de update als die klaar is.", "Une réunion est en cours d'enregistrement : installez la mise à jour quand elle est terminée.", "Eine Besprechung wird aufgenommen: installiere das Update, wenn sie vorbei ist."]),
     ("upd.dev", ["A development build does not update itself.", "Een ontwikkelbuild werkt zichzelf niet bij.", "Une version de développement ne se met pas à jour.", "Ein Entwicklungsbuild aktualisiert sich nicht selbst."]),
     ("upd.agentManual", ["Relay cannot tell how this program was installed: update it the way you installed it.", "Relay kan niet zien hoe dit programma geïnstalleerd is: werk het bij zoals je het installeerde.", "Relay ne sait pas comment ce programme a été installé : mettez-le à jour comme vous l'avez installé.", "Relay erkennt nicht, wie dieses Programm installiert wurde: aktualisiere es so, wie du es installiert hast."]),
     ("hide", ["Hide Relay", "Verberg Relay", "Masquer Relay", "Relay ausblenden"]),
@@ -242,6 +243,10 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("run_setup", ["Set Up Vault…", "Vault instellen…", "Configurer la vault…", "Vault einrichten…"]),
     ("err.no_vault", ["No vault: work-state.md not found in {v}", "Geen vault: work-state.md niet gevonden in {v}",
         "Pas de coffre : work-state.md introuvable dans {v}", "Kein Vault: work-state.md nicht gefunden in {v}"]),
+    ("err.vault_config", ["{v}. Repair the file or put a copy back: until then agents cannot use extensions", "{v}. Herstel het bestand of zet een kopie terug: tot dan kunnen agents geen extensies gebruiken",
+        "{v}. Réparez le fichier ou remettez une copie : d'ici là, les agents ne peuvent pas utiliser les extensions", "{v}. Repariere die Datei oder spiele eine Kopie zurück: Bis dahin können Agents keine Erweiterungen verwenden"]),
+    ("err.damaged", ["Relay could not read a file in its data folder and started without it. It is kept there as {v}", "Relay kon een bestand in zijn gegevensmap niet lezen en is zonder gestart. Het staat er nog als {v}",
+        "Relay n'a pas pu lire un fichier de son dossier de données et a démarré sans lui. Il y est conservé sous le nom {v}", "Relay konnte eine Datei in seinem Datenordner nicht lesen und ist ohne sie gestartet. Sie liegt dort noch als {v}"]),
     ("err.refence_terminals", ["{v} terminal tab(s) run a conversation: close them first, adding a vault or workspace restarts every conversation", "{v} terminaltab(s) draaien een gesprek: sluit ze eerst, een vault of workspace toevoegen herstart elk gesprek",
         "{v} onglet(s) de terminal font tourner une conversation : fermez-les d'abord, ajouter un coffre ou un espace de travail redémarre chaque conversation", "{v} Terminal-Tab(s) führen ein Gespräch aus: schließe sie zuerst, einen Vault oder Workspace hinzuzufügen startet jedes Gespräch neu"]),
     ("err.vault_pick", ["Pick a folder for the vault", "Kies een map voor de vault", "Choisissez un dossier pour le coffre", "Wähle einen Ordner für den Vault"]),
@@ -304,6 +309,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.empty", ["empty message", "leeg bericht", "message vide", "leere Nachricht"]),
     ("slack.only", ["Only {v} can ask Relay here.", "Alleen {v} kan Relay hier iets vragen.", "Seul·e {v} peut interroger Relay ici.", "Nur {v} kann Relay hier fragen."]),
     ("slack.looking", ["Looking into it in {v}.", "Ik zoek het uit in {v}.", "Je regarde ça dans {v}.", "Ich sehe mir das in {v} an."]),
+    ("slack.fileOnly", ["I can't open files from Slack. Tell me in words what you need.", "Ik kan geen bestanden uit Slack openen. Zeg in woorden wat je nodig hebt.", "Je ne peux pas ouvrir les fichiers de Slack. Dites-moi en quelques mots ce qu'il vous faut.", "Ich kann keine Dateien aus Slack öffnen. Sag mir in Worten, was du brauchst."]),
     ("slack.general", ["General", "Algemeen", "Général", "Allgemein"]),
     ("slack.p.title", ["Ask Relay about {v}", "Vraag Relay over {v}", "Demande à Relay sur {v}", "Frag Relay zu {v}"]),
     ("slack.p.titleAll", ["Ask Relay", "Vraag het Relay", "Demande à Relay", "Frag Relay"]),
@@ -352,6 +358,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.board_map", ["Invalid board for project '{v}'", "Ongeldig bord voor project '{v}'", "Tableau invalide pour le projet '{v}'", "Ungültiges Board für Projekt '{v}'"]),
     ("err.no_token", ["No {v} token. Fill it in under Relay › Settings… › Integrations.", "Geen {v}-token. Vul het in bij Relay › Instellingen… › Integraties.", "Aucun jeton {v}. Renseignez-le dans Relay › Réglages… › Intégrations.", "Kein {v}-Token. Trag es unter Relay › Einstellungen… › Integrationen ein."]),
     ("err.down", ["{p} unreachable: {v}", "{p} niet bereikbaar: {v}", "{p} injoignable : {v}", "{p} nicht erreichbar: {v}"]),
+    ("err.maybe", ["{p} did not answer in time, but it may have been done: check in {p} before you try again.", "{p} antwoordde niet op tijd, maar het kan toch gelukt zijn: kijk in {p} voor je het opnieuw probeert.", "{p} n'a pas répondu à temps, mais c'est peut-être fait : vérifiez dans {p} avant de réessayer.", "{p} hat nicht rechtzeitig geantwortet, aber es kann trotzdem erledigt sein: sieh in {p} nach, bevor du es erneut versuchst."]),
     ("err.no_gh", ["gh not found. Install it with `brew install gh`.", "gh niet gevonden. Installeer het met `brew install gh`.", "gh introuvable. Installez-le avec `brew install gh`.", "gh nicht gefunden. Installiere es mit `brew install gh`."]),
     ("err.update_dev", ["A development build has no release to update a machine from: use the commands below.", "Een ontwikkelbuild heeft geen release om een machine mee bij te werken: gebruik de commando's hieronder.", "Une version de développement n'a pas de release pour mettre une machine à jour : utilisez les commandes ci-dessous.", "Ein Entwicklungsbuild hat kein Release, um eine Maschine zu aktualisieren: nutze die Befehle unten."]),
     ("err.update_old", ["This relay-server cannot update from Relay yet: update it once with the commands below, after that it can.", "Deze relay-server kan nog niet bijgewerkt worden vanuit Relay: werk hem één keer bij met de commando's hieronder, daarna wel.", "Ce relay-server ne se met pas encore à jour depuis Relay : mettez-le à jour une fois avec les commandes ci-dessous, ensuite oui.", "Dieser relay-server lässt sich noch nicht aus Relay aktualisieren: aktualisiere ihn einmal mit den Befehlen unten, danach schon."]),
@@ -542,31 +549,48 @@ fn data_dir(app: &AppHandle) -> PathBuf {
 }
 fn pending_dir(app: &AppHandle) -> PathBuf { data_dir(app).join("pending") }
 
+/// A state file whole or not at all: a full disk leaves the old one.
+fn keep(app: &AppHandle, name: &str, text: String) {
+    if let Err(e) = util::write_file(&data_dir(app).join(name), text) { eprintln!("{name}: {e}"); }
+}
 fn save_sids(app: &AppHandle, sids: &HashMap<String, agents::Sess>) {
-    fs::write(data_dir(app).join("sessions.json"), agents::save_sessions(sids)).ok();
+    keep(app, "sessions.json", agents::save_sessions(sids));
 }
 
 fn save_pins(app: &AppHandle, pins: &HashMap<String, Value>) {
-    fs::write(data_dir(app).join("pins.json"), json!(pins).to_string()).ok();
+    keep(app, "pins.json", json!(pins).to_string());
 }
 
 fn save_worktrees(app: &AppHandle, w: &HashMap<String, Vec<String>>) {
-    fs::write(data_dir(app).join("worktrees.json"), json!(w).to_string()).ok();
+    keep(app, "worktrees.json", json!(w).to_string());
 }
 
 /// The user's own login shell, not zsh: a fish or bash user's PATH (npm, Homebrew) lives in that shell's config.
-/// The last line, in case the rc files print something first.
+/// The last line, in case the rc files print something first. A shell that does not answer in time (its config waits for a
+/// network folder) gives the PATH of the start before, kept in `kept`.
 #[cfg(unix)]
-fn login_path() -> String {
+fn login_path(kept: &std::path::Path) -> String {
     let sh = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    Command::new(sh).args(["-lic", "printf '\\n%s' \"$PATH\""]).stdin(Stdio::null()).output()
-        .ok().map(|o| String::from_utf8_lossy(&o.stdout).lines().last().unwrap_or("").trim().to_string())
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin".into())
+    if let Some(p) = shell_path(&sh, std::time::Duration::from_secs(15)) {
+        if fs::read_to_string(kept).ok().as_deref() != Some(&p) { util::write_file(kept, &p).ok(); }
+        return p;
+    }
+    fs::read_to_string(kept).ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin".into())
+}
+#[cfg(unix)]
+fn shell_path(sh: &str, wait: std::time::Duration) -> Option<String> {
+    let mut c = Command::new(sh).args(["-lic", "printf '\\n%s' \"$PATH\""]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = c.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let mut b = vec![]; std::io::Read::read_to_end(&mut out, &mut b).ok(); tx.send(b).ok(); });
+    let b = rx.recv_timeout(wait);
+    if b.is_err() { eprintln!("{sh}: no PATH within {} s", wait.as_secs()); c.kill().ok(); }
+    c.wait().ok();
+    Some(String::from_utf8_lossy(&b.ok()?).lines().last().unwrap_or("").trim().to_string()).filter(|p| !p.is_empty())
 }
 /// Windows: the stored PATH of this machine and user (agent_core::stored_path), the app's own PATH when that fails.
 #[cfg(windows)]
-fn login_path() -> String { agent_core::stored_path().unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()) }
+fn login_path(_: &std::path::Path) -> String { agent_core::stored_path().unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()) }
 
 /// A mapped path of a vault status as an absolute one, "" when it is not there.
 fn mapped(st: &Value, k: &str) -> String {
@@ -606,7 +630,7 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     if v.is_empty() { return Err(tr(lang, "err.no_vault_set")); }
     if st["ok"] != true { return Err(tr_v(lang, "err.no_vault", v)); }
     // the first time a vault is used, its .relay/config.json is written from what is detected
-    relay_config::ensure(v, &st["map"]);
+    let config = relay_config::ensure(v, &st["map"]).err();
     types::write_rule(std::path::Path::new(v)); // the vault's Claude rule for its note types, when the registry changed
     let mut snap = snapshot::snapshot(v, &mapped(&st, "workState"), &mapped(&st, "notes"), chrono::Local::now().date_naive(),
         agent_claude::agents_raw(&env_of(app, state, &agent_claude::PROVIDER).env()), &data_dir(app).join("topics.json"), &home())?;
@@ -616,9 +640,9 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     let mut extra = vec![];
     for e in extra_vaults(&s) {
         let es = vault::status(&e, &vault_map(&s, &e));
-        let mut error = None;
+        let mut error;
         if es["ok"] == true {
-            relay_config::ensure(&e, &es["map"]);
+            error = relay_config::ensure(&e, &es["map"]).err().map(|x| tr_v(lang, "err.vault_config", &x));
             types::write_rule(std::path::Path::new(&e));
             match snapshot::vault_projects(&e, &mapped(&es, "workState"), &mapped(&es, "notes")) {
                 Ok((list, _)) => all.extend(list.into_iter().map(|p| (e.clone(), p))),
@@ -647,7 +671,10 @@ fn snapshot_now(app: &AppHandle, state: &App) -> Result<Value, String> {
     snap["contexts"] = json!(all_vaults(&s).iter().filter_map(|w| side_for(&s, w).ok().map(|x| (w.clone(), json!(projects::listed(&x))))).collect::<serde_json::Map<_, _>>());
     snap["vault"] = st;
     let (file, _, _) = rem_ctx(app)?;
-    snap["reminders"] = reminders::list(&file, chrono::Local::now().date_naive()).into();
+    let reminders = reminders::list(&file, chrono::Local::now().date_naive());
+    // what could not be read of a vault that is there: said in the window's bar, the rest shows
+    snap["error"] = json!(config.map(|e| tr_v(lang, "err.vault_config", &e)).or(reminders.as_ref().err().cloned()));
+    snap["reminders"] = reminders.unwrap_or_default().into();
     tray::refresh(app); // the file may have changed outside the app
     Ok(snap)
 }
@@ -662,13 +689,14 @@ async fn ui_state_get(app: AppHandle) -> Value {
         .await.ok().flatten().unwrap_or_else(|| json!({}))
 }
 /// The first start with the file: `state` (what the window's localStorage held) becomes the file in one write, so a
-/// reload halfway can never leave half of it. When another window was first, its file stays. The file's content.
+/// reload halfway can never leave half of it. When another window was first, its file stays, and so does one that cannot
+/// be read. The file's content.
 #[tauri::command]
 async fn ui_state_init(app: AppHandle, state: serde_json::Map<String, Value>) -> Result<Value, String> {
     let path = data_dir(&app).join("ui-state.json");
     tauri::async_runtime::spawn_blocking(move || {
         let _one = uistate::lock();
-        if let Some(v) = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { return Ok(v); }
+        if let Some(v) = relay_remote::sync::read_json_state(&path)? { return Ok(v); }
         relay_remote::sync::write_atomic(&path, serde_json::to_string(&state).unwrap().as_bytes(), None).map_err(|e| e.to_string())?;
         Ok(Value::Object(state))
     }).await.map_err(|e| e.to_string())?
@@ -735,13 +763,12 @@ async fn favicons(state: State<'_, App>, projects: Value) -> Result<Value, Strin
 fn project_icons(app: AppHandle, state: State<App>) -> Value {
     let (v, map) = { let s = state.settings.lock().unwrap(); let st = vault_of(&s); (st["vault"].as_str().unwrap_or("").to_string(), st["map"].clone()) };
     if v.is_empty() { return json!({}); }
-    relay_config::ensure(&v, &map);
+    relay_config::ensure(&v, &map).ok();
     let projects = state.settings.lock().unwrap()["projects"].as_object().cloned().unwrap_or_default();
     if let Some(moved) = relay_config::migrate_icons(&v, &projects).filter(|m| !m.is_empty()) {
         let mut s = state.settings.lock().unwrap();
         for n in &moved { if let Some(p) = s["projects"][n].as_object_mut() { p.remove("img"); p.remove("icon"); if p.is_empty() { s["projects"].as_object_mut().unwrap().remove(n); } } }
-        fs::write(data_dir(&app).join("settings.json"), serde_json::to_string_pretty(&*s).unwrap()).ok();
-        app.emit("settings-changed", &*s).ok();
+        if let Err(e) = save_settings(&app, &s) { eprintln!("settings.json: {e}"); }
     }
     // each project's icon from its own vault, by its key
     let s = state.settings.lock().unwrap().clone();
@@ -911,10 +938,7 @@ async fn garden_about(state: State<'_, App>, workspace: String, path: String, pr
     let root = changes_root(&state, &workspace)?;
     changes::note_in(&root, &path)?;
     let (r, p) = (root.clone(), path.clone());
-    on_files(move || {
-        let text = fs::read_to_string(r.join(&p)).map_err(|e| e.to_string())?;
-        fs::write(r.join(&p), projects::set_field(&text, "about", &format!("\"[[{}]]\"", project.trim()))).map_err(|e| e.to_string())
-    }).await?;
+    on_files(move || vault::edit(&r.join(&p), |text| Ok(projects::set_field(text, "about", &format!("\"[[{}]]\"", project.trim()))))).await?;
     absorb_change(&state, &root, &path);
     Ok(())
 }
@@ -1478,7 +1502,7 @@ async fn inbox_accept(app: AppHandle, state: State<'_, App>, workspace: String, 
 }
 
 /// A vault note a conversation links to, for the right panel or a page: {path (relative to the vault), text, modified}.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_note(state: State<App>, target: String) -> Result<Value, String> {
     let v = need_vault(&state)?;
     // the main vault first, then the shared ones; a shared vault's note by its absolute path
@@ -1505,7 +1529,7 @@ fn note_home(state: State<App>, kind: String, day: String) -> Result<String, Str
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     Ok(folder.strip_prefix(&vault).map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn note_by_event(state: State<App>, day: String, event: String) -> Result<Option<String>, String> {
     Ok(vault::note_by_event(&need_vault(&state)?, &day, &event))
 }
@@ -1518,7 +1542,7 @@ fn write_note(state: State<App>, target: String, text: String, expect: String, f
     let v = need_vault(&state)?;
     let roots: Vec<String> = std::iter::once(v).chain(extra_vaults(&state.settings.lock().unwrap())).collect();
     let hash = vault::write_note(&roots, &target, &text, &expect, force)?;
-    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &hash);
+    changes::typed(&vault::resolve(&vault::canon(&roots[0]), &target), &text);
     related::touched(&vault::resolve(&vault::canon(&roots[0]), &target)); // the watcher is a moment behind
     watch::wrote(&roots[0], &target, &hash); // not an outside change: the watcher stays quiet about it
     // a shared workspace's note that is a document: the page's save becomes an edit of it
@@ -1746,8 +1770,9 @@ async fn duplicate_note(state: State<'_, App>, target: String) -> Result<String,
 /// left their place pass the next round's delete brake as deletes on the server, while it still has what they held.
 #[tauri::command]
 async fn move_path(app: AppHandle, state: State<'_, App>, from: String, to: String, dry: bool) -> Result<Value, String> {
+    pagefiles::may_rename(&from, &to)?;
     let roots = page_roots(&state)?;
-    let shared = page_roots(&state).ok().and_then(|r| pagefiles::plan(&r, &from, &to).ok()).and_then(|p| shared_at(&state, &p.root).map(|id| (id, p.root.to_string_lossy().into_owned())));
+    let shared = pagefiles::locate(&roots, &from).ok().and_then(|(root, _, _)| shared_at(&state, &root).map(|id| (id, root.to_string_lossy().into_owned())));
     let a = app.clone();
     let plan = on_files(move || {
         let p = pagefiles::plan(&roots, &from, &to)?;
@@ -2069,11 +2094,13 @@ async fn cloudbuild_detect(state: State<'_, App>, project: String, extra: Option
     tauri::async_runtime::spawn_blocking(move || integration_cloudbuild::detect::detect(&dirs)).await.map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>) -> Result<(), String> {
+async fn orch_message(app: AppHandle, key: String, text: String, task: Option<String>, read: Option<i64>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         // the new task first: the round this message starts is reviewed against it
         if let Some(t) = task { orch::retask(&app, &key, t)?; }
-        orch::pipe_message(&app, &key, &text)
+        orch::pipe_message(&app, &key, &text)?;
+        if let Some(at) = read { orch::set_pr_read(&app, &key, at); }
+        Ok(())
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -2116,7 +2143,8 @@ fn orch_pipe_reset(app: AppHandle, project: String, text: String) -> Result<(), 
 /// kept stay linked, a next close tries again. Returns {removed, kept}.
 #[tauri::command]
 async fn drop_worktrees(app: AppHandle, state: State<'_, App>, project: String) -> Result<Value, String> {
-    let Some(paths) = state.worktrees.lock().unwrap().get(&project).cloned() else { return Ok(json!({"removed": 0, "kept": 0})) };
+    // one another conversation lists too stays for that one
+    let paths = worktrees::own(&state.worktrees.lock().unwrap(), &project);
     let path = state.path.clone();
     let (removed, kept) = tauri::async_runtime::spawn_blocking(move || worktrees::remove(&paths, &path)).await.map_err(|e| e.to_string())?;
     let mut w = state.worktrees.lock().unwrap();
@@ -2560,8 +2588,9 @@ fn merge_cards(mut list: Vec<Value>, machines: Vec<Value>) -> Vec<Value> {
 
 /// The user's decision. A provider that raised the request in its own protocol gets it over stdin.
 #[tauri::command]
-fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Result<(), String> {
-    answer_from(&app, &state, &id, &decision, slack::approve::Place::Relay)
+async fn answer(app: AppHandle, id: String, decision: Value) -> Result<(), String> {
+    // a card on a work machine is answered over the network
+    tauri::async_runtime::spawn_blocking(move || answer_from(&app, &app.state::<App>(), &id, &decision, slack::approve::Place::Relay)).await.map_err(|e| e.to_string())?
 }
 /// One answer at a time: the app and a Slack click on the same card, the first one wins (the second finds it taken).
 static ANSWERING: Mutex<()> = Mutex::new(());
@@ -2961,9 +2990,28 @@ async fn webview_theme(webview: tauri::Webview, theme: Option<String>) -> Result
 #[tauri::command]
 fn get_settings(state: State<App>) -> Value { state.settings.lock().unwrap().clone() }
 
-/// Validate, save and activate new settings. Returns what was saved.
+/// What a window changed between `base`, the settings it had, and `next`, on top of `now`: everything it left alone
+/// stays as it was saved meanwhile (the other window, a sign-in, a pairing).
+/// shortcut: a list changed on both sides becomes the window's, merge lists by id when that loses something.
+fn merged(base: &Value, next: Value, now: &Value) -> Value {
+    if next == *base { return now.clone(); }
+    let (Value::Object(b), Value::Object(n), Value::Object(have)) = (base, &next, now) else { return next };
+    let mut out = have.clone();
+    out.retain(|k, _| n.contains_key(k) || !b.contains_key(k));
+    for (k, v) in n {
+        if b.get(k) == Some(v) { continue; }
+        let v = match have.get(k) { Some(cur) => merged(b.get(k).unwrap_or(&json!({})), v.clone(), cur), None => v.clone() };
+        out.insert(k.clone(), v);
+    }
+    Value::Object(out)
+}
+
+/// Validate, save and activate a window's change to the settings: `settings` as it wants them, made from `base`, the
+/// ones it had (`merged`). Returns what was saved.
 #[tauri::command]
-fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Result<Value, String> {
+fn set_settings(app: AppHandle, state: State<App>, settings: Value, base: Value) -> Result<Value, String> {
+    let from = state.settings.lock().unwrap().clone();
+    let mut settings = merged(&base, settings, &from);
     // a machine for shared vaults only stays one, whatever the window sends (machine_pair): only Forget and pairing it
     // again changes that. Which ones this Mac keeps as a vault admin (`auto`) is the app's word too (shared_vaults::keepers).
     let only: Vec<Value> = state.settings.lock().unwrap()["machines"].as_array().into_iter().flatten().filter(|m| machines::shared_only(m)).map(|m| m["id"].clone()).collect();
@@ -3033,6 +3081,7 @@ fn set_settings(app: AppHandle, state: State<App>, mut settings: Value) -> Resul
     // the shared vaults as they are now, read, written and set under one lock: a join or leave meanwhile stays
     let (relang, rekey, mentions) = {
         let mut cur = state.settings.lock().unwrap();
+        s = merged(&from, s, &cur); // and anything else saved while this was checked
         s["sharedVaults"] = cur["sharedVaults"].clone();
         s["teams"] = cur["teams"].clone();
         s["slack"] = cur["slack"].clone();
@@ -3620,7 +3669,7 @@ async fn mail_move(state: State<'_, App>, account: String, ids: Vec<String>, tra
 
 /// Settings › Mail the guided way: the app password goes straight into the keychain (service relay-mail, account
 /// the email, over stdin so it never shows in the process list), then a login test. A password the server refuses
-/// is removed again. No host is Gmail (app password), else any IMAP server. Returns the account for the settings,
+/// is removed again, the one saved before it put back. No host is Gmail (app password), else any IMAP server. Returns the account for the settings,
 /// the window adds and saves it.
 #[tauri::command]
 async fn mail_connect(state: State<'_, App>, email: String, password: String, host: Option<String>, port: Option<u16>) -> Result<Value, String> {
@@ -3637,11 +3686,13 @@ async fn mail_connect(state: State<'_, App>, email: String, password: String, ho
         if !(1..=256).contains(&password.chars().count()) || password.chars().any(char::is_control) { return Err(trc("err.mail_pw_any")); }
         password
     };
+    let before = secrets::get("relay-mail", &email);
     secrets::set("relay-mail", &email, &pw)?;
     match state.mail.test(&a).await {
         Ok(n) => Ok(json!({"account": account, "result": n})),
         Err(e) => {
-            if e.starts_with("Login failed") { secrets::delete("relay-mail", &email).ok(); }
+            // a typo while connecting again: the password that worked comes back
+            if e.starts_with("Login failed") { match before { Some(old) => secrets::set("relay-mail", &email, &old), None => secrets::delete("relay-mail", &email) }.ok(); }
             Err(e)
         }
     }
@@ -3868,18 +3919,27 @@ async fn host_pair() -> Result<String, String> { tauri::async_runtime::spawn_blo
 /// Forget a machine here. Its conversations there stop (nothing would ever reach them again) and lose their bind; on
 /// the machine `relay-server revoke` unpairs this Mac.
 #[tauri::command]
-fn machine_forget(app: AppHandle, state: State<App>, id: String) -> Result<(), String> {
-    for k in state.machines.keys_on(&id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
-    orch::unpaired(&app, &id);
-    let mut s = state.settings.lock().unwrap();
+async fn machine_forget(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || forget_machine(&app, &app.state::<App>(), &id)).await.map_err(|e| e.to_string())?
+}
+fn forget_machine(app: &AppHandle, state: &App, id: &str) -> Result<(), String> {
+    for k in state.machines.keys_on(id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
+    orch::unpaired(app, id);
+    let m = {
+        let mut s = state.settings.lock().unwrap();
+        let m = machines::Machines::find(&s, id);
+        s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id);
+        machines::Machines::unset(&mut s, id);
+        save_settings(app, &s)?;
+        m
+    };
+    // out of the settings first, so no new round starts for it
+    state.mirrors.forget(&data_dir(app), id);
+    state.machines.forget(id);
+    share::forget(app, id);
     // its mirror there goes too, when it still answers
-    if let Some(m) = machines::Machines::find(&s, &id) { state.machines.client(&m).wipe().ok(); }
-    s["machines"].as_array_mut().unwrap().retain(|m| m["id"] != id.as_str());
-    machines::Machines::unset(&mut s, &id);
-    state.mirrors.forget(&data_dir(&app), &id);
-    state.machines.forget(&id);
-    share::forget(&app, &id);
-    save_settings(&app, &s)
+    if let Some(m) = m { state.machines.client(&m).wipe().ok(); }
+    Ok(())
 }
 /// The vault folders that stay on this Mac, out of a machine's mirror, and the minutes between its rounds (0 = all the
 /// time). The next round comes at once.
@@ -3912,7 +3972,7 @@ fn set_machine_hosts(app: AppHandle, state: State<App>, id: String, hosts: Vec<S
 fn mirror_status(state: State<App>, id: String) -> Value { json!(state.mirrors.status.lock().unwrap().get(&id)) }
 /// The deletes a machine's mirror holds back go through in its next round.
 #[tauri::command]
-fn mirror_allow_deletes(state: State<App>, id: String) { state.mirrors.allow_deletes(&id) }
+fn mirror_allow_deletes(state: State<App>, id: String, paths: Vec<String>) { state.mirrors.allow_deletes(&id, paths) }
 /// Or they are undone: the next round copies those files back where they were deleted.
 #[tauri::command]
 fn mirror_restore_held(app: AppHandle, state: State<App>, id: String) { state.mirrors.restore_held(&data_dir(&app), &id) }
@@ -4078,17 +4138,28 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // a damaged one is moved aside, or the first save would write over it, and the user is told below
+            let mut lost: Vec<String> = vec![];
+            fn state_file<T: serde::de::DeserializeOwned + Default>(app: &AppHandle, name: &str, lost: &mut Vec<String>) -> T {
+                let (v, aside) = relay_remote::sync::load_state(&data_dir(app).join(name));
+                lost.extend(aside);
+                v
+            }
+            let _: serde_json::Map<String, Value> = state_file(app.handle(), "ui-state.json", &mut lost); // before a window reads it (ui_state_get)
             windows::open_main(app.handle(), screenshot::target().is_some())?;
-            let sids = agents::load_sessions(&fs::read_to_string(data_dir(app.handle()).join("sessions.json")).unwrap_or_default());
-            let settings = norm(fs::read_to_string(data_dir(app.handle()).join("settings.json")).ok()
-                .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+            let sids = agents::load_sessions(state_file(app.handle(), "sessions.json", &mut lost));
+            let settings = norm(state_file(app.handle(), "settings.json", &mut lost));
             set_cur_lang(ui_lang_of(&settings));
             changes::AUTO_KEEP.store(settings["autoKeepChanges"] == true, std::sync::atomic::Ordering::Relaxed);
             if cfg!(target_os = "macos") { app.set_menu(build_menu(app.handle(), ui_lang_of(&settings), Some(&settings["shortcuts"]))?)?; }
-            let pins = serde_json::from_str(&fs::read_to_string(data_dir(app.handle()).join("pins.json")).unwrap_or_default()).unwrap_or_default();
-            let worktrees = worktrees::load(&fs::read_to_string(data_dir(app.handle()).join("worktrees.json")).unwrap_or_default());
-            let machines = machines::Machines::load(&data_dir(app.handle()))?;
-            app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
+            let pins = state_file(app.handle(), "pins.json", &mut lost);
+            let worktrees = state_file(app.handle(), "worktrees.json", &mut lost);
+            let machines = machines::Machines::new(&data_dir(app.handle()), state_file(app.handle(), machines::BINDS, &mut lost))?;
+            if !lost.is_empty() && screenshot::target().is_none() {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog().message(tr_v(ui_lang_of(&settings), "err.damaged", &lost.join(", "))).kind(tauri_plugin_dialog::MessageDialogKind::Warning).show(|_| {});
+            }
+            app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(&data_dir(app.handle()).join("login-path")), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
             app.manage(pty::Ptys::default());
             app.manage(plugins::Plugins::default());
             app.manage(dictation::Dictation::default());
@@ -4105,6 +4176,7 @@ pub fn run() {
             reattach(app.handle());
             std::thread::spawn(host::refresh); // a new Relay restarts this Mac's relay-server on its own binary
             orch::flush_all(app.handle()); // briefs and reports that waited while the app was closed
+            orch::recover(app.handle()); // workers whose agent went meanwhile, validations that were cut off
             orch::watch(app.handle()); // workers stuck on a card or without output
             automations::start(app.handle()); // the automations' schedules
             actions::start(app.handle());
@@ -4130,14 +4202,20 @@ pub fn run() {
             let h = app.handle().clone();
             std::thread::spawn(move || {
                 reattach_remote(&h);
-                for tick in 1u64.. {
-                    let s = h.state::<App>().settings.lock().unwrap().clone();
-                    if s["machines"].as_array().is_some_and(|m| !m.is_empty()) {
-                        h.state::<App>().machines.poll(&s);
-                        if tick % 5 == 0 { reattach_remote(&h); orch::sync(&h); }
-                    }
-                    std::thread::sleep(std::time::Duration::from_secs(1));
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    if h.state::<App>().settings.lock().unwrap()["machines"].as_array().is_some_and(|m| !m.is_empty()) { reattach_remote(&h); orch::sync(&h); }
                 }
+            });
+            // each machine on a thread of its own: one that sleeps takes seconds to fail, the others' cards do not wait
+            let h = app.handle().clone();
+            std::thread::spawn(move || loop {
+                let s = h.state::<App>().settings.lock().unwrap().clone();
+                for m in h.state::<App>().machines.to_poll(&s) {
+                    let h = h.clone();
+                    std::thread::spawn(move || h.state::<App>().machines.poll(&m));
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
             });
             // the work machines' claude.ai logins, each every 5 minutes, on a thread of their own (a read waits for
             // Anthropic there): the accounts a conversation there picks from (session/account.rs account_there)
@@ -4244,7 +4322,7 @@ pub fn run() {
         .run(|app, e| match e {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => { windows::show_active(app); }
-            tauri::RunEvent::Exit => { slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
+            tauri::RunEvent::Exit => { meeting::quit(app); slack::stop(); quit(app); pty::kill_all(app); plugins::kill_all(app); dictation::unload(app); }
             _ => {}
         });
 }
@@ -4466,6 +4544,25 @@ mod terminal_tests {
     }
 }
 
+#[cfg(all(test, unix))]
+mod path_tests {
+    #[test]
+    fn a_shell_that_hangs_gives_no_path_instead_of_waiting() {
+        let d = std::env::temp_dir().join(format!("relay-shell-path-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sh = |name: &str, body: &str| {
+            let p = d.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            crate::platform::set_mode(&p, 0o755).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        assert_eq!(super::shell_path(&sh("fine", "echo hello; printf '\\n/a:/b'"), std::time::Duration::from_secs(30)).as_deref(), Some("/a:/b"));
+        let t = std::time::Instant::now();
+        assert_eq!(super::shell_path(&sh("hangs", "exec sleep 60"), std::time::Duration::from_millis(300)), None);
+        assert!(t.elapsed().as_secs() < 30);
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
 #[cfg(test)]
 mod ttl_tests {
     use super::*;
@@ -4484,6 +4581,20 @@ mod ttl_tests {
 #[cfg(test)]
 mod merge_tests {
     use super::*;
+    #[test]
+    fn a_window_saves_only_what_it_changed() {
+        let base = json!({"theme": "dark", "automations": {}, "pipelines": {"Kestrel": {"paused": false, "max": 2}}, "notion": {"Kestrel": {"id": "1"}}});
+        // meanwhile: an automation made, the pipeline paused, a workspace signed in to
+        let now = json!({"theme": "dark", "automations": {"Kestrel": [{"id": "a"}]}, "pipelines": {"Kestrel": {"paused": true, "max": 2}}, "notion": {"Kestrel": {"id": "1"}}, "integrations": {"notion": {"on": true}}});
+        let mut next = base.clone();
+        next["theme"] = json!("light");
+        next["pipelines"]["Kestrel"]["max"] = json!(3);
+        next["notion"].as_object_mut().unwrap().remove("Kestrel");
+        next["integrations"] = json!({"buddy": {"on": true}});
+        assert_eq!(super::merged(&base, next, &now), json!({"theme": "light", "automations": {"Kestrel": [{"id": "a"}]},
+            "pipelines": {"Kestrel": {"paused": true, "max": 3}}, "notion": {}, "integrations": {"notion": {"on": true}, "buddy": {"on": true}}}));
+        assert_eq!(super::merged(&base, base.clone(), &now), now);
+    }
     #[test]
     fn the_repos_merge_method_squash_first() {
         assert_eq!(merge_flag(&json!({"allow_squash_merge": true, "allow_merge_commit": true})), Ok("--squash"));

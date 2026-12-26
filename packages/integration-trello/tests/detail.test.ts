@@ -49,6 +49,9 @@ test("comments and files use the provider API, errors propagate", async () => {
   await trelloTicket.detail.act!(c, ref, "card", "comment", { value: "hello", files: [] });
   await trelloTicket.detail.act!(c, ref, "card", "attach", { value: "", files: [new File(["x"], "x.txt")] });
   assert.deepEqual(calls, [["POST", "/cards/card/actions/comments", { text: "hello" }], ["https://api.trello.com/1/cards/card/attachments", {}, "x.txt"]]);
+  // the comment is there, only reading the card after it fails: done, so nobody sends it again
+  c.call = async method => { if (method === "GET") throw new Error("rate limited"); return {}; };
+  assert.equal(await trelloTicket.detail.act!(c, ref, "card", "comment", { value: "hello", files: [] }), null);
   c.call = async () => { throw new Error("denied"); };
   await assert.rejects(trelloTicket.detail.act!(c, ref, "card", "comment", { value: "hello", files: [] }), /denied/);
 });

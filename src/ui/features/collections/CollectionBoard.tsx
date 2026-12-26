@@ -1,14 +1,23 @@
 import type { ReactNode } from "react";
-import { boardKey, isDerived, lanes, valuesOf, type Row, type View } from "../../../domain/collections/rules";
-import { moveCard, openRow } from "../../../application/collections/collections";
+import {
+  boardKey,
+  isDerived,
+  kindOfKey,
+  lanes,
+  valuesOf,
+  type Row,
+  type View,
+} from "../../../domain/collections/rules";
+import { openRow, setValue } from "../../../application/collections/collections";
+import type { Registry } from "../../../domain/types/registry";
 import { usePointerDrag } from "../../hooks/usePointerDrag";
 import { useT } from "../../hooks/useT";
 import { dayMonth } from "../../../shared/format";
 import { StageGlyph } from "../today/StageGlyph";
 import { columnLabel } from "./labels";
 
-/** What the board keeps of a pressed card: which one, where it was grabbed, and the lane it hovers. */
-type Grab = { path: string; offsetX: number; offsetY: number; width: number; over?: string };
+/** What the board keeps of a pressed card: which one, its lane, where it was grabbed, and the lane it hovers. */
+type Grab = { path: string; from: string; offsetX: number; offsetY: number; width: number; over?: string };
 const laneAt = (e: PointerEvent) =>
   document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-lane]")?.dataset.lane;
 const initials = (name: string) =>
@@ -20,8 +29,18 @@ const initials = (name: string) =>
     .toUpperCase();
 
 /** The board (K9): lanes of the picked property, a card per note. Dragging a card to a lane writes that value to its
- *  note; a derived property (a meeting's stage) has no moves, its cards only open. */
-export function CollectionBoard({ rows, view, today }: { rows: Row[]; view: View; today: string }) {
+ *  note in place of its lane's; a derived property (a meeting's stage) has no moves, its cards only open. */
+export function CollectionBoard({
+  rows,
+  view,
+  registry,
+  today,
+}: {
+  rows: Row[];
+  view: View;
+  registry: Registry;
+  today: string;
+}) {
   const { t, any, locale } = useT();
   const key = boardKey(view);
   const derived = isDerived(view.collection, key);
@@ -34,7 +53,7 @@ export function CollectionBoard({ rows, view, today }: { rows: Row[]; view: View
       if (!row) return;
       if (!press.moving) openRow(row);
       else if (!derived && press.over !== undefined && press.over !== "" && !valuesOf(row, key).includes(press.over))
-        void moveCard(row.p, key, press.over);
+        void setValue(row.p, key, press.from, press.over, ["links", "people"].includes(kindOfKey(key, registry)));
     },
   });
   const ghost = drag?.moving ? rows.find(r => r.p === drag.path) : undefined;
@@ -106,7 +125,13 @@ export function CollectionBoard({ rows, view, today }: { rows: Row[]; view: View
                     const box = e.currentTarget.getBoundingClientRect();
                     start(
                       { clientX: e.clientX, clientY: e.clientY },
-                      { path: row.p, offsetX: e.clientX - box.left, offsetY: e.clientY - box.top, width: box.width },
+                      {
+                        path: row.p,
+                        from: lane.value,
+                        offsetX: e.clientX - box.left,
+                        offsetY: e.clientY - box.top,
+                        width: box.width,
+                      },
                     );
                   }}
                   onKeyDown={e => e.key === "Enter" && openRow(row)}

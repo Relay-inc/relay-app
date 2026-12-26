@@ -66,6 +66,19 @@ pub fn send(url: &str, body: &[u8], sealed: bool) -> u32 {
     child.wait_with_output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
 }
 
+/// Run a push after the ones before it, on the one thread that sends them: the caller reads an agent's lines, and a push
+/// service that hangs (10 s an endpoint) would hold those up for every device that follows.
+// ponytail: one thread for every device, one each when a slow push service holds up the others' notifications
+pub fn queue(job: impl FnOnce() + Send + 'static) {
+    type Job = Box<dyn FnOnce() + Send>;
+    static QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<Job>> = std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::spawn(move || for job in rx { std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok(); });
+        tx
+    }).send(Box::new(job)).ok();
+}
+
 /// Notify every endpoint of a namespace but those of the devices in `skip` (they follow the conversation now),
 /// dropping the ones that are gone. `card`: the permission card or question that waits, when there is one; `title` and
 /// `said` go only to a phone whose keys seal the push.
@@ -101,6 +114,18 @@ mod tests {
     const UA_PUB: &str = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
     const AUTH: &str = "BTBZMqHH6r4Tts7J_aSIgg";
 
+    #[test]
+    fn pushes_wait_for_each_other_and_not_the_caller() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (a, b) = (tx.clone(), tx);
+        queue(move || { wait.recv().unwrap(); a.send(1).unwrap(); });
+        queue(|| panic!("a push that fails"));
+        queue(move || b.send(2).unwrap());
+        assert!(rx.try_recv().is_err(), "queued, the caller goes on");
+        go.send(()).unwrap();
+        assert_eq!([rx.recv().unwrap(), rx.recv().unwrap()], [1, 2]);
+    }
     fn tmp(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("relay-push-{n}-{}", std::process::id())); fs::remove_dir_all(&d).ok(); d }
 
     #[test]
