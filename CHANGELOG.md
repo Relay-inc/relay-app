@@ -20,6 +20,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - What you typed in a page that could not be saved is there again when you come back to it, with the same Reload or Keep mine, and a message says so when you leave. Before, it was gone.
 - Saving a page twice in a row no longer says that the note changed on disk when only your own edit did.
 - A note with Windows line endings stays as it is when you only read it, keeps its line endings when you edit it, and shows its properties. A property change no longer gives it a second frontmatter.
+- A note with a number or an empty item in a list property opens. Before, it left the whole window blank; a page that can't be shown now says so, with a way back.
+- A heading typed at the top of a new page is no longer written twice when you then change a property, an icon or a cover.
 - A ticked to-do without text no longer turns off the formatting of the whole page.
 - Adding, moving or removing a table row or column keeps the cells a row has past the header.
 - Double brackets in code (`[[ -f a.txt ]]`) show as written and are no link.

@@ -865,6 +865,7 @@ const en = {
   "page.updatedLinks": "Links updated",
   "page.updatedByClaude": "Updated by Claude",
   "page.updatedOnDisk": "Updated on disk",
+  "page.broken": "This page can't be shown.",
   "page.changedOnDisk": "This note changed on disk since you opened it. Nothing was saved.",
   "page.leftUnsaved": "Your last changes to “{name}” are not saved. Open the page to save them.",
   "page.unsavedText": "This is what you typed here and was not saved. Copy what you want to keep.",

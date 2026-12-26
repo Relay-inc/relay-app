@@ -363,9 +363,10 @@ export function PageView({ target, className }: { target: string; className: str
                   readOnly={reader}
                   onChange={yaml => {
                     if (reader) return;
-                    const next = withFrontmatter(head, yaml);
                     // through the editor: what is typed in the body goes along, one write, one hash check
-                    void (headRef.current ? headRef.current(next) : savePage(target, next + body, page));
+                    void (headRef.current
+                      ? headRef.current(yaml)
+                      : savePage(target, withFrontmatter(head, yaml) + body, page));
                   }}
                 >
                   {project ? (

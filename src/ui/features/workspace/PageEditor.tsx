@@ -33,6 +33,7 @@ import { dropText, headingAt } from "../../../domain/workspace/embeds";
 import { headAfter, lineChanges, merge3, oneChange } from "../../../domain/workspace/merge";
 import { LOCAL, openSharedPage, type Peer, type SharedPage } from "../../../application/workspace/coedit";
 import { yAnchor, ySpan } from "../../../application/workspace/anchors";
+import { withFrontmatter } from "../../../domain/workspace/properties";
 import { findQuote, type Span } from "../../../domain/workspace/comments";
 import { useT } from "../../hooks/useT";
 import { livePreview, showMarkdown } from "./livePreview";
@@ -50,13 +51,13 @@ import "../../styles/page-editor.css";
 
 const SAVE_AFTER = 1000; // ms after the last keystroke
 
-/** Writes a new head (the page's properties edited) with what is typed in the body: one save, the same hash check. */
-export type HeadWriter = { current: ((head: string) => Promise<void>) | null };
-/** What the page around an editor asks of it: save now (`force` over a file that changed: Keep mine), a new head, and the
- *  file's text in place of what is typed (Reload). */
+/** Writes new frontmatter (the page's properties edited) with what is typed in the body: one save, the same hash check. */
+export type HeadWriter = { current: ((yaml: string) => Promise<void>) | null };
+/** What the page around an editor asks of it: save now (`force` over a file that changed: Keep mine), new frontmatter, and
+ *  the file's text in place of what is typed (Reload). */
 type EditorApi = {
   write: (force?: boolean) => Promise<void>;
-  setHead: (head: string) => Promise<void>;
+  setProperties: (yaml: string) => Promise<void>;
   reload: () => Promise<void>;
 };
 /** What a page's comments (ticket 11) ask of its editor, in body offsets: the selection to comment on, an anchor for it
@@ -192,7 +193,7 @@ export function PageEditor({
         comments={comments}
         onReady={ready => {
           api.current = ready;
-          headRef.current = ready?.setHead ?? null;
+          headRef.current = ready?.setProperties ?? null;
         }}
         onReload={() => {
           setChanged(false);
@@ -315,23 +316,36 @@ function Editor(props: {
       return inTurn(async () => {
         if (shared || dropped) return; // a shared document's file: the Mac's documents write it
         if ((blocked || !unsaved()) && !force) return;
-        const [nextHead, text] = [head, view.state.doc.toString()];
+        const nextHead = head;
+        const text = view.state.doc.toString();
         const file = await savePage(page, nextHead + text, base, force);
         if (file === "changed") {
           blocked = true;
           onChanged(true);
           return;
         }
-        [base, headRead, saved, opened] = [file, nextHead, text, null];
+        base = file;
+        headRead = nextHead;
+        saved = text;
+        opened = null;
         blocked = false;
         onChanged(false);
         onFailed("");
       });
     };
-    const setHead = (next: string) => {
+    // a change of the text that is not typing: not undone with ⌘Z, not sent back to the shared document
+    const show = (c: { from: number; to: number; insert: string }) => {
+      if (c.from !== c.to || c.insert)
+        view.dispatch({ changes: c, annotations: [fromDoc.of(true), Transaction.addToHistory.of(false)] });
+    };
+    const setProperties = (yaml: string) => {
+      // split again: a title or frontmatter typed in the body since the page opened is part of the head by now
+      const now = split(shared ? shared.text.toString() : head + view.state.doc.toString());
+      const next = withFrontmatter(now.head, yaml);
+      show(oneChange(view.state.doc.toString(), now.body));
       if (shared) {
         const { text } = shared;
-        const c = oneChange(text.toString().slice(0, headLen), next);
+        const c = oneChange(now.head, next);
         text.doc!.transact(() => {
           if (c.to > c.from) text.delete(c.from, c.to - c.from);
           if (c.insert) text.insert(c.from, c.insert);
@@ -352,7 +366,7 @@ function Editor(props: {
         adoptPage(page, file);
         onReload();
       });
-    onReady({ write, setHead, reload });
+    onReady({ write, setProperties, reload });
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -519,7 +533,10 @@ function Editor(props: {
       if ("err" in file || file.hash === base.hash || shared || closed) return; // gone: the next save says so
       const theirs = split(file.text);
       if (kept && file.text === opened) {
-        [base, headRead, saved, opened] = [file, kept.head, kept.body, null];
+        base = file;
+        headRead = kept.head;
+        saved = kept.body;
+        opened = null;
         adoptPage(page, file);
         return;
       }
@@ -542,7 +559,8 @@ function Editor(props: {
       saved = theirs.body;
       head = nextHead;
       headRead = theirs.head;
-      [base, opened] = [file, null];
+      base = file;
+      opened = null;
       adoptPage(page, file);
       view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
       if (head !== headRead) void write(); // a property edited here that the file does not have yet
@@ -560,10 +578,6 @@ function Editor(props: {
       timer = window.setTimeout(() => void write(), SAVE_AFTER);
     }
     // a shared document's page: bound to its text, the others' cursors shown
-    const fromDocChange = (c: { from: number; to: number; insert: string }) => {
-      if (c.from !== c.to || c.insert)
-        view.dispatch({ changes: c, annotations: [fromDoc.of(true), Transaction.addToHistory.of(false)] });
-    };
     if (page.startsWith("/"))
       void openSharedPage(page).then(sp => {
         if (!sp) return;
@@ -576,7 +590,7 @@ function Editor(props: {
         const full = sp.text.toString();
         const parts = split(full);
         headLen = parts.head.length;
-        fromDocChange(oneChange(view.state.doc.toString(), parts.body)); // the document may be ahead of the file
+        show(oneChange(view.state.doc.toString(), parts.body)); // the document may be ahead of the file
         if (parts.head !== head) {
           head = headRead = parts.head;
           pageTextIs(page, full);
@@ -585,7 +599,7 @@ function Editor(props: {
           if (e.transaction.origin === LOCAL) return;
           headLen = headAfter(e.changes.delta as { retain?: number; insert?: unknown; delete?: number }[], headLen);
           const now = sp.text.toString();
-          fromDocChange(oneChange(view.state.doc.toString(), now.slice(headLen)));
+          show(oneChange(view.state.doc.toString(), now.slice(headLen)));
           if (now.slice(0, headLen) !== head) {
             head = headRead = now.slice(0, headLen);
             pageTextIs(page, now);

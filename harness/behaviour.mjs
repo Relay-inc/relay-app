@@ -1541,6 +1541,35 @@ const SCENARIOS = {
         "---\r\ntype: Product\r\n---\r\n\r\nOne line\r\nAnother\r\nTyped",
     );
   },
+  // list properties YAML reads as numbers or nothing show; a title typed in a new page stays one when a property is added
+  async pageHeads(s) {
+    const NOTE = "Contexts/Agency/Projects/Northwind Portal/Northwind Portal.md";
+    await s.load();
+    const { page } = s;
+    const written = async () => (await page.evaluate(() => window.__harness.written())) ?? "";
+    await page.evaluate(path => window.__harness.setNote(path, "---\nyears:\n  - 2024\n  -\n---\n\nText\n"), NOTE);
+    await page.getByRole("tab", { name: /^Pages/ }).click();
+    await page.locator('[data-project="Northwind Portal"]').click();
+    await page.locator(".cm-content", { hasText: "Text" }).waitFor({ timeout: 4000 });
+    s.check("a number in a list shows", await page.getByRole("button", { name: "Remove: 2024" }).isVisible());
+    await page.locator('[data-project="Beacon Billing"]').click();
+    await page.locator(".cm-content", { hasText: "First open loop" }).waitFor();
+    await page.evaluate(path => window.__harness.setNote(path, ""), NOTE);
+    await page.locator('[data-project="Northwind Portal"]').click();
+    for (let i = 0; i < 20 && (await page.locator(".cm-content").textContent()); i++) await page.waitForTimeout(100);
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("# Plan");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Some text");
+    for (let i = 0; i < 20 && !/Some text/.test(await written()); i++) await page.waitForTimeout(200);
+    await page.getByRole("button", { name: "Add property" }).click();
+    const other = page.getByRole("button", { name: "Other", exact: true });
+    if (await other.isVisible()) await other.click();
+    await page.locator('input[name="key"]').fill("status");
+    await page.locator('input[name="key"]').press("Enter");
+    for (let i = 0; i < 20 && !/status:/.test(await written()); i++) await page.waitForTimeout(200);
+    s.check("the title is in the file once", (await written()) === "---\nstatus:\n---\n# Plan\nSome text");
+  },
   async pageBlocks(s) {
     await s.load();
     const { page } = s;

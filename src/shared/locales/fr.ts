@@ -883,6 +883,7 @@ export default {
   "page.updatedLinks": "Liens mis à jour",
   "page.updatedByClaude": "Modifié par Claude",
   "page.updatedOnDisk": "Modifié sur le disque",
+  "page.broken": "Cette page ne peut pas être affichée.",
   "page.changedOnDisk": "Cette note a changé sur le disque depuis que vous l'avez ouverte. Rien n'a été enregistré.",
   "page.leftUnsaved":
     "Vos dernières modifications de « {name} » ne sont pas enregistrées. Ouvrez la page pour les enregistrer.",

@@ -873,6 +873,7 @@ export default {
   "page.updatedLinks": "Links bijgewerkt",
   "page.updatedByClaude": "Aangepast door Claude",
   "page.updatedOnDisk": "Aangepast op schijf",
+  "page.broken": "Deze pagina kan niet getoond worden.",
   "page.changedOnDisk": "Deze note is op schijf gewijzigd sinds je ze opende. Er is niets bewaard.",
   "page.leftUnsaved": "Je laatste wijzigingen in “{name}” zijn niet bewaard. Open de pagina om ze te bewaren.",
   "page.unsavedText": "Dit typte je hier en is niet bewaard. Kopieer wat je wil houden.",

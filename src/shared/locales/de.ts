@@ -878,6 +878,7 @@ export default {
   "page.updatedLinks": "Links aktualisiert",
   "page.updatedByClaude": "Von Claude geändert",
   "page.updatedOnDisk": "Auf der Festplatte geändert",
+  "page.broken": "Diese Seite kann nicht angezeigt werden.",
   "page.changedOnDisk":
     "Diese Notiz wurde auf der Festplatte geändert, seit du sie geöffnet hast. Nichts wurde gespeichert.",
   "page.leftUnsaved":
