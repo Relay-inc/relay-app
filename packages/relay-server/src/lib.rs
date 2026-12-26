@@ -1241,9 +1241,12 @@ impl Server {
         let click = format!("relay://conversation/{}", percent(plain(key)));
         let text = format!("{what} on {}", self.info.host);
         let title = self.titles.lock().unwrap().get(key).cloned();
-        push::notify(&self.data, ns, &text, plain(key), card, title.as_deref(), said, &following);
-        // the laptop's ntfy topic is no one device's: only while no device follows
-        if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
+        let (data, ns, key, card, said) = (self.data.clone(), ns.to_string(), plain(key).to_string(), card.cloned(), said.map(String::from));
+        push::queue(move || {
+            push::notify(&data, &ns, &text, &key, card.as_ref(), title.as_deref(), said.as_deref(), &following);
+            // the laptop's ntfy topic is no one device's: only while no device follows
+            if let Some(url) = url.filter(|u| following.is_empty() && push::valid(u)) { notify(&url, &text, &click); }
+        });
     }
     /// The permission cards a conversation has open, from the lines it passes: a request opens one (its id the one the
     /// app derives, so a device that follows the conversation later sees the same card), its answer or the end of the

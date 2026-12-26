@@ -27,6 +27,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A big shared workspace uses far less data and battery while nothing changes in it.
 - Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart.
 - Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since.
+- A conversation on the server no longer stalls while a notification to your phone is slow to go out.
 
 ## [0.0.106] - 2026-12-25
 
