@@ -261,16 +261,15 @@ impl Hub {
         // side by then, where they count as any delete
         let moved = std::mem::take(&mut one.moved);
         let mut st = Status { at: chrono::Utc::now().timestamp(), ..Default::default() };
-        match load_key(data, &v.id).and_then(|k| Ok((k, filter(Path::new(&v.folder))?))) {
+        match load_key(data, &v.id).and_then(|k| Ok((k, filter(Path::new(&v.folder))?, crate::mirror::read_base(&base_path(data, &v.id))?))) {
             Err(e) => st.errors.push(e),
-            Ok((key, mut f)) => {
+            Ok((key, mut f, base)) => {
                 let stamp = chrono::Local::now().format("%Y-%m-%d %H%M").to_string();
                 let cutoff = (chrono::Local::now() - chrono::Duration::days(TRASH_DAYS)).format("%Y-%m-%d").to_string();
                 for e in std::fs::read_dir(trash(data, &v.id)).into_iter().flatten().flatten() {
                     if e.file_name().to_string_lossy().as_ref() < cutoff.as_str() { std::fs::remove_dir_all(e.path()).ok(); }
                 }
                 std::fs::create_dir_all(&v.folder).ok();
-                let base: Manifest = crate::util::read_json(base_path(data, &v.id));
                 let remote = client(v, me).sealed(&v.id, key.clone());
                 // the keys first: a new one taken, the members pinned, this Mac's keys sent, a due rotation made
                 // (admin); every change saved before anything goes on (docs/workspaces.md, Key rotation)
@@ -486,7 +485,8 @@ impl Hub {
         let one = self.one(id);
         let _one = one.lock().unwrap();
         if let Some(s) = self.status.lock().unwrap().get_mut(id) { s.held.retain(|h| !seen.contains(h)); }
-        let Some(mut base) = std::fs::read_to_string(base_path(data, id)).ok().and_then(|s| serde_json::from_str::<Manifest>(&s).ok()) else { return Ok(()) };
+        let mut base = crate::mirror::read_base(&base_path(data, id))?;
+        if base.is_empty() { return Ok(()); }
         for h in seen { base.remove(h); }
         write_base(data, id, &base)
     }

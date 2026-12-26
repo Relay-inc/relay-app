@@ -65,7 +65,7 @@ pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(ID) else { return };
     let today = chrono::Local::now().date_naive();
     let (rows, lang) = match rem_ctx(app) {
-        Ok((file, _, lang)) => (reminders::list(&file, today), lang),
+        Ok((file, _, lang)) => (reminders::list(&file, today).unwrap_or_default(), lang),
         Err(_) => (vec![], ui_lang_of(&app.state::<App>().settings.lock().unwrap())),
     };
     let icons = { let v = vault_of(&app.state::<App>().settings.lock().unwrap()); relay_config::icon_files(v["vault"].as_str().unwrap_or("")) };

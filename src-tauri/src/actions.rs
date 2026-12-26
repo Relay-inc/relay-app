@@ -209,20 +209,20 @@ fn send(app: &AppHandle, p: &Provider, cfg: &Value, args: &Value, r: board_core:
     out
 }
 
-fn acts(app: &AppHandle) -> Value { crate::relay_config::actions(&crate::vault(&app.state::<crate::App>())) }
+fn acts(app: &AppHandle) -> Result<Value, String> { crate::relay_config::actions(&crate::vault(&app.state::<crate::App>())) }
 
 /// Every action and the vault's `actions`, for the Agent access sections in Settings.
 #[tauri::command]
-pub fn action_config(app: AppHandle) -> Value {
-    json!({ "actions": items().iter().map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str(), "always_asks": always_asks(it) })).collect::<Vec<_>>(),
-            "config": acts(&app) })
+pub fn action_config(app: AppHandle) -> Result<Value, String> {
+    Ok(json!({ "actions": items().iter().map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str(), "always_asks": always_asks(it) })).collect::<Vec<_>>(),
+            "config": acts(&app)? }))
 }
 /// One extension's access and policies into the vault's .relay/config.json; the vault's `actions` back.
 #[tauri::command]
 pub fn set_action_config(app: AppHandle, ext: String, entry: Value) -> Result<Value, String> {
     if !items().iter().any(|it| it.ext == ext) { return Err(format!("no extension {ext}")); }
     crate::relay_config::set_actions(&crate::need_vault(&app.state::<crate::App>())?, &ext, &entry)?;
-    Ok(acts(&app))
+    acts(&app)
 }
 
 // ---------- the app's side: the socket
@@ -307,7 +307,7 @@ fn conversation(app: &AppHandle, key: &str) -> Option<String> {
 
 fn list(app: &AppHandle, key: &str) -> Result<Value, String> {
     let provider = conversation(app, key).ok_or(NOT_IN_APP)?;
-    let s = acts(app);
+    let s = acts(app)?;
     let mut ready_of = std::collections::HashMap::new();
     Ok(items().iter().filter(|it| listed(it, &s, || *ready_of.entry(it.ext).or_insert_with(|| ready(app, it.ext)))).map(|it| json!({
         "action": format!("{}.{}", it.ext, it.id), "about": it.about, "args": it.args.iter().map(|(n, a)| json!([n, a])).collect::<Vec<_>>(),
@@ -324,7 +324,7 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
     check_args(it.args, args)?;
     // a shared vault's conversation reads none of the user's own mail, reminders or calendar (it may still write to them)
     if let Some(e) = refused(it, known, || crate::in_shared_vault(&app.state::<crate::App>(), key)) { return Err(e.into()); }
-    let s = acts(app);
+    let s = acts(app)?;
     if !access(&s, it.ext) { return Err(format!("the user switched off agent access to {}", it.ext)); }
     if !always(it) && !ready(app, it.ext) { return Err(not_set_up(it.ext)); }
     // what the user said yes to: the window compares it with how things are when it runs
@@ -552,7 +552,7 @@ fn reminder(app: &AppHandle, name: &str, args: &Value) -> Result<Value, String> 
     let a = |k: &str| board_core::arg(args, k);
     let today = chrono::Local::now().date_naive();
     let r = match name {
-        "list" => return Ok(json!(reminders::list(&file, today))),
+        "list" => return reminders::list(&file, today).map(|l| json!(l)),
         "add" => reminders::add(&file, &log, &a("text").unwrap_or_default(), &a("date").unwrap_or_default(), a("project").as_deref(), a("repeat").as_deref(), today).map(|id| json!({ "id": id })),
         act => reminders::act(&file, &log, act, &a("id").unwrap_or_default(), a("date").as_deref(), today).map(|d| json!({ "date": d })),
     };

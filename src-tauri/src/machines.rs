@@ -145,14 +145,16 @@ pub fn rewrite(t: &str, from: &[String; 2], to: &[String; 2]) -> String {
     s
 }
 
+/// Which conversation runs on which machine, in Relay's data folder.
+pub const BINDS: &str = "remote.json";
 impl Machines {
-    pub fn load(data: &Path) -> std::io::Result<Machines> {
+    /// `binds`: what remote.json holds (`BINDS`).
+    pub fn new(data: &Path, binds: HashMap<String, Bind>) -> std::io::Result<Machines> {
         let id = Identity::load_or_create(data, "remote-identity")?;
-        let file = data.join("remote.json");
-        let binds = crate::util::read_json(&file);
+        let file = data.join(BINDS);
         Ok(Machines { id, file, binds: Mutex::new(binds), seen: Default::default(), logins: Default::default(), answered: Default::default(), links: Default::default(), autos: Default::default() })
     }
-    fn save(&self, b: &HashMap<String, Bind>) { std::fs::write(&self.file, serde_json::to_string(b).unwrap_or_default()).ok(); }
+    fn save(&self, b: &HashMap<String, Bind>) { if let Err(e) = crate::util::write_file(&self.file, serde_json::to_string(b).unwrap_or_default()) { eprintln!("{BINDS}: {e}"); } }
 
     pub fn client(&self, m: &Value) -> Client {
         Client::with_hosts(&hosts(m), m["port"].as_u64().unwrap_or(0) as u16, m["fp"].as_str().unwrap_or(""), self.id.clone())
@@ -306,7 +308,7 @@ mod tests {
     fn the_polls_cards_of_a_conversation_followed_through_its_host_are_not_shown() {
         let dir = std::env::temp_dir().join(format!("relay-machines-links-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let m = Machines::load(&dir).unwrap();
+        let m = Machines::new(&dir, Default::default()).unwrap();
         m.seen.lock().unwrap().insert("m1".into(), Seen { pending: vec![json!({"id": "a", "project": "c:1"}), json!({"id": "b", "project": "c:2"})], ..Default::default() });
         assert_eq!(m.pending().len(), 2);
         m.host("c:1", Arc::new(Link::new("mac")));
@@ -372,7 +374,7 @@ mod tests {
         }
         let d = std::env::temp_dir().join(format!("relay-machines-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        let ms = Machines::load(&d).unwrap();
+        let ms = Machines::new(&d, Default::default()).unwrap();
         let s = json!({"machines": [m]});
         // without a pick or a default: this Mac, also for a project that had a folder there
         assert!(ms.bind_for(&s, "claude", "c:1", false, None).is_none());
@@ -408,7 +410,7 @@ mod tests {
         assert_eq!(ms.status_list(&o), json!([]));
         ms.set_bind("c:1", Bind { machine: "0123456789ab".into(), cwd: "/x".into() });
         // once bound, the folder in the bind wins, also after a reload
-        assert_eq!(Machines::load(&d).unwrap().bind_for(&s, "claude", "c:1", true, None).unwrap().1.cwd, "/x");
+        assert_eq!(Machines::new(&d, relay_remote::sync::load_state(&d.join(BINDS)).0).unwrap().bind_for(&s, "claude", "c:1", true, None).unwrap().1.cwd, "/x");
         assert_eq!(ms.chat_machines(&s)["c:1"]["machine"], "LServer");
         ms.forget("0123456789ab");
         assert!(ms.bind_of("c:1").is_none());

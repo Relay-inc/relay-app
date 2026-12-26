@@ -2,7 +2,7 @@
 // `git worktree add` in Bash), so they are not read from the command: a tool call that mentions worktrees takes a
 // snapshot of the worktrees the repos under ~/projects have, its result another, and the new ones are the conversation's.
 // Kept in worktrees.json: {conversation key: [worktree path, ...]}.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Whether a tool call could make a worktree: worth a snapshot around it.
@@ -18,8 +18,6 @@ pub fn snapshot(root: &Path) -> HashSet<PathBuf> {
         .filter_map(|g| Path::new(g.trim()).parent().map(Path::to_path_buf))
         .collect()
 }
-
-pub fn load(json: &str) -> HashMap<String, Vec<String>> { serde_json::from_str(json).unwrap_or_default() }
 
 /// Remove what is safe to remove. Kept: changes git would lose (it refuses itself without --force), and a detached
 /// HEAD with commits no branch or tag has. The branch of a removed worktree stays. Returns (removed, kept).
