@@ -18,6 +18,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Deleting one of My points in a meeting's briefing no longer empties the point after it, and a point with a dollar sign in it is kept as typed.
 - Text with headings pasted into a meeting's notes no longer stops them from saving or doubles a part of them. The headings become smaller ones in the note; what is in a code block stays as pasted.
+- The wrap-ups you still owe from the last two days show on Today again when your meeting notes are kept in a folder of their own, as Relay makes them.
+- Opening another meeting while one is being recorded no longer shows the recorded one.
+- Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten.
 
 ## [0.0.106] - 2026-12-25
 

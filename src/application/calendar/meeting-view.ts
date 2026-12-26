@@ -34,8 +34,7 @@ const cal = () => useCalendarStore.getState();
 /** A meeting by its event id: the calendar's, the one being recorded (an ad-hoc one is in no calendar), or the one a
  *  link or a click opened the view on. */
 export const meetingById = (id: string): Meeting | undefined =>
-  cal().list.find(x => x.id === id) ?? useRecordingStore.getState().meeting ?? cal().opened[id];
-const known = (id: string) => meetingById(id)?.id === id;
+  [...cal().list, useRecordingStore.getState().meeting].find(x => x?.id === id) ?? cal().opened[id];
 
 /** The Meeting view on a meeting, from Today, the recording bar, a link or Cmd-K. */
 export function openMeetingView(meeting: Meeting) {
@@ -57,20 +56,28 @@ export function stageOf(id: string): MeetingStage {
   return meetingStage(note?.id === id ? note.text : null, rec.phase === "recording" && rec.meeting?.id === id);
 }
 
+// one write at a time: the typing's saves queue up behind each other
+let queue: Promise<unknown> = Promise.resolve();
 // the notes as last read or written, per meeting: what an edit outside Relay is told from
 const base = new Map<string, string>();
 /** Reads the meeting's note into the store (null when it has none yet). `again`: a look at the note while the view is
  *  open (the recorder writes the language into it): what the notes were read as stays, so an edit made outside is
  *  still told from what is typed. */
 export async function loadMeetingNote(meeting: Meeting, again = false) {
+  if (!again) await queue; // a save still on its way from an earlier visit is read, not overwritten
   const found = await meetingNote(meeting).catch(() => null);
-  if (!known(meeting.id)) return;
+  if (!meetingById(meeting.id)) return;
   if (!again) base.set(meeting.id, found ? (notesIn(found.text) ?? "") : "");
   set(draft => {
     draft.note = found ? { id: meeting.id, ...found } : null;
     draft.noted = meeting.id;
     if (!again) draft.conflict = false;
   });
+}
+/** The note for a meeting whose view opens: what an earlier visit read does not count, the editor waits for this read. */
+export function openMeetingNote(meeting: Meeting) {
+  set(draft => void (draft.noted = ""));
+  return loadMeetingNote(meeting);
 }
 /** Back to Today (Esc, and the view's back button). */
 export const backToToday = () => select(WAIT);
@@ -128,8 +135,6 @@ export const remember = (meeting: Meeting, note: { path: string; text: string; h
     draft.error = "";
   });
 
-// one write at a time: the typing's saves queue up behind each other
-let queue: Promise<unknown> = Promise.resolve();
 /** The typed notes into the note's `## Notes`. Where they were changed outside Relay since they were read, nothing is
  *  written and the view says so (`conflict`), unless `force` (Keep mine). */
 export function saveNotes(meeting: Meeting, typed: string, force = false) {
