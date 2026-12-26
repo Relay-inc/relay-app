@@ -49,7 +49,7 @@ import { loadCommands } from "./commands";
 import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
-import { pollAgents } from "./polls";
+import { answeredHere, pollAgents } from "./polls";
 import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, pluginsPage } from "../../domain/agents/plugins";
 import { captureOnClose, skipCapture } from "../today/capture";
@@ -685,6 +685,7 @@ export async function answer(request: Pending, choice: CardChoice) {
   const decision = decisionOf(request, choice);
   if (!decision) return false;
   await backend.answer(request.id, decision);
+  answeredHere.add(request.id);
   set(draft => {
     if (typeof choice === "string") {
       const { command, file_path } = request.input;
