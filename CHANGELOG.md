@@ -17,6 +17,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet.
+- A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in.
 
 ## [0.0.106] - 2026-12-25
 
