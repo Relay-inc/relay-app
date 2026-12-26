@@ -440,6 +440,24 @@ function onProcessExit(state: ConversationsState, key: string, env: EventEnv): E
 const toolImgs = (event: EventOf<"tool_images">, imageUrl: EventEnv["imageUrl"]) =>
   event.images.map(image => imageUrl(image.media_type, image.data));
 
+/** What a line of a transcript adds to the tool call it belongs to, when that one is among `items`. */
+function attach(items: Item[], entry: AgentEvent, imageUrl: EventEnv["imageUrl"]) {
+  if (!("id" in entry)) return;
+  const tool = items.find(x => x.id === entry.id);
+  if (!tool) return;
+  if (entry.type === "patch") tool.hunks = entry.hunks;
+  else if (entry.type === "tool_images") tool.imgs = toolImgs(entry, imageUrl);
+  // only a command shows what it printed: a transcript read from halfway cannot tell whose output this is
+  else if (entry.type === "tool_output" && tool.tool?.name === "Bash") tool.output = entry.text;
+  else if (entry.type === "sent_files")
+    tool.sent = { files: entry.files, ...(entry.caption ? { caption: entry.caption } : {}) };
+  else if (entry.type === "artifact") tool.artifact = entry.artifact;
+}
+/** A followed transcript is read in pieces: the results in this one of the tool calls `shown` from earlier ones. */
+export function attachLate(shown: Item[], history: AgentEvent[], imageUrl: EventEnv["imageUrl"]) {
+  for (const entry of history) attach(shown, entry, imageUrl);
+}
+
 // ---------- history from the transcript, when a conversation opens for the first time
 /** A transcript's events as items. `imageUrl` turns an inline image into something to show (a blob url). */
 export function toItems(
@@ -478,23 +496,7 @@ export function toItems(
     else if (entry.type === "compacted") items.push({ kind: "compact", text: compactedText(entry, t), state: "ok" });
     else if (entry.type === "text") pushText(items, entry.text, entry.delta);
     else if (entry.type === "tool_call") items.push(toolItem(entry.id, entry.name, entry.input, "ok", at));
-    else if (entry.type === "patch") {
-      // ponytail: a followed transcript read in pieces loses the patch whose call was in an earlier piece (it shows without line numbers)
-      const tool = items.find(x => x.id === entry.id);
-      if (tool) tool.hunks = entry.hunks;
-    } else if (entry.type === "tool_images") {
-      const tool = items.find(x => x.id === entry.id);
-      if (tool) tool.imgs = toolImgs(entry, imageUrl);
-    } else if (entry.type === "tool_output") {
-      const tool = items.find(x => x.id === entry.id);
-      if (tool) tool.output = entry.text;
-    } else if (entry.type === "sent_files") {
-      const tool = items.find(x => x.id === entry.id);
-      if (tool) tool.sent = { files: entry.files, ...(entry.caption ? { caption: entry.caption } : {}) };
-    } else if (entry.type === "artifact") {
-      const tool = items.find(x => x.id === entry.id);
-      if (tool) tool.artifact = entry.artifact;
-    }
+    else attach(items, entry, imageUrl);
   }
   settle();
   return items;

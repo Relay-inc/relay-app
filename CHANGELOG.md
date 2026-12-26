@@ -19,6 +19,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Skills and slash commands come from the Claude account that is active, not always from the first one.
 - A project's conversation is named after what you typed in the phone's list and in the terminal sessions, no longer after the project line Relay sends along.
 - A Codex command with a lot of output no longer slows the window down while it runs: it shows the end of the output, and all of it once it is done.
+- A Claude session followed from the terminal shows the output, images and changes of commands that take longer than two seconds.
 
 ## [0.0.106] - 2026-12-25
 
