@@ -16,6 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- An answer to a card on the phone that waits for the connection says so on the card, and your last answer counts when you change your mind meanwhile.
 - A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again.
 - Stop in the phone's progress notification also stops a conversation shared from your Mac, and says so when there was nothing to stop.
 - A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app.

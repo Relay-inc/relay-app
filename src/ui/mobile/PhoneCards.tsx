@@ -13,6 +13,7 @@ import { QuestionText } from "../components/QuestionText";
 import { describe } from "../components/PermissionCard";
 import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
+import { useAnswerCard } from "./PhoneParts";
 import { resize } from "./motion";
 
 // it shrinks to what the screen has left (the keyboard, an error above it) and scrolls inside, so its buttons stay on it
@@ -55,14 +56,9 @@ function FoldTitle(props: { title: string; line?: string; folded: boolean; onFol
  *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. Its title folds it. */
 function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   const { t } = useT();
-  const [busy, setBusy] = useState(false);
+  const { busy, err, pick } = useAnswerCard(request);
   const [folded, setFolded] = useState(false);
   const steps = planSteps(plan);
-  const pick = async (choice: "allow" | "deny") => {
-    setBusy(true);
-    await answerCard(request, choice).catch(() => false);
-    setBusy(false);
-  };
   return (
     <div data-card className={`${dock} max-h-3/4 p-3.5`}>
       <div className="flex flex-none">
@@ -88,6 +84,7 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
           <Markdown className="md-note" text={plan} />
         )}
       </div>
+      {err ? <p className="phone-error flex-none">{err}</p> : null}
       <div className={`${folded ? "hidden" : "flex"} flex-none gap-2`}>
         <button
           className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
@@ -110,12 +107,7 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
 
 function PermissionCard({ request }: { request: Pending }) {
   const { t } = useT();
-  const [busy, setBusy] = useState(false);
-  const pick = async (choice: "allow" | "always" | "deny") => {
-    setBusy(true);
-    await answerCard(request, choice).catch(() => false);
-    setBusy(false);
-  };
+  const { busy, err, pick } = useAnswerCard(request);
   const bash = request.tool_name === "Bash";
   return (
     <div className={`${dock} p-3.5`}>
@@ -127,6 +119,7 @@ function PermissionCard({ request }: { request: Pending }) {
       <div className="max-h-48 min-h-0 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
         {describe(request)}
       </div>
+      {err ? <p className="phone-error flex-none">{err}</p> : null}
       <div className="flex flex-none gap-2">
         <button
           className="h-12 flex-1 rounded-xl border border-separator-strong bg-bg text-base font-semibold disabled:opacity-50"
