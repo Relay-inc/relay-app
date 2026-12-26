@@ -21,6 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A Codex command with a lot of output no longer slows the window down while it runs: it shows the end of the output, and all of it once it is done.
 - A Claude session followed from the terminal shows the output, images and changes of commands that take longer than two seconds.
 - An OpenCode session from the terminal that stays open no longer has its whole history read again every two seconds.
+- An OpenCode subagent that asks for permission or has a question shows a card, instead of waiting for an answer that never comes.
 
 ## [0.0.106] - 2026-12-25
 

@@ -20,7 +20,8 @@ status and the other install commands in its hint. The program defaults to the f
   (`caps.persistent`). The bridge starts a private `opencode serve --hostname 127.0.0.1 --port 0` with a random
   `OPENCODE_SERVER_PASSWORD` (HTTP basic auth, user `opencode`), subscribes to `GET /event`, opens the session
   (`GET /session/<id>` to resume, `POST /session/<id>/fork` to fork, else `POST /session`; a resume opencode no longer
-  has starts a new one) and writes `bridge.session`. Then it passes the events of that session to stdout and turns the
+  has starts a new one) and writes `bridge.session`. Then it passes the events of that session, and what its subagents
+  ask in their child sessions, to stdout and turns the
   app's stdin lines into `POST /session/<id>/prompt_async` (with `model: {providerID, modelID}` and `variant`),
   `POST /permission/<id>/reply` and `POST /question/<id>/reply|reject`. A failed request is a `bridge.error` line.
   Closing its stdin stops the server.
