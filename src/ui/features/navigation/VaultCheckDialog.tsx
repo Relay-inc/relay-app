@@ -22,6 +22,7 @@ import { toast } from "../../../application/navigation/navigation";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
 import { useDerived } from "../../hooks/useDerived";
+import { useDialog } from "../../hooks/useDialog";
 import { useT } from "../../hooks/useT";
 import { DryRunSheet } from "./DryRunSheet";
 
@@ -290,6 +291,7 @@ export function VaultCheckDialog({
   const moves = plan ? tidySample(plan.moves, plan.moves.length) : [];
   const renamed = moves.filter(m => m.renamed).length;
   const trash = paths("unused_attachment");
+  const dialog = useDialog<HTMLDivElement>(t("vc.title", { workspace }), () => (sheet ? setSheet(null) : onClose()));
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/30"
@@ -298,14 +300,8 @@ export function VaultCheckDialog({
       }}
     >
       <div
-        role="dialog"
-        aria-label={t("vc.title", { workspace })}
-        className="relative w-180 max-h-[80vh] grid grid-rows-[auto_1fr_auto] gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
-        onKeyDown={e => {
-          if (e.key !== "Escape") return;
-          if (sheet) setSheet(null);
-          else onClose();
-        }}
+        {...dialog}
+        className="outline-0 relative w-180 max-h-[80vh] grid grid-rows-[auto_1fr_auto] gap-3 p-5 bg-bg border border-separator rounded-xl shadow-lg text-sm text-label"
       >
         <div className="flex items-center gap-3 h-7">
           <h2 className="text-base font-semibold">{t("vc.heading")}</h2>

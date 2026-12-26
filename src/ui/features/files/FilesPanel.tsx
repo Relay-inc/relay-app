@@ -148,7 +148,7 @@ function FileView({ view }: { view: { path: string; text: string | null; err: st
   const lines = useMemo(() => (view.text ?? "").split("\n"), [view.text]);
   const shown = lines.slice(0, MAX_LINES);
   return (
-    <Modal onClose={closeView}>
+    <Modal label={home(view.path)} onClose={closeView}>
       <ModalHeader
         left={<span className="min-w-0 truncate font-mono text-xs font-semibold">{home(view.path)}</span>}
         position=""

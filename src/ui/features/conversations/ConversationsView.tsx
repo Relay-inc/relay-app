@@ -38,6 +38,8 @@ import { ReviewView } from "../today/ReviewView";
 import { MeetingView } from "../meeting/MeetingView";
 import { PluginView } from "../plugins/PluginView";
 import { PageView } from "../workspace/PageView";
+import { PageBroken } from "../workspace/PageBroken";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { ChatBar } from "./ChatBar";
 import { ProjectPanel } from "./ProjectPanel";
 import { BackgroundTasks } from "./BackgroundTasks";
@@ -209,7 +211,14 @@ export function ConversationsView({ className }: { className: string }) {
   );
   // a meeting brings its own title bar (back to Today, the recording's controls)
   if (meeting) return <MeetingView className={`${className} relative bg-bg`} />;
-  if (page) return <PageView key={page} target={page} className={`${className} relative bg-bg`} />;
+  if (page) {
+    const place = `${className} relative bg-bg`;
+    return (
+      <ErrorBoundary key={page} fallback={error => <PageBroken target={page} error={error} className={place} />}>
+        <PageView target={page} className={place} />
+      </ErrorBoundary>
+    );
+  }
   if (ownScroll)
     return (
       <div className={`${className} flex flex-col relative bg-bg`}>

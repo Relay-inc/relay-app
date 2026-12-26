@@ -56,7 +56,7 @@ export function onboard(start: VaultStatus): Promise<void> {
 /** The welcome screen's Use button: the vault and its mapping saved, the screen gone. Throws what the backend said. */
 export async function saveOnboardingVault(vault: string, map: VaultMap) {
   const current = await backend.getSettings();
-  await backend.setSettings({ ...current, vault, vaults: { ...current.vaults, [vault]: map } });
+  await backend.setSettings({ ...current, vault, vaults: { ...current.vaults, [vault]: map } }, current);
   useWorkspaceStore.setState(draft => {
     draft.onboarding = null;
   });

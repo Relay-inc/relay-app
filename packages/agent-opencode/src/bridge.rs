@@ -3,7 +3,7 @@
 //!
 //! It starts a private server in the vault (127.0.0.1, a free port, a random password), opens or makes the session
 //! (resume: GET /session/<id>, fork: POST /session/<id>/fork, else POST /session) and, once subscribed to
-//! its events, writes `{"type":"bridge.session","id":…}`. Then it passes the server's events of that session to stdout, one JSON object per
+//! its events, writes `{"type":"bridge.session","id":…}`. Then it passes the server's events of that session, and what its subagents ask, to stdout, one JSON object per
 //! line, as they come from GET /event, and turns the app's stdin lines into requests:
 //!
 //! ```text
@@ -152,6 +152,8 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
         let (http, out, stopping, srv, sid) = (http.clone(), out.clone(), stopping.clone(), srv.clone(), sid.clone());
         std::thread::spawn(move || {
             let ours = |p: &Value| [&p["sessionID"], &p["part"]["sessionID"], &p["info"]["sessionID"]].iter().any(|v| v.as_str() == Some(&sid));
+            // a subagent works in a child session: what it asks is a card like any other, and it waits for the answer
+            let asks = |ev: &Value| matches!(ev["type"].as_str(), Some("permission.asked" | "question.asked"));
             let res = (|| -> Result<(), String> {
                 let resp = http.agent.get(format!("{}/event", http.url)).header("Authorization", &http.auth).header("Accept", "text/event-stream").call().map_err(|e| e.to_string())?;
                 if resp.status().as_u16() >= 400 { return Err(format!("HTTP Error {}", resp.status().as_u16())); }
@@ -164,7 +166,7 @@ pub fn run<W: Write + Send + 'static>(bin: &str, cfg: &Value, input: impl BufRea
                     let l = String::from_utf8_lossy(&buf);
                     let Some(data) = l.trim_end_matches(['\r', '\n']).strip_prefix("data:").map(String::from) else { continue };
                     let Ok(ev) = serde_json::from_str::<Value>(&data) else { continue };
-                    if ours(&ev["properties"]) { out.json(&ev); }
+                    if ours(&ev["properties"]) || asks(&ev) { out.json(&ev); }
                 }
             })();
             if let Err(e) = res { if !stopping.load(SeqCst) { out.json(&json!({"type": "bridge.error", "message": format!("opencode events: {e}")})); } }

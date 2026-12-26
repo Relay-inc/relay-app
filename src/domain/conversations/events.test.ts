@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { produce, enableMapSet } from "immer";
-import { applyAgentEvent, contextOf, learnWindow, toItems, withLive, type EventEnv } from "./events.ts";
+import {
+  applyAgentEvent,
+  attachLate,
+  contextOf,
+  learnWindow,
+  settleWaiting,
+  toItems,
+  unwritten,
+  withLive,
+  type EventEnv,
+} from "./events.ts";
 import { initialConversations, type ConversationsState } from "./state.ts";
 import type { Item } from "./types.ts";
 
@@ -381,6 +391,29 @@ test("a transcript's tool step shows the images its result held", () => {
   assert.equal(items[1].output, "a.md");
 });
 
+test("a result read in a later piece than its call lands on that call, and only a command's shows as output", () => {
+  const shown = toItems(
+    [
+      { type: "tool_call", id: "t1", name: "Bash", input: { command: "make" } },
+      { type: "tool_call", id: "t2", name: "Read", input: { file_path: "/v/shot.png" } },
+    ],
+    () => "",
+    t,
+  );
+  const later: Parameters<typeof toItems>[0] = [
+    { type: "tool_output", id: "t1", text: "built" },
+    { type: "tool_images", id: "t2", images: [{ media_type: "image/png", data: "AA==" }] },
+    { type: "tool_output", id: "t2", text: "the file" },
+    { type: "tool_output", id: "gone", text: "x" },
+  ];
+  assert.deepEqual(
+    toItems(later, () => "", t),
+    [],
+  );
+  attachLate(shown, later, (mt, data) => `${mt};${data}`);
+  assert.deepEqual([shown[0].output, shown[1].output, shown[1].imgs], ["built", undefined, ["image/png;AA=="]]);
+});
+
 // two messages sent to Claude Code, neither read yet
 const sentTwo = () =>
   produce(fresh(), draft => {
@@ -580,4 +613,51 @@ test("a transcript that lands keeps what came while it was on its way, once", ()
   assert.deepEqual(withLive(read, [{ kind: "thinking", text: "hm" }, ai("is ready."), done]), [...read, done]);
   // a call that got its result meanwhile keeps it
   assert.deepEqual(withLive(read, [tool("err"), ai("Next.")]), [me, tool("err"), read[2], ai("Next.")]);
+});
+
+test("a resync that ends a turn sends what was held for it, not what waits for the user", () => {
+  const busy = (wait?: true) =>
+    produce(fresh(), draft => {
+      draft.status["c:1"] = "busy";
+      draft.queued["c:1"] = 1;
+      draft.held["c:1"] = [{ text: "next", imgs: [], files: [], wait }];
+    });
+  const held = { kind: "send-held", key: "c:1" } as const;
+  assert.deepEqual(run(busy(), { type: "resync", busy: false }).effects, [held]);
+  assert.deepEqual(run(busy(true), { type: "resync", busy: false }).effects, []);
+  assert.deepEqual(run(busy(), { type: "resync", busy: true }).effects, []);
+  const ended = { type: "turn_end", ok: true, error: null } as const;
+  assert.ok(run(busy(), ended).effects.some(effect => effect.kind === "send-held"));
+  assert.ok(!run(busy(true), ended).effects.some(effect => effect.kind === "send-held"));
+});
+
+test("a waiting message the transcript has is taken up, the same words said before are not it", () => {
+  const me = (text: string, at: number): Item => ({ kind: "me", text, at });
+  const waiting = produce(fresh(), draft => {
+    draft.status["c:1"] = "busy";
+    draft.taken["c:1"] = 1;
+    draft.waiting["c:1"] = [me("go on", 1_000_000)];
+  });
+  const settle = (read: Item[]) => produce(waiting, draft => settleWaiting(draft, "c:1", read));
+  assert.equal(settle([me("go on", 500_000)]).waiting["c:1"].length, 1);
+  const taken = settle([me("Mail from Ada\n\ngo on", 1_002_000)]);
+  assert.equal(taken.waiting["c:1"], undefined);
+  assert.equal(taken.taken["c:1"], 2);
+});
+
+test("a transcript that lands keeps a message just sent and an answer half streamed", () => {
+  const me: Item = { kind: "me", text: "yes", at: 1_000_000 };
+  const old: Item = { kind: "me", text: "yes", at: 5_000 };
+  const half: Item = { kind: "ai", text: "The export" };
+  assert.deepEqual(unwritten([old], [old, me], false), [me]);
+  assert.deepEqual(unwritten([old, { ...me }], [old, me], false), []);
+  assert.deepEqual(unwritten([me], [me, half], true), [half]);
+  // whole in it already, or no turn that would go on with it
+  assert.deepEqual(unwritten([me, { kind: "ai", text: "The export is ready." }], [me, half], true), []);
+  assert.deepEqual(unwritten([me], [me, half], false), []);
+});
+
+test("a tool call that is replayed shows once", () => {
+  const call = { type: "tool_call", id: "t1", name: "Read", input: {} } as const;
+  assert.equal(run(fresh(), call, call).next.messages["c:1"].length, 1);
 });

@@ -145,7 +145,7 @@ export function ClaudePluginsSection({ provider, name }: { provider: string; nam
                   on={plugin.enabled}
                   label={plugin.name}
                   disabled={!!busy}
-                  onToggle={on => void run(plugin.id, installedOp(on ? "enable" : "disable", plugin))}
+                  onToggle={on => run(plugin.id, installedOp(on ? "enable" : "disable", plugin))}
                 />
               )}
             </>

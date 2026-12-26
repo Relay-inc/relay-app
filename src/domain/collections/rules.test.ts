@@ -225,3 +225,12 @@ test("a collection's columns and sort come from its type in the registry", () =>
   // a type the registry lacks lists its notes by title
   assert.deepEqual(defOf("people", { types: [] }).columns, [{ key: "title", kind: "title" }]);
 });
+
+test("a date with a time is in a range that ends on its day", () => {
+  const timed = row("Late.md", "Meeting", { date: ["2026-10-08T10:00"] }, { date: "2026-10-08T10:00" });
+  const on = (from: string, to: string) =>
+    evaluate([timed], newView("meetings", "", [{ key: "date", from, to }])).length;
+  assert.equal(on("2026-09-08", "2026-10-08"), 1);
+  assert.equal(on("2026-10-08", "2026-10-09"), 1);
+  assert.equal(on("2026-09-08", "2026-10-07"), 0);
+});

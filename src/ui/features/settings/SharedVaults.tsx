@@ -546,6 +546,7 @@ function TeamMembers({ vault, info }: { vault: SharedVault; info: SharedInfo | n
     ["reader", t("set.sharedReader")],
     ["admin", t("set.sharedAdmin")],
   ];
+  // only after a change that worked: it clears the message of one that failed
   const reread = () => openWorkspace(vault.id, true);
   return (
     <Section title={t("set.sharedMembers")}>
@@ -565,8 +566,7 @@ function TeamMembers({ vault, info }: { vault: SharedVault; info: SharedInfo | n
                   disabled={busy}
                   value={a.role}
                   onChange={async e => {
-                    await setTeamMember(vault.fp, vault.id, a.email, e.target.value as SharedRole);
-                    reread();
+                    if (await setTeamMember(vault.fp, vault.id, a.email, e.target.value as SharedRole)) reread();
                   }}
                 >
                   {roles.map(([value, label]) => (
@@ -585,9 +585,9 @@ function TeamMembers({ vault, info }: { vault: SharedVault; info: SharedInfo | n
                     className={buttonClass("dangerSolid")}
                     disabled={busy}
                     onClick={async () => {
-                      await setTeamMember(vault.fp, vault.id, a.email, "");
+                      const gone = await setTeamMember(vault.fp, vault.id, a.email, "");
                       setRemoving("");
-                      reread();
+                      if (gone) reread();
                     }}
                   >
                     {t("ag.remove")}
@@ -641,7 +641,8 @@ function TeamMembers({ vault, info }: { vault: SharedVault; info: SharedInfo | n
               // an account the organisation has is only added: an organisation admin's invite would make it a link
               // that logs in as that person
               if (overview?.accounts.some(a => a.email === who)) {
-                if (await setTeamMember(vault.fp, vault.id, who, role)) setEmail("");
+                if (!(await setTeamMember(vault.fp, vault.id, who, role))) return;
+                setEmail("");
                 reread();
                 return;
               }

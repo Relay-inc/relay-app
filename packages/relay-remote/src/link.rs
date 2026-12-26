@@ -88,12 +88,14 @@ impl Link {
 
     /// A command for the host and its result, waited for up to `wait`; None when there was none by then. With `withdraw` a
     /// command without a result is taken back, so it is never delivered behind the user's back; else it stays in the
-    /// outbox and goes out again when the connection is back (the host applies a command once, by its id).
+    /// outbox and goes out again when the connection is back (the host applies a command once, by its id), in the place of
+    /// an earlier one about the same `id` that still waits there: the user's last answer to a card counts.
     pub fn run(&self, wait: Duration, kind: &str, body: Value, withdraw: bool) -> Option<rp::Outcome> {
         let deadline = Instant::now() + wait;
         let mut g = held(&self.st);
         // a command carries the epoch of the state it is for: there is none before the first one
         while g.sub.epoch().is_none() { g = self.nap(g, deadline)?; }
+        if !withdraw { g.sub.supersede(kind, &body["id"]); }
         let (id, frame) = g.sub.command(kind, body);
         g.waiting.insert(id.clone(), None);
         let mut sent = None;
@@ -199,6 +201,17 @@ mod tests {
         let g = held(&l.st);
         assert_eq!(g.sub.pending(), 1, "sent again with the hello of the next connection");
         assert!(g.waiting.is_empty());
+    }
+
+    #[test]
+    fn a_second_answer_to_a_card_takes_the_place_of_the_one_that_waits() {
+        let l = link_with_state();
+        let answer = |id: &str, behavior: &str| { l.run(Duration::ZERO, "answer", json!({"id": id, "decision": {"behavior": behavior}}), false); };
+        answer("x", "allow");
+        answer("y", "allow");
+        answer("x", "deny");
+        let sent: Vec<Value> = held(&l.st).sub.connect().into_iter().filter_map(|f| match f { rp::Frame::Cmd { body, .. } => Some(body), _ => None }).collect();
+        assert_eq!(sent.iter().map(|b| (b["id"].as_str().unwrap(), b["decision"]["behavior"].as_str().unwrap())).collect::<Vec<_>>(), [("y", "allow"), ("x", "deny")]);
     }
 
     #[test]

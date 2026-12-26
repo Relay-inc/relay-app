@@ -62,7 +62,9 @@ export function MachineAddresses({ machine, via }: { machine: Machine; via?: str
             }}
             onKeyDown={e => {
               if (e.key === "Enter" && input.trim()) add();
-              if (e.key === "Escape") close();
+              if (e.key !== "Escape") return;
+              e.preventDefault(); // the window closes on an Escape nobody took
+              close();
             }}
           />
           <button className={buttonClass("plain")} disabled={!input.trim()} onClick={add}>

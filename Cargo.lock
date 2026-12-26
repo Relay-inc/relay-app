@@ -4263,6 +4263,7 @@ dependencies = [
  "agent-core",
  "agent-registry",
  "chrono",
+ "relay-remote",
  "serde",
  "serde_json",
 ]

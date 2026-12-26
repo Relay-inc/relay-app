@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { produce, enableMapSet } from "immer";
 import { applyAgentEvent, type EventEnv } from "./events.ts";
-import { hold, joinHeld, takeHeld, type Held } from "./queue.ts";
+import { heldAgain, heldToKeep, hold, joinHeld, takeHeld, type Held } from "./queue.ts";
 import { initialConversations, type ConversationsState } from "./state.ts";
 
 enableMapSet();
@@ -102,4 +102,13 @@ test("send now, edit and remove take one message out and keep the others", () =>
   // the last one out leaves no empty list behind: the stack goes away
   const none = edit(next, draft => void takeHeld(draft, "c:1", 0));
   assert.equal(none.held["c:1"], undefined);
+});
+
+test("held messages come back after a restart, waiting for the user; pictures too big to keep are left out", () => {
+  const held = { "c:1": [msg("first", [img("a")]), msg("", [], ["/x.txt"])], "c:2": [msg("", [img("b".repeat(3e6))])] };
+  const kept = JSON.parse(JSON.stringify(heldToKeep(held)));
+  assert.deepEqual(
+    heldAgain(kept, (_, data) => `blob:${data}`),
+    { "c:1": held["c:1"].map(item => ({ ...item, wait: true })) },
+  );
 });

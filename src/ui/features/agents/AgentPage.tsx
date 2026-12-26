@@ -46,7 +46,9 @@ export function AgentPage({ id, agent: given }: { id: string; agent?: Sub }) {
         return;
       }
       next.current = part.next;
-      setItems(have => (have ? (part.items.length ? [...have, ...part.items] : have) : part.items));
+      setItems(have =>
+        have ? (part.items.length ? [...part.late(have), ...part.items] : part.late(have)) : part.items,
+      );
     };
     read();
     // ponytail: polls the file every 2 s while the agent runs; a file watcher if many pages are followed at once

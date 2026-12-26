@@ -1,6 +1,9 @@
 // A page open in the editor and its file changed by someone else: a line-based three-way merge (diff3) of what Relay
 // last read or wrote (base), what is typed (ours) and the file now (theirs).
 
+/** `text` with "\n" for every line ending, as the editor holds it, and whether its lines end in "\r\n". */
+export const asLf = (text: string) => ({ text: text.replace(/\r\n?/g, "\n"), crlf: /^[^\n]*\r\n/.test(text) });
+
 /** A changed run of lines: base lines [from, to) became `lines`. */
 export type Hunk = { from: number; to: number; lines: string[] };
 

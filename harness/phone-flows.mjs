@@ -92,6 +92,8 @@ const drag = async (box, dy, ms = 80) => {
   await touch("touchEnd", null);
   await cdp.detach();
 };
+// a command that does not get through from now on, "" when it does again
+const fails = (cmd, why) => page.evaluate(([c, w]) => window.__harness.phoneFails(c, w), [cmd, why]);
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -431,6 +433,158 @@ const flows = {
     assert.equal(await page.getByText("Next the axis.").count(), 1);
     assert.equal(await reads(), first + 1);
   },
+  "a message that does not go is back in the field, or waits when something new is typed": async () => {
+    await start();
+    await openChart();
+    await fails("send", "100.64.0.3:47800: no answer");
+    const field = page.getByPlaceholder(/^Message /);
+    await page.locator("input[type=file]").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: PNG });
+    await button("Show larger").waitFor();
+    await field.fill("Make the legend bigger");
+    await button("Send").click();
+    await page.getByText("no answer").first().waitFor();
+    assert.equal(await field.inputValue(), "Make the legend bigger");
+    await button("Show larger").waitFor();
+    assert.equal(await page.getByText("Make the legend bigger").count(), 1, "in the field only");
+    // read again: still there
+    await away(5_000);
+    await page.waitForTimeout(300);
+    assert.equal(await field.inputValue(), "Make the legend bigger");
+    await button("Send").click();
+    await field.fill("And the axis");
+    await page.getByText("Not sent: send, edit or clear these").waitFor();
+    assert.equal(await field.inputValue(), "And the axis");
+    await page.evaluate(() => {
+      const h = window.__harness;
+      h.phoneFails("send", "");
+      // the end of a turn does not send it: it may have arrived
+      h.emitAgent(h.keys.sentFiles, { type: "text", text: "Working on it." });
+      h.emitAgent(h.keys.sentFiles, { type: "turn_end", ok: true, error: null });
+      h.emitAgent(h.keys.sentFiles, { type: "resync", busy: false });
+    });
+    await button("Make the legend bigger").click();
+    assert.equal(await field.inputValue(), "Make the legend bigger\n\nAnd the axis");
+    assert.equal(await page.evaluate(() => window.__harness.lastSend()), null);
+  },
+  "a draft and a held message are there after a restart, the held one waits": async () => {
+    await start();
+    await openChart();
+    await page.evaluate(() => window.__harness.working(window.__harness.keys.sentFiles));
+    const field = page.getByPlaceholder(/^Message /);
+    await field.fill("Then the axis");
+    await button("Send").click();
+    await page.getByText("1 queued").waitFor();
+    await field.fill("Half a thought");
+    await page.goto(`${server.url}/mobile.html?keep=1`);
+    await openChart();
+    await page.getByText("Not sent: send, edit or clear these").waitFor();
+    assert.equal(await field.inputValue(), "Half a thought");
+    assert.equal(await page.evaluate(() => window.__harness.lastSend()), null);
+    await page.getByRole("button", { name: "Send", exact: true }).first().click();
+    await page.waitForFunction(() => window.__harness.lastSend()?.text === "Then the axis");
+    assert.equal(await page.evaluate(() => localStorage.getItem("phone-held")), "{}");
+  },
+  "a capture that does not go stays open with why": async () => {
+    await start();
+    await fails("send", "100.64.0.3:47800: no answer");
+    await button("Capture").click();
+    await button("Stop dictating").click();
+    await button("Dictate").waitFor();
+    await page.locator("textarea").fill("Call the printer");
+    await button("Start agent").click();
+    await page.getByText("no answer").waitFor();
+    assert.match(await page.locator("textarea").inputValue(), /^Call the printer/);
+    await fails("send", "");
+    await button("Start agent").click();
+    await inConversation();
+    assert.match(await page.evaluate(() => window.__harness.lastSend().text), /Call the printer/);
+  },
+  "a share leaves what is typed and attached in its conversation": async () => {
+    await start();
+    await openChart();
+    const field = page.getByPlaceholder(/^Message /);
+    await page.locator("input[type=file]").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: PNG });
+    await button("Show larger").waitFor();
+    await field.fill("Half a thought");
+    await fails("send", "100.64.0.3:47800: no answer");
+    await page.evaluate(() => window.__phone.share({ subject: "", text: "https://example.com/legend", files: [] }));
+    await page.getByRole("radio", { name: /Pipeline chart/ }).click();
+    await button("Send").click();
+    await page.getByText("no answer").waitFor();
+    await fails("send", "");
+    await button("Send").click();
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Half a thought");
+    await button("Show larger").waitFor();
+    const sent = await page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "send").pop().args);
+    assert.match(sent.text, /example.com\/legend/);
+    assert.deepEqual(sent.images, []);
+  },
+  "a first message that does not go is there to start again": async () => {
+    await start();
+    await fails("send", "100.64.0.3:47800: no answer");
+    await button("New").click();
+    await page.locator("textarea").fill("Check the export");
+    await button("Start").click();
+    const field = page.getByPlaceholder(/^Message /);
+    await page.getByText("no answer").first().waitFor();
+    assert.equal(await field.inputValue(), "Check the export");
+    await back();
+    await button("New").click();
+    assert.equal(await page.locator("textarea").inputValue(), "Check the export");
+  },
+  "a stop that does not get through says so, and the turn goes on": async () => {
+    await start();
+    await openChart();
+    await page.evaluate(() => window.__harness.working(window.__harness.keys.sentFiles));
+    await fails("stop", "100.64.0.3:47800: no answer");
+    await button("Stop").click();
+    await page.getByText("Not stopped, it works on").waitFor();
+    await button("Stop").waitFor();
+    assert.equal(await page.getByText("Stopped.").count(), 0);
+    // nor does Send now send while it goes on
+    await page.getByPlaceholder(/^Message /).fill("Then the axis");
+    await button("Send").click();
+    await button("Send now").click();
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => window.__harness.lastSend()), null);
+    await fails("stop", "");
+    await button("Send now").click();
+    await page.getByText("Stopped.").waitFor();
+    await page.waitForFunction(() => window.__harness.lastSend()?.text === "Then the axis");
+  },
+  "an answer that waits for the connection says so on its card": async () => {
+    await start();
+    await fails("answer", "your answer will be sent when the connection is back");
+    await button("Allow").click();
+    await page.getByText("your answer will be sent").waitFor();
+    await button("Deny").waitFor();
+  },
+  "typing pauses the mic instead of being overwritten": async () => {
+    await start();
+    await openChart();
+    await button("Dictate").click();
+    const field = page.getByPlaceholder(/^Message /);
+    await page.waitForFunction(() => document.querySelector("textarea").value);
+    await field.fill("My own words");
+    await page.waitForTimeout(700);
+    assert.equal(await field.inputValue(), "My own words");
+    await button("Dictate").waitFor();
+  },
+  "back in the app, a followed conversation is read once, after what it missed": async () => {
+    await start();
+    await openChart();
+    await inConversation();
+    const reads = () => page.evaluate(() => window.__harness.calls.filter(c => c.cmd === "history").length);
+    const before = await reads();
+    await away(5_000);
+    await page.waitForTimeout(200);
+    assert.equal(await reads(), before, "its connection tells when");
+    await page.evaluate(() => window.__harness.phoneHosted(false));
+    await away(5_000);
+    await page.waitForTimeout(200);
+    assert.equal(await reads(), before + 1);
+  },
   "a swipe archives a conversation, undo brings it back": async () => {
     await start();
     await button("Chats").click();
@@ -597,11 +751,27 @@ const flows = {
   },
 };
 
+// what the page threw, and commands without an answer in the mock, break nothing a flow looks at
+const errors = [];
+page.on("pageerror", error => errors.push(`page error: ${error.message}`));
+// the harness's clock catches what a timer throws and only logs it
+page.on("console", message => {
+  const { url } = message.location();
+  // the system Chrome (CI) asks for an icon, which the phone app's page does not have
+  if (message.type() === "error" && !url.endsWith("/favicon.ico")) errors.push(`console error: ${message.text()} ${url}`);
+});
+const broken = async () => {
+  const unmocked = await page.evaluate(() => [...(window.__harness?.unmocked ?? [])]);
+  return [...errors.splice(0), ...unmocked.map(cmd => `${cmd} has no answer in mock-backend.ts`)];
+};
+
 let failed = 0;
 for (const [name, flow] of Object.entries(flows)) {
   if (only.length && !only.some(word => name.includes(word))) continue;
   try {
+    errors.length = 0;
     await flow();
+    assert.deepEqual(await broken(), []);
     console.log(`ok    ${name}`);
   } catch (error) {
     failed++;

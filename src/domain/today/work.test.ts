@@ -9,7 +9,7 @@ const meeting = (id: string, start: number, end: number) => ({ id, title: id, st
 test("work in progress: a started review, the draft, a running or recorded meeting", () => {
   const work = workItems({
     reviews: [{ item: "review:u", title: "Review #1", project: "P" }],
-    compose: { mail: "mail:a@b:1", title: "Re: rate", project: null },
+    drafts: [{ mail: "mail:a@b:1", title: "Re: rate", project: null }],
     meetings: [
       meeting("running", now - 10, now + 10),
       meeting("later", now + 10, now + 20),

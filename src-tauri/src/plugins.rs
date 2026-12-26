@@ -33,7 +33,8 @@ const PROTOCOL: &str = "2025-11-25";
 /// The MCP Apps extension (SEP-1865) and the one content type a view may have.
 const UI_EXT: &str = "io.modelcontextprotocol/ui";
 const UI_MIME: &str = "text/html;profile=mcp-app";
-const SCHEME: &str = "relay-plugin";
+/// Where the webview finds the `relay-plugin` scheme: WebView2 has no schemes of an app's own, there it is a host.
+const VIEWS: &str = if cfg!(windows) { "http://relay-plugin.localhost" } else { "relay-plugin://localhost" };
 
 // ---------- JSON-RPC over stdio: one message per line
 
@@ -404,7 +405,7 @@ pub async fn plugin_view(app: AppHandle, id: String, uri: Option<String>) -> Res
         let applied: serde_json::Map<String, Value> = ["connectDomains", "resourceDomains", "frameDomains", "baseUriDomains"].iter()
             .map(|k| (k.to_string(), Value::Array(meta["csp"][*k].as_array().into_iter().flatten().filter(|s| s.as_str().is_some_and(source_ok)).cloned().collect())))
             .collect();
-        Ok(json!({"url": format!("{SCHEME}://localhost/{id}/{n}"), "uri": uri, "name": view["name"], "prefersBorder": meta["prefersBorder"].as_bool(), "csp": applied}))
+        Ok(json!({"url": format!("{VIEWS}/{id}/{n}"), "uri": uri, "name": view["name"], "prefersBorder": meta["prefersBorder"].as_bool(), "csp": applied}))
     }).await.map_err(|e| e.to_string())?
 }
 

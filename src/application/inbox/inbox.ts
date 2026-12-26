@@ -1,6 +1,6 @@
 import * as backend from "../../infrastructure/backend";
 import { t, tn } from "../../shared/i18n";
-import { keeps, folderList } from "../../domain/inbox/rules";
+import { INBOX, keeps, folderList } from "../../domain/inbox/rules";
 import { useInboxStore } from "./store";
 import { toast } from "../navigation/navigation";
 import { workspacePaths } from "../navigation/pages";
@@ -90,7 +90,7 @@ export function saveEdit() {
   const edit = st().edit;
   set(draft => {
     const item = draft.proposal[activeFolder()]?.items.find(x => x.path === draft.edit?.path);
-    if (item && draft.edit) item.dest = draft.edit.dest;
+    if (item && draft.edit) item.dest = draft.edit.dest.trim() || INBOX;
     draft.edit = null;
   });
   return edit;

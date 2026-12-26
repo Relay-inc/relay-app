@@ -42,6 +42,7 @@ function poll() {
         void cancelVoice();
         return;
       }
+      if (useVoiceStore.getState().state === "off") return; // cancelled while this was asked
       sink.write(withHeard(base, heard.text));
       if (heard.listening) return;
       clearInterval(timer);
