@@ -16,18 +16,18 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay.
-- Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed.
-- A setting that could not be saved goes back to what it was and says why, on every Settings page, in the sidebar and for agents' access to a tool.
-- Escape in a menu or a name or address field in Settings closes only that, not the whole window.
-- Removing a calendar or a Notion workspace no longer switches a disconnected Calendar or Notion back on.
-- Removing a mail account and saving also removes its app password from the keychain.
-- A role change or removal in a team workspace that failed says so.
-- Settings asks first before it turns an account off, takes a member out of a workspace, disconnects Slack, removes the organisation's Slack bot, or removes a plugin or a Notion workspace.
-- Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys.
-- A tracker's form keeps what you typed when saving it fails.
-- The phone pairing code in Settings is renewed before it expires, also after you were on another page.
-- Settings › Privacy & access lists every tool agents can use: Notion, Buddy, Cloud Build, Aikido and comments on pages were missing.
+- A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay (#906).
+- Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed (#906).
+- A setting that could not be saved goes back to what it was and says why, on every Settings page, in the sidebar and for agents' access to a tool (#906).
+- Escape in a menu or a name or address field in Settings closes only that, not the whole window (#906).
+- Removing a calendar or a Notion workspace no longer switches a disconnected Calendar or Notion back on (#906).
+- Removing a mail account and saving also removes its app password from the keychain (#906).
+- A role change or removal in a team workspace that failed says so (#906).
+- Settings asks first before it turns an account off, takes a member out of a workspace, disconnects Slack, removes the organisation's Slack bot, or removes a plugin or a Notion workspace (#906).
+- Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys (#906).
+- A tracker's form keeps what you typed when saving it fails (#906).
+- The phone pairing code in Settings is renewed before it expires, also after you were on another page (#906).
+- Settings › Privacy & access lists every tool agents can use: Notion, Buddy, Cloud Build, Aikido and comments on pages were missing (#906).
 
 ## [0.0.106] - 2026-12-25
 
