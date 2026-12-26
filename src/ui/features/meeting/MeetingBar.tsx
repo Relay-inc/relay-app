@@ -32,7 +32,7 @@ function Level({ label, level, tone }: { label: string; level: number; tone: str
  *  Cancel; while it is written out the progress, and with a final model its name and windows done of all. */
 export function MeetingBar({ meeting, note }: { meeting: Meeting; note: { path: string } | null }) {
   const { t } = useT();
-  const { phase, secs, me, others, system, heard, why, progress, final } = useRecordingStore();
+  const { phase, secs, me, others, system, heard, why, progress, final, lost } = useRecordingStore();
   const mine = useRecordingStore(s => s.meeting?.id === meeting.id);
   const [confirm, setConfirm] = useState(false);
   const file = note?.path.split("/").pop();
@@ -62,6 +62,11 @@ export function MeetingBar({ meeting, note }: { meeting: Meeting; note: { path: 
             <RecDot className="size-2.25 rounded-full bg-late animate-pulse ring-3 ring-late/20" />
             <span className="font-mono text-[13px] tabular-nums">{clock(secs)}</span>
           </span>
+          {lost ? (
+            <span role="alert" className="max-w-90 text-xs leading-tight text-late">
+              {t(lost === "me" ? "rec.lostMe" : "rec.lostOthers")}
+            </span>
+          ) : null}
           <Level label={t("rec.me")} level={me} tone="bg-ok" />
           {system ? (
             <Level label={othersLabel(meeting.people, t("rec.others"))} level={others} tone="bg-secondary" />

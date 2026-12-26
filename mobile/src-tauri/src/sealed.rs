@@ -39,6 +39,10 @@ fn run<R: Runtime>(_app: &AppHandle<R>, _cmd: &str, data: &[u8]) -> Result<Vec<u
 /// What is sealed: the identity (DER, base64), and the mirror's key and the link to the laptop when pairing gave them.
 pub struct Secrets { pub id: Identity, pub mirror: Option<String>, pub link: Option<String> }
 
+/// What `load` fails with when the file was sealed on another phone, or before a reinstall (SealedPlugin.kt `open`): it
+/// opens nowhere any more, so the phone is not paired.
+const ELSEWHERE: &str = "not paired yet";
+
 fn file(dir: &Path) -> PathBuf { dir.join("secrets.bin") }
 
 /// The secrets from their opened bytes (also what a notification's answer gets from Kotlin, headless.rs).
@@ -66,6 +70,17 @@ pub fn load<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> Result<Secrets, Strin
     Ok(s)
 }
 
+/// The secrets to pair with: those there are, new ones in place of a file that opens nowhere any more.
+pub fn load_to_pair<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> Result<Secrets, String> {
+    or_new(load(app, dir))
+}
+fn or_new(loaded: Result<Secrets, String>) -> Result<Secrets, String> {
+    match loaded {
+        Err(e) if e.contains(ELSEWHERE) => Ok(Secrets { id: Identity::generate().map_err(|e| e.to_string())?, mirror: None, link: None }),
+        other => other,
+    }
+}
+
 /// Seal and write the secrets (a temp file, then a rename).
 pub fn save<R: Runtime>(app: &AppHandle<R>, dir: &Path, s: &Secrets) -> Result<(), String> {
     let plain = json!({"cert": B64.encode(&s.id.cert_der), "key": B64.encode(&s.id.key_der), "mirror": s.mirror, "link": s.link}).to_string();
@@ -73,4 +88,14 @@ pub fn save<R: Runtime>(app: &AppHandle<R>, dir: &Path, s: &Secrets) -> Result<(
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let tmp = dir.join("secrets.bin.tmp");
     fs::write(&tmp, sealed).and_then(|_| fs::rename(&tmp, file(dir))).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_file_from_another_phone_makes_way_when_pairing_a_failing_keystore_does_not() {
+        assert!(or_new(Err("not paired yet".into())).is_ok_and(|s| s.mirror.is_none() && !s.id.key_der.is_empty()));
+        assert_eq!(or_new(Err("open: Keystore busy".into())).err().as_deref(), Some("open: Keystore busy"));
+    }
 }

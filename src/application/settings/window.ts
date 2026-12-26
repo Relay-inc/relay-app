@@ -3,6 +3,7 @@ import { mentionsOn, type Settings } from "../../domain/settings/types";
 import { pluginsPageAgent } from "../../domain/agents/plugins";
 import * as backend from "../../infrastructure/backend";
 import { storage } from "../../infrastructure/storage";
+import { followMail } from "../../domain/settings/mail";
 import { applyTheme, closeWindow, setTitle } from "../../infrastructure/window";
 import { initLanguage } from "./settings";
 import { watchUpdates } from "./updates-page";
@@ -16,7 +17,7 @@ import { useSettingsStore, type SettingsTab } from "./store";
 // conversations run), Integrations the external services, Plugins the MCP servers that bring views, Voice dictation,
 // Shortcuts the keys, Mentions the Slack workspace that can ask Relay (mentions-page.ts), Automation what Relay does on its own, Privacy & access what macOS lets Relay do and what agents
 // may do with the user's tools, Labs the features still being tried, Updates Relay itself and the agent CLIs; each
-// page's use cases are in <page>-page.ts and integrations.ts. Saving emits "settings-changed" from the backend, the main window follows it.
+// page's use cases are in <page>-page.ts and integrations.ts. Every save emits "settings-changed" from the backend, both windows follow it.
 const PAGES = {
   general: ["set.tab.general", "gear"],
   vault: ["set.tab.vault", "vault"],
@@ -65,10 +66,15 @@ const set = useSettingsStore.setState;
 
 /** The window's start: the settings, the vault status, the language, theme and accent, the page it was on. */
 export async function initSettingsWindow() {
-  const saved = await backend.getSettings();
+  // what the main window or the backend itself saves while this window is open (an automation, a sign-in); listening
+  // before the settings are read, so nothing falls in between
+  await backend.onSettingsChanged(next => {
+    if (!saving) follow(next); // else `store` reads them again at its end
+  });
   const vaultStatus = await backend.vaultStatus();
   const extraVaults = await backend.extraVaultsStatus();
   await initLanguage();
+  const saved = await backend.getSettings();
   applyTheme(saved.theme, saved.accent, saved.motion !== false);
   // Relay › Check for Updates opens the window on Updates (src-tauri/src/lib.rs open_settings), else the last page
   const asked = (window as { __relayTab?: string | null }).__relayTab;
@@ -120,26 +126,51 @@ export const close = closeWindow;
 export const openLink = (url: string) => backend.openUrl(url);
 
 /** The settings saved, with the vault status read again (General and Projects); `done` is the message to show when
- *  it worked, none when empty. */
+ *  it worked, none when empty. A failure shows under the page (SettingsApp). */
 export async function save(next: Settings, done = "") {
   try {
-    const saved = await backend.setSettings(next);
-    const vaultStatus = await backend.vaultStatus();
-    const extraVaults = await backend.extraVaultsStatus();
+    await store(next);
     set(draft => {
-      draft.settings = saved;
-      draft.vaultStatus = vaultStatus;
-      draft.extraVaults = extraVaults;
       draft.message = done ? { text: done, ok: true } : null;
     });
   } catch (e) {
-    set(draft => {
+    return set(draft => {
       draft.message = { text: String(e), ok: false };
     });
   }
+  try {
+    const [vaultStatus, extraVaults] = await Promise.all([backend.vaultStatus(), backend.extraVaultsStatus()]);
+    set(draft => {
+      draft.vaultStatus = vaultStatus;
+      draft.extraVaults = extraVaults;
+    });
+  } catch (e) {
+    console.error(e); // the save itself worked: the page keeps the status it had
+  }
 }
-/** A change saved by a page itself (Agents, Integrations): the window keeps what the backend answered. */
+/** The settings as they are now, with the look they ask for (a look tried by a save that was refused goes back). */
+function follow(now: Settings) {
+  commit(now);
+  void applyTheme(now.theme, now.accent, now.motion !== false);
+}
+let saving = 0; // the saves under way
+/** Every save of this window: shown at once, so a change right after it is made from this one, and read again when the
+ *  last one under way ends. Throws why it was refused. */
+export async function store(next: Settings) {
+  const base = st().settings;
+  saving++;
+  commit(next);
+  try {
+    await backend.setSettings(next, base);
+  } finally {
+    saving--;
+    const saved = saving ? null : await backend.getSettings();
+    if (saved && !saving) follow(saved);
+  }
+}
+/** The settings as saved, here or elsewhere: the window keeps what the backend answered, the mail form what was edited. */
 export const commit = (saved: Settings) =>
   set(draft => {
+    draft.integrations.mail.edit = followMail(draft.integrations.mail.edit, draft.settings.mail, saved.mail);
     draft.settings = saved;
   });

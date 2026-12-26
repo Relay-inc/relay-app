@@ -1,10 +1,11 @@
-import { useState } from "react";
-import type { StepRoute } from "../../domain/mobile/today";
+import { useEffect, useState } from "react";
+import { type StepRoute, wrapActions } from "../../domain/mobile/today";
 import { slide } from "../../application/motion";
 import {
   closeWrap,
   command,
   commandState,
+  commandsAbout,
   macUp,
   markWrapped,
   meetingOf,
@@ -12,6 +13,7 @@ import {
 } from "../../application/mobile/today";
 import { Icon } from "../components/Icon";
 import { Switch } from "../features/settings/Switch";
+import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { Label, RoundButton } from "./PhoneParts";
 
@@ -27,7 +29,8 @@ export function Wrapup() {
   const wrapped = useTodayStore(s => (id ? s.wrapped.includes(id) : false));
   const [routes, setRoutes] = useState<Record<number, StepRoute>>({});
   const [mail, setMail] = useState(false);
-  const [sent, setSent] = useState("");
+  const commands = useDerived(() => (id ? commandsAbout("wrapup", id) : []));
+  const sent = commands[commands.length - 1];
   const m = id ? meetingOf(data, id) : undefined;
   const wrap = m?.wrap;
   const online = macUp(data);
@@ -35,22 +38,28 @@ export function Wrapup() {
   const date = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(
     new Date(`${due}T12:00:00`),
   );
-  const picked = Object.keys(routes).length + (mail ? 1 : 0);
   const state = sent ? commandState(sent, data) : null;
   const result = sent ? data?.results.find(r => r.id === sent) : undefined;
   const lock = state !== null && state !== "failed";
+  // what the Mac did is done: after a failure only the rest can go again
+  const actions = wrapActions(data?.results ?? [], commands);
+  const did = (key: string) => !!actions.get(key)?.ok;
+  const steps = Object.entries(routes).filter(([index]) => !did(`step:${index}`));
+  const mailToo = mail && !did("mail");
+  const picked = steps.length + (mailToo ? 1 : 0);
+  useEffect(() => {
+    if (id && state === "ok") markWrapped(id);
+  }, [id, state]);
+  const mailOff = lock || wrapped || !!wrap?.followed || did("mail");
+  const mailDone = actions.get("mail");
   const go = async () => {
     if (!id || !picked) return;
-    const steps = Object.entries(routes).map(([index, route]) => ({
+    const send = steps.map(([index, route]) => ({
       index: Number(index),
       route,
       ...(route === "reminder" ? { due } : {}),
     }));
-    const made = await command({ kind: "wrapup", meeting: id, steps, mail }, id);
-    if (made) {
-      setSent(made);
-      markWrapped(id);
-    }
+    await command({ kind: "wrapup", meeting: id, steps: send, mail: mailToo }, id);
   };
   const chip = (index: number, route: StepRoute, label: string) => {
     const on = routes[index] === route;
@@ -58,7 +67,7 @@ export function Wrapup() {
       <button
         key={route}
         aria-pressed={on}
-        disabled={lock || wrapped}
+        disabled={lock || wrapped || did(`step:${index}`)}
         className={`min-h-11 rounded-full border px-4 text-sm font-semibold disabled:opacity-60 ${on ? "border-accent bg-accent-soft text-accent-text" : "border-separator-strong"}`}
         onClick={() =>
           setRoutes(prev => {
@@ -96,7 +105,7 @@ export function Wrapup() {
               <Label className="mx-1">{t("phone.wrap.steps")}</Label>
               {wrap.steps.length ? (
                 wrap.steps.map((step, i) => {
-                  const action = result?.actions?.find(a => a.key === `step:${i}`);
+                  const action = actions.get(`step:${i}`);
                   return (
                     <div key={i} className="flex flex-col gap-2 border-b border-separator pb-3 last:border-b-0">
                       <span className="text-base leading-snug">{step}</span>
@@ -117,18 +126,14 @@ export function Wrapup() {
             <section className="flex flex-col gap-1">
               <label
                 htmlFor="wrapmail"
-                className={`flex min-h-11 items-center justify-between gap-3 rounded-xl bg-well px-3.5 ${lock || wrapped || wrap.followed ? "opacity-60" : ""}`}
+                className={`flex min-h-11 items-center justify-between gap-3 rounded-xl bg-well px-3.5 ${mailOff ? "opacity-60" : ""}`}
               >
                 <span className="text-base">{t("phone.wrap.mail")}</span>
-                <Switch id="wrapmail" on={mail} disabled={lock || wrapped || wrap.followed} onToggle={setMail} />
+                <Switch id="wrapmail" on={mail} disabled={mailOff} onToggle={setMail} />
               </label>
               <span className="mx-1 text-xs text-secondary">{t("phone.wrap.mailHelp")}</span>
-              {result?.actions?.find(a => a.key === "mail") ? (
-                <span
-                  className={`mx-1 text-xs ${result.actions.find(a => a.key === "mail")!.ok ? "text-secondary" : "text-bad"}`}
-                >
-                  {result.actions.find(a => a.key === "mail")!.text}
-                </span>
+              {mailDone ? (
+                <span className={`mx-1 text-xs ${mailDone.ok ? "text-secondary" : "text-bad"}`}>{mailDone.text}</span>
               ) : null}
             </section>
             <button

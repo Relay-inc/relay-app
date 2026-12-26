@@ -107,7 +107,7 @@ Ubiquitous language: the names in code follow the names in the app (conversation
 
 ## Checks before a merge
 
-`pnpm build`, `pnpm test`, `pnpm lint`, `pnpm check:compiler`, `pnpm format:check`, `cargo test`, `node harness/screens.mjs` plus the diff against the baseline, `node harness/perf.mjs`. CI runs the first five.
+`pnpm build`, `pnpm test`, `pnpm lint`, `pnpm check:compiler`, `pnpm format:check`, `cargo test`, `node harness/screens.mjs` plus the diff against the baseline, `node harness/perf.mjs`. CI runs the first five and `cargo test`.
 
 `pnpm check:compiler` (`scripts/compiler-check.cjs`) runs the React Compiler with the build's options over every file
 in `src/ui` and fails when it skips a component or hook: lint does not report those, and a skipped component silently

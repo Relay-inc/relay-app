@@ -1,4 +1,4 @@
-import type { Img } from "../../domain/conversations/types";
+import type { Img, Item } from "../../domain/conversations/types";
 import { IMG_OK } from "../../domain/conversations/events";
 import { blobUrl, prepareImage, releaseUrl } from "../../infrastructure/images";
 
@@ -19,5 +19,10 @@ export const prepImages = async (files: File[]) =>
         ),
     )
   ).filter((image): image is Img => !!image);
+/** The pictures of `before` that `after` no longer shows: their blob urls freed. */
+export function releaseReplaced(before: Item[], after: Item[]) {
+  const shown = new Set(after.flatMap(item => item.imgs ?? []));
+  for (const url of before.flatMap(item => item.imgs ?? [])) if (url && !shown.has(url)) releaseUrl(url);
+}
 /** Images that will not be sent: their blob urls freed. */
 export const releaseImages = (images: Img[]) => images.forEach(image => releaseUrl(image.url));

@@ -16,7 +16,7 @@ Running Relay from source, the architecture and the tests: [development.md](deve
 
    ```sh
    pnpm test && pnpm exec tsc --noEmit && pnpm lint && pnpm check:compiler && pnpm format:check
-   cargo test --workspace   # not in CI, run it when you touched Rust
+   cargo test --workspace   # when you touched Rust; CI runs it on macOS, and relay-server's on Linux
    ```
 
 ## Test data

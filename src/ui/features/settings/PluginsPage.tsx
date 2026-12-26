@@ -12,6 +12,7 @@ import { PluginEditor } from "./PluginEditor";
 import { Section } from "./Section";
 import { SettingsFold } from "./SettingsFold";
 import { StatusLine } from "./StatusLine";
+import { SureButton } from "./SureButton";
 
 const NO_PLUGINS: Plugin[] = [];
 
@@ -51,12 +52,10 @@ export function PluginsPage({ active }: { active: boolean }) {
             title={t("plug.removeH", { name: open.name })}
             desc={t("plug.removeHelp")}
             action={
-              <button
-                className={buttonClass("danger")}
-                onClick={async () => (await removePlugin(open.id)) && setDetail(null)}
-              >
-                {t("ag.remove")}
-              </button>
+              <SureButton
+                label={t("ag.remove")}
+                onSure={async () => (await removePlugin(open.id)) && setDetail(null)}
+              />
             }
           />
         )}

@@ -8,7 +8,7 @@ import {
   sender,
   unread as unreadOf,
   projectText,
-  withFirstPage,
+  withFresh,
   filtered as filterMails,
   mailReference,
   mailChatTitle,
@@ -51,7 +51,9 @@ const visibleMails = (list: Mail[]) =>
 const errorLines = (accounts: string[], results: PromiseSettledResult<unknown>[]) =>
   results.flatMap((result, i) => (result.status === "rejected" ? [`${accounts[i]}: ${result.reason}`] : [])).join("\n");
 
-/** Once Mail is switched on in the settings: the newest page of every account. */
+// counts what was marked read or unread: a list read while that happened may have it as it was
+let flagged = 0;
+/** Once Mail is switched on in the settings: the newest page of every account, and the older ones that are loaded. */
 export async function loadMails() {
   const accounts = accountList();
   if (!mailOn() || ms().busy || !accounts.length) return;
@@ -60,8 +62,16 @@ export async function loadMails() {
   });
   const generation = ms().gen;
   const moves = ms().moves;
-  const results = await Promise.allSettled(accounts.map(account => backend.mailList(account, 1)));
-  if (generation !== ms().gen || moves !== ms().moves) {
+  const flags = flagged;
+  const pages = accounts.map(account => ms().pages[account] || 1);
+  const results = await Promise.allSettled(
+    accounts.map(async (account, i) => {
+      const read: Mail[][] = [];
+      for (let page = 1; page <= pages[i]; page++) read.push(await backend.mailList(account, page));
+      return read;
+    }),
+  );
+  if (generation !== ms().gen || moves !== ms().moves || flags !== flagged) {
     set(draft => {
       draft.busy = false;
     });
@@ -72,11 +82,11 @@ export async function loadMails() {
     results.forEach((result, i) => {
       if (result.status !== "fulfilled") return;
       const account = accounts[i];
-      draft.list = withFirstPage(draft.list, account, result.value);
-      if (!draft.pages[account]) {
-        draft.pages[account] = 1;
-        draft.end[account] = result.value.length < PAGE_SIZE;
-      }
+      const more = (draft.pages[account] || 1) !== pages[i]; // an older page came in meanwhile
+      draft.list = withFresh(draft.list, account, result.value.flat(), more);
+      if (more) return;
+      draft.pages[account] = pages[i];
+      draft.end[account] = result.value[pages[i] - 1].length < PAGE_SIZE;
     });
     draft.err = errorLines(accounts, results);
     draft.busy = false;
@@ -192,11 +202,14 @@ export async function mailSeen(key: string, seen: boolean) {
     set(draft => {
       draft.list = draft.list!.map(x => (mailKey(x) === key ? { ...x, unread } : x));
     });
+  flagged++;
   flag(!seen);
   // the read filter can hide the mail now: a ticked one leaves the selection, E and # never act on what is hidden
   pruneSelection();
   try {
     await backend.mailSeen(target.account, target.id, seen);
+    flagged++;
+    flag(!seen); // a list read before this was through had it as it was
     set(draft => {
       draft.err = "";
     });

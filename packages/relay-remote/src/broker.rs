@@ -17,7 +17,7 @@
 // A client of the numbered protocol (relay-protocol) starts with a JSON line instead of `i <id>` (the broker's first
 // line, `p <pid> ?`, comes first for it too: skip it). The broker is that conversation's host: it reads the agent's
 // output with the reducer (reducer.rs), numbers it as events `{"out": line}`, `{"err": line}`, `{"closed": card}`,
-// `{"exit": code}` (each with `state` when it changed it), and takes commands `input` ({line}, to the agent's stdin), `answer` ({id, decision}) and `stop`.
+// `{"exit": code}` (each with `state` when it changed it; `stopped` says which client's `stop` ended the agent), and takes commands `input` ({line}, to the agent's stdin), `answer` ({id, decision}) and `stop`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -191,12 +191,17 @@ pub enum Greeted {
 }
 /// `dial` and read the broker's greeting; a broker that is not there, or hangs up, is `Old`. Err with the broker's own words when it could not start its agent.
 pub fn greet(key: &str) -> Result<Greeted, String> { greet_at(&sock_path(key)) }
+/// How long a broker's greeting may take: it says it at once.
+const GREETING: Duration = Duration::from_secs(5);
 /// `greet` for the broker listening at `sock`.
 pub fn greet_at(sock: &Path) -> Result<Greeted, String> {
     let Ok(s) = UnixStream::connect(sock) else { return Ok(Greeted::Old) };
     let Ok(c) = s.try_clone() else { return Ok(Greeted::Old) };
+    // a broker that hangs (a stopped process) does not hold up the app's start
+    s.set_read_timeout(Some(GREETING)).ok();
     let mut first = String::new();
     if BufReader::new(c).read_line(&mut first).is_err() { return Ok(Greeted::Old) }
+    s.set_read_timeout(None).ok();
     let mut p = first.trim_end().splitn(3, ' ');
     // only a broker that says `p <pid> ?` takes a numbered hello as its first line: any other would write it to its agent
     match (p.next(), p.next(), p.next()) {
@@ -303,7 +308,8 @@ const QUEUE: usize = RING + 256; // a resume replays up to RING events at once
 struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::JoinHandle<()> }
 // host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
 // auto_file: where the conversation's way of answering its own questions is kept, so its next agent still has it
-struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant, auto_file: PathBuf }
+// stopped: the client whose `stop` ended the agent
+struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant, auto_file: PathBuf, stopped: Option<String> }
 // a thread that panicked under the lock must not take the agent's output threads, and so the line protocol, with it
 fn held(m: &Mutex<Hub>) -> std::sync::MutexGuard<'_, Hub> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl Hub {
@@ -312,7 +318,7 @@ impl Hub {
         let mode = fs::read_to_string(&auto_file).unwrap_or_default();
         if agent_core::pending::AUTO_MODES.contains(&mode.trim()) { red.set_auto(mode.trim()); }
         let epoch = u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1);
-        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now(), auto_file }
+        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now(), auto_file, stopped: None }
     }
     fn now(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
     // a full or gone queue drops the subscriber
@@ -344,7 +350,9 @@ impl Hub {
     // the exit is the last event; the writers are returned to be joined, so the broker leaves after they sent it
     fn finish(&mut self, code: i32) -> Vec<thread::JoinHandle<()>> {
         self.red.exited(code);
-        self.publish(json!({"exit": code}), true);
+        let mut exit = json!({"exit": code});
+        if let Some(by) = self.stopped.take() { exit["stopped"] = json!(by); }
+        self.publish(exit, true);
         self.present = 0;
         self.subs.drain().map(|(_, s)| s.writer).collect()
     }
@@ -381,7 +389,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
             let mut h = held(&hub);
             if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
             let now = h.now();
-            let Hub { agent, host, red, auto_file, .. } = &mut *h;
+            let Hub { agent, host, red, auto_file, stopped, .. } = &mut *h;
             let replies = host.receive(&device, frame, now, |kind, body| match kind {
                 "input" => match body["line"].as_str() { Some(l) => { writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
                 "answer" => match body["id"].as_str().and_then(|id| red.answer(id)) {
@@ -402,7 +410,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
                 },
                 // `if_idle`: the server's replacement of an old host, which a turn that began meanwhile must not lose
                 "stop" if body["if_idle"] == true && !crate::reducer::state_idle(&red.state()) => rp::Outcome::Rejected("busy".into()),
-                "stop" => { stop = true; rp::Outcome::Applied }
+                "stop" => { stop = true; *stopped = Some(device.clone()); rp::Outcome::Applied }
                 _ => rp::Outcome::Rejected("unknown command".into()),
             });
             for f in replies { h.send(&device, f); }
@@ -466,7 +474,7 @@ pub fn main(sock: &str, spec: &str) {
     let stdin = Arc::new(Mutex::new(child.stdin.take()));
     let pipe = |r: Box<dyn std::io::Read + Send>, tag: &'static str| {
         let (st, hub, stdin) = (st.clone(), hub.clone(), stdin.clone());
-        spawn(move || for l in BufReader::new(r).lines().map_while(Result::ok) {
+        spawn(move || for l in lines(r) {
             st.lock().unwrap().send(format!("{tag} {l}"));
             let writes = held(&hub).line(tag == "o", l); // the hub's lock is let go before the agent's stdin is taken
             if !writes.is_empty() { if let Some(i) = &mut *stdin.lock().unwrap() { for w in &writes { if writeln!(i, "{w}").and_then(|_| i.flush()).is_err() { break; } } } }
@@ -558,8 +566,24 @@ pub fn main(sock: &str, spec: &str) {
     }
 }
 
+/// The agent's output by the line, to its end. Bytes that are no UTF-8 (a tool's raw output) are replaced: a line that
+/// is refused would end the reading, and the agent then blocks on a pipe nobody empties.
+fn lines(r: impl std::io::Read) -> impl Iterator<Item = String> {
+    let mut r = BufReader::new(r);
+    std::iter::from_fn(move || {
+        let mut b = Vec::new();
+        r.read_until(b'\n', &mut b).ok().filter(|n| *n > 0)?;
+        if b.ends_with(b"\n") { b.pop(); if b.ends_with(b"\r") { b.pop(); } }
+        Some(String::from_utf8_lossy(&b).into_owned())
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_byte_that_is_no_text_does_not_end_the_output() {
+        assert_eq!(lines(&b"one\r\nt\xFFwo\n\nlast"[..]).collect::<Vec<_>>(), ["one", "t\u{FFFD}wo", "", "last"]);
+    }
     use super::*;
     // the first message after an account switch said "broker: no socket": the old broker's exit removed the new socket
     #[test]

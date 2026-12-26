@@ -149,7 +149,7 @@ fn vault_there(c: &Client) -> Result<String, String> { Ok(format!("{}/vault", c.
 #[tauri::command(async)]
 fn pair(app: AppHandle, line: String, name: String) -> Result<Value, String> {
     let d = dir(&app)?;
-    let mut secrets = sealed::load(&app, &d)?;
+    let mut secrets = sealed::load_to_pair(&app, &d)?;
     let (l, info) = client::pair(&line, &secrets.id, &name).inspect_err(|e| eprintln!("relay: pairing failed: {e}"))?;
     secrets.mirror = l.key.clone();
     secrets.link = l.link.clone();
@@ -275,13 +275,25 @@ fn send(app: AppHandle, state: State<App>, project: String, text: String, images
 #[tauri::command(async)]
 fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String> { follow(&app, &state, &project, "", "", false) }
 
-/// Stop a conversation's agent on the server, as on the laptop.
+/// Stop a conversation's agent on the server, as on the laptop. It stays followed until that worked: one that could not be
+/// reached goes on, and what it says still comes. None that runs is stopped already.
 #[tauri::command(async)]
 fn stop(app: AppHandle, state: State<App>, project: String) -> Result<(), String> {
-    let pid = state.live.lock().unwrap().remove(&project).map(|x| x.pid);
-    state.wanted.lock().unwrap().remove(&project);
-    let pid = match pid { Some(p) => p, None => server(&app)?.list()?.into_iter().find(|m| m.key == project && m.pid > 0).map(|m| m.pid).ok_or("not running")? };
-    server(&app)?.kill(&project, pid)
+    let c = server(&app)?;
+    let live = state.live.lock().unwrap().get(&project).map(|x| (x.pid, x.gen));
+    let pid = match live { Some((pid, _)) => Some(pid), None => headless::agent_pid(&c, &project)? };
+    // before the agent's exit comes: nobody wants its successor then
+    let wanted = state.wanted.lock().unwrap().remove(&project);
+    if let Some(Err(e)) = pid.map(|p| c.kill(&project, p)) {
+        if wanted {
+            state.wanted.lock().unwrap().insert(project.clone());
+            // its connection may have gone meanwhile, when nobody wanted it back
+            if !state.live.lock().unwrap().contains_key(&project) { reconnect(app.clone(), project); }
+        }
+        return Err(e);
+    }
+    if let Some((_, gen)) = live { release(&mut state.live.lock().unwrap(), &project, gen); }
+    Ok(())
 }
 
 /// Close a conversation from the list, as the laptop closes one: its agent stops, its session stays. One shared from
@@ -658,9 +670,10 @@ fn read(app: &AppHandle, key: &str, frames: Box<dyn BufRead + Send>, backlog: us
     }
 }
 
-/// `read` for a conversation followed through its host. The webview reads the transcript again (`resync`) only when a
-/// whole state arrives (the first, or after a reset): on a resumed connection nothing was lost. Cards are the state's.
-fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostReader>, first: Option<String>, mut w: client::HostWriter, gen: u64) {
+/// `read` for a conversation followed through its host. The webview reads the transcript again (`resync`) when a whole
+/// state arrives (the first, or after a reset), and once a resumed connection brought what it missed: what was typed on
+/// another device is only in the transcript. Cards are the state's.
+fn read_host(app: &AppHandle, key: &str, link: &Arc<Link>, r: BufReader<client::HostReader>, first: Option<String>, mut w: client::HostWriter, gen: u64) {
     let st = app.state::<App>();
     let agent = st.agent(key);
     let mut parse = agent.parser();
@@ -674,6 +687,15 @@ fn read_host(app: &AppHandle, key: &str, link: &Link, r: BufReader<client::HostR
             emit(json!({"type": "permission", "request": r}));
         }
     };
+    // resumed: what it missed comes first, then the answer to any command. The webview reads the transcript again after
+    // that, not before: it would show what is replayed twice. (A host answers a command it does not know, too.)
+    if first.is_none() {
+        let (app, key, link, provider) = (app.clone(), key.to_string(), link.clone(), agent.id());
+        thread::spawn(move || {
+            link.run(WAIT, "caught_up", json!({}), true);
+            app.emit("agent", json!({"project": key, "provider": provider, "event": {"type": "resync"}})).ok();
+        });
+    }
     let mut exited = false;
     'conn: for l in first.into_iter().chain(r.lines().map_while(Result::ok)) {
         let Some(update) = link.receive(&mut w, &l) else { break 'conn };

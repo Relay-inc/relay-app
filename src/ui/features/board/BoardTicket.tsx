@@ -160,7 +160,7 @@ export function BoardTicket({
   };
 
   return (
-    <Modal acting={acting} onClose={closeTicket}>
+    <Modal label={view?.title ?? t("kb.loading")} acting={acting} onClose={closeTicket}>
       <ModalHeader
         left={
           <>

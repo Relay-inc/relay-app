@@ -211,7 +211,7 @@ export function IntegrationsPage({ active }: { active: boolean }) {
       on: buddyOn,
       configured: buddyToken,
       secret: "token",
-      // read-only, so no actions for the agent
+      ext: "buddy",
       page: () => <BuddySettings />,
     },
     {
@@ -227,8 +227,9 @@ export function IntegrationsPage({ active }: { active: boolean }) {
         <StatusLine level={cloudbuild.error ? "warn" : "off"}>{cloudbuild.error || t("gh.checking")}</StatusLine>
       ),
       on: cloudbuildOn,
-      // gcloud's own login: nothing of ours to connect again, nothing in the keychain; read-only, so no actions for the agent
+      // gcloud's own login: nothing of ours to connect again, nothing in the keychain
       configured: !!cloudbuild.account,
+      ext: "cloudbuild",
       page: () => <CloudbuildSettings />,
     },
     {
@@ -240,7 +241,7 @@ export function IntegrationsPage({ active }: { active: boolean }) {
       on: aikidoOn,
       configured: aikidoToken,
       secret: "client",
-      // read-only, so no actions for the agent
+      ext: "aikido",
       page: () => <AikidoSettings />,
     },
   ];

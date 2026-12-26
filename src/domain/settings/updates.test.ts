@@ -16,6 +16,11 @@ test("only the releases after this version count, a skipped one included", () =>
     releasesSince(status).map(r => r.version),
     ["0.0.22", "0.0.21"],
   );
+  // the newest release has no installer for this system: its notes are not part of the update
+  assert.deepEqual(
+    releasesSince({ ...status, latest: "0.0.21" }).map(r => r.version),
+    ["0.0.21"],
+  );
 });
 test("an agent is behind only when both versions are known and npm's is newer", () => {
   const agent = { id: "codex", name: "Codex", on: true, command: null };

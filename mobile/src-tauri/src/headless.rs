@@ -64,10 +64,18 @@ pub fn message(server: &Value, secrets: crate::sealed::Secrets, key: &str, text:
     writeln!(conn.stdin, "{line}").and_then(|_| conn.stdin.flush()).map_err(|e| Failed::Other(e.to_string()))
 }
 
+/// The agent of conversation `key` as its own machine numbers it, None when none runs. The list has no pid for one shared
+/// from the Mac: the attach names it.
+pub fn agent_pid(c: &relay_remote::client::Client, key: &str) -> Result<Option<u32>, String> {
+    let (metas, _, _, shared) = c.listing()?;
+    if shared.iter().any(|k| k == key) { return Ok(c.attach(key)?.map(|conn| conn.agent.id())); }
+    Ok(metas.into_iter().find(|m| m.key == key && m.pid > 0).map(|m| m.pid))
+}
+
 /// Stop conversation `key`'s agent, as the app's Stop does; its session stays. `Gone` when it does not run.
 pub fn stop(server: &Value, secrets: crate::sealed::Secrets, key: &str) -> Result<(), Failed> {
     let c = crate::client_of(server, secrets);
-    let pid = c.list().map_err(Failed::Other)?.into_iter().find(|m| m.key == key).map(|m| m.pid).ok_or(Failed::Gone)?;
+    let pid = agent_pid(&c, key).map_err(Failed::Other)?.ok_or(Failed::Gone)?;
     c.kill(key, pid).map_err(Failed::Other)
 }
 

@@ -52,6 +52,8 @@ pub trait Host: Send + Sync {
     fn provider(&self, key: &str, asked: &str) -> &'static dyn AgentProvider;
     /// The conversations with a process, and whether a turn runs in each.
     fn processes(&self) -> Vec<(String, bool)>;
+    /// Whether `key` has a process, or will have one again without being asked (a server that waits for a limit's reset).
+    fn runs(&self, key: &str) -> bool { self.processes().iter().any(|(k, _)| k == key) }
     /// Whether the conversation's process is marked as holding a stranger's text.
     fn process_tainted(&self, key: &str) -> bool;
     /// Write a turn into a conversation, starting its process when needed. False, and nothing written, while a turn runs.

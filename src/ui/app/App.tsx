@@ -35,6 +35,7 @@ import {
   mailTargets,
   toggleMailSelectAll,
 } from "../../application/mail/mail";
+import { dialogOpen } from "../hooks/useDialog";
 import { useT } from "../hooks/useT";
 import { Html } from "../components/Html";
 import { ImageZoom } from "../components/ImageZoom";
@@ -60,6 +61,8 @@ const closest = <T extends HTMLElement>(e: Event, match: (node: HTMLElement) => 
 // Esc closes the image, then the ticket window, a changed file's, a commit's or a file's window, then the right drawer,
 // then a project's board or PRs, then goes back from a page to what opened it, then stops the running turn
 function onEscape(e: KeyboardEvent) {
+  // a menu, a popover or a field took the key: one Escape does one thing
+  if (e.defaultPrevented) return;
   const { zoom: zoomed, panel, drawer, tool, projectPanel, quickAsk, selected, back } = useNavigationStore.getState();
   if (zoomed) {
     e.preventDefault();
@@ -96,10 +99,12 @@ function onEscape(e: KeyboardEvent) {
     closeView();
     return;
   }
+  // the dialogs that close themselves (ui/hooks/useDialog.ts)
+  if (dialogOpen()) return;
   // Esc in a terminal or a note is theirs (vim, a shell prompt): it neither closes the drawer nor stops the turn
   if (inField(e) && e.composedPath().some(node => node instanceof HTMLElement && node.matches(".relay-drawer"))) return;
   // a subagent's page: back to its conversation, the agents column stays
-  if (useNavigationStore.getState().agentPage && !e.defaultPrevented) {
+  if (useNavigationStore.getState().agentPage) {
     e.preventDefault();
     closeAgent();
     return;
@@ -107,7 +112,7 @@ function onEscape(e: KeyboardEvent) {
   // the orchestrator's column stays: Esc on a worker's page goes back to the coordinator, on the coordinator it
   // stops a running turn
   if (drawer === "workers" && !projectPanel) {
-    if (useNavigationStore.getState().orchDetail && !e.defaultPrevented) {
+    if (useNavigationStore.getState().orchDetail) {
       e.preventDefault();
       select(ORCH);
       return;
@@ -117,19 +122,16 @@ function onEscape(e: KeyboardEvent) {
     closeDrawer();
     return;
   }
-  // a project's board or PRs opened from the title bar: back to the conversation (a popover that took the key first
-  // has called preventDefault)
-  if (tool && isView(selected) && !inField(e) && !e.defaultPrevented) {
+  // a project's board or PRs opened from the title bar: back to the conversation
+  if (tool && isView(selected) && !inField(e)) {
     e.preventDefault();
     closeTool();
     return;
   }
-  // a page opened from a conversation or a view: back to it. Not from a field, nor when Esc was a popover's or took
-  // the editor's selection away (both call preventDefault), nor with text selected in the page
+  // a page opened from a conversation or a view: back to it. Not from a field, nor with text selected in the page
   if (
     back &&
     pageOf(selected) &&
-    !e.defaultPrevented &&
     !inField(e, "input, textarea, select") &&
     document.getSelection()?.isCollapsed !== false
   ) {
@@ -148,11 +150,14 @@ function onEscape(e: KeyboardEvent) {
 // Ctrl-V on Windows too: the paste follows the focus, text or a picture
 function composerTakes(e: Event) {
   const { selected, projectPanel, quickAsk } = useNavigationStore.getState();
-  return !isView(selected) && !projectPanel && !quickAsk && !inField(e);
+  return !isView(selected) && !projectPanel && !quickAsk && !e.defaultPrevented && !dialogOpen() && !inField(e);
 }
+// Space presses the button that has the focus
+const pressesButton = (e: KeyboardEvent) =>
+  e.key === " " && !!closest(e, node => node.matches("button, summary, [role='button']"));
 function typesIntoComposer(e: KeyboardEvent) {
   const isCharacter = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.isComposing;
-  return (isCharacter || isBinding(e, "mod+KeyV")) && composerTakes(e);
+  return (isCharacter || isBinding(e, "mod+KeyV")) && !pressesButton(e) && composerTakes(e);
 }
 // macOS: the Edit menu takes Cmd-V before the page sees a keydown (the window's webview is a child of the window, for
 // the Design drawer, and wry then passes key equivalents to the menu). WebKit asks the page before the menu's paste:
