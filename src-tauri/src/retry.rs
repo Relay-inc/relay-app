@@ -154,7 +154,7 @@ fn tick(app: &AppHandle) {
 
 /// What waited while the app was closed, then a look every 30 s.
 pub fn start(app: &AppHandle) {
-    *QUEUE.lock().unwrap() = crate::util::read_json(file(app));
+    *QUEUE.lock().unwrap() = relay_remote::sync::load_state(&file(app)).0;
     let app = app.clone();
     std::thread::spawn(move || loop {
         tick(&app);

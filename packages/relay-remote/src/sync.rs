@@ -530,6 +530,25 @@ pub fn read_state(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+/// `read_state` as JSON. The error names the file and the place in it, never what it holds: these files keep keys.
+pub fn read_json_state<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let Some(b) = read_state(path)? else { return Ok(None) };
+    serde_json::from_slice(&b).map(Some).map_err(|e| format!("{name} is damaged (line {}, column {})", e.line(), e.column()))
+}
+
+/// A state file of the app's own, read once at its start and written over from then on: the default when there is none.
+/// One that cannot be read is moved aside first (`<name>.damaged-<seconds>`), so nothing writes over it, and its new
+/// name comes back too.
+pub fn load_state<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
+    let e = match read_json_state(path) { Ok(v) => return (v.unwrap_or_default(), None), Err(e) => e };
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let aside = format!("{}.damaged-{secs}", path.file_name().unwrap_or_default().to_string_lossy());
+    let moved = fs::rename(path, path.with_file_name(&aside));
+    eprintln!("{e}: {}", match &moved { Ok(()) => format!("kept as {aside}, starting without it"), Err(e) => format!("and it cannot be moved aside: {e}") });
+    (T::default(), Some(aside))
+}
+
 /// Reject paths that would escape the root: absolute, "..", "." segments, empty segments, NUL, backslashes. Used by both
 /// sides before touching disk.
 pub fn safe_rel(rel: &str) -> bool {
@@ -1128,5 +1147,20 @@ mod tests {
         assert_eq!(merge_lines("", "x\n"), "x\n");
         assert_eq!(merge_lines("", ""), "");
         assert_eq!(merge_lines("a\n\nb\n", "c\nc\n"), "a\n\nb\nc\n"); // local blank lines kept, a new line once
+    }
+
+    #[test]
+    fn a_damaged_state_file_is_kept_aside() {
+        let d = std::env::temp_dir().join(format!("relay-load-state-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let p = d.join("s.json");
+        assert_eq!(load_state::<BTreeMap<String, String>>(&p), (BTreeMap::new(), None), "none yet");
+        fs::write(&p, r#"{"key": "secret", "#).unwrap();
+        let e = read_json_state::<BTreeMap<String, String>>(&p).unwrap_err();
+        assert!(e.starts_with("s.json is damaged (line 1") && !e.contains("secret"), "{e}");
+        let (v, aside) = load_state::<BTreeMap<String, String>>(&p);
+        assert!(v.is_empty() && !p.exists());
+        assert_eq!(fs::read_to_string(d.join(aside.unwrap())).unwrap(), r#"{"key": "secret", "#);
+        fs::remove_dir_all(&d).ok();
     }
 }
