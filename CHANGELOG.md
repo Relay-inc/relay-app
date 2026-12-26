@@ -33,6 +33,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A Trello card shows its due date in your own time zone.
 - A meeting recording survives when Relay crashes, quits or updates in the middle of it: the kept recording can be transcribed again, also one an earlier version left behind. Settings › Updates does not install while a meeting is being recorded.
 - When your microphone disappears during a recording (a headset that disconnects), Relay goes on with the microphone that is there, and says so in the recording bar while there is none.
+- Two quick messages in the same Slack thread go to one conversation instead of starting two.
+- A direct message to Relay in Slack with a screenshot or file gets an answer; Relay says it can't open the file itself.
+- An answer that Slack refused for a moment, or that found no network, is posted a little later instead of never.
+- Settings › Mentions lists every channel the bot is in, also past the first 200.
 
 ## [0.0.106] - 2026-12-25
 

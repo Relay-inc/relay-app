@@ -305,6 +305,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.empty", ["empty message", "leeg bericht", "message vide", "leere Nachricht"]),
     ("slack.only", ["Only {v} can ask Relay here.", "Alleen {v} kan Relay hier iets vragen.", "Seul·e {v} peut interroger Relay ici.", "Nur {v} kann Relay hier fragen."]),
     ("slack.looking", ["Looking into it in {v}.", "Ik zoek het uit in {v}.", "Je regarde ça dans {v}.", "Ich sehe mir das in {v} an."]),
+    ("slack.fileOnly", ["I can't open files from Slack. Tell me in words what you need.", "Ik kan geen bestanden uit Slack openen. Zeg in woorden wat je nodig hebt.", "Je ne peux pas ouvrir les fichiers de Slack. Dites-moi en quelques mots ce qu'il vous faut.", "Ich kann keine Dateien aus Slack öffnen. Sag mir in Worten, was du brauchst."]),
     ("slack.general", ["General", "Algemeen", "Général", "Allgemein"]),
     ("slack.p.title", ["Ask Relay about {v}", "Vraag Relay over {v}", "Demande à Relay sur {v}", "Frag Relay zu {v}"]),
     ("slack.p.titleAll", ["Ask Relay", "Vraag het Relay", "Demande à Relay", "Frag Relay"]),
