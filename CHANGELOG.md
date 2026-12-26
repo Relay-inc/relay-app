@@ -29,6 +29,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since.
 - A conversation on the server no longer stalls while a notification to your phone is slow to go out.
 - A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account.
+- A conversation no longer hangs when an agent or a tool writes a byte that is not valid text.
 
 ## [0.0.106] - 2026-12-25
 
