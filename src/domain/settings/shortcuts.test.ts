@@ -238,3 +238,11 @@ test("foldRows keeps the first rows and folds the rest, unless open or only one 
   assert.deepEqual(foldRows(rows, 5), { shown: rows, more: [] });
   assert.deepEqual(foldRows(rows, 4), { shown: [1, 2, 3, 4], more: [5, 6] });
 });
+
+test("a reset is refused when another command or dictation took the default, and clean defaults never are", () => {
+  const given = withBindings(withBindings(none, "app.newProject", ["meta+KeyJ"]), "app.quickAsk", ["meta+KeyT"]);
+  const reset = withBindings(given, "app.newProject", null);
+  assert.deepEqual(refusal(reset, "app.newProject", "meta+KeyT"), { why: "taken", by: "app.quickAsk" });
+  for (const id of Object.keys(COMMANDS) as (keyof typeof COMMANDS)[])
+    for (const binding of bindingsOf(none, id)) assert.equal(refusal(none, id, binding), null, `${id} ${binding}`);
+});

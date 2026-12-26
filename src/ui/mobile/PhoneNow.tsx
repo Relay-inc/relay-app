@@ -4,7 +4,7 @@ import { isQuestion } from "../../domain/conversations/rules";
 import { swipeChoice, type Row } from "../../domain/mobile/rules";
 import { useConversationsStore } from "../../application/conversations/store";
 import { buzz, slide } from "../../application/motion";
-import { answerCard, closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
+import { closeFromList, openConversation, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { openReview, useWorkStore } from "../../application/mobile/work";
 import { canMerge, shortPr } from "../../domain/mobile/work";
 import { describe } from "../components/PermissionCard";
@@ -14,7 +14,7 @@ import { Icon } from "../components/Icon";
 import { useDerived } from "../hooks/useDerived";
 import { useT } from "../hooks/useT";
 import { leave } from "./motion";
-import { firstLine, glyphOf, Label, useAgo } from "./PhoneParts";
+import { firstLine, glyphOf, Label, useAgo, useAnswerCard } from "./PhoneParts";
 import { RecordCard } from "./PhoneRecord";
 
 const NO_PRS: never[] = [];
@@ -191,7 +191,7 @@ function Swipeable({
 function NeedsCard({ card }: { card: Pending }) {
   const { t } = useT();
   const ago = useAgo();
-  const [busy, setBusy] = useState(false);
+  const { busy, err, pick } = useAnswerCard(card);
   const title = useDerived(() => titleOf(card.project));
   const head = (
     <div className="flex items-baseline justify-between gap-2">
@@ -203,11 +203,6 @@ function NeedsCard({ card }: { card: Pending }) {
     const first = card.input.questions?.[0];
     // one single-choice question can be answered by its option right here; anything else is opened
     const chips = card.input.questions?.length === 1 && !first?.multiSelect ? (first?.options ?? []) : [];
-    const choose = async (label: string) => {
-      setBusy(true);
-      await answerCard(card, { picked: [[label]], other: [""], notes: [""] }).catch(() => false);
-      setBusy(false);
-    };
     return (
       <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-accent p-3.5">
         <button className="flex flex-col gap-1 text-left" onClick={() => open(card.project)}>
@@ -216,13 +211,14 @@ function NeedsCard({ card }: { card: Pending }) {
             {t("phone.asks", { question: String(first?.question ?? "") })}
           </span>
         </button>
+        {err ? <p className="phone-error">{err}</p> : null}
         <div className="flex flex-wrap gap-2">
           {chips.map(option => (
             <button
               key={option.label}
               className="min-h-11 rounded-full border border-accent bg-accent-soft px-4 text-sm font-semibold text-accent-text disabled:opacity-50"
               disabled={busy}
-              onClick={() => choose(option.label)}
+              onClick={() => pick({ picked: [[option.label]], other: [""], notes: [""] })}
             >
               {option.label}
             </button>
@@ -257,12 +253,7 @@ function NeedsCard({ card }: { card: Pending }) {
 // a permission card: Deny and Allow, or a swipe
 function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode }) {
   const { t } = useT();
-  const [busy, setBusy] = useState(false);
-  const pick = async (choice: "allow" | "deny") => {
-    setBusy(true);
-    await answerCard(card, choice).catch(() => false);
-    setBusy(false);
-  };
+  const { busy, err, pick } = useAnswerCard(card);
   return (
     <Swipeable
       className="rounded-2xl"
@@ -275,6 +266,7 @@ function PermissionRow({ card, head }: { card: Pending; head: React.ReactNode })
           {head}
           <Wants card={card} />
         </button>
+        {err ? <p className="phone-error">{err}</p> : null}
         <div className="flex gap-2">
           <button
             className="h-11 flex-1 rounded-xl border border-separator-strong bg-bg font-semibold disabled:opacity-50"

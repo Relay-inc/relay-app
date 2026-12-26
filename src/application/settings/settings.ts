@@ -47,10 +47,11 @@ export async function initLanguage() {
   return lang;
 }
 
-/** Save from the main window. Resolves to why it failed, or null when it worked. */
-export async function saveMainSettings(next: Settings): Promise<string | null> {
+/** Save from the main window. Resolves to why it failed, or null when it worked. `base`: what `next` was made from, when
+ *  that is no longer what the store has. */
+export async function saveMainSettings(next: Settings, base = settings()): Promise<string | null> {
   try {
-    const saved = await backend.setSettings(next);
+    const saved = await backend.setSettings(next, base);
     useSettingsStore.setState(draft => {
       draft.settings = saved;
     });

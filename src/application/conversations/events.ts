@@ -63,14 +63,15 @@ function run(effects: Effect[]) {
 
 // a conversation key, its event and the provider whose process sent it
 type Received = [string, AgentEvent, string];
-function apply(events: Received[]) {
-  if (!events.length) return;
+const apply = (events: Received[]) => run(reduce(events));
+function reduce(events: Received[]): Effect[] {
+  if (!events.length) return [];
   const effects: Effect[] = [];
   const env = { t, selected: useNavigationStore.getState().selected, now: Date.now(), imageUrl };
   useConversationsStore.setState(draft => {
     for (const [key, event, provider] of events) effects.push(...applyAgentEvent(draft, key, event, env, provider));
   });
-  run(effects);
+  return effects;
 }
 
 let buffered: Received[] = [];
@@ -99,8 +100,10 @@ export function onAgentEvent(key: string, event: AgentEvent, provider = "claude"
   if (learned !== windows) storage.set("windows", (windows = learned));
   if (event.type === "resync") {
     flush();
-    apply([[key, event, provider]]);
+    const effects = reduce([[key, event, provider]]);
+    // the read first: a held message this sends then counts as new to it, and stays
     rereadHistory(key);
+    run(effects);
     return;
   }
   if ((event.type === "text" || event.type === "thinking") && event.delta) {

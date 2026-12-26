@@ -78,7 +78,7 @@ export function CollectionTable({
                   </div>
                 ) : (
                   def.columns.map(column => {
-                    const edits = editable(view.collection, column);
+                    const edits = editable(view.collection, column, item.row);
                     const open = editing?.path === item.row.p && editing.key === column.key;
                     return (
                       <div

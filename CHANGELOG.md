@@ -16,6 +16,135 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- A mistake in a workspace's `.relay/config.json`, a missing comma for example, no longer resets it. Relay leaves the file alone and shows on which line it is damaged. Until it is repaired, agents cannot use extensions (#899).
+- Relay no longer starts empty over a damaged file of its own (conversations, settings, pinned models, worktrees, machines, the sidebar). It keeps the file next to the new one and tells you. These files are now also written whole, so a full disk leaves the old one (#899).
+- Adding a reminder no longer replaces the reminders file when Relay cannot read it. A file with a character in another encoding still shows its reminders (#899).
+- A shared workspace whose sync state is damaged says so instead of bringing deleted files back (#899).
+- relay-server never writes over a damaged list of devices, accounts or members. It says which file is damaged and on which line, and a power cut can no longer leave one empty (#899).
+- Pasting a long text in an embedded terminal no longer freezes Relay when the program there does not read its input (#900).
+- Answering a card and forgetting a machine no longer freeze Relay while they wait for the network. A machine you forget and pair again syncs from the start (#900).
+- A work machine that sleeps no longer delays the cards of your other machines (#900).
+- Archiving a conversation no longer removes a git worktree that another conversation made (#900).
+- A mistyped password while you connect a mail account again no longer removes the one that worked (#900).
+- Relay starts when your shell's profile hangs or an agent's process is stuck: it goes on with the PATH of the time before (#900).
+- An agent that asks about a recording gets the answer from the window that records, also when you last used another one (#900).
+- On Windows the integrations, calendar feeds and version checks can reach their services (#900).
+- A shared workspace's notes are complete after its key changed: a Mac that was behind on a long note could leave out edits made before the change, or edits made with a key it had not received yet (#902).
+- A big file syncs over a slow connection: Relay gave up after a fixed time, also while it was still coming in (#902).
+- A note that keeps changing while it has a sync conflict no longer gets a new conflict copy every minute (#902).
+- A file on your Mac is no longer deleted when an agent on the server makes it bigger than the sync limit, or when the server cannot read its sealed copy (#902).
+- After a relay-server is restored from a backup, Relay deletes nothing and keeps both versions of a file that differs. Update Relay on every Mac before you restore (#902).
+- `backup.sh restore --force` checks the backup before it replaces the server, and puts the old data back when it fails (#902).
+- One file over the sync limit no longer makes Relay fetch the machine's whole file list every few seconds (#902).
+- Turning off your last plugin no longer leaves a sync error on a paired machine (#902).
+- A big shared workspace uses far less data and battery while nothing changes in it (#902).
+- Files with an accented letter in their name sync again with a Mac that runs as your server, and no longer go back to an old version after a restart (#902).
+- Allowing the deletes a machine's sync held back deletes only the files that were listed, not ones that came up since (#902).
+- A conversation on the server no longer stalls while a notification to your phone is slow to go out (#902).
+- A Slack message to Relay gets an answer when your Mac is asleep, instead of silence, and a hiccup at Slack no longer tells you that you have no account (#902).
+- A conversation no longer hangs when an agent or a tool writes a byte that is not valid text (#902).
+- A server with a very long conversation stays quick for your other devices: it reads only what was added to it (#902).
+- A board pipeline's agent that reports done with something still to fix no longer shows as ended without a report, and its next done is checked, pushed and gets its pull request (#903).
+- An agent you write to directly after it was blocked, failed or stopped has its done handled like any other: checks, push and pull request (#903).
+- After a crash or a restart no worker shows as running with nothing behind it: one whose agent is gone has ended, checks and reviews that were cut off start again, and a worker whose agent cannot start says so (#903).
+- A worker you stop stays stopped, also when Relay is checking or pushing its work at that moment or a message still waited for it (#903).
+- Commits someone else pushed to an agent's pull request branch are never pushed away: the agent takes them in first (#903).
+- The orchestrator's and the automations' records survive a full disk or a crash while they are saved, and a damaged file is kept next to the new one instead of overwritten (#903).
+- Workers start from the newest commits on GitHub, also in a pipeline without a base branch, and a slow connection no longer holds up the other workers (#903).
+- The orchestrator's limit on workers at once holds when several start together, and a pipeline's ticket that has to wait for room stays in the pick column (#903).
+- An automation that starts on a GitHub event tries again when another worker is in the way or its run could not start, and says which event it was (#903).
+- Review comments written while the agent works on earlier ones reach it after that run (#903).
+- One deleted or failing ticket no longer stops the rest of its board pipeline (#903).
+- A pipeline that builds with Codex waits for Codex's limit, not for Claude's (#903).
+- Projects stay in the sidebar after you edit the project table on its page: a table with aligned columns is read like any other (#904).
+- Undo of what Claude did in a note keeps the text you typed there while Claude was working (#904).
+- Renaming a page to a name with a space keeps the Markdown links to it working (#904).
+- Renaming a page in a large workspace counts its links in a moment instead of keeping the Mac busy (#904).
+- Notes with Windows line endings keep their one set of properties when Relay sets a project's state, repairs a card or files a note (#904).
+- The project table and the notes Repair changes are never left half written, and an edit someone else made at that moment is kept (#904).
+- A page or folder can no longer get a name with #, |, [, ] or ^, which broke every link to it. A file you drop on a page gets a name without them (#904).
+- An Inbox note with a relative link in it can be filed again (#904).
+- Renaming or moving a page also updates its links after a stray backtick, links with encoded letters or parentheses in them, and relative links like `[[../Notes/Plan]]` (#904).
+- Search, backlinks and collections no longer keep an earlier version of a note that was written twice within a second (#904).
+- A link with its own text inside a table counts in backlinks, the graph and collections (#904).
+- Links to a page with an accent in its name follow a rename, also when the disk stores the accent separately (#904).
+- Pages in folders more than six deep show in Pages, search and backlinks (#904).
+- One project note with a date that does not exist no longer stops the project index from updating (#904).
+- Relay reads a large workspace into its search index much faster the first time (#904).
+- Deleting one of My points in a meeting's briefing no longer empties the point after it, and a point with a dollar sign in it is kept as typed (#905).
+- Text with headings pasted into a meeting's notes no longer stops them from saving or doubles a part of them. The headings become smaller ones in the note; what is in a code block stays as pasted (#905).
+- The wrap-ups you still owe from the last two days show on Today again when your meeting notes are kept in a folder of their own, as Relay makes them (#905).
+- Opening another meeting while one is being recorded no longer shows the recorded one (#905).
+- Opening a meeting again shows its notes as they are now, so an edit made in Obsidian in between is not overwritten (#905).
+- Each mail on Today keeps its own reply: starting one under another mail no longer replaces the draft you were writing or mixes up who it goes to. With "Mark read after" unticked the mail stays unread (#905).
+- A comment on a ticket under Today is sent once, however often you press Comment while it is on its way (#905).
+- When a reminder cannot be ticked or moved, Relay says why instead of 'Done', and it stays on Today. Undoing a snooze brings the reminder back to Today at once (#905).
+- A ticket's status on Today goes back to what it was when the tracker refuses the change, and Relay tells you why (#905).
+- After a restart, removing one comment of a review or taking over a finding no longer touches another one (#905).
+- A mail you read or archived elsewhere leaves Today and the unread count, also when it is no longer among the newest 50. A mail you mark as read while Relay is checking for new ones stays read (#905).
+- When a pull request of yours moves its ticket to the review column, Today knows it at once, so a second pull request of that ticket doesn't move it again (#905).
+- Clicking Fix twice in the Security panel starts one conversation instead of two on the same branch (#905).
+- You can type a folder with a space in its name as the destination of an Inbox note (#905).
+- A comment or ticket that did reach your tracker is no longer reported as failed when only reading it back failed, so you don't post it twice. When a tracker does not answer in time, Relay says to check there first (#905).
+- A Trello card shows its due date in your own time zone (#905).
+- A meeting recording survives when Relay crashes, quits or updates in the middle of it: the kept recording can be transcribed again, also one an earlier version left behind. Settings › Updates does not install while a meeting is being recorded (#905).
+- When your microphone disappears during a recording (a headset that disconnects), Relay goes on with the microphone that is there, and says so in the recording bar while there is none (#905).
+- Two quick messages in the same Slack thread go to one conversation instead of starting two (#905).
+- A direct message to Relay in Slack with a screenshot or file gets an answer; Relay says it can't open the file itself (#905).
+- An answer that Slack refused for a moment, or that found no network, is posted a little later instead of never (#905).
+- Settings › Mentions lists every channel the bot is in, also past the first 200 (#905).
+- An agent that reads a long list from Productive, such as the hours of a quarter, is told when there are more pages and can read them, so a total no longer stops at the first 200 (#905).
+- A mail with a large attachment opens on a slow connection too (#905).
+- With a paired phone, Relay no longer downloads every calendar and searches the whole vault each minute (#905).
+- A point of a meeting's briefing that you edit is saved when you click elsewhere, not only when you press Enter (#905).
+- A change in the Settings window no longer undoes what the main window or a sign-in saved while Settings was open: automations, a paused pipeline, the sidebar and Notion workspaces stay (#906).
+- Two quick changes in Settings both stay, and a change that was saved is no longer reported as failed (#906).
+- A setting that could not be saved goes back to what it was and says why, on every Settings page, in the sidebar and for agents' access to a tool (#906).
+- Escape in a menu or a name or address field in Settings closes only that, not the whole window (#906).
+- Removing a calendar or a Notion workspace no longer switches a disconnected Calendar or Notion back on (#906).
+- Removing a mail account and saving also removes its app password from the keychain (#906).
+- A role change or removal in a team workspace that failed says so (#906).
+- Settings asks first before it turns an account off, takes a member out of a workspace, disconnects Slack, removes the organisation's Slack bot, or removes a plugin or a Notion workspace (#906).
+- Resetting a shortcut is refused when another command or dictation has its default keys by now, instead of giving both the same keys (#906).
+- A tracker's form keeps what you typed when saving it fails (#906).
+- The phone pairing code in Settings is renewed before it expires, also after you were on another page (#906).
+- Settings › Privacy & access lists every tool agents can use: Notion, Buddy, Cloud Build, Aikido and comments on pages were missing (#906).
+- A page that changed on disk while another one was open (an agent, another app, a sync, a version restored from its history) opens with that change. Before, it could show its old text, and the next edit wrote that over the file (#901).
+- What you typed in a page that could not be saved is there again when you come back to it, with the same Reload or Keep mine, and a message says so when you leave. Before, it was gone (#901).
+- Saving a page twice in a row no longer says that the note changed on disk when only your own edit did (#901).
+- A note with Windows line endings stays as it is when you only read it, keeps its line endings when you edit it, and shows its properties. A property change no longer gives it a second frontmatter (#901).
+- A note with a number or an empty item in a list property opens. Before, it left the whole window blank; a page that can't be shown now says so, with a way back (#901).
+- A heading typed at the top of a new page is no longer written twice when you then change a property, an icon or a cover (#901).
+- In a collection, dragging a card to another lane or editing a cell changes only that value: the other people or links of the note stay, links keep their alias, and a card dropped on a person or a project links to it. A text cell with several values is edited in the note (#901).
+- Sorting a collection of thousands of notes no longer freezes the window (#901).
+- A date filter in a collection counts the notes of its last day whose date has a time (#901).
+- A ticked to-do without text no longer turns off the formatting of the whole page (#901).
+- Adding, moving or removing a table row or column keeps the cells a row has past the header (#901).
+- Double brackets in code (`[[ -f a.txt ]]`) show as written and are no link (#901).
+- In a table, a link with an alias opens its note and a picture stays there after you change its width (#901).
+- Typing in a very long page no longer waits for the whole page at every key (#901).
+- A message that could not be sent is no longer lost: it is back in the field with its pictures and files, or, when you typed something new meanwhile, it stays above the composer as not sent, for you to send, edit or clear. Relay never sends it again by itself. On the phone, New, Capture and Share stay open with the reason (#907).
+- The phone keeps your drafts and the messages held for the next turn when Android closes the app. After a restart, held messages wait until you send them (#907).
+- Sharing into a conversation from the phone leaves the draft and the photos there alone (#907).
+- A first message for which Relay asks the project stays in the field until you answer, so it is not lost when you open another conversation first (#907).
+- Stop says so when it did not get through, and the conversation goes on in view. "Send now" on a held message waits for the stop, so the message no longer reaches the turn that is being stopped (#907).
+- After a lost connection, a message that waited for the agent no longer shows twice, held messages go out when the turn turns out to be over, and an answer that was being written stays (#907).
+- A terminal conversation no longer shows its whole transcript twice (#907).
+- Coming back to a conversation on the phone no longer shows what was said meanwhile twice (#907).
+- An answer to a card on the phone that waits for the connection says so on the card, and your last answer counts when you change your mind meanwhile (#907).
+- A card you just answered no longer comes back for a moment (#907).
+- A reply from an Android notification that could not be sent stays on the notification, with its buttons, so you can send it again (#907).
+- Stop in the phone's progress notification also stops a conversation shared from your Mac, and says so when there was nothing to stop (#907).
+- Typing in a conversation on the phone pauses the microphone, so what you type is no longer overwritten (#907).
+- After a wrap-up that failed in part, the phone can send the steps that failed again, without repeating those that worked (#907).
+- A phone recording that runs into a full disk stops with a notification and keeps what was recorded, instead of closing the app (#907).
+- Reading a conversation with pictures again no longer uses more memory each time (#907).
+- An agent hears in neutral English that you skipped its question or denied a request (#907).
+- Settings › Updates on Windows no longer shows an error after a release that has no Windows installer: Relay stays on the newest version that has one, and says so when it is up to date. A PC gets this with its next update (#908).
+- The Artifact drawer's This Mac view shows the page again instead of an empty frame (#908).
+- On Windows a page's pictures and audio, a plugin's view and an Artifact's local page load, and reloading the window no longer asks to open a link (#908).
+- A backup of relay-server that is interrupted starts the server again (#908).
+- Checks of two workers that start at the same moment no longer mix up their output, and an automation's precheck neither (#908).
 - A pull request review is posted on the commit you read. When new commits came in, nothing is posted: the review shows the new diff, moves your comments along with their lines and asks you to look again (#909).
 - "Approve and merge" on the phone merges only what the phone showed: when the pull request got new commits, it says so and merges nothing. A fix as large as the previous one now also refreshes the diff (#909).
 - The Git drawer stays on the project you opened while a commit or push of another one still runs, and each project keeps its own commit message (#909).

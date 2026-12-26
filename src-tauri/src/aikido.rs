@@ -4,7 +4,7 @@
 // neither ever goes back to a webview or into a log. integration_call uses it like Cloud Build uses gcloud's token.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -49,7 +49,7 @@ fn exchange(url: &str, id: &str, secret: &str) -> Result<(String, u64), String> 
     let mut conf = format!("url = {}\nrequest = POST\n", curl_quote(url));
     for h in aikido::token_headers(id, secret) { conf += &format!("header = {}\n", curl_quote(&h)); }
     conf += &format!("data-binary = {}\n", curl_quote(aikido::TOKEN_BODY));
-    let mut ch = Command::new("/usr/bin/curl").args(["-sS", "--proto", "=https", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
+    let mut ch = crate::platform::curl().args(["-sS", "--proto", "=https", "--max-time", "20", "-K", "-", "-w", "\n%{http_code}"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     ch.stdin.take().unwrap().write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;

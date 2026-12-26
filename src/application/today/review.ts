@@ -16,7 +16,7 @@ import { WAIT } from "../../domain/navigation/views";
 import { workKey } from "../../domain/navigation/keys";
 import { loadPrs } from "../pull-requests/prs";
 import { reviewWriter } from "../agents/agents";
-import { replaceBy } from "../../domain/pull-requests/findings";
+import { ownIds, replaceBy } from "../../domain/pull-requests/findings";
 import { loadPr } from "./load";
 
 // The review screen under Today: one or more PRs (those of one ticket, reviewed together), their diff per file, a
@@ -85,6 +85,7 @@ type ReviewState = { reviews: Record<string, Review> }; // per Today item (the P
 // a started review is kept in Relay's store until it is posted or discarded: the comments, the summary, the verdict and
 // Claude's findings; the files are read again, what runs is not kept
 const KEY = "todayReviews";
+const nextId = () => crypto.randomUUID();
 type Kept = Pick<
   Review,
   "title" | "project" | "prs" | "heads" | "findings" | "ran" | "by" | "read" | "comments" | "body" | "verdict" | "file"
@@ -101,6 +102,8 @@ const fromKept = (now: Record<string, Review> = {}) =>
         // the commit of the files this window has, another window may have read newer ones
         heads: (now[id]?.files ? now[id].heads : k.heads) ?? {},
         by: k.by ?? (k.ran ? ["claude"] : []),
+        findings: ownIds(k.findings, nextId),
+        comments: ownIds(k.comments, nextId),
       },
     ]),
   );
@@ -168,8 +171,6 @@ const change = (id: string, recipe: (review: Review) => void) => {
   save();
 };
 const review = (id: string) => useReviewStore.getState().reviews[id] ?? fresh();
-let seq = 0;
-const nextId = () => `r${++seq}`;
 /** The line a comment is being written on, null for none. */
 function openLine(r: Review) {
   const [index, side, line] = r.line.split("|") as [string, Side, string];

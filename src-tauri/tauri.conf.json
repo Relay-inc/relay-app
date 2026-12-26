@@ -51,7 +51,7 @@
       "signingIdentity": "-",
       "entitlements": "Entitlements.plist"
     },
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "resources": {
       "resources/default-vault/": "default-vault/",
       "resources/team-vault/": "team-vault/"
