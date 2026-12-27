@@ -1955,6 +1955,8 @@ export default {
   "continue.next": "Verder in {agent}: “{title}”",
   "continue.gone":
     "Het gesprek waarop dit een vervolg is, is weg. Verstuur opnieuw om zonder de geschiedenis verder te gaan.",
+  "continue.elsewhere":
+    "Het gesprek waarop dit een vervolg is, loopt in een andere workspace en zijn geschiedenis blijft daar. Verstuur opnieuw om zonder verder te gaan.",
   "retry.at": "Gebruikslimiet bereikt. Opnieuw om {time}.",
   "retry.check": "Gebruikslimiet bereikt. Opnieuw kijken om {time}.",
   "retry.cancel": "Annuleren",

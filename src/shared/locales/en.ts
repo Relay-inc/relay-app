@@ -1942,6 +1942,8 @@ const en = {
   "continue.from": "Continues “{title}” ({agent})",
   "continue.next": "Continued in {agent}: “{title}”",
   "continue.gone": "The conversation this one goes on from is gone. Send again to go on without its history.",
+  "continue.elsewhere":
+    "The conversation this one goes on from is in another workspace, its history stays there. Send again to go on without it.",
   "retry.at": "Usage limit reached. Retrying at {time}.",
   "retry.check": "Usage limit reached. Checking again at {time}.",
   "retry.cancel": "Cancel",

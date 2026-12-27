@@ -1976,6 +1976,8 @@ export default {
   "continue.next": "Suite dans {agent} : « {title} »",
   "continue.gone":
     "La conversation dont celle-ci est la suite n'existe plus. Renvoyez le message pour continuer sans son historique.",
+  "continue.elsewhere":
+    "La conversation dont celle-ci est la suite est dans un autre espace de travail, son historique y reste. Renvoyez le message pour continuer sans lui.",
   "retry.at": "Limite d'utilisation atteinte. Nouvel essai à {time}.",
   "retry.check": "Limite d'utilisation atteinte. Nouvelle vérification à {time}.",
   "retry.cancel": "Annuler",

@@ -6,6 +6,4 @@ Git worktrees that conversation made, where its changes may be: {{worktrees}}. G
 
 Left out for length: {{left}} messages and steps, marked "left out" below. What the steps printed is never included. `relay conversation.read key={{key}} limit=200` gives the messages when you need them.
 
-<history>
 {{history}}
-</history>

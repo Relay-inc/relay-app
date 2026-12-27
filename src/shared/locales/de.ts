@@ -1972,6 +1972,8 @@ export default {
   "continue.next": "Weiter in {agent}: „{title}“",
   "continue.gone":
     "Die Unterhaltung, die hier weitergeht, gibt es nicht mehr. Sende noch einmal, um ohne ihren Verlauf weiterzumachen.",
+  "continue.elsewhere":
+    "Die Unterhaltung, die hier weitergeht, liegt in einem anderen Workspace, ihr Verlauf bleibt dort. Sende noch einmal, um ohne ihn weiterzumachen.",
   "retry.at": "Nutzungslimit erreicht. Neuer Versuch um {time}.",
   "retry.check": "Nutzungslimit erreicht. Erneute Prüfung um {time}.",
   "retry.cancel": "Abbrechen",
