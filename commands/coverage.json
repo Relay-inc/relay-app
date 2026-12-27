@@ -73,6 +73,7 @@
       "move_conversation",
       "chat_machines",
       "side_question",
+      "share_worktrees",
       "retry::retries",
       "retry::retry_cancel",
       "subagents",

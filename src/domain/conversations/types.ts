@@ -104,6 +104,8 @@ export type Chat = {
   prep?: PrepRun; // what of the old briefing a prep keeps (its points, ticked steps), until it has been merged back
   pr?: string; // the PR (its url) this conversation reviews, listed in that PR's detail
   answers?: string; // a second opinion: the review conversation it answers
+  continues?: string; // the conversation this one goes on from, on another agent
+  handoff?: true; // that one's history still goes in front of the first message
   window?: number; // the context window its last turn reported, for the meter once its transcript is read again
 };
 /** How the latest turn left a conversation, from the provider's own summary: one line, and what the user has to do ("" when nothing). */

@@ -46,12 +46,14 @@ test("the project goes in front of the first message, once", () => {
     told: "Relay",
     context: "Personal",
     tookMail: false,
+    handoff: false,
   });
   assert.deepEqual(outgoing({ project: "Relay", told: "Relay" }, "hi", contextOf), {
     sent: "hi",
     told: "",
     context: "",
     tookMail: false,
+    handoff: false,
   });
 });
 test("a mail to read goes in front of the message", () =>
@@ -60,6 +62,7 @@ test("a mail to read goes in front of the message", () =>
     told: "",
     context: "",
     tookMail: true,
+    handoff: false,
   }));
 test("slash commands keep their prefix and defer project and mail context", () =>
   assert.deepEqual(outgoing({ project: "Relay", mail: "Saved mail context" }, "/compact", contextOf), {
@@ -67,7 +70,13 @@ test("slash commands keep their prefix and defer project and mail context", () =
     told: "",
     context: "",
     tookMail: false,
+    handoff: false,
   }));
+test("the history of the conversation it goes on from comes with a message, not with a slash command", () => {
+  const conversation = { project: "Relay", told: "Relay", handoff: true as const };
+  assert.equal(outgoing(conversation, "hi", contextOf).handoff, true);
+  assert.equal(outgoing(conversation, "/compact", contextOf).handoff, false);
+});
 test("commands without attachments", () => {
   const codex = ["compact", "review"];
   assert.ok(refusesImages(codex, "/review now"));

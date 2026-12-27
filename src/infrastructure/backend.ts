@@ -438,6 +438,9 @@ export const remoteControl = (project: string, on: boolean) => invoke<void>("rem
 /** Removes the git worktrees a conversation made; the ones with work git would lose stay. */
 export const dropWorktrees = (project: string) =>
   invoke<{ removed: number; kept: number }>("drop_worktrees", { project });
+/** Conversation `to` goes on from `from`: the git worktrees that one made are both theirs, so archiving one keeps them.
+ *  Their paths. */
+export const shareWorktrees = (from: string, to: string) => invoke<string[]>("share_worktrees", { from, to });
 /** Delete's last step, after its Undo: a Claude Code conversation's transcript goes to the Trash. The number of items
  *  moved; 0 for a terminal session, another agent, a work machine or off the Mac, where the transcript stays. */
 export const trashConversation = (key: string) => invoke<number>("trash_conversation", { key });

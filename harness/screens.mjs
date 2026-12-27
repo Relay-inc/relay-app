@@ -1738,6 +1738,37 @@ const VIEWS = {
     await page.getByText("Pin to top").waitFor();
     await settle(page, 300);
   },
+  // a conversation's menu › Continue in: the other agents it can go on with
+  "continue-menu": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.locator(`[data-key="${keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Continue in" }).hover();
+    await page.getByRole("menuitem", { name: "Codex" }).waitFor();
+    await settle(page, 300);
+  },
+  // the usage limit is reached: the bar offers the other agents next to waiting
+  "continue-limit": async () => {
+    await open(page, server.url, { sel: keys.switchTo });
+    await waitText(markers.switchEnd);
+    await page.evaluate(
+      key =>
+        window.__harness.emit("retry", {
+          type: "list",
+          retries: [{ key, at: Date.now() + 3 * 3600e3, known: true, fresh: false }],
+        }),
+      keys.switchTo,
+    );
+    await page.getByRole("button", { name: "Continue in Codex" }).waitFor();
+    await settle(page, 300);
+  },
+  // the new conversation, from that bar: the link back, what goes along, and the words to go on with
+  "continue-new": async () => {
+    await VIEWS["continue-limit"]();
+    await click("Continue in Codex");
+    await waitText("Codex gets the history of that conversation");
+    await settle(page, 300);
+  },
   // pinned: the conversation sits in Pinned above the contexts, its project after the title (PR: pinned conversations)
   "sidebar-pinned": async () => {
     await open(page, server.url, { sel: keys.switchTo });
