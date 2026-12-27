@@ -1,12 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ArchiveBucket } from "../../../domain/conversations/rules";
 import { archived } from "../../../application/conversations/selectors";
 import { deleteChats, reopen, reopenMany } from "../../../application/conversations/actions";
+import { warmChatSearch } from "../../../application/conversations/search";
 import { useNavigationStore } from "../../../application/navigation/store";
-import { filterArchive } from "../../../application/navigation/navigation";
+import { filterArchive, findInArchive } from "../../../application/navigation/navigation";
 import { projectName } from "../../../application/workspace/vault";
 import { useDerived } from "../../hooks/useDerived";
+import { useSaid } from "../../hooks/useSaid";
 import { useT } from "../../hooks/useT";
+import { Excerpt } from "../../components/Excerpt";
 import { Icon } from "../../components/Icon";
 
 const BUTTON =
@@ -16,18 +19,23 @@ const HEAD = "text-[11px] font-semibold tracking-wide uppercase text-secondary p
 const BUCKETS: ArchiveBucket[] = ["today", "week", "earlier"];
 const BUCKET_LABEL = { today: "arch.today", week: "arch.week", earlier: "arch.earlier" } as const;
 
-/** The archive: every archived conversation, newest first, under Today / This week / Earlier, with a search and a chip
- *  per project. Reopen puts one back in the sidebar and resumes its session; Delete takes it out of Relay and sends a
+/** The archive: every archived conversation, newest first, under Today / This week / Earlier, with a search (titles,
+ *  and what was said, with its line) and a chip per project. Reopen puts one back in the sidebar and resumes its session; Delete takes it out of Relay and sends a
  *  Claude Code transcript to the Trash once its Undo is gone. Ticked rows get both at once. */
 export function ArchiveView() {
   const { t, tn, locale } = useT();
-  const [query, setQuery] = useState("");
+  const query = useNavigationStore(state => state.archiveFind);
   // the project filter, kept in the navigation store: right-click on a project opens the view filtered on it
   const archiveOf = useNavigationStore(state => state.archiveOf);
   const project = archiveOf ? archiveOf.project : undefined; // undefined: every project; null: Algemeen
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const all = useDerived(() => archived(""));
-  const list = useDerived(() => archived(query, project));
+  const keys = useDerived(() => archived("").map(chat => chat.key));
+  const { hits, searching } = useSaid(query, keys);
+  const said = hits.map(hit => hit.key);
+  const lines = new Map(hits.map(({ key, ...line }) => [key, line]));
+  useEffect(warmChatSearch, []);
+  const list = useDerived(() => archived(query, project, said));
   const projects = useMemo(() => [...new Set(all.map(chat => chat.project ?? null))], [all]);
   // a ticked row that left the list (reopened, deleted, filtered out) is no longer ticked
   const shown = new Set(list.map(chat => chat.key));
@@ -61,7 +69,7 @@ export function ArchiveView() {
           aria-label={t("arch.search")}
           value={query}
           spellCheck={false}
-          onChange={e => setQuery(e.target.value)}
+          onChange={e => findInArchive(e.target.value)}
         />
         {projects.length > 1 ? (
           <div className="flex flex-wrap gap-1">
@@ -101,6 +109,11 @@ export function ArchiveView() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[14px] truncate">{chat.title}</div>
+                      {lines.has(chat.key) ? (
+                        <div className="text-xs text-secondary mt-0.5 truncate">
+                          <Excerpt {...lines.get(chat.key)!} />
+                        </div>
+                      ) : null}
                       <div className="text-xs text-secondary mt-0.5 truncate">
                         {`${chat.project ? projectName(chat.project) : t("general")} · ${when(chat.closed!)}`}
                       </div>
@@ -124,7 +137,7 @@ export function ArchiveView() {
         })
       ) : (
         <div className="text-secondary text-center py-6">
-          {t(query || project !== undefined ? "arch.noMatch" : "arch.none")}
+          {t(searching ? "nav.saidSearching" : query || project !== undefined ? "arch.noMatch" : "arch.none")}
         </div>
       )}
     </div>

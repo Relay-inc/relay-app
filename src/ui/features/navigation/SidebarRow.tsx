@@ -33,7 +33,7 @@ type Props = Omit<ComponentProps<"div">, "className"> & {
   subs?: number; // subagents working
   subsTitle?: string;
   mark?: string; // a worker of the orchestrator: its small marker carries this tooltip
-  sub?: string; // a conversation's one-line status, small under its title
+  sub?: ReactNode; // a conversation's one-line status (or the line a search found), small under its title
   hint?: string; // a short word after the name: the vault a general conversation runs in
   hintTitle?: string;
   meta?: Meta;
@@ -246,7 +246,7 @@ export function SidebarRow({
           {name}
         </span>
         {sub ? (
-          <span className="block truncate text-xs text-tertiary" title={sub}>
+          <span className="block truncate text-xs text-tertiary" title={typeof sub === "string" ? sub : undefined}>
             {sub}
           </span>
         ) : null}

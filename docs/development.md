@@ -318,8 +318,8 @@ the socket the app listens on and the CLI side.
   services, time entries; Trello boards, lists, card search and read, cards, comments; Linear teams, issue search
   and read, issues), mail (`search`, `read`, `thread`,
   `attachment`, `save_draft`, the relay-mail tools), the vault's reminders (`list`, `add`, `done`, `push`),
-  `knowledge.search` (docs/workspaces.md, Teams) and the app's own conversations (`conversation.list`, `read`,
-  `waiting`, `start`, `send`, `stop`, `rename`, `move`, `archive`, `reopen`) and projects (`project.list`, `read`,
+  `knowledge.search` (docs/workspaces.md, Teams) and the app's own conversations (`conversation.list`, `search`,
+  `read`, `waiting`, `start`, `send`, `stop`, `rename`, `move`, `archive`, `reopen`) and projects (`project.list`, `read`,
   `create`, `create_context`, `set_state`, `set_repos`) and, with Files on, pages (`page.search`, `list`, `links`,
   `history`, `templates`, `create`, `daily`, `duplicate`, `move`, `restore`, `pin`, `open`), the user's day (`today.queue`,
   `time`, `snooze`, `hide`, `bring_back`, `plan`) and its meetings (`meeting.read`, `prepare`,

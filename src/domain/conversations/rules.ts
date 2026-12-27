@@ -133,14 +133,25 @@ export function closedOf(
     .map(session => ({ key: session.key, title: session.title }));
   return [...closedChats, ...closedTerminals].slice(0, 8);
 }
-/** The archive: every archived app conversation, newest first, whose title or project holds the query (case ignored),
- *  only those of `project` when one is given (null is Algemeen, undefined all). */
-export function archived(s: Pick<ConversationsState, "chats">, query: string, t: Translate, project?: string | null) {
+/** The archive: every archived app conversation, newest first, whose title or project holds the query (case ignored)
+ *  or that is in `said`, only those of `project` when one is given (null is Algemeen, undefined all). */
+export function archived(
+  s: Pick<ConversationsState, "chats">,
+  query: string,
+  t: Translate,
+  project?: string | null,
+  said: string[] = [],
+) {
   const q = query.trim().toLowerCase();
   return Object.values(s.chats)
     .filter(conversation => conversation.closed && (project === undefined || conversation.project === project))
     .map(conversation => ({ ...conversation, title: displayTitle(conversation.title, t) }))
-    .filter(conversation => !q || `${conversation.title} ${conversation.project ?? ""}`.toLowerCase().includes(q))
+    .filter(
+      conversation =>
+        !q ||
+        said.includes(conversation.key) ||
+        `${conversation.title} ${conversation.project ?? ""}`.toLowerCase().includes(q),
+    )
     .sort((newer, older) => older.closed! - newer.closed!);
 }
 export type ArchiveBucket = "today" | "week" | "earlier";

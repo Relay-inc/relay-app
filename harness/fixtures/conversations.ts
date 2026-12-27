@@ -247,6 +247,18 @@ export function longHistory(): Ev[] {
   return out;
 }
 
+/** The line around `query` in the first message of the conversation that has it, for search_chats. */
+export function said(key: string, query: string) {
+  for (const event of history(key)) {
+    const text = "text" in event ? String(event.text) : "";
+    const at = text.toLowerCase().indexOf(query.toLowerCase());
+    if (at < 0) continue;
+    const [start, end] = [text.lastIndexOf("\n", at) + 1, `${text}\n`.indexOf("\n", at)];
+    const to = at + query.length;
+    return [{ key, before: text.slice(start, at), hit: text.slice(at, to), after: text.slice(to, end) }];
+  }
+  return [];
+}
 export function history(key: string): Ev[] {
   if (key === LONG_KEY) return longHistory();
   if (key === BRIEFING_KEY)

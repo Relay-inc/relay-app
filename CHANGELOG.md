@@ -14,6 +14,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Added
+
+- The search in the sidebar and in the archive now also looks in what was said in your conversations, and shows the line it found. The very first search reads all your conversations and can take a few seconds. Conversations that run on a work machine are not searched. Agents can do the same in their own workspace with `relay conversation.search` (#PRNUM).
+
 ## [0.0.107] - 2026-12-26
 
 ### Fixed

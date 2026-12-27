@@ -3017,6 +3017,19 @@ const VIEWS = {
     await waitText("No archived conversation matches");
     await settle(page);
   },
+  // the sidebar's search over what was said, and the archive opened from it
+  "chat-search": async () => {
+    await page.getByPlaceholder(/^Search in/).first().fill("northwind");
+    await page.locator("[data-found] mark").first().waitFor();
+    await settle(page);
+  },
+  "chat-search-archive": async () => {
+    await VIEWS["closed-toast"]();
+    await page.getByPlaceholder(/^Search in/).first().fill("northwind");
+    await page.locator("[data-found]").getByText("in the archive").click();
+    await page.locator("li mark").first().waitFor();
+    await settle(page);
+  },
   // a project conversation: its tools in the title bar; the drawer with the terminal, with notes; the board and the PRs
   // opened from the bar as the project's own
   "project-tools": async () => {

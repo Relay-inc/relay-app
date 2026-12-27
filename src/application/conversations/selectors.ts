@@ -97,11 +97,12 @@ export const needsYou = (key: string) => rules.needsYou(cs(), key);
 export const runningSubs = (key: string) => rules.runningSubs(cs(), key);
 /** What was closed under a project, newest first, for "Heropen". */
 export const closedOf = (project: string | null) => rules.closedOf(cs(), terminalSessions(true), project, t);
-/** The archive view: every closed app conversation, newest first, filtered by what is typed in its search. */
-export const archived = (query: string, project?: string | null) => {
+/** The archive view: every closed app conversation, newest first, filtered by what is typed in its search. `said`: those
+ *  in which it was said, listed whatever their title. */
+export const archived = (query: string, project?: string | null, said: string[] = []) => {
   const now = Date.now();
   return rules
-    .archived(cs(), query, t, project)
+    .archived(cs(), query, t, project, said)
     .map(conversation => ({ ...conversation, bucket: rules.archiveBucket(conversation.closed!, now) }));
 };
 /** The project a general conversation seems to be about, from its items and the projects as given, so a component
