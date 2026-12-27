@@ -372,6 +372,8 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
                 if !mail_allowed(&provider) { return Err("that conversation read the user's mail, which only a Claude Code or Codex conversation may".into()); }
                 taint(app, key);
             }
+            // the window leaves out those it knows about a mail; the backend's record also has one that only just read it
+            if action == "conversation.search" { without_mail(&mut answer["result"], |k| crate::orch::tainted(app, k)); }
             Ok(answer["result"].take())
         }
         Run::Knowledge => {
@@ -449,6 +451,10 @@ fn in_window(app: &AppHandle, key: &str, action: &str, args: &Value, check: bool
     let to = if action.starts_with("meeting.") && app.get_webview_window(&recorder).is_some() { recorder } else { crate::windows::active() };
     let answer = crate::windows::ask(app, &to, "relay-command", call, Duration::from_secs(120))?;
     serde_json::from_str(&answer).map_err(|e| e.to_string())
+}
+/// Search results without the conversations that hold mail text, or that have no key to tell by.
+fn without_mail(rows: &mut Value, tainted: impl Fn(&str) -> bool) {
+    if let Some(rows) = rows.as_array_mut() { rows.retain(|r| r["key"].as_str().is_some_and(|k| !tainted(k))); }
 }
 /// A conversation that gets mail text: its running session, and its record in the window.
 fn taint(app: &AppHandle, key: &str) {
@@ -700,6 +706,13 @@ mod tests {
         assert_eq!(linked(&s, "productive", &json!({ "project": "7" })).unwrap(), json!({ "project": "7" }));
         assert_eq!(linked(&s, "buddy", &json!({ "workspace": "acme", "buddy_project": "x" })).unwrap(), json!({ "workspace": "acme", "buddy_project": "x" }));
     }
+    #[test]
+    fn a_search_gives_no_line_of_a_conversation_that_read_mail() {
+        let mut rows = json!([{"key": "c:login", "said": "the login form"}, {"key": "c:mail", "said": "Dear Sofie"}, {"said": "no key"}]);
+        without_mail(&mut rows, |k| k == "c:mail");
+        assert_eq!(rows, json!([{"key": "c:login", "said": "the login form"}]));
+    }
+
     #[test]
     fn a_conversation_with_mail_text_asks_before_it_changes_another() {
         let all = items();
