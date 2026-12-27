@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Added
 
-- Continue a conversation in another agent: right-click it › Continue in, or the buttons in the bar that says a usage limit was reached. A new conversation opens that gets the history with your first message, and the two link to each other.
+- Continue a conversation in another agent: right-click it › Continue in, or the buttons in the bar that says a usage limit was reached. A new conversation opens that gets the history with your first message, and the two link to each other (#916).
 
 ## [0.0.107] - 2026-12-26
 
