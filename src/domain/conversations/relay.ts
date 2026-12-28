@@ -167,7 +167,7 @@ export const cannotSend = (
 const LONG = 8000;
 const cut = (text: string) => (text.length > LONG ? `${text.slice(0, LONG)}… (${text.length} characters)` : text);
 /** What a tool call works on, in one line. */
-const toolLine = ({ tool }: Item) => {
+export const toolLine = ({ tool }: Item) => {
   const on = [
     tool?.input?.description,
     tool?.input?.command,

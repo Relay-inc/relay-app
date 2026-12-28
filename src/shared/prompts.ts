@@ -2,6 +2,7 @@
 // include_str!). They are imported here as text, one place for the frontend: `prompts.mail.draft`. A prompt with
 // {{name}} placeholders goes through fill() before it is sent.
 import aikidoFix from "../../prompts/aikido/fix.md?raw";
+import conversationContinue from "../../prompts/conversation/continue.md?raw";
 import conversationFromConversation from "../../prompts/conversation/from-conversation.md?raw";
 import conversationUsageLimitResume from "../../prompts/conversation/usage-limit-resume.md?raw";
 import gitCommitMessage from "../../prompts/git/commit-message.md?raw";
@@ -47,6 +48,7 @@ export const prompts = {
     fix: text(aikidoFix),
   },
   conversation: {
+    continueIn: text(conversationContinue),
     fromConversation: text(conversationFromConversation),
     usageLimitResume: text(conversationUsageLimitResume),
   },

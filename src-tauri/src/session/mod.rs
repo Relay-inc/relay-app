@@ -298,6 +298,8 @@ pub(crate) fn send(app: &AppHandle, state: &App, r: Msg) -> Result<(), String> {
     }
     let line = p.input(&turn).ok_or_else(|| format!("{}: no input", p.id()))?;
     let x = procs.get_mut(&project).unwrap();
+    // a process that runs already gets mail text with this message (the history of a conversation it goes on from)
+    if mail == Some(true) && !x.tainted { x.mark_tainted(); }
     // the user starts this turn, unless one runs: a pipeline coordinator acts only in the user's own turn (orch.rs gate)
     if !x.turns.busy() { orch::turn_started(&project, Some(&said)); }
     writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).map_err(|e| e.to_string())?;

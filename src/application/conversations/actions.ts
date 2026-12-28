@@ -49,6 +49,7 @@ import { loadCommands } from "./commands";
 import { prepImages, releaseImages } from "./images";
 import { fromPaths, pickedPaths } from "./attachments";
 import { flush } from "./events";
+import { endHandoff, handoffNote } from "./handoff";
 import { answeredHere, pollAgents } from "./polls";
 import { isPhoneShared, loadPhoneShared, phoneCommand, setPhoneShare } from "./phoneShare";
 import { isPluginsCommand, pluginsPage } from "../../domain/agents/plugins";
@@ -273,7 +274,11 @@ async function transmit(key: string, text: string, images: Img[], files: string[
   const conversation = cs().chats[key];
   const name = `${conversation?.project || t("general")}: ${displayTitle(conversation?.title || key)}`;
   // the agent only hears the project through the message: with the first one, and again after a move
-  const { sent, told, context, tookMail } = outgoing(conversation, text, project => vaultProject(project)?.context);
+  const { sent, told, context, tookMail, handoff } = outgoing(
+    conversation,
+    text,
+    project => vaultProject(project)?.context,
+  );
   if (tookMail) {
     set(draft => {
       delete draft.chats[key].mail;
@@ -287,14 +292,15 @@ async function transmit(key: string, text: string, images: Img[], files: string[
     // ponytail: a machine cannot read this Mac's paths; upload the files over the connection when that is needed
     if (files.length && (machineChoice(key).value || cs().machines[key])) throw new Error(t("file.remote"));
     await readyRepo(key);
+    const history = handoff ? await handoffNote(key) : null;
     await backend.send(
       sendRequest({
         key,
-        sent,
+        sent: (history?.text ?? "") + sent,
         files,
         images,
         name,
-        conversation,
+        conversation: history?.mail && conversation ? { ...conversation, fromMail: true } : conversation,
         model: picks("model", key).value,
         effort: picks("effort", key).value,
         provider: chatAgent(key),
@@ -304,6 +310,7 @@ async function transmit(key: string, text: string, images: Img[], files: string[
         context,
       }),
     );
+    if (handoff) endHandoff(key);
     if (told && cs().chats[key]) {
       set(draft => {
         draft.chats[key].told = told;
@@ -315,7 +322,10 @@ async function transmit(key: string, text: string, images: Img[], files: string[
     const waits = cs().waiting[key]?.indexOf(item) ?? -1;
     const shows = cs().messages[key]?.indexOf(item) ?? -1;
     // the transcript has it: only the answer that it arrived was lost
-    if (waits < 0 && shows < 0 && waitsForPickup(chatCaps(key))) return "";
+    if (waits < 0 && shows < 0 && waitsForPickup(chatCaps(key))) {
+      if (handoff) endHandoff(key);
+      return "";
+    }
     set(draft => {
       if (waits >= 0) draft.waiting[key].splice(waits, 1);
       if (shows >= 0) draft.messages[key].splice(shows, 1);

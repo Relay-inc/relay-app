@@ -46,7 +46,8 @@ export function newChatHere(project: string | null, folder = ""): string {
 }
 /** A new conversation that starts from something (a mail, a PR review): its title and a first note, which also keeps
  *  the title (no generated one). `fromMail` gives it the mail restrictions, `mail` goes in front of the first message
- *  the user sends, `provider` fixes its agent, `vault` is the vault folder a general one runs in when not the main one, `meeting` makes it that meeting's briefing. Its key. */
+ *  the user sends, `provider` fixes its agent, `vault` is the vault folder a general one runs in when not the main one, `meeting` makes it that meeting's briefing, `continues` the
+ *  conversation whose history goes along with the first message (handoff.ts). Its key. */
 export function startChat(
   project: string | null,
   start: {
@@ -60,9 +61,11 @@ export function startChat(
     prep?: PrepRun;
     pr?: string;
     answers?: string;
+    folder?: string;
+    continues?: string;
   },
 ): string {
-  const key = newChat(project);
+  const key = newChat(project, start.folder);
   useConversationsStore.setState(draft => {
     const conversation = draft.chats[key];
     conversation.title = start.title;
@@ -74,6 +77,7 @@ export function startChat(
     if (start.prep) conversation.prep = start.prep;
     if (start.pr) conversation.pr = start.pr;
     if (start.answers) conversation.answers = start.answers;
+    if (start.continues) Object.assign(conversation, { continues: start.continues, handoff: true });
     draft.messages[key] = [{ kind: "note", text: start.note }];
   });
   return key;

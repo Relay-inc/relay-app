@@ -10,6 +10,7 @@ import { project, projectName as shownProject } from "../../../application/works
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
 import { ConversationItem } from "./ConversationItem";
+import { ContinuedLink } from "./ContinuedLink";
 import { NoteLine } from "./NoteLine";
 import { LoadedHistory } from "./LoadedHistory";
 import { ProjectHome } from "./ProjectHome";
@@ -88,6 +89,7 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
   const toolRunning = busy && [...(items || [])].reverse().find(item => item.kind === "tool")?.state === "run";
   return (
     <div className="flex flex-col gap-5">
+      <ContinuedLink of={selected} side="from" />
       <LoadedHistory key={selected} loading={loading && !items?.length}>
         {/* the rest is append-only, so an index is stable; a tool line keeps its call id */}
         {items?.length ? (
@@ -113,6 +115,7 @@ export function ConversationView({ cards = true, empty }: { cards?: boolean; emp
           />
         )}
       </LoadedHistory>
+      <ContinuedLink of={selected} side="next" />
       {routeHits ? <RouteChoice hits={routeHits} onRoute={routeTo} /> : null}
       {askHits ? <RouteChoice hits={askHits} onRoute={answerAsk} /> : null}
       {cards ? waiting.map(request => <PendingRequest key={request.id} request={request} />) : null}

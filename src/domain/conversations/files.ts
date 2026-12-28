@@ -12,8 +12,9 @@ export const withFiles = (text: string, paths: string[]) =>
   paths.length
     ? `${text}${text ? "\n\n" : ""}${FILES_OPEN}\nAttached files, read them from these paths:\n${paths.join("\n")}\n${FILES_CLOSE}`
     : text;
-/** A text another agent wrote, without the markers: only what the user attached reads as attached. */
-export const noMarkers = (text: string) => text.replace(/<(\/?relay-files)>/g, "‹$1›");
+/** A text another agent wrote, without the markers: only what the user attached reads as attached, and nothing in it
+ *  ends or starts what Relay puts in front of a message (agent_core::envelope). */
+export const noMarkers = (text: string) => text.replace(/<(\/?relay-(?:files|note|project))>/g, "‹$1›");
 /** A sent text split back into what was typed and the attached paths. */
 export function splitFiles(text: string): { text: string; files: string[] } {
   const found = text.match(FILES_RE);

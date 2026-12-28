@@ -58,6 +58,7 @@ import {
   sessionIdOf,
   terminalSessions,
 } from "../../../application/conversations/selectors";
+import { continueAgents, continueIn } from "../../../application/conversations/continue";
 import { warmChatSearch } from "../../../application/conversations/search";
 import { isPhoneShared } from "../../../application/conversations/phoneShare";
 import {
@@ -214,6 +215,7 @@ export function NavigationView({ className }: { className: string }) {
         ...(canRemote(key) ? [{ id: "remote", label: t("ctx.remoteControl"), checked: !!remoteOf(key) }] : []),
         ...(canPhoneShare(key) ? [{ id: "phone", label: t("ctx.phoneShare"), checked: isPhoneShared(key) }] : []),
       ];
+      const agents = continueAgents(key);
       const sep: MenuItem = { id: "", label: "", sep: true };
       return [
         { id: "", label: label(key), title: true, detail: [where, agent].filter(Boolean).join(" · ") },
@@ -240,6 +242,16 @@ export function NavigationView({ className }: { className: string }) {
                   },
                   ...others.map(w => ({ id: `chatto:${w.folder}`, label: w.name, checked: false })),
                 ],
+              },
+            ]
+          : []),
+        ...(agents.length
+          ? [
+              {
+                id: "",
+                label: t("continue.in"),
+                icon: "chat",
+                sub: agents.map(a => ({ id: `continue:${a.id}`, label: a.name })),
               },
             ]
           : []),
@@ -320,6 +332,7 @@ export function NavigationView({ className }: { className: string }) {
     else if (itemId === "phone") togglePhoneShare(target.chatKey);
     else if (itemId === "archivechat") archiveChat(target.chatKey);
     else if (itemId === "delete") deleteChats([target.chatKey]);
+    else if (itemId.startsWith("continue:")) void continueIn(target.chatKey, itemId.slice("continue:".length));
     else if (itemId.startsWith("chatto:")) {
       const error = await moveChatTo(target.chatKey, itemId.slice("chatto:".length));
       if (error) toast(error);

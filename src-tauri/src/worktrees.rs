@@ -29,6 +29,17 @@ pub fn own(all: &HashMap<String, Vec<String>>, key: &str) -> Vec<String> {
     all.get(key).into_iter().flatten().filter(|p| !all.iter().any(|(k, l)| k != key && l.contains(p))).cloned().collect()
 }
 
+/// Conversation `to` goes on from `from`: the worktrees of that one still on disk are listed under both, so [`own`]
+/// keeps them until the last of the two closes. Their paths.
+pub fn share(all: &mut HashMap<String, Vec<String>>, from: &str, to: &str) -> Vec<String> {
+    let shared: Vec<String> = all.get(from).into_iter().flatten().filter(|p| Path::new(p).exists()).cloned().collect();
+    if !shared.is_empty() {
+        let mine = all.entry(to.to_string()).or_default();
+        for p in &shared { if !mine.contains(p) { mine.push(p.clone()); } }
+    }
+    shared
+}
+
 /// Remove what is safe to remove. Kept: changes git would lose (it refuses itself without --force), and a detached
 /// HEAD with commits no branch or tag has. The branch of a removed worktree stays. Returns (removed, kept).
 pub fn remove(paths: &[String], path_env: &str) -> (usize, Vec<String>) {
@@ -56,6 +67,15 @@ mod tests {
         let all = HashMap::from([("a".to_string(), vec!["/p/one".to_string(), "/p/two".into()]), ("b".to_string(), vec!["/p/two".into()])]);
         assert_eq!(own(&all, "a"), ["/p/one"]);
         assert!(own(&all, "b").is_empty() && own(&all, "c").is_empty());
+    }
+    #[test]
+    fn a_shared_worktree_stays_until_both_close() {
+        let here = std::env::temp_dir().to_string_lossy().to_string();
+        let mut all = HashMap::from([("a".to_string(), vec![here.clone(), "/gone/one".into()])]);
+        for _ in 0..2 { assert_eq!(share(&mut all, "a", "b"), [here.clone()]); }
+        assert_eq!(all["b"], [here.clone()]);
+        assert!(own(&all, "b").is_empty() && !own(&all, "a").contains(&here));
+        assert!(share(&mut all, "none", "c").is_empty() && !all.contains_key("c"));
     }
     #[test]
     fn finds_new_worktrees_and_removes_only_the_safe_ones() {

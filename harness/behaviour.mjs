@@ -936,6 +936,78 @@ const SCENARIOS = {
     s.fact("sel", (await s.local(["sel"])).sel);
   },
 
+  // Continue in: a new conversation on Codex, the history in front of its first message only, linked both ways
+  async continueIn(s) {
+    await s.load();
+    await s.load({ sel: s.keys.switchTo });
+    const { page } = s;
+    await page.locator(`[data-key="${s.keys.switchTo}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Continue in" }).hover();
+    await page.getByRole("menuitem", { name: "Codex" }).click();
+    await page.getByText("Codex gets the history of that conversation with your first message.").waitFor();
+    s.check("nothing is sent by itself", (await s.calls("send")).length === 0);
+    await page.keyboard.type("Go on with the columns");
+    await page.keyboard.press("Enter");
+    s.check("sent", await s.waitCall("send"));
+    const [first] = await s.calls("send");
+    const text = String(first?.args.text);
+    s.check("on Codex", first?.args.provider === "codex");
+    s.check("the history goes in front", text.startsWith("<relay-note>") && text.includes("reference"));
+    s.check("what is typed comes last", text.endsWith("</relay-note>\n\nGo on with the columns"));
+    s.check("the history does not show", !(await hasText(page, "Its history is below")));
+    const shared = await s.calls("share_worktrees");
+    s.check("its worktrees shared once", shared.length === 1 && shared[0].args.to === first?.args.project);
+    await settle(page, 300);
+    const created = await page.evaluate(() =>
+      Object.values(JSON.parse(localStorage.getItem("chats"))).find(chat => chat.continues),
+    );
+    s.check("the link is stored, the history is done", !!created && !created.handoff && !created.draft);
+    await page.evaluate(
+      key => window.__harness.emit("agent", { project: key, provider: "codex", event: { type: "turn_end", ok: true } }),
+      created?.key,
+    );
+    await settle(page, 300);
+    await typeInComposer(page, "And the header");
+    await page.keyboard.press("Enter");
+    s.check("a second message", await s.waitCall("send", 2));
+    s.check("goes without the history", (await s.calls("send"))[1]?.args.text === "And the header");
+    await page.getByRole("button", { name: /^Continues/ }).click();
+    s.check(
+      "the old one links to it",
+      await page
+        .getByRole("button", { name: /^Continued in Codex/ })
+        .waitFor()
+        .then(() => true),
+    );
+  },
+
+  // Continue in, then moved to another workspace before the first message: the history stays in the one it is from
+  async continueElsewhere(s) {
+    await s.load({ fixture: "shared" });
+    const { page } = s;
+    const general = await page.evaluate(
+      () => Object.values(JSON.parse(localStorage.getItem("chats"))).find(c => !c.project && !c.vault && !c.closed).key,
+    );
+    await s.load({ fixture: "shared", sel: general });
+    await page.locator(`[data-key="${general}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Continue in" }).hover();
+    await page.getByRole("menuitem", { name: "Codex" }).click();
+    await page.getByText("Codex gets the history of that conversation with your first message.").waitFor();
+    // the new one is on top, under the same title
+    await page.getByText("What is on today", { exact: true }).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Move to workspace" }).hover();
+    await page.getByRole("menuitemcheckbox", { name: "Northwind" }).click();
+    await settle(page, 300);
+    await typeInComposer(page, "Go on");
+    await page.keyboard.press("Enter");
+    await page.getByText("is in another workspace, its history stays there").waitFor();
+    s.check("nothing is sent", (await s.calls("send")).length === 0);
+    s.check("the message is typed again", (await composerValue(page)) === "Go on");
+    await page.keyboard.press("Enter");
+    s.check("sent again", await s.waitCall("send"));
+    s.check("without the history", (await s.calls("send"))[0]?.args.text === "Go on");
+  },
+
   async renameClose(s) {
     await s.load();
     await s.load({ sel: s.keys.switchTo });

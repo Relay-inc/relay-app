@@ -40,18 +40,25 @@ export function planSend(
 
 /** What the agent gets for `text`: a mail or card to read in front (`tookMail`), and the project to tell it about with
  *  the first message and again after a move (`told` with its `context`; the backend puts the project line in front,
- *  agent_core::envelope). A slash command must stay at the start: both wait for the next ordinary message. */
+ *  agent_core::envelope), and whether the history of the conversation it goes on from comes along (`handoff`). A slash
+ *  command must stay at the start: these wait for the next ordinary message. */
 export function outgoing(
-  conversation: Pick<Chat, "project" | "told" | "mail"> | undefined,
+  conversation: Pick<Chat, "project" | "told" | "mail" | "handoff"> | undefined,
   text: string,
   contextOf: (project: string) => string | undefined,
 ) {
-  if (/^\/\S+/.test(text)) return { sent: text, told: "", context: "", tookMail: false };
+  if (/^\/\S+/.test(text)) return { sent: text, told: "", context: "", tookMail: false, handoff: false };
   const name = conversation?.project;
   const told = name && conversation.told !== name ? name : "";
   const context = (told && contextOf(told)) || "";
   const mail = conversation?.mail;
-  return { sent: mail ? `${mail}\n\n${text}` : text, told, context, tookMail: !!mail };
+  return {
+    sent: mail ? `${mail}\n\n${text}` : text,
+    told,
+    context,
+    tookMail: !!mail,
+    handoff: !!conversation?.handoff,
+  };
 }
 /** Commands that take no attachments (the agent's `textOnly`), refused before they reach the agent. */
 export const refusesImages = (textOnly: string[], text: string) => {
