@@ -85,6 +85,18 @@ export async function addTerminal(project: string, chat?: { key: string; name: s
   }
 }
 
+/** Closes the terminal that has the focus. Whether one had it. */
+export function closeFocusedTerminal() {
+  const id = [...screens].find(([, screen]) => screen.el.contains(document.activeElement))?.[0];
+  if (id === undefined) return false;
+  const project = Object.entries(useTerminalsStore.getState().byProject).find(([, entry]) =>
+    entry.tabs.some(tab => tab.id === id),
+  )?.[0];
+  if (project === undefined) return false;
+  closeTerminal(project, id);
+  return true;
+}
+
 export function closeTerminal(project: string, id: number) {
   const screen = screens.get(id);
   if (screen) {
