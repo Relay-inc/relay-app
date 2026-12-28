@@ -2624,6 +2624,9 @@ function handle(cmd: string, a: Args): unknown {
     // sessionStorage with ?keep=1, so a reload shows them back the way `.relay/config.json` does after a restart.
     case "find_notes":
       return kbOn ? kb.find(a.folder === vault.VAULT, String(a.query)) : { names: [], content: [] };
+    // src-tauri/src/chatsearch.rs, which has its own tests: the first message of each conversation with the words
+    case "search_chats":
+      return a.query ? (a.keys as string[]).flatMap(key => conv.said(key, String(a.query))) : [];
     case "note_icons":
       return Object.fromEntries(
         pageList().flatMap(path => {

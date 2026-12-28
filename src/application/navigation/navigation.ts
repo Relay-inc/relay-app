@@ -195,9 +195,15 @@ export function filterArchive(project?: string | null) {
     draft.archiveOf = project === undefined ? null : { project };
   });
 }
-/** The Archive view filtered on one project: right-click on a project > All archived in …. */
-export async function openArchive(project: string | null) {
+export const findInArchive = (text: string) =>
+  set(draft => {
+    draft.archiveFind = text;
+  });
+/** The Archive view filtered on one project (right-click on a project > All archived in …), or on what the sidebar's
+ *  search looks for. */
+export async function openArchive(project?: string | null, find = "") {
   filterArchive(project);
+  findInArchive(find);
   await select(ARCHIVE);
 }
 export const hideToast = () => {

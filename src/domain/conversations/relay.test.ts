@@ -6,10 +6,12 @@ import {
   NO_MAIL,
   changing,
   chatFor,
+  foundChats,
   limitOf,
   listChats,
   projectFor,
   readChat,
+  searchable,
   textOf,
   waitingFor,
 } from "./relay.ts";
@@ -72,6 +74,23 @@ test("the list filters on project, title and archive, and takes a limit", () => 
   assert.deepEqual(list({ archived: "yes" }), ["c:old"]);
   assert.deepEqual(list({ limit: "1" }), ["c:orchard"]);
   for (const limit of ["0", "101", "1.5", "x"]) assert.throws(() => limitOf(limit, 100, 30), /1 to 100/);
+});
+
+test("a search finds the workspace's open and archived conversations, none about a mail and not the one that asks", () => {
+  const s = state();
+  const hit = (key: string) => ({ key, before: "the ", hit: "login", after: " form" });
+  const all = Object.keys(s.chats).map(hit);
+  const find = (args: Record<string, unknown> = {}, vault = "") => foundChats(s, snap, call(vault, args), all, t);
+  assert.deepEqual(keys(find()), ["c:orchard", "c:old"]);
+  assert.deepEqual(keys(find({}, "/Northwind")), ["c:team", "c:team2"]);
+  assert.deepEqual(keys(find({ project: "Orchard" })), ["c:orchard"]);
+  assert.deepEqual(keys(find({ project: "-" })), ["c:old"]);
+  assert.deepEqual(keys(find({ limit: 1 })), ["c:orchard"]);
+  assert.equal(find()[0].said, "the login form");
+  assert.ok(find()[1].archived);
+  // what the index is asked for is already only those
+  assert.deepEqual(keys(searchable(s, snap, call(""))), ["c:orchard", "c:old"]);
+  assert.deepEqual(foundChats(s, snap, call(""), [hit("c:gone")], t), []);
 });
 
 test("a key of another workspace, a coordinator or a draft reads as one that does not exist", () => {

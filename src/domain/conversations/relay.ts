@@ -82,6 +82,36 @@ export function listChats(s: S, snap: Snap, call: Pick<RelayCall, "from" | "vaul
     .slice(0, limit);
 }
 
+/** The conversations an agent's search looks in: the workspace's, open and archived, but none about a mail and not the
+ *  one that asks, which holds what it searches for. */
+export const searchable = (s: Pick<S, "chats">, snap: Snap, call: Pick<RelayCall, "from" | "vault" | "args">) => {
+  const project = projectFor(snap, call);
+  return Object.values(s.chats).filter(
+    chat =>
+      !chat.draft &&
+      !chat.fromMail &&
+      chat.key !== call.from &&
+      visible(chat, call.vault, snap) &&
+      (!said(call.args.project) || chat.project === project),
+  );
+};
+/** The conversations among those in which the words were said, best first, with the line. */
+export function foundChats(
+  s: S,
+  snap: Snap,
+  call: Pick<RelayCall, "from" | "vault" | "args">,
+  hits: { key: string; before: string; hit: string; after: string }[],
+  t: Translate,
+) {
+  const chats = new Map(searchable(s, snap, call).map(chat => [chat.key, chat]));
+  return hits
+    .flatMap(({ key, before, hit, after }) => {
+      const chat = chats.get(key);
+      return chat ? [{ ...row(s, snap, chat, t), said: before + hit + after }] : [];
+    })
+    .slice(0, limitOf(call.args.limit, 50, 10));
+}
+
 /** The conversation `key` names, when the one that asks may see it. The same answer when it does not exist and when it
  *  is another workspace's. */
 export function chatFor(s: Pick<S, "chats">, snap: Snap, call: Pick<RelayCall, "vault" | "args">): Chat {

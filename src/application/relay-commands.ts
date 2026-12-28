@@ -4,10 +4,12 @@ import {
   cannotSend,
   changing,
   chatFor,
+  foundChats,
   listChats,
   NO_MAIL,
   projectFor,
   readChat,
+  searchable,
   stateOf,
   textOf,
   waitingFor,
@@ -33,6 +35,7 @@ import { useAgentsStore } from "./agents/store";
 import { archiveChat, moveChat, rename, reopenMany, sendMsg, stopChat } from "./conversations/actions";
 import { startChat } from "./conversations/chats";
 import { ensureHistory } from "./conversations/history";
+import { searchChats } from "./conversations/search";
 import { label } from "./conversations/selectors";
 import { useConversationsStore } from "./conversations/store";
 import { abs, nameOf, workspacePaths } from "./navigation/pages";
@@ -54,6 +57,12 @@ const absolute = (call: RelayCall, path: string) => abs(path, folderOf(call));
 
 const READS: Record<string, (call: RelayCall) => RelayAnswer | Promise<RelayAnswer>> = {
   "conversation.list": call => ({ result: listChats(cs(), snap(), call, t) }),
+  "conversation.search": async call => {
+    const query = textOf(call.args, "query");
+    const keys = searchable(cs(), snap(), call).map(chat => chat.key);
+    // foundChats looks again at which may be searched: one may have read mail meanwhile
+    return { result: foundChats(cs(), snap(), call, await searchChats(query, keys), t) };
+  },
   "conversation.read": async call => {
     const { key } = chatFor(cs(), snap(), call);
     await ensureHistory(key);

@@ -59,6 +59,7 @@ import {
   terminalSessions,
 } from "../../../application/conversations/selectors";
 import { continueAgents, continueIn } from "../../../application/conversations/continue";
+import { warmChatSearch } from "../../../application/conversations/search";
 import { isPhoneShared } from "../../../application/conversations/phoneShare";
 import {
   archiveAll,
@@ -81,6 +82,7 @@ import { openMeetingView } from "../../../application/calendar/meeting-view";
 import { SidebarRow } from "./SidebarRow";
 import { SidebarHead } from "./SidebarHead";
 import { SidebarMenu, type MenuItem } from "./SidebarMenu";
+import { FoundChats } from "./FoundChats";
 import { SidebarFooter } from "./SidebarFooter";
 import { FolderName } from "./FolderName";
 import { useReorder } from "./useReorder";
@@ -610,6 +612,7 @@ export function NavigationView({ className }: { className: string }) {
           className="min-w-0 flex-1 text-[13px] text-label outline-none select-text placeholder:text-tertiary"
           value={find}
           placeholder={t(tab === "pages" ? "nav.searchPagesIn" : "nav.searchIn", { name: workspace })}
+          onFocus={warmChatSearch}
           onChange={e => setFind(e.target.value)}
         />
       </label>
@@ -640,6 +643,9 @@ export function NavigationView({ className }: { className: string }) {
       <nav className="flex-1 overflow-y-auto px-2 pt-1.5 pb-4 flex flex-col gap-px">
         {renderViews()}
         {tab === "pages" ? <PagesView /> : sections.map(renderSection)}
+        {tab === "chats" && find ? (
+          <FoundChats find={find} onMenu={key => openMenu({ chatKey: key, project: null, kind: "conv" })} />
+        ) : null}
       </nav>
       <SidebarFooter
         selected={selected === USAGE}

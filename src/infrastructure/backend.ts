@@ -706,6 +706,10 @@ export type NameHit = { path: string; title: string; type: string };
 /** ⌘K over a workspace's notes: names and content for a typed query (`type:`, `in:`, `#tag` and words). */
 export const findNotes = (folder: string, query: string) =>
   invoke<{ names: NameHit[]; content: ContentHit[] }>("find_notes", { folder, query });
+/** A conversation in which the words searched for were said: the line around them. */
+export type ChatHit = { key: string; before: string; hit: string; after: string };
+/** Which of the conversations `keys` said `query`, best first. An empty query only brings the index up to date. */
+export const searchChats = (query: string, keys: string[]) => invoke<ChatHit[]>("search_chats", { query, keys });
 /** When each note of a workspace last changed (seconds), for a folder sorted by modified. */
 export const noteTimes = (folder: string) => invoke<Record<string, number>>("note_times", { folder });
 /** The notes of a workspace with an `icon:` key, {path: its value}. */

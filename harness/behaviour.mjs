@@ -60,6 +60,7 @@ const READS = new Set([
   "check_vault",
   "plugin:window|theme",
   "find_notes",
+  "search_chats",
   "note_times",
   "note_icons",
   "note_templates",
@@ -4322,6 +4323,41 @@ const SCENARIOS = {
     s.check("trashed once after the Undo", trashed.length === 1 && trashed[0].args.key === it);
     s.check("nothing captured for the vault", (await s.calls("capture_vault")).length === 0);
     s.fact("sel after delete", (await s.local(["sel"])).sel);
+  },
+
+  // the sidebar's search also looks in what was said: the open conversations with the line, the archived ones as a count
+  // that opens the archive on the same words; the archive lists one by what was said in it
+  async conversationSearch(s) {
+    await s.load();
+    const { page } = s;
+    const said = `reference ${Object.keys((await s.local(["chats"])).chats).indexOf(s.keys.switchTo) + 1}.`;
+    const field = visible(page.getByPlaceholder(/^Search in/)).first();
+    const found = nav(page).locator("[data-found]");
+    await field.click();
+    await s.waitCall("search_chats");
+    s.check("the field warms the index (an empty search)", (await s.calls("search_chats"))[0]?.args.query === "");
+    await field.pressSequentially("re");
+    await settle(page, 500);
+    s.check("two characters search nothing", (await found.count()) === 0);
+    await field.fill(said);
+    const row = found.locator(`[data-found-key="${s.keys.switchTo}"]`);
+    await row.waitFor();
+    s.check("the words are marked in their line", (await row.locator("mark").textContent()) === said);
+    s.check("typing searched once per pause", (await s.calls("search_chats")).filter(c => c.args.query).length === 1);
+    await row.click();
+    await settle(page, 400);
+    s.check("a click opens it", (await s.local(["sel"])).sel === s.keys.switchTo);
+
+    await row.click({ button: "right" });
+    await settle(page);
+    await click(page.getByRole("menuitem", { name: /^Archive/ }), 1200);
+    await click(found.getByText("1 in the archive"), 500);
+    const search = page.getByPlaceholder("Search archived conversations");
+    s.check("the archive opens on the same words", (await search.inputValue()) === said);
+    await page.locator("li mark").first().waitFor();
+    s.check("it is listed with the line", (await page.locator("li mark").first().textContent()) === said);
+    await search.fill("nowhere to be found");
+    s.check("nothing said, nothing listed", await waitText(page, "No archived conversation matches"));
   },
 
   async typedDraft(s) {

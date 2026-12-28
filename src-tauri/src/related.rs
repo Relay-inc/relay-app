@@ -523,17 +523,17 @@ pub fn parse_query(q: &str) -> Query {
 }
 
 /// The words of a text as FTS5 prefix terms ("pricewise rate" finds "Pricewise rates").
-fn terms(text: &str) -> Vec<String> {
+pub(crate) fn terms(text: &str) -> Vec<String> {
     text.split(|ch: char| !ch.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
-fn fts(column: &str, terms: &[String]) -> String {
+pub(crate) fn fts(column: &str, terms: &[String]) -> String {
     format!("{column} : ({})", terms.iter().map(|t| format!("\"{t}\"*")).collect::<Vec<_>>().join(" "))
 }
 
 /// The first line of `body` with the most terms, as (its number in the file, before, hit, after): the hit is the
 /// first run of matching words, the line cut to a window around it. A match the line scan can't find (the index folds
 /// accents) gives the first body line with no hit.
-fn hit_line(body: &str, terms: &[String]) -> Option<(usize, String, String, String)> {
+pub(crate) fn hit_line(body: &str, terms: &[String]) -> Option<(usize, String, String, String)> {
     // the words of a line as (start, end, lowercase), in chars
     let words = |line: &str| -> Vec<(usize, usize, String)> {
         let chars: Vec<char> = line.chars().collect();
