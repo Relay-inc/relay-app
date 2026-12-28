@@ -30,10 +30,11 @@ impl Host for AppHost {
 
     fn provider(&self, key: &str, asked: &str) -> &'static dyn agent_core::AgentProvider { super::provider_of(&self.st(), key, Some(asked)) }
     fn processes(&self) -> Vec<(String, bool)> { self.st().procs.lock().unwrap().iter().map(|(k, p)| (k.clone(), p.turns.busy())).collect() }
+    fn runs(&self, key: &str) -> bool { let st = self.st(); st.starts.wait(key); let runs = st.procs.lock().unwrap().contains_key(key); runs }
     fn process_tainted(&self, key: &str) -> bool { self.st().procs.lock().unwrap().get(key).is_some_and(|p| p.tainted) }
     fn turn(&self, key: &str, name: &str, model: &str, taint: bool, text: &str) -> Result<bool, String> { super::spawn_or_get(&self.0, key, name, model, taint, text) }
     fn kill(&self, key: &str) {
-        if let Some(mut p) = self.st().procs.lock().unwrap().remove(key) { p.child.kill().ok(); }
+        crate::session::end(&self.st(), key);
     }
     fn forget_session(&self, key: &str) {
         let st = self.st();

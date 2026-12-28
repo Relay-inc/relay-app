@@ -27,7 +27,7 @@ impl From<broker::Conn> for Remote {
     fn from(c: broker::Conn) -> Self { Remote { agent: c.agent, stdin: c.stdin, frames: c.frames, backlog: c.backlog, host: None } }
 }
 
-/// shortcut: callers hold the app's `procs` lock while a line waits for the host (up to WAIT), so a hung local broker stalls the app for up to 10 s; write through a queue on its own thread once a broker is seen to hang
+/// shortcut: callers hold the app's `procs` lock while a line waits for the host (up to WAIT), so a hung broker or a work machine that does not answer holds up the other conversations (not the window) for up to 10 s; write through a queue on its own thread once a broker is seen to hang
 /// Each line written is an `input` command, applied or refused: the line is never kept for later, so a message that could not
 /// be sent is not sent behind the user's back. Fails at once without a connection (the caller may hold the app's locks).
 struct HostLines { link: Arc<Link>, buf: Vec<u8> }

@@ -19,6 +19,10 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Continue a conversation in another agent: right-click it › Continue in, or the buttons in the bar that says a usage limit was reached. A new conversation opens that gets the history with your first message, and the two link to each other (#916).
 - The search in the sidebar and in the archive now also looks in what was said in your conversations, and shows the line it found. The very first search reads all your conversations and can take a few seconds. Conversations that run on a work machine are not searched. Agents can do the same in their own workspace with `relay conversation.search` (#917).
 
+### Fixed
+
+- Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
+
 ## [0.0.107] - 2026-12-26
 
 ### Fixed

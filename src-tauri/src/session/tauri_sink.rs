@@ -130,8 +130,13 @@ impl Sink for TauriSink {
         // a server that replaced the agent (another login at a usage limit): this end is not the conversation's
         if exited && self.hosted && super::server_switches(&self.app.state::<App>(), &self.key) && super::follow_moved(&self.app, &self.key, self.p, self.pid) { return; }
         broker::forget(&self.key, self.pid);
-        if !release(&mut self.app.state::<App>().procs.lock().unwrap(), &self.key, self.pid) { return; }
-        if self.hosted { self.app.state::<App>().machines.unhost(&self.key); }
+        {
+            let st = self.app.state::<App>();
+            // replaced by one still being started: the slot and the link are that one's, not empty
+            let _start = st.starts.begin(&self.key);
+            if !release(&mut st.procs.lock().unwrap(), &self.key, self.pid) { return; }
+            if self.hosted { st.machines.unhost(&self.key); }
+        }
         // a server's cards stay while its agent may still go on there
         if exited || self.hosted || self.app.state::<App>().machines.bind_of(&self.key).is_none() { drop_cards(&self.pending, &self.key); }
         if orch::is_worker(&self.key) { orch::exited(&self.app, &self.key); }

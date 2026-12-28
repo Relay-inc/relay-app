@@ -263,11 +263,14 @@ pub const SHARED_NO_READ: &str = "In a workspace or another vault folder, readin
 /// it. Asked first (`may_add_vault`, nothing stopped), which reserves the change: until the caller drops the reservation
 /// no turn is sent and no agent terminal opens (`adding`), so the stop that follows a server's answer stops no turn that
 /// began meanwhile. Then `hold_for_vault` stops the agents and the change is written under the vault lock, the one every
-/// start holds while it fences and starts an agent. Lock order everywhere: `vault_gate`, then `procs`.
+/// start here holds while it fences and starts an agent. Lock order everywhere: a conversation's start (session/starts.rs),
+/// `vault_gate`, then `procs`.
 pub fn may_add_vault(app: &AppHandle) -> Result<Adding, String> {
     if ADDING.swap(true, Ordering::SeqCst) { return Err(trc("err.refence_busy")); }
     let adding = Adding(());
     let st = app.state::<App>();
+    // a message that went in before the reservation: its turn is in `procs` once the vault lock is free
+    drop(st.vault_gate.lock().unwrap());
     let capturing = !CAPTURES.lock().unwrap().is_empty();
     if capturing || st.procs.lock().unwrap().values().any(|p| !p.remote && p.turns.busy()) { return Err(trc("err.refence_busy")); }
     let open = app.state::<pty::Ptys>().agents();

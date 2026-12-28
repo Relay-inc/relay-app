@@ -538,7 +538,8 @@ struct App {
     extra: Mutex<Value>,                   // the last snapshot's extra vaults: [{vault, renamed, error}]
     shared: shared_vaults::Hub,            // the shared vaults' sync rounds (shared_vaults.rs)
     tidied: Mutex<HashMap<String, pagefiles::Batch>>, // workspace -> its last Tidy structure, for its Undo (tidy.rs)
-    vault_gate: Mutex<()>,                 // held while an agent is fenced and started, and while a vault is added (policy.rs)
+    starts: session::Starts,               // the conversations whose agent is being started (session/starts.rs)
+    vault_gate: Mutex<()>,                 // held while an agent here is fenced and started, and while a vault is added (policy.rs)
     pins: Mutex<HashMap<String, Value>>,   // conversation key -> its own account and limit rule (agents::clean_pin), persisted
 }
 
@@ -1083,6 +1084,7 @@ fn migrate_chats(app: &AppHandle, from_vault: &str, to: &str, team: bool, chats:
         let Some(sess) = state.sids.lock().unwrap().get(key).cloned() else { continue };
         if state.machines.bind_of(key).is_some() { return Err(trc_v("err.mig_machine", title)); }
         if share::is_shared(app, key) { return Err(trc_v("err.mig_phone", title)); }
+        state.starts.wait(key);
         let (busy, tainted) = state.procs.lock().unwrap().get(key).map_or((false, false), |x| (x.turns.busy(), x.tainted));
         if busy || pending::list(&pending_dir(app)).into_iter().any(|x| x["project"] == key) { return Err(trc_v("err.mig_busy", title)); }
         let ran_in = if sess.vault.is_empty() { main.clone() } else { sess.vault.clone() };
@@ -1138,7 +1140,7 @@ fn migrate_run(app: &AppHandle, project: &str, to: &str, context: &str, mv: bool
 /// The one place a started conversation changes vault.
 fn carry_chats(app: &AppHandle, carries: Vec<(String, migrate::Copies)>, to: &str, then: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let state = app.state::<App>();
-    for (key, _) in &carries { if let Some(mut x) = state.procs.lock().unwrap().remove(key) { x.child.kill().ok(); } }
+    for (key, _) in &carries { session::end(&state, key); }
     let (keys, list): (Vec<String>, Vec<migrate::Copies>) = carries.into_iter().unzip();
     let list = list.concat();
     let written = migrate::copy_transcripts(&list)?;
@@ -2052,12 +2054,12 @@ async fn side_question(app: AppHandle, project: String, question: String, id: St
 async fn stop(app: AppHandle, project: String) { tauri::async_runtime::spawn_blocking(move || session::stop(&app, &app.state::<App>(), &project)).await.ok(); }
 
 /// Stop one of a conversation's background tasks, or ask what it printed (the answer is the agent event `task_output`).
-#[tauri::command]
+#[tauri::command(async)]
 fn task_stop(state: State<App>, project: String, task: String) -> Result<(), String> { session::task_line(&state, &project, |p| p.stop_task(&task)) }
-#[tauri::command]
+#[tauri::command(async)]
 fn task_output(state: State<App>, project: String, task: String) -> Result<(), String> { session::task_line(&state, &project, |p| p.task_output(&task)) }
 /// Remote Control for a conversation: continue it from claude.ai or the phone (`on`), or stop that.
-#[tauri::command]
+#[tauri::command(async)]
 fn remote_control(state: State<App>, project: String, on: bool) -> Result<(), String> { session::remote_control(&state, &project, on) }
 
 /// The orchestrator's workers, oldest first (orch.rs).
@@ -2373,6 +2375,7 @@ fn move_to(app: &AppHandle, key: &str, to: &str, mail: bool, about: Option<&str>
     let from = state.machines.bind_of(key);
     if from.as_ref().map_or("", |b| b.machine.as_str()) == to { return Ok(()); }
     if machines::Machines::find(&state.settings.lock().unwrap(), to).is_some_and(|m| machines::shared_only(&m)) { return Err(trc("err.machine_shared_only")); }
+    state.starts.wait(key);
     {
         let procs = state.procs.lock().unwrap();
         let x = procs.get(key);
@@ -2579,9 +2582,13 @@ fn agent_history(app: AppHandle, state: State<App>, key: String, id: String, fro
     json!({"items": items, "next": next})
 }
 
-#[tauri::command]
+/// The turns running in every conversation with an agent, 0 for one whose agent is being started. Asked every few
+/// seconds and off the main thread: a write to an agent holds `procs` until its host answers, which froze the window.
+#[tauri::command(async)]
 fn running(state: State<App>) -> HashMap<String, u32> {
-    state.procs.lock().unwrap().iter().map(|(key, proc)| (key.clone(), proc.turns.count())).collect()
+    let mut all: HashMap<String, u32> = state.starts.sending().into_iter().map(|key| (key, 0)).collect();
+    all.extend(state.procs.lock().unwrap().iter().map(|(key, proc)| (key.clone(), proc.turns.count())));
+    all
 }
 
 /// The open permission requests and questions of every provider.
@@ -2710,13 +2717,15 @@ fn runs_for_server(agent: &Value, server_work: &std::path::Path) -> bool {
 /// process for it stops first, so two processes never write the same session.
 /// `about`: the conversation's project, for one without a session yet, which runs in that project's vault. `vault`: the
 /// vault picked for a general one without a session yet (session::send checks it the same way).
-/// The caller holds `vault_gate` until the terminal runs: a vault added meanwhile then sees it and stops it.
+/// The caller holds the conversation (`starts`) and then `vault_gate` until the terminal runs: no agent starts for it
+/// meanwhile, and a vault added meanwhile sees the terminal and stops it.
 fn terminal_cmd(app: &AppHandle, state: &App, project: &str, session: Option<String>, name: Option<String>, about: Option<&str>, vault: Option<&str>) -> Result<String, String> {
     if let Some(b) = state.machines.bind_of(project) {
         let m = machines::Machines::find(&state.settings.lock().unwrap(), &b.machine).map(|m| m["name"].as_str().unwrap_or("").to_string()).unwrap_or_default();
         return Err(trc_v("err.machine_terminal", &m));
     }
-    if let Some(mut p) = state.procs.lock().unwrap().remove(project) { p.child.kill().ok(); }
+    let old = state.procs.lock().unwrap().remove(project);
+    if let Some(mut x) = old { x.child.kill().ok(); }
     need_vault(state)?;
     let p = provider_of(state, project, None);
     let mut eb = env_for(app, state, p, project);
@@ -2740,8 +2749,9 @@ fn terminal_cmd(app: &AppHandle, state: &App, project: &str, session: Option<Str
 }
 
 /// Continue a conversation in iTerm.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_terminal(app: AppHandle, state: State<App>, project: String, session: Option<String>, name: Option<String>, about: Option<String>, vault: Option<String>) -> Result<(), String> {
+    let _start = state.starts.begin(&project);
     let _gate = state.vault_gate.lock().unwrap();
     let cmd = terminal_cmd(&app, &state, &project, session, name, about.as_deref(), vault.as_deref())?;
     in_terminal(&state, &cmd)
@@ -2886,7 +2896,7 @@ async fn agent_skills(app: AppHandle, state: State<'_, App>, provider: String) -
 }
 
 /// A running conversation picks up changed skills and plugins; false when none runs (the next start reads them).
-#[tauri::command]
+#[tauri::command(async)]
 fn agent_reload(state: State<App>, project: String) -> Result<bool, String> { session::reload(&state, &project) }
 
 /// Token usage per switched-on provider and over all of them, and what their tool calls did in the vault. `today`
@@ -3969,7 +3979,7 @@ async fn machine_forget(app: AppHandle, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || forget_machine(&app, &app.state::<App>(), &id)).await.map_err(|e| e.to_string())?
 }
 fn forget_machine(app: &AppHandle, state: &App, id: &str) -> Result<(), String> {
-    for k in state.machines.keys_on(id) { if let Some(mut p) = state.procs.lock().unwrap().remove(&k) { p.child.kill().ok(); } }
+    for k in state.machines.keys_on(id) { session::end(state, &k); }
     orch::unpaired(app, id);
     let m = {
         let mut s = state.settings.lock().unwrap();
@@ -4207,7 +4217,7 @@ pub fn run() {
                 use tauri_plugin_dialog::DialogExt;
                 app.dialog().message(tr_v(ui_lang_of(&settings), "err.damaged", &lost.join(", "))).kind(tauri_plugin_dialog::MessageDialogKind::Warning).show(|_| {});
             }
-            app.manage(App { procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(&data_dir(app.handle()).join("login-path")), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
+            app.manage(App { starts: Default::default(), procs: Mutex::new(HashMap::new()), sids: Mutex::new(sids), worktrees: Mutex::new(worktrees), path: login_path(&data_dir(app.handle()).join("login-path")), settings: Mutex::new(settings), limits: Default::default(), asked: Default::default(), spent: Default::default(), mail: mail::Mail::new(), machines, mirrors: Default::default(), orch: Mutex::new(()), proj_vault: Default::default(), extra: Mutex::new(json!([])), shared: Default::default(), tidied: Default::default(), vault_gate: Mutex::new(()), pins: Mutex::new(pins) });
             app.manage(pty::Ptys::default());
             app.manage(plugins::Plugins::default());
             app.manage(dictation::Dictation::default());
