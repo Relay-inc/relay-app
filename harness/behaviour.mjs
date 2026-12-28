@@ -836,7 +836,19 @@ const SCENARIOS = {
     await s.load({ sel: s.keys.permission });
     const { page } = s;
     s.check("permission card shown", await waitText(page, "push origin fix/portal-redirect"));
-    await click(button(page, "Allow"), 300);
+    s.check(
+      "the card says what the command is for, and is announced",
+      await page.getByRole("alert").filter({ hasText: "Push the fix branch to GitHub" }).isVisible(),
+    );
+    const hint = button(page, "Allow").getByText("↵");
+    await page.locator("textarea:visible").first().focus();
+    await page.keyboard.press("Enter");
+    await settle(page, 300);
+    s.check("Enter in the empty message box allows nothing", (await s.calls("answer")).length === 0);
+    s.check("no ↵ on Allow while the message box has the focus", !(await hint.isVisible()));
+    await page.evaluate(() => document.activeElement?.blur());
+    s.check("↵ on Allow outside a field", await hint.isVisible());
+    await page.keyboard.press("Enter");
     s.check("answer called", await s.waitCall("answer"));
     const perm = await s.calls("answer");
     s.check(
