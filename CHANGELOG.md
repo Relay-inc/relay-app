@@ -21,15 +21,15 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
-- The first start says what Claude does without asking: it runs in auto mode, and it writes decisions into the vault after a conversation. You can switch the writing off right there.
-- A new installation starts with a sidebar that shows names. Who already uses Relay keeps the icons, and right-clicking the sidebar still switches.
+- The first start says what Claude does without asking: it runs in auto mode, and it writes decisions into the vault after a conversation. You can switch the writing off right there (#922).
+- A new installation starts with a sidebar that shows names. Who already uses Relay keeps the icons, and right-clicking the sidebar still switches (#922).
 
 ### Fixed
 
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 - Enter in an empty message box no longer allows the permission card that waits, so an Enter meant for a message cannot run a command. Outside a field Enter still allows the only card, and its button shows ↵ then (#920).
 - A permission card for a command also says what the agent runs it for, on the phone too, and screen readers announce a card when it comes up (#920).
-- Settings name every agent that can read your mail. They said only Claude Code, but Codex can too.
+- Settings name every agent that can read your mail. They said only Claude Code, but Codex can too (#922).
 
 ## [0.0.107] - 2026-12-26
 
