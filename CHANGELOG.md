@@ -21,9 +21,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Windows: the built-in terminal and "Resume in external terminal" start PowerShell. A conversation of a shared vault can't be continued in a terminal there yet.
-- Windows: Privacy & access no longer shows switches for actions that agents are always refused there, and says which ones those are.
-- Repeating meetings from Outlook calendars, whose time zone has a Windows name such as "Romance Standard Time", show under Today again.
+- Windows: the built-in terminal and "Resume in external terminal" start PowerShell. A conversation of a shared vault can't be continued in a terminal there yet (#924).
+- Windows: Privacy & access no longer shows switches for actions that agents are always refused there, and says which ones those are (#924).
+- Repeating meetings from Outlook calendars, whose time zone has a Windows name such as "Romance Standard Time", show under Today again (#924).
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 - Enter in an empty message box no longer allows the permission card that waits, so an Enter meant for a message cannot run a command. Outside a field Enter still allows the only card, and its button shows ↵ then (#920).
 - A permission card for a command also says what the agent runs it for, on the phone too, and screen readers announce a card when it comes up (#920).
