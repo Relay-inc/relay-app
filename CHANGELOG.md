@@ -21,7 +21,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there.
+- Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 
 ## [0.0.107] - 2026-12-26
 
