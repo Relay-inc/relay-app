@@ -5,9 +5,10 @@
 // start on top, with a banner 5 minutes before (src/domain/calendar/rules.ts).
 // A meeting here: a timed event with at least one other person invited, not declined, not cancelled, not "free".
 
+use crate::windows_zones::WINDOWS_ZONES;
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::process::Stdio;
 
@@ -153,16 +154,73 @@ fn unescape(s: &str) -> String {
     out
 }
 
+/// One STANDARD or DAYLIGHT block of the feed's VTIMEZONE: from `start` (wall clock), again by `rule`, the clock is
+/// `offset` seconds east of UTC.
+struct Observance { start: NaiveDateTime, rule: Option<String>, offset: i64, standard: bool }
+type Zones = HashMap<String, Vec<Observance>>;
+
+fn zones(ics: &str) -> Zones {
+    let (mut out, mut tzid, mut cur) = (Zones::new(), String::new(), None::<(bool, Vec<Prop>)>);
+    for l in unfold(ics) {
+        match l.as_str() {
+            "BEGIN:VTIMEZONE" => tzid.clear(),
+            "BEGIN:STANDARD" => cur = Some((true, vec![])),
+            "BEGIN:DAYLIGHT" => cur = Some((false, vec![])),
+            "END:STANDARD" | "END:DAYLIGHT" => {
+                let Some((standard, props)) = cur.take() else { continue };
+                let get = |k: &str| props.iter().find(|p| p.name == k).map(|p| p.value.as_str());
+                let start = get("DTSTART").and_then(|v| NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok());
+                let offset = get("TZOFFSETTO").and_then(utc_offset);
+                if let (Some(start), Some(offset)) = (start, offset) {
+                    out.entry(tzid.clone()).or_default().push(Observance { start, rule: get("RRULE").map(String::from), offset, standard });
+                }
+            }
+            _ => match (cur.as_mut(), parse_line(&l)) {
+                (Some((_, props)), Some(p)) => props.push(p),
+                (None, Some(p)) if p.name == "TZID" => tzid = p.value,
+                _ => {}
+            },
+        }
+    }
+    out
+}
+/// `+0130` or `-050000` in seconds.
+fn utc_offset(v: &str) -> Option<i64> {
+    let n: i64 = v.get(1..5)?.parse().ok()?;
+    let secs = (n / 100) * 3600 + (n % 100) * 60;
+    match v.get(..1)? { "+" => Some(secs), "-" => Some(-secs), _ => None }
+}
+/// The offset the VTIMEZONE gives for a wall clock time: that of the block that began last before it.
+fn offset_at(zone: &[Observance], n: NaiveDateTime) -> i64 {
+    let began = |o: &Observance| {
+        let again = o.rule.as_ref().and_then(|r| {
+            let set = format!("DTSTART:{}Z\nRRULE:{r}", o.start.format("%Y%m%dT%H%M%S")).parse::<rrule::RRuleSet>().ok()?;
+            set.before(Utc.from_utc_datetime(&n).with_timezone(&rrule::Tz::UTC)).all(u16::MAX).dates.last().map(|d| d.naive_utc())
+        });
+        again.or(Some(o.start)).filter(|s| *s <= n)
+    };
+    zone.iter().filter_map(|o| Some((began(o)?, o.offset))).max_by_key(|x| x.0).map(|x| x.1)
+        .or_else(|| zone.iter().find(|o| o.standard).or(zone.first()).map(|o| o.offset)).unwrap_or(0)
+}
+/// A TZID as an IANA zone: the name itself, or the one CLDR gives for a Windows name (Outlook's feeds).
+fn iana(tzid: &str) -> Option<chrono_tz::Tz> {
+    tzid.parse().ok().or_else(|| WINDOWS_ZONES.iter().find(|(w, _)| *w == tzid)?.1.parse().ok())
+}
+
 /// A DTSTART/DTEND/RECURRENCE-ID as a moment: UTC (…Z), in its TZID, or floating (local). None for a date (all day).
-fn when(p: &Prop) -> Option<DateTime<Utc>> {
+/// A TZID that is no known zone goes by the feed's VTIMEZONE, and without one is read as local: a meeting at a time
+/// that may be off beats one that is not there.
+fn when(p: &Prop, zones: &Zones) -> Option<DateTime<Utc>> {
     if p.param("VALUE") == Some("DATE") || p.value.len() == 8 { return None; }
     let v = p.value.trim_end_matches('Z');
     let n = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
     if p.value.ends_with('Z') { return Some(Utc.from_utc_datetime(&n)); }
     // a time in the spring-forward gap does not exist: it is read an hour later, as calendar apps show it
-    let at = |n: NaiveDateTime| match p.param("TZID").and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
-        Some(tz) => tz.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
-        None => Local.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
+    let tzid = p.param("TZID");
+    let at = |n: NaiveDateTime| match (tzid.and_then(iana), tzid.and_then(|z| zones.get(z))) {
+        (Some(tz), _) => tz.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
+        (None, Some(own)) => Some(Utc.from_utc_datetime(&(n - Duration::seconds(offset_at(own, n))))),
+        (None, None) => Local.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
     };
     at(n).or_else(|| at(n + Duration::hours(1)))
 }
@@ -173,14 +231,17 @@ impl Ev {
     fn all<'a>(&'a self, k: &'a str) -> impl Iterator<Item = &'a Prop> + 'a { self.props.iter().filter(move |p| p.name == k) }
     fn text(&self, k: &str) -> String { self.get(k).map(|p| unescape(&p.value)).unwrap_or_default() }
 }
-fn events(ics: &str) -> Vec<Ev> {
-    // unfold: a line starting with a space or tab continues the one before
+/// A line starting with a space or tab continues the one before.
+fn unfold(ics: &str) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
     for l in ics.split('\n').map(|l| l.trim_end_matches('\r')) {
         match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lines.last_mut()) { (Some(rest), Some(last)) => last.push_str(rest), _ => lines.push(l.to_string()) }
     }
+    lines
+}
+fn events(ics: &str) -> Vec<Ev> {
     let (mut out, mut cur, mut depth) = (vec![], None::<Vec<Prop>>, 0);
-    for l in &lines {
+    for l in &unfold(ics) {
         match l.as_str() {
             // the depth starts over per event, so an unbalanced block in one does not hide the next one's properties
             "BEGIN:VEVENT" => { cur = Some(vec![]); depth = 0; }
@@ -256,26 +317,43 @@ fn meeting(e: &Ev, me: &str, start: DateTime<Utc>, len: Duration) -> Option<Valu
 
 /// An RRULE whose UNTIL is a bare date, which rrule refuses next to a DTSTART with a time: the end of that day in
 /// DTSTART's time zone, as UTC.
-fn until_utc(line: &str, dtstart: &Prop) -> String {
+fn until_utc(line: &str, dtstart: &Prop, zones: &Zones) -> String {
     let Some(i) = line.find("UNTIL=") else { return line.to_string() };
     let v: String = line[i + 6..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     let Ok(d) = NaiveDate::parse_from_str(&v, "%Y%m%d") else { return line.to_string() };
     if v.len() != 8 { return line.to_string(); }
     let end = Prop { name: String::new(), params: dtstart.params.clone(), value: format!("{}T235959", d.format("%Y%m%d")), raw: String::new() };
-    let Some(utc) = when(&end) else { return line.to_string() };
+    let Some(utc) = when(&end, zones) else { return line.to_string() };
     line.replacen(&format!("UNTIL={v}"), &format!("UNTIL={}", utc.format("%Y%m%dT%H%M%SZ")), 1)
+}
+
+/// A recurrence line on the wall clock, written as if it were UTC, for a TZID rrule does not know (a Windows name, a
+/// VTIMEZONE of the feed's own): rrule expands it so, and each occurrence is read in that zone afterwards.
+fn wall_line(p: &Prop, dtstart: &Prop, zones: &Zones) -> String {
+    let z = |v: &str| v.split(',').map(|v| format!("{}Z", v.trim_end_matches('Z'))).collect::<Vec<_>>().join(",");
+    if p.name != "RRULE" { return format!("{}:{}", p.name, z(&p.value)); }
+    let parts = p.value.split(';').map(|part| {
+        let Some(v) = part.strip_prefix("UNTIL=") else { return part.to_string() };
+        if v.len() == 8 { return format!("UNTIL={v}T235959Z"); }
+        let Ok(utc) = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%SZ") else { return part.to_string() };
+        // UNTIL is in UTC: the same moment on that zone's clock
+        let there = Prop { name: String::new(), params: dtstart.params.clone(), value: utc.format("%Y%m%dT%H%M%S").to_string(), raw: String::new() };
+        let wall = when(&there, zones).map_or(utc, |t| utc + (utc - t.naive_utc()));
+        format!("UNTIL={}", wall.format("%Y%m%dT%H%M%SZ"))
+    }).collect::<Vec<_>>();
+    format!("RRULE:{}", parts.join(";"))
 }
 
 /// The meetings in `me`'s feed that start between `from` and `to`, sorted, recurring ones expanded, moved or cancelled
 /// occurrences (an event with RECURRENCE-ID) in place of the rule's.
 pub fn meetings(ics: &str, me: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Value> {
-    let evs = events(ics);
+    let (evs, zones) = (events(ics), zones(ics));
     let moved: HashSet<(String, i64)> = evs.iter()
-        .filter_map(|e| Some((e.text("UID"), when(e.get("RECURRENCE-ID")?)?.timestamp()))).collect();
+        .filter_map(|e| Some((e.text("UID"), when(e.get("RECURRENCE-ID")?, &zones)?.timestamp()))).collect();
     let mut out = vec![];
     for e in &evs {
-        let Some(start) = e.get("DTSTART").and_then(when) else { continue }; // all day, or unreadable
-        let end = e.get("DTEND").and_then(when);
+        let Some(start) = e.get("DTSTART").and_then(|p| when(p, &zones)) else { continue }; // all day, or unreadable
+        let end = e.get("DTEND").and_then(|p| when(p, &zones));
         let len = end.map(|x| x - start).or_else(|| e.get("DURATION").and_then(|d| duration(&d.value))).unwrap_or(Duration::hours(1));
         let rule: Vec<&Prop> = e.props.iter().filter(|p| ["RRULE", "EXDATE", "RDATE"].contains(&p.name.as_str())).collect();
         if rule.is_empty() || e.get("RECURRENCE-ID").is_some() {
@@ -290,14 +368,26 @@ pub fn meetings(ics: &str, me: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> 
         let days: HashSet<NaiveDate> = e.all("EXDATE").filter(|x| x.param("VALUE") == Some("DATE"))
             .flat_map(|x| x.value.split(',').filter_map(|d| NaiveDate::parse_from_str(d, "%Y%m%d").ok()).collect::<Vec<_>>()).collect();
         // the date-only ones (VALUE=DATE exactly, not DATE-TIME) are the days above; rrule takes the rest as written
-        let rule: Vec<String> = rule.iter().filter(|r| r.param("VALUE") != Some("DATE")).map(|r| until_utc(&r.raw, dtstart)).collect();
-        let set = format!("{}\n{}", dtstart.raw, rule.join("\n"));
-        let Ok(set) = set.parse::<rrule::RRuleSet>() else { continue }; // ponytail: a rule rrule refuses (an Outlook TZID) is skipped
+        let wall = dtstart.param("TZID").filter(|z| z.parse::<chrono_tz::Tz>().is_err());
+        let rule: Vec<String> = rule.iter().filter(|r| r.param("VALUE") != Some("DATE"))
+            .map(|r| if wall.is_some() { wall_line(r, dtstart, &zones) } else { until_utc(&r.raw, dtstart, &zones) }).collect();
+        let first = if wall.is_some() { format!("DTSTART:{}Z", dtstart.value.trim_end_matches('Z')) } else { dtstart.raw.clone() };
+        let set = format!("{first}\n{}", rule.join("\n"));
+        let Ok(set) = set.parse::<rrule::RRuleSet>() else { continue }; // ponytail: a rule rrule refuses is skipped
         let tz = |d: DateTime<Utc>| d.with_timezone(&rrule::Tz::UTC);
         let uid = e.text("UID");
-        for s in set.after(tz(from - Duration::seconds(1))).before(tz(to)).all(100).dates {
+        // on the wall clock an occurrence can be up to a day away from its moment; the filter below is exact
+        let slack = if wall.is_some() { Duration::days(1) } else { Duration::zero() };
+        for s in set.after(tz(from - slack - Duration::seconds(1))).before(tz(to + slack)).all(100).dates {
             if days.contains(&s.date_naive()) { continue; } // in DTSTART's own time zone, like the rule
-            let s = s.with_timezone(&Utc);
+            let s = match wall {
+                Some(_) => {
+                    let there = Prop { name: String::new(), params: dtstart.params.clone(), value: s.format("%Y%m%dT%H%M%S").to_string(), raw: String::new() };
+                    let Some(t) = when(&there, &zones) else { continue };
+                    t
+                }
+                None => s.with_timezone(&Utc),
+            };
             if s < from || s >= to || moved.contains(&(uid.clone(), s.timestamp())) { continue; }
             out.extend(meeting(e, me, s, len));
         }
@@ -384,7 +474,25 @@ mod tests {
     #[test]
     fn a_time_in_the_spring_forward_gap_is_read_an_hour_later() {
         let p = parse_line("DTSTART;TZID=Europe/Brussels:20270328T023000").unwrap(); // 02:30 does not exist that night
-        assert_eq!(when(&p), Some(bxl("2027-03-28", "03:30")));
+        assert_eq!(when(&p, &Zones::new()), Some(bxl("2027-03-28", "03:30")));
+    }
+    #[test]
+    fn windows_zone_names_read_as_iana_zones() {
+        for (w, i) in WINDOWS_ZONES { assert!(i.parse::<chrono_tz::Tz>().is_ok(), "{w}: {i}"); }
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;TZID=\"Romance Standard Time\":20261001T100000\nRRULE:FREQ=WEEKLY;UNTIL=20261029T090000Z\nEXDATE;TZID=Romance Standard Time:20261008T100000\nUID:w\nATTENDEE:mailto:x@example.com\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(starts(ics), [("10-01", "10:00"), ("10-15", "10:00"), ("10-22", "10:00"), ("10-29", "10:00")].map(|(d, t)| bxl(&format!("2026-{d}"), t).to_rfc3339()));
+    }
+    /// A feed's own zone name: Brussels' rules under a name no list has.
+    #[test]
+    fn an_unknown_zone_goes_by_the_feed_vtimezone_else_local() {
+        let ics = |zone: &str| format!("BEGIN:VCALENDAR\n{zone}BEGIN:VEVENT\nDTSTART;TZID=Northwind Time:20261022T100000\nRRULE:FREQ=WEEKLY;COUNT=2\nUID:u\nATTENDEE:mailto:x@example.com\nEND:VEVENT\nEND:VCALENDAR\n");
+        let zone = "BEGIN:VTIMEZONE\nTZID:Northwind Time\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\n";
+        assert_eq!(starts(&ics(zone)), [bxl("2026-10-22", "10:00").to_rfc3339(), bxl("2026-10-29", "10:00").to_rfc3339()]);
+        let local = |d| Local.from_local_datetime(&NaiveDate::from_ymd_opt(2026, 10, d).unwrap().and_hms_opt(10, 0, 0).unwrap()).unwrap().with_timezone(&Utc).to_rfc3339();
+        assert_eq!(starts(&ics("")), [local(22), local(29)]);
+    }
+    fn starts(ics: &str) -> Vec<String> {
+        meetings(ics, ME, bxl("2026-10-01", "00:00"), bxl("2026-11-01", "00:00")).iter().map(|m| m["start"].as_str().unwrap().to_string()).collect()
     }
     #[test]
     fn text_unescapes_in_one_pass() {

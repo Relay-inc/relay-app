@@ -350,7 +350,12 @@ export type ActionMeta = {
 };
 /** An extension's entry in the vault's .relay/config.json `actions`: `access` and a policy per action or `*`. */
 export type ActionEntry = Record<string, string | boolean>;
-export type ActionConfig = { actions: ActionMeta[]; config: Record<string, ActionEntry | string> };
+/** `unavailable`: some actions are left out of `actions`, as this platform refuses them (Windows, actions.rs). */
+export type ActionConfig = {
+  unavailable?: boolean;
+  actions: ActionMeta[];
+  config: Record<string, ActionEntry | string>;
+};
 /** The vault's git backup (src-tauri/src/vaultsync.rs): the remote, whether it runs and every how many minutes, and the
  *  last round (`at` in epoch seconds, `commit` null when nothing changed), null before the first. */
 export type VaultSync = {

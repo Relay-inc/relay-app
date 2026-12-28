@@ -802,6 +802,7 @@ export default {
     "Beträge sind Schätzungen zu API-Listenpreisen: das Abo selbst ist pauschal. Tokens enthalten den Cache. Fahre über eine Zeile für die Aufteilung in Eingabe, Ausgabe und Cache.",
   "bar.openTerminal": "In externem Terminal fortsetzen",
   "bar.openTerminalHere": "Im Terminal fortsetzen (⌥-Klick: externes Terminal)",
+  "bar.openTerminalHereWin": "Im Terminal fortsetzen (Alt-Klick: externes Terminal)",
   "chat.toTop": "Zum Anfang",
   "find.placeholder": "Im Gespräch suchen",
   "find.count": "{i} von {n}",
@@ -3691,6 +3692,8 @@ export default {
   "access.agents": "Was Agents mit deinen Tools tun dürfen",
   "access.agentsHelp":
     "Über den Befehl <code>relay</code>. Gespeichert in <code>.relay/config.json</code> des Vaults, das Agents nicht bearbeiten können.",
+  "access.unavailableWin":
+    "Unter Windows noch nicht verfügbar und daher nicht aufgeführt: das Lesen deiner Mails, Erinnerungen und Kalender durch Agenten sowie ihre Aktionen zu Unterhaltungen, Projekten, Seiten, Heute, Meetings, Pull Requests und Boards.",
   "labs.files.sidebar": "Seitenleiste: Reiter Seiten",
   "labs.files.keys": "Tastenkürzel: Chats / Seiten",
   "labs.mail": "Mail: archivieren, löschen und Posteingang/Sonstige",

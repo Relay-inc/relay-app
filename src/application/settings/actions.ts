@@ -21,9 +21,10 @@ const entriesOf = (config: ActionConfig["config"]) =>
 /** Every action and the entries, read again whenever an extension's section shows. */
 export async function loadActions() {
   try {
-    const { actions, config } = await backend.actionConfig();
+    const { actions, config, unavailable } = await backend.actionConfig();
     set(draft => {
       draft.actions.list = actions;
+      draft.actions.unavailable = !!unavailable;
       draft.actions.entries = entriesOf(config);
       delete draft.actions.errors[""];
     });

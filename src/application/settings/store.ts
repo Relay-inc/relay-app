@@ -127,7 +127,13 @@ export type SettingsState = {
   };
   // agent access per extension, from the vault's .relay/config.json: every action, the entry per extension, and why the
   // last load (`""`) or save (by extension) failed, and the tool unfolded on Privacy & access ("" none)
-  actions: { list: ActionMeta[]; entries: Record<string, ActionEntry>; errors: Record<string, string>; open: string };
+  actions: {
+    list: ActionMeta[];
+    unavailable: boolean;
+    entries: Record<string, ActionEntry>;
+    errors: Record<string, string>;
+    open: string;
+  };
   // the vault's git backup as saved (null until read) and why the last save failed
   vaultSync: { saved: VaultSync | null; message: Message | null };
   // the shared vaults on General (application/settings/shared-vaults.ts)
@@ -273,7 +279,7 @@ export const useSettingsStore = makeStore<SettingsState>(() => ({
     repoBusy: {},
     repoMessages: {},
   },
-  actions: { list: [], entries: {}, errors: {}, open: "" },
+  actions: { list: [], unavailable: false, entries: {}, errors: {}, open: "" },
   vaultSync: { saved: null, message: null },
   shared: {
     status: {},

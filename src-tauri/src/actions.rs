@@ -214,7 +214,9 @@ fn acts(app: &AppHandle) -> Result<Value, String> { crate::relay_config::actions
 /// Every action and the vault's `actions`, for the Agent access sections in Settings.
 #[tauri::command]
 pub fn action_config(app: AppHandle) -> Result<Value, String> {
-    Ok(json!({ "actions": items().iter().map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str(), "always_asks": always_asks(it) })).collect::<Vec<_>>(),
+    let all = items();
+    Ok(json!({ "unavailable": all.iter().any(|it| unproven(it, TRACE_PROVES)),
+            "actions": all.iter().filter(|it| !unproven(it, TRACE_PROVES)).map(|it| json!({ "ext": it.ext, "id": it.id, "about": it.about, "write": it.write, "default": it.default.as_str(), "always_asks": always_asks(it) })).collect::<Vec<_>>(),
             "config": acts(&app)? }))
 }
 /// One extension's access and policies into the vault's .relay/config.json; the vault's `actions` back.
@@ -400,17 +402,21 @@ fn refused(it: &Item, known: bool, shared: impl Fn() -> bool) -> Option<&'static
     let personal = matches!(it.ext, "mail" | "reminders" | "calendar");
     // the trace does not prove the caller on Windows (TRACE_PROVES): no personal reads there for any caller. The
     // knowledge workspaces hold no personal data, so a traced caller still searches them there.
-    if personal && !it.write && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
+    if unproven(it, TRACE_PROVES) { return Some(WINDOWS_NO_READ); }
     if personal && !it.write && (!known || shared()) { return Some(crate::SHARED_NO_READ); }
     if it.ext == "knowledge" && !known { return Some(NOT_TRACED); }
     // the user's conversations: the window gives the caller those of its own workspace, so the caller must be proven
-    if matches!(it.run, Run::Window) && !TRACE_PROVES { return Some(WINDOWS_NO_READ); }
     if matches!(it.run, Run::Window) && !known { return Some(NOT_TRACED); }
     // a page's comments and a sent file go by the workspace of the conversation that asks, so that one is no mere name
     if matches!(it.run, Run::Comments | Run::SendFile) && !known { return Some(NOT_TRACED); }
     // the user's day and pull requests are of every workspace: neither read nor changed from a shared one
     if matches!(it.ext, "today" | "meeting" | "pr") && shared() { return Some(SHARED_NO_DAY); }
     None
+}
+/// What no caller gets where the trace does not prove who calls: personal reads and what the window answers. Settings
+/// leaves these out too (action_config), so no switch there does nothing.
+fn unproven(it: &Item, trace_proves: bool) -> bool {
+    !trace_proves && ((matches!(it.ext, "mail" | "reminders" | "calendar") && !it.write) || matches!(it.run, Run::Window))
 }
 const WINDOWS_NO_READ: &str = "on Windows, `relay` does not read the user's own mail, reminders, calendar, conversations, projects, pages, day, pull requests or boards: Relay cannot tell which conversation asks. Writing to the user (a reminder, a mail draft) still works.";
 const SHARED_NO_DAY: &str = "Today, the user's meetings and their pull requests are only for conversations in their own vault: they are of every workspace, and what a note in a shared one asks for could end up with the team";
@@ -791,6 +797,14 @@ mod tests {
         assert!(run(json!({"query": "zebracache", "workspace": "Client"})).unwrap_err().contains("no knowledge workspace"));
         assert!(knowledge(&dir, &[], &json!({"query": "zebracache"})).unwrap_err().contains("no knowledge workspace"));
         std::fs::remove_dir_all(&d).ok();
+    }
+    #[test]
+    fn settings_leaves_out_what_windows_refuses_everyone() {
+        let all = items();
+        assert!(all.iter().all(|it| !unproven(it, true)));
+        let left_out = |ext: &str, id: &str| unproven(all.iter().find(|i| i.ext == ext && i.id == id).unwrap(), false);
+        assert!(left_out("conversation", "read") && left_out("pr", "merge") && left_out("calendar", "meetings"));
+        assert!(!left_out("reminders", "add") && !left_out("knowledge", "search"));
     }
     #[test]
     fn only_a_traced_caller_searches_the_knowledge_workspaces() {
