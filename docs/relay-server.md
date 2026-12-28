@@ -302,8 +302,10 @@ at its start which file it is and on which line, and refuses what would change i
 ./backup.sh backup /mnt/backup/relay.tar.gz
 ```
 
-It stops the server for the few seconds tar needs, so no record is half written, and starts it again. Laptops
-reconnect on their own. Claude Code itself and the RAM disk are left out. A cron line for every night:
+It pauses the server while tar reads the volume, so nothing changes meanwhile, and then lets it go on. That takes a few
+seconds, or longer when `repos/` is large. Nothing restarts: agents at work carry on after it, and automations keep
+their times. Laptops reconnect on their own. A backup that fails leaves the file that was there. Claude Code itself and
+the RAM disk are left out. A cron line for every night:
 
 ```
 30 3 * * * cd /opt/relay-server && ./backup.sh backup /mnt/backup/relay-$(date +\%u).tar.gz
