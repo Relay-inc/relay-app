@@ -59,7 +59,6 @@ import { Icon } from "../../components/Icon";
 import { Glyph } from "../../components/Glyph";
 import { agent as plugin } from "../../../shared/plugins";
 import { ImageThumbs } from "../../components/ImageThumbs";
-import { allowOnlyCard } from "../../components/PermissionCard";
 import { PickMenu } from "./PickMenu";
 import { QueueStack, WorkingRow } from "./WorkQueue";
 import { ConversationMenu } from "./ConversationMenu";
@@ -374,8 +373,6 @@ export function Composer({ className }: { className: string }) {
     // Settings › Shortcuts may move sending to ⌘↵, the textarea then makes the new line on Enter itself
     if (isKey(e.nativeEvent, "chat.send") && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      // nothing to send: Enter allows the permission card that waits, as its button shows
-      if (!e.repeat && !typed.trim() && !attached.length && !files.length && allowOnlyCard()) return;
       sendMsg();
     }
   };

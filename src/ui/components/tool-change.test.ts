@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changeOf, describe, hunkRows } from "./tool-change.ts";
+import { changeOf, describe, hunkRows, purposeOf } from "./tool-change.ts";
 
 test("changeOf: edits, writes and other tools", () => {
   assert.deepEqual(changeOf("Edit", { old_string: "a\nb", new_string: "c" }), { del: ["a", "b"], add: ["c"] });
@@ -49,4 +49,10 @@ test("a permission card shows all it allows", () => {
   assert.ok(card("Write", { file_path: "/a.ts", content: `${long}end` }).endsWith("end"));
   assert.ok(card("relay productive.comment", { body: long, hidden: false }).includes("hidden"));
   assert.equal(card("Read", { file_path: "/a.ts" }), "/a.ts");
+});
+
+test("what the agent says a command is for", () => {
+  assert.equal(purposeOf({ tool_name: "Bash", input: { command: "ls", description: " List " } }), "List");
+  assert.equal(purposeOf({ tool_name: "Bash", input: { command: "ls" } }), "");
+  assert.equal(purposeOf({ tool_name: "Task", input: { description: "Shown with the rest of the input" } }), "");
 });
