@@ -330,7 +330,7 @@ fn call(app: &AppHandle, c: &UnixStream, key: &str, known: bool, action: &str, a
     // what the user said yes to: the window compares it with how things are when it runs
     let mut shown = Value::Null;
     match guarded(effective(&s, it, &provider), it, || crate::orch::tainted(app, key)) {
-        Policy::Deny if it.ext == "mail" && !mail_allowed(&provider) => return Err("mail is only available to Claude Code conversations".into()),
+        Policy::Deny if it.ext == "mail" && !mail_allowed(&provider) => return Err(format!("mail is not available to {provider} conversations")),
         Policy::Deny => return Err(format!("the user does not allow {action}")),
         // checked before the user is asked, and shown by title instead of key
         Policy::Ask if matches!(it.run, Run::Window) => {

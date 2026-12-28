@@ -5100,7 +5100,10 @@ const VIEWS = {
   // Privacy & access: one table, a row per tool with a summary and its switch; Trello is not connected
   "settings-access-table": () => accessTable(),
   // the same in dark: Mail's page
-  "settings-integration-mail-dark": () => integration("Mail", { fixture: "dark" }),
+  "settings-integration-mail-dark": async () => {
+    await integration("Mail", { fixture: "dark" });
+    await waitText("Claude Code, Codex only"); // who can read mail, from the agents switched on
+  },
   // a tool's row unfolded to its actions, reached from the link on its integration's page
   "settings-access-open": async () => {
     await integration("Productive");

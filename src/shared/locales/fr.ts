@@ -2053,6 +2053,12 @@ export default {
   "vault.none": "Aucun dossier choisi",
   "vault.choose": "Choisir le dossier de l'espace de travail…",
   "vault.use": "Utiliser ce dossier",
+  "vault.unasked": "Ce que Claude fait sans demander",
+  "vault.unaskedMode":
+    "Claude Code démarre en mode auto : il modifie des fichiers et exécute des commandes de lui-même, et demande quand une étape semble risquée. Si vos propres réglages de Claude Code indiquent un autre mode, c'est celui-là qui compte.",
+  "vault.unaskedWrite":
+    "Écrire les décisions dans le coffre quand une conversation se ferme ou reste inactive 30 minutes",
+  "vault.unaskedLater": "Vous pouvez changer cela plus tard dans Réglages › Automatisation.",
   "vault.invalid": "Aucun work-state.md trouvé : indiquez-le dans État du travail pour continuer.",
   "vault.map": "Fichiers de cet espace de travail",
   "vault.mapHelp":
@@ -2310,7 +2316,7 @@ export default {
   "int.connectHelp": "Remet {name} en place. Ses réglages et entrées du trousseau sont toujours là.",
   "act.agentsMay": "Les agents peuvent utiliser {name}",
   "act.change": "Modifier dans Confidentialité et accès →",
-  "act.claudeOnly": "Claude Code seulement",
+  "act.only": "{agents} seulement",
   "act.sumAuto": "{n} s'exécutent",
   "act.sumAsk": "{n} demandent d'abord",
   "act.sumDeny": "{n} jamais",

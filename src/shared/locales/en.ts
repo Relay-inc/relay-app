@@ -2016,6 +2016,11 @@ const en = {
   "vault.none": "No folder chosen",
   "vault.choose": "Choose workspace folder…",
   "vault.use": "Use this folder",
+  "vault.unasked": "What Claude does without asking",
+  "vault.unaskedMode":
+    "Claude Code starts in auto mode: it edits files and runs commands on its own, and asks when a step looks risky. Your own Claude Code settings go first if they name another mode.",
+  "vault.unaskedWrite": "Write decisions into the vault when a conversation closes or goes quiet for 30 minutes",
+  "vault.unaskedLater": "You can change this later in Settings › Automation.",
   "vault.invalid": "No work-state.md found: point Work state to it to continue.",
   "vault.map": "Files in this workspace",
   "vault.mapHelp":
@@ -2270,7 +2275,7 @@ const en = {
   "int.connectHelp": "Puts {name} back. Its settings and keychain entries are still there.",
   "act.agentsMay": "Agents may use {name}",
   "act.change": "Change in Privacy & access →",
-  "act.claudeOnly": "Claude Code only",
+  "act.only": "{agents} only",
   "act.sumAuto": "{n} run",
   "act.sumAsk": "{n} ask first",
   "act.sumDeny": "{n} never",

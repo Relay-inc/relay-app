@@ -4,6 +4,7 @@ import type { ActionEntry, ActionConfig } from "../../domain/settings/types";
 import { filesOn, ghOn } from "../../domain/settings/types";
 import { policyCounts } from "../../domain/settings/actions";
 import * as backend from "../../infrastructure/backend";
+import { checkAgents } from "./agents-page";
 import { isBoardOn } from "./integrations";
 import { useSettingsStore } from "./store";
 import { go } from "./window";
@@ -18,8 +19,16 @@ const entryOf = (entry: ActionEntry | string | undefined): ActionEntry =>
 const entriesOf = (config: ActionConfig["config"]) =>
   Object.fromEntries(Object.entries(config).map(([ext, entry]) => [ext, entryOf(entry)]));
 
+/** The agents that can read mail, by name: only over a control channel (src-tauri actions.rs mail_allowed). */
+export const mailAgents = () =>
+  (useSettingsStore.getState().agentsPage.detected?.providers ?? [])
+    .filter(agent => agent.on && agent.caps.control)
+    .map(agent => agent.name)
+    .join(", ");
+
 /** Every action and the entries, read again whenever an extension's section shows. */
 export async function loadActions() {
+  if (!useSettingsStore.getState().agentsPage.detected) void checkAgents(true); // mailAgents
   try {
     const { actions, config } = await backend.actionConfig();
     set(draft => {

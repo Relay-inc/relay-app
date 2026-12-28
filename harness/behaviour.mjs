@@ -831,6 +831,19 @@ const SCENARIOS = {
     );
   },
 
+  // a first start says what runs without asking, and saves the answer with the vault
+  async firstStart(s) {
+    const { page } = s;
+    await s.load({ fixture: "onboarding" });
+    await click(button(page, "Start"));
+    s.check("setup says Claude starts in auto mode", await waitText(page, "Claude Code starts in auto mode"));
+    await page.getByLabel(/^Write decisions into the vault/).uncheck();
+    await click(button(page, "Skip"), 600);
+    const saved = (await s.calls("set_settings")).at(-1)?.args.settings;
+    s.check("the vault is saved without writing by itself", !!saved?.vault && saved.captureOnClose === false);
+    s.check("the sidebar starts with names", saved?.sidebar?.layout === "list");
+  },
+
   async cards(s) {
     await s.load();
     await s.load({ sel: s.keys.permission });

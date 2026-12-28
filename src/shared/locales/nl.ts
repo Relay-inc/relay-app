@@ -2030,6 +2030,11 @@ export default {
   "vault.none": "Geen map gekozen",
   "vault.choose": "Kies workspacemap…",
   "vault.use": "Gebruik deze map",
+  "vault.unasked": "Wat Claude doet zonder te vragen",
+  "vault.unaskedMode":
+    "Claude Code start in auto mode: het past zelf bestanden aan en voert commando's uit, en vraagt het als een stap riskant lijkt. Staat er in je eigen Claude Code-instellingen een andere mode, dan geldt die.",
+  "vault.unaskedWrite": "Beslissingen in de vault schrijven als een gesprek sluit of 30 minuten stilligt",
+  "vault.unaskedLater": "Je kan dit later aanpassen in Instellingen › Automatisering.",
   "vault.invalid": "Geen work-state.md gevonden: wijs Work-state ernaar om verder te gaan.",
   "vault.map": "Bestanden in deze workspace",
   "vault.mapHelp":
@@ -2284,7 +2289,7 @@ export default {
   "int.connectHelp": "Zet {name} terug. De instellingen en sleutelhanger-items zijn er nog.",
   "act.agentsMay": "Agents mogen {name} gebruiken",
   "act.change": "Wijzigen in Privacy en toegang →",
-  "act.claudeOnly": "Alleen Claude Code",
+  "act.only": "Alleen {agents}",
   "act.sumAuto": "{n} automatisch",
   "act.sumAsk": "{n} vraagt eerst",
   "act.sumDeny": "{n} nooit",

@@ -6,6 +6,7 @@ import {
   accessSummary,
   accessTools,
   loadActions,
+  mailAgents,
   setAction,
   toggleTool,
   type AccessTool,
@@ -50,6 +51,7 @@ function ToolRow({ tool }: { tool: AccessTool }) {
   const open = useSettingsStore(s => s.actions.open === tool.ext);
   const list = useSettingsStore(s => s.actions.list);
   const summary = useDerived(() => accessSummary(tool.ext));
+  const readers = useDerived(() => (tool.ext === "mail" ? mailAgents() : ""));
   const on = entry?.access !== false;
   const unfolds = tool.connected && on;
   const unfolded = open && unfolds;
@@ -71,9 +73,9 @@ function ToolRow({ tool }: { tool: AccessTool }) {
             <path d="m9 6 6 6-6 6" />
           </svg>
           <span className={`truncate text-[13px] ${unfolded ? "font-medium" : ""}`}>{tool.name}</span>
-          {tool.ext === "mail" && (
+          {readers && (
             <span className="flex-none rounded-md bg-fill px-1.5 py-px text-[11px] text-s-muted">
-              {t("act.claudeOnly")}
+              {t("act.only", { agents: readers })}
             </span>
           )}
         </button>
