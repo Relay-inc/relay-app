@@ -42,12 +42,15 @@ export function hunkRows(hunks: Hunk[]): DiffRow[] {
   return rows;
 }
 
+/** What the agent says a command is for, shown next to the command itself; "" when it says nothing. */
+export const purposeOf = ({ tool_name, input }: Pick<Pending, "tool_name" | "input">) =>
+  tool_name === "Bash" && typeof input?.description === "string" ? input.description.trim() : "";
 /** What a permission card shows, whole, since the user answers for all of it: the command with what else it asks for,
  *  the file with what goes out and in, or the input as it is. */
 export function describe(request: Pending): string {
   const input = request.input || {};
   if (request.tool_name === "Bash") {
-    // its description is the agent's own word for the command, not part of what runs
+    // its description is the agent's own word for the command, not part of what runs: purposeOf
     const { command, description: _, ...rest } = input as Record<string, unknown>;
     const asks = Object.entries(rest).map(([name, value]) => `# ${name}: ${JSON.stringify(value)}`);
     return [String(command ?? ""), ...asks].join("\n");

@@ -9,11 +9,11 @@ import { Highlighted } from "./Highlighted";
 import { Markdown } from "./Markdown";
 import { QuestionText } from "./QuestionText";
 import { isQuestion, rulesOf } from "../../domain/conversations/rules";
-import { describe } from "./tool-change";
+import { describe, purposeOf } from "./tool-change";
 
 // ---------- Enter allows a permission card, but only when it is the one card on screen that can be allowed: with two
-// (the Waiting view) it would be a guess. The composer takes Enter when it is empty (allowOnlyCard), any other field,
-// button or link keeps its own Enter
+// (the Waiting view) it would be a guess. Never from a field, the empty composer included: an Enter meant for a message
+// must not run a command. A button or link keeps its own Enter
 const allowable = new Set<() => void>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach(listener => listener());
@@ -25,7 +25,7 @@ const subscribe = (listener: () => void) => {
 };
 const isOnlyCard = () => allowable.size === 1;
 /** Allows the one permission card on screen. Whether there was exactly one. */
-export function allowOnlyCard() {
+function allowOnlyCard() {
   const { panel, zoom, quickAsk } = useNavigationStore.getState();
   if (allowable.size !== 1 || panel.modal || zoom || quickAsk) return false;
   [...allowable][0]();
@@ -139,7 +139,9 @@ export function PermissionCard({
       ?.preview;
     return (
       <Fragment key={qi}>
-        <QuestionText className="text-label" text={question.question} />
+        <div role="alert">
+          <QuestionText className="text-label" text={question.question} />
+        </div>
         <div className="flex flex-wrap gap-2">
           {(question.options || []).map((option, oi) => (
             <button
@@ -209,6 +211,7 @@ export function PermissionCard({
         </div>
       </div>
     );
+  const purpose = purposeOf(request);
   const allowButton = (
     <button
       className="btn btn-primary cursor-pointer inline-flex items-center justify-center gap-2"
@@ -217,7 +220,11 @@ export function PermissionCard({
     >
       {t("card.allow")}
       {only && !busy ? (
-        <span className="text-[11px] opacity-70" aria-hidden="true">
+        // not while a field has the focus: Enter is that field's then
+        <span
+          className="text-[11px] opacity-70 [body:has(:is(input,textarea,select,[contenteditable]):focus)_&]:hidden"
+          aria-hidden="true"
+        >
           ↵
         </span>
       ) : null}
@@ -227,7 +234,7 @@ export function PermissionCard({
   if (request.tool_name === "ExitPlanMode" && typeof request.input.plan === "string")
     return (
       <div className={box}>
-        <div className="flex items-center gap-2 text-[13px] text-secondary">
+        <div role="alert" className="flex items-center gap-2 text-[13px] text-secondary">
           {badge("list")}
           {t("card.plan", { where: where ? t("card.in", { name: where }) : "" })}
         </div>
@@ -245,9 +252,14 @@ export function PermissionCard({
     );
   return (
     <div className={box}>
-      <div className="flex items-center gap-2 text-[13px] text-secondary [&_b]:text-label [&_b]:font-semibold">
-        {badge("term")}
-        <Html html={th("card.wants", { tool: request.tool_name, where: where ? t("card.in", { name: where }) : "" })} />
+      <div role="alert" className="grid gap-1.5">
+        <div className="flex items-center gap-2 text-[13px] text-secondary [&_b]:text-label [&_b]:font-semibold">
+          {badge("term")}
+          <Html
+            html={th("card.wants", { tool: request.tool_name, where: where ? t("card.in", { name: where }) : "" })}
+          />
+        </div>
+        {purpose ? <p className="text-[13px] leading-normal text-label wrap-anywhere">{purpose}</p> : null}
       </div>
       <pre className="max-h-[50vh] overflow-y-auto px-3 py-2.5 rounded-lg bg-well border border-separator font-mono text-[13px] whitespace-pre-wrap wrap-anywhere text-label">
         {request.tool_name === "Bash" ? <Highlighted code={describe(request)} lang="bash" /> : describe(request)}

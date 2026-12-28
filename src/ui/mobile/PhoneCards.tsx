@@ -10,7 +10,7 @@ import { nameOf } from "../../shared/plugins";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { QuestionText } from "../components/QuestionText";
-import { describe } from "../components/tool-change";
+import { describe, purposeOf } from "../components/tool-change";
 import { usePicture } from "../features/conversations/SentFiles";
 import { useT } from "../hooks/useT";
 import { useAnswerCard } from "./PhoneParts";
@@ -61,7 +61,7 @@ function PlanCard({ request, plan }: { request: Pending; plan: string }) {
   const steps = planSteps(plan);
   return (
     <div data-card className={`${dock} max-h-3/4 p-3.5`}>
-      <div className="flex flex-none">
+      <div role="alert" className="flex flex-none">
         <FoldTitle
           title={t("phone.planTitle", { agent: nameOf(request.provider) })}
           folded={folded}
@@ -109,13 +109,17 @@ function PermissionCard({ request }: { request: Pending }) {
   const { t } = useT();
   const { busy, err, pick } = useAnswerCard(request);
   const bash = request.tool_name === "Bash";
+  const purpose = purposeOf(request);
   return (
     <div className={`${dock} p-3.5`}>
-      <span className="text-sm font-semibold text-label">
-        {bash
-          ? t("phone.wantsToRun", { agent: nameOf(request.provider) })
-          : t("phone.wantsToUse", { agent: nameOf(request.provider), tool: request.tool_name })}
-      </span>
+      <div role="alert" className="flex flex-none flex-col gap-1">
+        <span className="text-sm font-semibold text-label">
+          {bash
+            ? t("phone.wantsToRun", { agent: nameOf(request.provider) })
+            : t("phone.wantsToUse", { agent: nameOf(request.provider), tool: request.tool_name })}
+        </span>
+        {purpose ? <p className="max-h-24 overflow-y-auto text-base leading-snug wrap-anywhere">{purpose}</p> : null}
+      </div>
       <div className="max-h-48 min-h-0 overflow-y-auto rounded-xl bg-well px-3 py-2.5 font-mono text-sm leading-snug whitespace-pre-wrap wrap-anywhere">
         {describe(request)}
       </div>
@@ -267,7 +271,12 @@ function QuestionCard({ request }: { request: Pending }) {
       </div>
       {/* a long question scrolls with its options, so they and Submit stay on the card */}
       <div className={`${folded ? "hidden" : "flex"} min-h-0 flex-1 flex-col gap-3 overflow-y-auto`}>
-        <QuestionText className={question.question.trim().includes("\n") ? "" : "text-lg!"} text={question.question} />
+        <div role="alert">
+          <QuestionText
+            className={question.question.trim().includes("\n") ? "" : "text-lg!"}
+            text={question.question}
+          />
+        </div>
         <AskedPictures chat={request.project} />
         {err ? <p className="phone-error">{err}</p> : null}
         <div
