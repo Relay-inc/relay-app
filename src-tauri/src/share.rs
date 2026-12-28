@@ -65,10 +65,11 @@ fn reachable(app: &AppHandle, key: &str) -> bool {
 
 /// `/share-phone` and `/unshare-phone` in the composer: the conversation `key` (with its title for the phone's list) is
 /// shared with this Mac's phones, or not any more. `mail`: the conversation started from a mail.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn phone_share(app: AppHandle, key: String, on: bool, title: Option<String>, mail: Option<bool>) -> Result<(), String> {
     if on {
         let st = app.state::<App>();
+        st.starts.wait(&key);
         if mail == Some(true) || st.procs.lock().unwrap().get(&key).is_some_and(|x| x.tainted) { return Err(trc("err.share_mail")); }
         if orch::is_orch(&key) || agents::term_key(&key).is_some() { return Err(trc("err.share_orch")); }
         if let Some(b) = st.machines.bind_of(&key) {
