@@ -64,17 +64,39 @@ pub fn set_field(text: &str, key: &str, value: &str) -> String {
     if !found { out.push(line); }
     format!("---{nl}{}{nl}---{body}", out.join(nl))
 }
-/// A template's text with the tags Relay knows filled in: Obsidian's {{date}} and {{title}}, Templater's date and title
-/// tags. Any other tag stays as text.
+/// `today` moved by Templater's offset: days (`7`, `-1`) or an ISO 8601 duration (`"P1W"`, `"P-1M"`), or None.
+fn shifted(today: &str, offset: &str) -> Option<String> {
+    let offset = offset.trim_matches(['"', '\'', '`']);
+    let (months, days) = if let Ok(n) = offset.parse() {
+        (0i64, n)
+    } else {
+        let parts = Regex::new(r"^P(?:(-?\d{1,4})Y)?(?:(-?\d{1,4})M)?(?:(-?\d{1,4})W)?(?:(-?\d{1,4})D)?$").unwrap().captures(offset).filter(|_| offset.len() > 1)?;
+        let n = |i| parts.get(i).map_or(Some(0), |m| m.as_str().parse::<i64>().ok());
+        (n(1)? * 12 + n(2)?, n(3)? * 7 + n(4)?)
+    };
+    let by = chrono::Months::new(u32::try_from(months.unsigned_abs()).ok()?);
+    let date = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok()?;
+    let date = if months < 0 { date.checked_sub_months(by) } else { date.checked_add_months(by) }?;
+    Some(date.checked_add_signed(chrono::TimeDelta::try_days(days)?)?.format("%Y-%m-%d").to_string())
+}
+/// A template's text with the tags Relay knows filled in: Obsidian's {{date}} and {{title}}, Templater's date (with its
+/// offset) and title tags. Any other tag stays as text, as does a date Relay would get wrong (a reference date).
 pub(crate) fn fill(text: &str, name: &str, today: &str) -> String {
-    let text = Regex::new(r"<%\s*tp\.date\.now\([^)]*\)\s*%>").unwrap().replace_all(&text.replace("\r\n", "\n"), today).into_owned();
+    let args = Regex::new(r#"^\s*(?:"[^"]*"|'[^']*'|`[^`]*`)?\s*(?:,\s*([^,]+?)\s*)?$"#).unwrap();
+    let text = Regex::new(r"<%\s*tp\.date\.now\(([^)]*)\)\s*%>").unwrap().replace_all(&text.replace("\r\n", "\n"), |tag: &regex::Captures| {
+        let date = args.captures(&tag[1]).and_then(|a| a.get(1).map_or_else(|| Some(today.to_string()), |o| shifted(today, o.as_str())));
+        date.unwrap_or_else(|| tag[0].to_string())
+    }).into_owned();
     let text = Regex::new(r"<%\s*tp\.file\.title\s*%>").unwrap().replace_all(&text, name).into_owned();
     Regex::new(r"\{\{date(:[^}]*)?\}\}").unwrap().replace_all(&text, today).replace("{{title}}", name)
 }
 /// The vault's template `kind` filled in for a note `name` of `ctx`, or None: no template, or one that runs a script
 /// (Templater `<%* … %>`) Relay can't.
 fn template(vault: &str, kind: &str, name: &str, ctx: &str, today: &str) -> Option<String> {
-    let text = fill(&fs::read_to_string(Path::new(vault).join("Resources/Templates").join(format!("{kind}.md"))).ok()?, name, today);
+    from_template(&fs::read_to_string(Path::new(vault).join("Resources/Templates").join(format!("{kind}.md"))).ok()?, name, ctx, today)
+}
+fn from_template(raw: &str, name: &str, ctx: &str, today: &str) -> Option<String> {
+    let text = fill(raw, name, today);
     if text.contains("<%") || !text.starts_with("---\n") { return None; }
     // lastSync: a sync plugin's stamp on the template itself, not the note's
     let text = Regex::new(r"(?m)^lastSync:.*\n").unwrap().replace(&text, "").into_owned();
@@ -107,8 +129,9 @@ pub fn add_context(text: &str, ctx: &str, known: &[String]) -> String {
 }
 
 /// A context's note: the vault's Context template filled in, else the type, alias and date.
-pub(crate) fn context_text(vault: &str, name: &str, today: &str) -> String {
-    template(vault, "Context", name, "", today).unwrap_or_else(|| format!("---\ntype: Context\naliases:\n  - \"{name}\"\ncreated: {today}\n---\n"))
+/// `planned`: a Context template about to be written, read instead of the vault's (Repair's preview).
+pub(crate) fn context_text(vault: &str, name: &str, today: &str, planned: Option<&str>) -> String {
+    planned.map_or_else(|| template(vault, "Context", name, "", today), |raw| from_template(raw, name, "", today)).unwrap_or_else(|| format!("---\ntype: Context\naliases:\n  - \"{name}\"\ncreated: {today}\n---\n"))
 }
 /// The folder of the vault's rules, `<config>/rules` (`.claude` resolved, else System/), when the vault keeps rules.
 pub(crate) fn rules_dir(side: &Side) -> Option<PathBuf> {
@@ -131,7 +154,7 @@ pub fn create_context(side: &Side, name: &str, today: &str) -> Result<String, St
     let dir = notes_root(side).join(name);
     if known.iter().any(|c| c.eq_ignore_ascii_case(name)) || fs::symlink_metadata(&dir).is_ok() { return Err(format!("already there: {name}")); }
     let note = dir.join(format!("{name}.md"));
-    write_new(&note, &context_text(&side.vault, name, today))?;
+    write_new(&note, &context_text(&side.vault, name, today, None))?;
     if let Some(rules) = rules_dir(side) { write_new(&rules.join(slug(name)).join("context.md"), &rule_text(&rel(side, &dir), name)).ok(); }
     if migrate::cards(side) { fs::create_dir_all(dir.join("Projects")).map_err(err)?; } else {
         edit(Path::new(&side.work_state), |ws| Ok(add_context(ws, name, &known)))?;
@@ -301,6 +324,23 @@ mod tests {
         set_state(&s, "Garden", "Paused").unwrap();
         assert!(r(&v, &p).contains("status: Paused\n"));
         assert_eq!(drop_row(&s, "Garden").unwrap(), None);
+    }
+
+    #[test]
+    fn templaters_date_offsets_are_honoured() {
+        let at = |args: &str| fill(&format!("<% tp.date.now({args}) %>"), "N", "2026-01-31");
+        assert_eq!(at(""), "2026-01-31");
+        assert_eq!(at("\"YYYY-MM-DD\""), "2026-01-31");
+        assert_eq!(at("\"MMMM D, YYYY\""), "2026-01-31");
+        assert_eq!(at("\"YYYY-MM-DD\", 7"), "2026-02-07");
+        assert_eq!(at("'YYYY-MM-DD', -31"), "2025-12-31");
+        assert_eq!(at("\"YYYY-MM-DD\", \"P1W\""), "2026-02-07");
+        assert_eq!(at("\"YYYY-MM-DD\", \"P1M\""), "2026-02-28");
+        assert_eq!(at("\"YYYY-MM-DD\", \"P-1Y\""), "2025-01-31");
+        // what Relay cannot work out stays as written
+        for args in ["\"YYYY-MM-DD\", 7, tp.file.title, \"YYYY-MM-DD\"", "\"YYYY-MM-DD\", days", "\"YYYY-MM-DD\", \"P\""] {
+            assert_eq!(at(args), format!("<% tp.date.now({args}) %>"));
+        }
     }
 
     #[test]

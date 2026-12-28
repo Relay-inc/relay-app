@@ -1428,7 +1428,10 @@ function handle(cmd: string, a: Args): unknown {
       return TIDY;
     case "tidy_undo":
       tidied = false;
+      repaired.clear();
       return TIDY.moves.length;
+    case "vault_repair_preview":
+      return (a.ids as string[]).flatMap(id => repairChanges(VAULT_FINDINGS.find(f => f.id === id)!));
     case "vault_repair":
       (a.ids as string[]).forEach(id => repaired.add(id));
       return (a.ids as string[]).length;
@@ -3288,6 +3291,15 @@ const VAULT_FINDINGS = [
     "Contexts/Studio/People/Ana.md",
   ]),
 ];
+// what Repair would write for a finding (vaultcheck.rs Change)
+const repairChanges = (f: (typeof VAULT_FINDINGS)[number]) => {
+  const change = (path: string, key = "", old = "", now = "") => ({ path, key, old, new: now });
+  if (f.kind === "context_mismatch")
+    return f.paths.map(p => change(p, "context", '"[[Agency]]"', `"[[${f.context}]]"`));
+  if (f.kind === "card_fields")
+    return f.paths.map(k => change(f.path, k, "", k === "status" ? "Active" : "2026-10-29"));
+  return [change(f.path, "", "", f.kind === "context_heading" ? f.context : "")];
+};
 const trashed = new Map<string, string[]>();
 // fixture linked: notes outside the projects' folders that point at them (about:, context:, with:)
 const linkedOn = fixture.startsWith("linked");

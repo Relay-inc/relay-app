@@ -124,6 +124,7 @@
       "vault_garden",
       "garden_ask",
       "garden_about",
+      "vault_repair_preview",
       "vault_repair",
       "tidy_preview",
       "tidy_apply",

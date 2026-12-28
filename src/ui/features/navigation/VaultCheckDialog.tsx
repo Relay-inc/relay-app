@@ -4,6 +4,7 @@ import {
   canRepair,
   checkWorkspace,
   gardenWorkspace,
+  repairPreview,
   repairWorkspace,
   setAbout,
   tidyApply,
@@ -11,6 +12,7 @@ import {
   tidyUndo,
   workspaceProjects,
   type TidyPlan,
+  type VaultChange,
   type VaultFinding,
 } from "../../../application/workspace/check";
 import { brokenLink, bytes, commonFolder, findingGroups, isGarden, type Group } from "../../../domain/workspace/garden";
@@ -49,12 +51,12 @@ const TITLE = {
 const ASK = 20;
 // the entries a group lists before it is expanded
 const PEEK = 3;
-type Sheet = "tidy" | "trash" | "properties" | "about";
+type Sheet = "repair" | "tidy" | "trash" | "properties" | "about";
 
 /** The vault check: one list of what the workspace shown lacks or where its notes decay, grouped by kind (the health
  *  check's first, then the garden's), each group with its count, its action and its first entries; a path opens as a
- *  page. Repair, Tidy structure and Move to trash are an admin's in a shared workspace. Tidy, Ask Claude and Move to
- *  trash show a dry run first. `kind` opens the dialog scrolled to that group, expanded. */
+ *  page. Repair, Tidy structure and Move to trash are an admin's in a shared workspace. Repair, Tidy, Ask Claude and
+ *  Move to trash show a dry run first. `kind` opens the dialog scrolled to that group, expanded. */
 export function VaultCheckDialog({
   workspace,
   onClose,
@@ -71,6 +73,8 @@ export function VaultCheckDialog({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>(kind ? { [kind]: true } : {});
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  // the findings Repair was asked for and what it would write, once read
+  const [fix, setFix] = useState<{ ids: string[]; changes: VaultChange[] | null }>({ ids: [], changes: null });
   // Tidy structure's plan, once read
   const [plan, setPlan] = useState<TidyPlan | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -102,26 +106,38 @@ export function VaultCheckDialog({
     }
     setBusy(false);
   };
-  const repair = (ids: string[]) => run(async () => toast(tn("vc.repaired", await repairWorkspace(ids))));
+  // Repair and Tidy share the Undo: it puts the workspace's last run back
+  const undoable = (message: string, undone: string) =>
+    toast(message, () => {
+      void tidyUndo()
+        .then(() => toast(undone))
+        .catch(e => toast(String(e)))
+        .then(read);
+    });
+  const unread = (e: unknown) => {
+    toast(String(e));
+    setSheet(null);
+  };
+  const repair = (ids: string[]) => {
+    setSheet("repair");
+    setFix({ ids, changes: null });
+    repairPreview(ids).then(changes => setFix({ ids, changes }), unread);
+  };
+  const applyRepair = () =>
+    run(async () => {
+      const done = await repairWorkspace(fix.ids);
+      undoable(tn("vc.repaired", done), t("vc.undone"));
+      setSheet(null);
+    });
   const tidy = () => {
     setSheet("tidy");
     setPlan(null);
-    tidyPreview().then(setPlan, e => {
-      toast(String(e));
-      setSheet(null);
-    });
+    tidyPreview().then(setPlan, unread);
   };
   const applyTidy = () =>
     run(async () => {
       const done = await tidyApply();
-      toast(tn("tidy.done", done.moves.length), () => {
-        void tidyUndo()
-          .then(() => {
-            toast(t("tidy.undone"));
-            return read();
-          })
-          .catch(e => toast(String(e)));
-      });
+      undoable(tn("tidy.done", done.moves.length), t("tidy.undone"));
       setSheet(null);
     });
   const groups = findingGroups(found ?? []);
@@ -214,7 +230,7 @@ export function VaultCheckDialog({
         </div>
         {f.fix ? (
           admin ? (
-            act(t("vc.repair"), () => void repair([f.id]))
+            act(t("vc.repair"), () => repair([f.id]))
           ) : null
         ) : (
           <span className="flex-none text-tertiary">{t("vc.manual")}</span>
@@ -287,6 +303,13 @@ export function VaultCheckDialog({
       </section>
     );
   };
+  const changes = fix.changes ?? [];
+  const change = (c: VaultChange) =>
+    c.key
+      ? `${c.key}: ${c.old || t("vc.empty")} → ${c.new}`
+      : c.new
+        ? t("vc.newTable", { context: c.new })
+        : t(c.path === ".claude" ? "vc.newLink" : "vc.newFile");
   const askPaths = sheet === "about" ? paths("no_project") : sheet === "properties" ? paths("no_type") : [];
   const moves = plan ? tidySample(plan.moves, plan.moves.length) : [];
   const renamed = moves.filter(m => m.renamed).length;
@@ -334,13 +357,35 @@ export function VaultCheckDialog({
             <button
               className="btn btn-primary cursor-pointer disabled:opacity-50"
               disabled={busy}
-              onClick={() => void repair(fixable.map(f => f.id))}
+              onClick={() => repair(fixable.map(f => f.id))}
             >
               {t("vc.repairAll", { n: fixable.length })}
             </button>
           ) : null}
         </div>
-        {sheet === "tidy" ? (
+        {sheet === "repair" ? (
+          <DryRunSheet
+            title={t("vc.repair")}
+            summary={
+              fix.changes &&
+              th("vc.repairSummary", { files: tn("garden.files", new Set(changes.map(c => c.path)).size) })
+            }
+            rows={changes.map(c => (
+              <span className="flex-1 min-w-0 grid">
+                <span className="truncate" title={c.path}>
+                  {c.path}
+                </span>
+                <span className="break-words text-secondary">{change(c)}</span>
+              </span>
+            ))}
+            all
+            note={t("vc.repairNote")}
+            apply={t("vc.repairApply")}
+            busy={busy}
+            onCancel={() => setSheet(null)}
+            onApply={() => void applyRepair()}
+          />
+        ) : sheet === "tidy" ? (
           <DryRunSheet
             title={t("vc.tidy")}
             summary={
