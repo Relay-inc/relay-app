@@ -42,6 +42,7 @@ import { prepImages, releaseImages } from "../../../application/conversations/im
 import { dropTarget, fromPaths } from "../../../application/conversations/attachments";
 import { onPasteFiles } from "../../components/image-files";
 import { ImageThumbs } from "../../components/ImageThumbs";
+import { Excerpt } from "../../components/Excerpt";
 import { FileChips } from "../../components/FileChips";
 import { Glyph } from "../../components/Glyph";
 import { Icon } from "../../components/Icon";
@@ -501,9 +502,7 @@ export function QuickAskView() {
                           </span>
                           {option.kind === "content" ? (
                             <span className="truncate text-xs text-secondary">
-                              {option.before}
-                              <mark className="bg-mark text-label rounded-xs">{option.hit}</mark>
-                              {option.after}
+                              <Excerpt before={option.before} hit={option.hit} after={option.after} />
                             </span>
                           ) : null}
                         </span>

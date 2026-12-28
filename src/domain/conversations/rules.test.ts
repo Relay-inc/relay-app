@@ -234,6 +234,9 @@ test("the archive lists closed conversations newest first, found by title or pro
   assert.deepEqual(keys(""), ["b", "d", "a"]);
   assert.deepEqual(keys("  spardex "), ["a"]);
   assert.deepEqual(keys("PR"), ["b", "d"]);
+  // one in which it was said is there whatever its title, an open one never
+  const said = archived({ chats }, "PR", key => key, undefined, ["a", "c"]).map(conversation => conversation.key);
+  assert.deepEqual(said, ["b", "d", "a"]);
   // filtered on a project: null is Algemeen, undefined every project
   const of = (project?: string | null) =>
     archived({ chats }, "", key => key, project).map(conversation => conversation.key);

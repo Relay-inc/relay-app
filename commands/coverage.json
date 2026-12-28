@@ -3,6 +3,7 @@
   "has": {
     "conversation.list": ["chats", "chat_providers", "app_sessions", "running"],
     "conversation.read": ["history"],
+    "conversation.search": ["search_chats"],
     "conversation.waiting": ["pending"],
     "conversation.send": ["send"],
     "conversation.stop": ["stop"],
