@@ -22,7 +22,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 ### Fixed
 
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
-- A backup of the relay server no longer restarts it: the server pauses while the backup is written and then goes on, so agents keep working and automations keep their times. A backup that fails leaves the earlier file as it was.
+- A backup of the relay server no longer restarts it: the server pauses while the backup is written and then goes on, so agents keep working and automations keep their times. A backup that fails leaves the earlier file as it was (#919).
 
 ## [0.0.107] - 2026-12-26
 
