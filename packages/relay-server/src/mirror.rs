@@ -21,12 +21,17 @@
 //! The working copy is RAM, and a long conversation spawns dozens of subagents whose transcripts are never removed.
 //! So the ones that finished (nothing in them for an hour) move out of RAM into `archive`, one more sealed folder
 //! that is never unpacked into the working copy: not at the next unlock either (`archive_finished`, `restore`).
+//!
+//! A conversation nobody used for `IDLE` leaves RAM too, in another way: its sealed copy in `sessions` stays where it is
+//! and only the working copy's file goes. The sealed list `archived` says which, so an unlock does not unpack them and
+//! no flush takes them for deleted. The first thing that needs one brings it back (`archive_idle`, `bring_back`). A
+//! server from before does not know the list and unpacks them all, as it always did.
 
 use relay_remote::sync::{self, Filter, Manifest, Walker};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use ring::{digest, hkdf, hmac};
 use ring::rand::{SecureRandom, SystemRandom};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -50,6 +55,12 @@ const MAX_CHUNKS: usize = 32;
 pub const MAX_CHUNKED: u64 = 2 << 30;
 /// A subagent transcript whose last line is older than this is finished.
 const FINISHED: u64 = 3600;
+/// A conversation whose last line is older than this leaves RAM. Longer than the 8 days of token usage the app asks for
+/// (agent_core::usage::KEEP_MS), so no record in it is still counted.
+const IDLE: u64 = 8 * 86400;
+/// One that was asked for stays in RAM this long, however old its last line is.
+const LOOKED_AT: u64 = 86400;
+const ARCHIVED: &str = "archived";
 /// Archive at least this often, and at once when the working copy's volume has less than `LOW_FREE` left.
 const ARCHIVE_EVERY: Duration = Duration::from_secs(600);
 const LOW_FREE: f64 = 0.20;
@@ -147,7 +158,12 @@ struct Walked { hash: String, tail: Tail, damaged: bool }
 // `unlocking`: one unlock at a time. A first unlock of a big store (converting it, unpacking thousands of files) takes
 // longer than the app waits, and its next round asks again: two at once would convert the same blobs.
 // ponytail: one lock for every device, per-device locks if several laptops unlock big stores at the same moment
-pub struct Mirror { data: PathBuf, work: PathBuf, projects: Mutex<Vec<PathBuf>>, pub in_ram: bool, open: Mutex<HashMap<String, Open>>, unlocking: Mutex<()> }
+pub struct Mirror { data: PathBuf, work: PathBuf, projects: Mutex<Vec<PathBuf>>, pub in_ram: bool, open: Mutex<HashMap<String, Open>>, unlocking: Mutex<()>,
+    // by device; taken after `open` where both are, never before it
+    away: Mutex<HashMap<String, Away>> }
+/// `titles`: the archived sessions, each with its title (its transcript cannot be asked); `asked`: when a session was last asked for.
+#[derive(Default)]
+struct Away { titles: BTreeMap<String, String>, asked: HashMap<String, u64> }
 
 /// Whether `dir` is on a RAM disk: a tmpfs or ramfs on Linux (from /proc/mounts), `serve --ram-disk`'s on a Mac.
 #[cfg(target_os = "macos")]
@@ -171,7 +187,7 @@ impl Mirror {
         let in_ram = on_ram(&work);
         if !in_ram && cfg!(windows) { eprintln!("relay-server: the mirror's working copy {} is on disk, readable by this user only (Windows has no RAM disk without a driver: keep the disk encrypted, BitLocker)", work.display()); }
         else if !in_ram { eprintln!("relay-server: the mirror's working copy {} is not on a RAM disk, plaintext lands on disk (set RELAY_SERVER_WORKDIR to a tmpfs, or serve --ram-disk on a Mac)", work.display()); }
-        let m = Arc::new(Mirror { data: data.into(), work, projects: Mutex::new(vec![claude_projects()]), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) });
+        let m = Arc::new(Mirror { data: data.into(), work, projects: Mutex::new(vec![claude_projects()]), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()), away: Mutex::default() });
         let m2 = m.clone();
         thread::spawn(move || loop { thread::sleep(FLUSH); m2.flush_all(); });
         let m3 = m.clone();
@@ -195,6 +211,9 @@ impl Mirror {
     fn store(&self, ns: &str) -> PathBuf { self.data.join("mirror").join(ns) }
     /// The working copy of a device, where its agents run (`<work>/<root>`).
     pub fn work_of(&self, ns: &str) -> PathBuf { self.work.join(ns) }
+    pub fn opened(&self) -> Vec<String> { self.open.lock().unwrap().keys().cloned().collect() }
+    /// Free and total bytes of the working copy's volume.
+    pub fn free(&self) -> Option<(u64, u64)> { space(&self.work) }
     pub fn is_open(&self, ns: &str) -> bool { self.open.lock().unwrap().contains_key(ns) }
 
     /// Take the device's key (64 hex), check it against the store, unpack every root into the working copy.
@@ -225,6 +244,12 @@ impl Mirror {
             None => { let id = relay_remote::tls::random_key()[..32].to_string(); sync::write_atomic(&store.join(ID), id.as_bytes(), None).map_err(|e| e.to_string())?; id }
         };
         let mut o = Open { id, key, names, sealed: HashMap::new(), walkers: HashMap::new(), gone: HashMap::new(), hold: HashMap::new(), tails: HashMap::new(), damaged: HashSet::new(), unreadable: HashMap::new(), revs: HashMap::new(), epoch: relay_remote::tls::random_key()[..16].into() };
+        // a list that does not open archives nothing: every transcript is unpacked again
+        let titles = match sync::read_state(&store.join(ARCHIVED))? {
+            Some(b) => open(&o.key, ARCHIVED.as_bytes(), &b).and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_else(|| { eprintln!("relay-server: the list of archived transcripts of {ns} is damaged: all of them come back"); BTreeMap::new() }),
+            None => BTreeMap::new(),
+        };
+        self.away.lock().unwrap().insert(ns.into(), Away { titles, ..Default::default() });
         self.recover(ns, &o)?;
         // The working folder is per device, so a copy without a marker (from before markers, or a remounted disk) is
         // this store's: load restores what it lacks and keeps the rest. Only another store's marker clears it.
@@ -261,7 +286,15 @@ impl Mirror {
             }
             blobs.sort_by(|a, b| b.cmp(a));
             let mut names: HashMap<String, String> = HashMap::new();
+            // an archived transcript stays sealed; one that is in the working copy all the same is not archived
+            let away: HashSet<PathBuf> = if root == CHUNKED {
+                let mut a = self.away.lock().unwrap();
+                let a = a.entry(ns.into()).or_default();
+                a.titles.retain(|sid, _| !work.join(format!("{sid}.jsonl")).exists());
+                a.titles.keys().map(|sid| dir.join(blob_name(&o.names, root, &format!("{sid}.jsonl")))).collect()
+            } else { HashSet::new() };
             for (_, blob) in blobs {
+                if away.contains(&blob) { continue; }
                 let bytes = match fs::read(&blob) { Ok(b) => Some(b), Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(_) => None };
                 let Some(plain) = bytes.and_then(|b| open(&o.key, root.as_bytes(), &b)) else {
                     eprintln!("relay-server: unreadable blob {}", blob.display());
@@ -279,14 +312,8 @@ impl Mirror {
                     names.insert(sync::fold(&path), path.clone());
                 }
                 if root == CHUNKED {
-                    // rebuilt in a temp file beside the target, so a long file never sits in memory whole
-                    let tmp = target.with_file_name(format!("{}load", sync::TMP));
-                    let mut out = if target.exists() { None } else { if let Some(d) = target.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; } Some(fs::File::create(&tmp).map_err(|e| e.to_string())?) };
-                    let w = self.walk(&o.key, &o.names, ns, &path, content, index.get(&path).map_or(&[][..], |v| &v[..]), true, &mut |b| match out.as_mut() { Some(f) => std::io::Write::write_all(f, b), None => Ok(()) })?;
-                    if let Some(f) = out { f.sync_all().and_then(|_| fs::rename(&tmp, &target)).map_err(|e| e.to_string())?; }
-                    if w.damaged { eprintln!("relay-server: {ns}/{root}/{path} is damaged: a chunk is missing or unreadable, restored its first {} bytes", w.tail.len()); o.damaged.insert(path.clone()); }
-                    sealed.insert(path.clone(), w.hash);
-                    o.tails.insert(path, w.tail);
+                    let hash = self.unpack_chunked(o, ns, &path, content, index.get(&path).map_or(&[][..], |v| &v[..]))?;
+                    sealed.insert(path, hash);
                     continue;
                 }
                 if !target.exists() { sync::write_atomic(&target, content, None).map_err(|e| e.to_string())?; }
@@ -300,6 +327,20 @@ impl Mirror {
             o.walkers.insert(root.into(), if root == CHUNKED { Walker::growing() } else { Walker::default() });
         }
         sync::write_atomic(&self.work_of(ns).join(MARKER), o.id.as_bytes(), None).map_err(|e| e.to_string())
+    }
+    /// A `sessions` file rebuilt from its sealed parts, in a temp file beside its place so a long one never sits in memory
+    /// whole; one that is there stays as it is. Returns the hash of what is sealed.
+    fn unpack_chunked(&self, o: &mut Open, ns: &str, rel: &str, head: &[u8], found: &[Chunk]) -> Result<String, String> {
+        let target = self.work_of(ns).join(CHUNKED).join(rel);
+        let tmp = target.with_file_name(format!("{}load", sync::TMP));
+        let mut out = if target.exists() { None } else { if let Some(d) = target.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; } Some(fs::File::create(&tmp).map_err(|e| e.to_string())?) };
+        let made = self.walk(&o.key, &o.names, ns, rel, head, found, true, &mut |b| match out.as_mut() { Some(f) => std::io::Write::write_all(f, b), None => Ok(()) })
+            .and_then(|w| { if let Some(f) = out { f.sync_all().and_then(|_| fs::rename(&tmp, &target)).map_err(|e| e.to_string())?; } Ok(w) });
+        // a full disk: the half of it does not stay there
+        let w = made.inspect_err(|_| { fs::remove_file(&tmp).ok(); })?;
+        if w.damaged { eprintln!("relay-server: {ns}/{CHUNKED}/{rel} is damaged: a chunk is missing or unreadable, restored its first {} bytes", w.tail.len()); o.damaged.insert(rel.into()); }
+        o.tails.insert(rel.into(), w.tail);
+        Ok(w.hash)
     }
     /// Whether the working copy's marker names another store; none, or one that cannot be read, is not foreign.
     fn foreign_marker(&self, ns: &str, id: &str) -> bool {
@@ -425,6 +466,7 @@ impl Mirror {
     /// Forget everything of a device here: store, working copy, key.
     pub fn wipe(&self, ns: &str) {
         self.open.lock().unwrap().remove(ns);
+        self.away.lock().unwrap().remove(ns);
         for l in self.sessions_links(ns) { fs::remove_file(&l).or_else(|_| fs::remove_dir(&l)).ok(); } // a junction on Windows
         fs::remove_dir_all(self.store(ns)).ok();
         fs::remove_dir_all(self.work_of(ns)).ok();
@@ -702,6 +744,8 @@ impl Mirror {
         let trusted = sync::read_state(&self.work_of(ns).join(MARKER))?.as_deref() == Some(o.id.as_bytes());
         let mut index = None;
         for (_, root, hash, rel) in &recs {
+            // absent because it is archived, not because somebody deleted it (again)
+            if root == CHUNKED && rel.strip_suffix(".jsonl").is_some_and(|sid| self.is_archived(ns, sid)) { continue; }
             if !trusted || !SEALED.contains(&root.as_str()) || !sync::safe_rel(rel) || self.work_of(ns).join(root).join(rel).exists() { continue; }
             let blob = self.store(ns).join(root).join(blob_name(&o.names, root, rel));
             let head = fs::read(&blob).ok().and_then(|b| open(&o.key, root.as_bytes(), &b));
@@ -752,6 +796,86 @@ impl Mirror {
         }
         n
     }
+    fn is_archived(&self, ns: &str, sid: &str) -> bool { self.away.lock().unwrap().get(ns).is_some_and(|a| a.titles.contains_key(sid)) }
+    /// The title of an archived session, "" when it has none; None when it is not archived.
+    pub fn archived_title(&self, ns: &str, sid: &str) -> Option<String> { self.away.lock().unwrap().get(ns)?.titles.get(sid).cloned() }
+    fn save_away(&self, o: &Open, ns: &str, titles: &BTreeMap<String, String>) -> Result<(), String> {
+        let plain = serde_json::to_vec(titles).map_err(|e| e.to_string())?;
+        sync::write_atomic(&self.store(ns).join(ARCHIVED), &seal(&o.key, ARCHIVED.as_bytes(), &plain)?, None).map_err(|e| e.to_string())
+    }
+    /// The chunks of one file, by their names: `chunk_index` opens those of all.
+    fn chunks_of(&self, o: &Open, ns: &str, rel: &str) -> Vec<Chunk> {
+        (1..).map(|i| self.chunk_path(ns, &o.names, rel, i)).take_while(|p| p.exists()).filter_map(|p| open_chunk(&o.key, &p).map(|(_, c, _)| c)).collect()
+    }
+    fn sealed_head(&self, o: &Open, ns: &str, rel: &str) -> Result<Vec<u8>, String> {
+        let b = fs::read(self.blob(o, ns, CHUNKED, rel)).map_err(|e| e.to_string())?;
+        open(&o.key, CHUNKED.as_bytes(), &b).as_deref().and_then(unpack).map(|(_, c)| c.to_vec()).ok_or_else(|| "its sealed copy does not open".into())
+    }
+    /// Take the transcripts out of the working copy whose last line is older than `IDLE`, except of the sessions in
+    /// `live` (their agent runs) and those asked for lately; how many went, and their bytes. A file only goes after its
+    /// sealed copy was read back and is the same, byte for byte.
+    pub fn archive_idle(&self, ns: &str, now: u64, live: &HashSet<String>) -> (usize, u64) {
+        let dir = self.work_of(ns).join(CHUNKED);
+        let (mut n, mut bytes) = (0, 0);
+        for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let rel = f.file_name().to_string_lossy().into_owned();
+            let Some(sid) = rel.strip_suffix(".jsonl").filter(|s| crate::sid_ok(s) && !live.contains(*s)) else { continue };
+            let path = dir.join(&rel);
+            let quiet = || fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > 60);
+            if !quiet() || !last_active(&path).is_some_and(|t| t + IDLE < now) { continue; }
+            // the lock per file: a sync waits for one transcript at most
+            let mut open = self.open.lock().unwrap();
+            let Some(o) = open.get_mut(ns) else { break };
+            if !self.marked(ns, o) { break; }
+            let same = self.sealed_head(o, ns, &rel).and_then(|head| self.walk(&o.key, &o.names, ns, &rel, &head, &self.chunks_of(o, ns, &rel), false, &mut |_| Ok(())))
+                .is_ok_and(|w| !w.damaged && hash_of(&path).is_ok_and(|h| h == w.hash));
+            if !same { continue; } // not sealed yet, or not whole: another round
+            let title = crate::transcript_title(&path).unwrap_or_default();
+            let size = fs::metadata(&path).map_or(0, |m| m.len());
+            {
+                let mut away = self.away.lock().unwrap();
+                let a = away.entry(ns.into()).or_default();
+                if !quiet() || a.asked.get(sid).is_some_and(|t| t + LOOKED_AT > now) { continue; }
+                a.titles.insert(sid.into(), title);
+                // the list first: a crash in between leaves the file, and one that is there is not archived
+                if let Err(e) = self.save_away(o, ns, &a.titles).and_then(|_| fs::remove_file(&path).map_err(|e| e.to_string())) {
+                    eprintln!("relay-server: archiving the transcript {sid}: {e}");
+                    a.titles.remove(sid);
+                    continue;
+                }
+            }
+            if let Some(s) = o.sealed.get_mut(CHUNKED) { s.remove(&rel); }
+            o.tails.remove(&rel);
+            n += 1;
+            bytes += size;
+        }
+        (n, bytes)
+    }
+    /// Session `sid` is about to be read or resumed: it stays in the working copy from now on, and comes back first when
+    /// it was archived (true).
+    pub fn bring_back(&self, ns: &str, sid: &str) -> Result<bool, String> {
+        {
+            let mut away = self.away.lock().unwrap();
+            let Some(a) = away.get_mut(ns) else { return Ok(false) };
+            a.asked.insert(sid.into(), crate::now());
+            if !a.titles.contains_key(sid) { return Ok(false); }
+        }
+        let mut open = self.open.lock().unwrap();
+        let o = open.get_mut(ns).ok_or("mirror locked")?;
+        if !self.is_archived(ns, sid) { return Ok(false); } // another request brought it back meanwhile
+        if !self.marked(ns, o) { return Err("the working copy is being restored: try again".into()); }
+        let rel = format!("{sid}.jsonl");
+        let head = self.sealed_head(o, ns, &rel)?;
+        let found = self.chunks_of(o, ns, &rel);
+        let hash = self.unpack_chunked(o, ns, &rel, &head, &found)?;
+        o.sealed.entry(CHUNKED.into()).or_default().insert(rel, hash);
+        let mut away = self.away.lock().unwrap();
+        let a = away.entry(ns.into()).or_default();
+        a.titles.remove(sid);
+        // a list that still names it does no harm: a file that is there is not archived
+        if let Err(e) = self.save_away(o, ns, &a.titles) { eprintln!("relay-server: the list of archived transcripts of {ns}: {e}"); }
+        Ok(true)
+    }
     fn archive_all(&self) {
         let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
         for ns in open { let n = self.archive_finished(&ns, crate::now()); if n > 0 { eprintln!("relay-server: archived {n} finished subagent transcript files off the RAM disk"); } }
@@ -776,8 +900,7 @@ impl Mirror {
         Ok(n)
     }
     fn flush_all(&self) {
-        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
-        for ns in open { self.flush(&ns); }
+        for ns in self.opened() { let _work = crate::diag::begin("seal", &ns); self.flush(&ns); }
     }
 }
 
@@ -820,17 +943,42 @@ fn parse_ts(s: &str) -> Option<u64> {
     u64::try_from(days * 86400 + h * 3600 + mi * 60 + sec).ok()
 }
 
+/// The newest `timestamp` near the end of a transcript, seconds since the epoch: its last lines often have none.
+fn last_active(path: &Path) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut win = 64u64 << 10;
+    loop {
+        f.seek(SeekFrom::Start(len.saturating_sub(win))).ok()?;
+        let mut buf = Vec::new();
+        f.by_ref().take(win).read_to_end(&mut buf).ok()?;
+        let at = String::from_utf8_lossy(&buf).lines().rev().filter_map(|l| parse_ts(serde_json::from_str::<serde_json::Value>(l).ok()?["timestamp"].as_str()?)).next();
+        if at.is_some() || win >= len.min(MAX_FILE) { return at; }
+        win *= 4;
+    }
+}
+fn hash_of(path: &Path) -> std::io::Result<String> {
+    let (mut f, mut ctx, mut buf) = (fs::File::open(path)?, digest::Context::new(&digest::SHA256), vec![0; 1 << 20]);
+    loop {
+        match std::io::Read::read(&mut f, &mut buf)? { 0 => break, n => ctx.update(&buf[..n]) }
+    }
+    Ok(relay_remote::tls::hex(ctx.finish().as_ref()))
+}
+
 /// The share of the volume under `dir` that is free; None where unknown.
+fn free_ratio(dir: &Path) -> Option<f64> { space(dir).filter(|s| s.1 > 0).map(|(free, all)| free as f64 / all as f64) }
 #[cfg(unix)]
-fn free_ratio(dir: &Path) -> Option<f64> {
+fn space(dir: &Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 || st.f_blocks == 0 { return None; }
-    Some(st.f_bavail as f64 / st.f_blocks as f64)
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 { return None; }
+    #[allow(clippy::unnecessary_cast)] // the fields' types differ per platform
+    Some((st.f_bavail as u64 * st.f_frsize as u64, st.f_blocks as u64 * st.f_frsize as u64))
 }
 #[cfg(not(unix))]
-fn free_ratio(_: &Path) -> Option<f64> { None }
+fn space(_: &Path) -> Option<(u64, u64)> { None }
 
 /// Claude Code's transcripts on this server: `<CLAUDE_CONFIG_DIR or ~/.claude>/projects`.
 pub fn claude_projects() -> PathBuf {
@@ -897,7 +1045,7 @@ mod tests {
     fn mirror(name: &str) -> Mirror {
         let base = std::env::temp_dir().join(format!("relay-mirror-{name}-{}", std::process::id()));
         fs::remove_dir_all(&base).ok();
-        Mirror { data: base.join("data"), work: base.join("work"), projects: Mutex::new(vec![base.join("projects")]), in_ram: false, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()) }
+        Mirror { data: base.join("data"), work: base.join("work"), projects: Mutex::new(vec![base.join("projects")]), in_ram: false, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()), away: Mutex::default() }
     }
     fn names_in(dir: &Path) -> Vec<String> {
         let mut v: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into()).collect();
@@ -1448,6 +1596,78 @@ mod tests {
         m.flush("dev");
         assert_eq!(names_in(&m.store("dev").join("sessions")).len(), 5, "sealed as sessions again");
         assert_eq!(names_in(&m.store("dev").join("archive")).len(), 0);
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn an_idle_conversation_leaves_ram_and_comes_back_equal_when_asked_for() {
+        const OLD: &str = "0b1e2c3d-0000-4000-8000-000000000001";
+        const LIVE: &str = "0b1e2c3d-0000-4000-8000-000000000002";
+        const NEW: &str = "0b1e2c3d-0000-4000-8000-000000000003";
+        let m = mirror("idle");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let file = |sid: &str| sess(&m).join(format!("{sid}.jsonl"));
+        let now = parse_ts("2026-12-20T10:00:00Z").unwrap();
+        let first = "{\"type\":\"user\",\"timestamp\":\"2026-12-01T08:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"Plan the launch\"}}\n";
+        for sid in [OLD, LIVE] { fs::write(file(sid), first).unwrap(); }
+        fs::write(file(NEW), first.replace("12-01", "12-15")).unwrap();
+        m.flush("dev");
+        // it grew after it was sealed: a chunk; and its last line has no time
+        let whole = format!("{first}{}{{\"type\":\"cost-state\"}}\n", first.replace("Plan", "Then plan"));
+        fs::write(file(OLD), &whole).unwrap();
+        m.flush("dev");
+        assert_eq!(names_in(&m.store("dev").join(CHUNKS)).len(), 1);
+        let live = HashSet::from([LIVE.to_string()]);
+        assert_eq!(m.archive_idle("dev", now, &live).0, 0, "written a moment ago: not yet");
+        for sid in [OLD, LIVE, NEW] { backdate(&file(sid)); }
+        assert_eq!(m.archive_idle("dev", now, &live), (1, whole.len() as u64));
+        assert!(!file(OLD).exists() && file(LIVE).exists() && file(NEW).exists());
+        assert_eq!(m.archived_title("dev", OLD).as_deref(), Some("Plan the launch"));
+
+        // no flush takes it for deleted, no unlock unpacks it, not even with an old journaled delete of the same content
+        for _ in 0..3 { m.flush("dev"); }
+        { let g = m.open.lock().unwrap(); m.journal("dev", &g["dev"].key, CHUNKED, &format!("{OLD}.jsonl"), &sync::sha256_hex(whole.as_bytes())).unwrap(); }
+        m.open.lock().unwrap().clear();
+        m.away.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert!(!file(OLD).exists());
+        assert_eq!(m.archived_title("dev", OLD).as_deref(), Some("Plan the launch"));
+
+        assert_eq!(m.bring_back("dev", OLD), Ok(true));
+        assert_eq!(fs::read_to_string(file(OLD)).unwrap(), whole);
+        assert_eq!((m.bring_back("dev", OLD), m.archived_title("dev", OLD)), (Ok(false), None));
+        // it goes on where it was, sealed as it grows, and stays although its last line is old
+        fs::write(file(OLD), format!("{whole}{first}")).unwrap();
+        m.flush("dev");
+        backdate(&file(OLD));
+        assert_eq!(m.archive_idle("dev", crate::now(), &HashSet::from([LIVE.to_string(), NEW.to_string()])).0, 0, "asked for just now");
+        m.open.lock().unwrap().clear();
+        fs::remove_dir_all(m.work_of("dev")).unwrap();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(fs::read_to_string(file(OLD)).unwrap(), format!("{whole}{first}"));
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_transcript_whose_sealed_copy_is_not_the_same_stays_in_ram() {
+        const SID: &str = "0b1e2c3d-0000-4000-8000-000000000004";
+        let m = mirror("idlebad");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let file = sess(&m).join(format!("{SID}.jsonl"));
+        fs::write(&file, "{\"timestamp\":\"2026-12-01T08:00:00Z\"}\n").unwrap();
+        m.flush("dev");
+        fs::write(&file, "{\"timestamp\":\"2026-12-01T09:00:00Z\"}\n").unwrap(); // not flushed
+        backdate(&file);
+        let now = parse_ts("2026-12-20T10:00:00Z").unwrap();
+        assert_eq!(m.archive_idle("dev", now, &HashSet::new()).0, 0);
+        assert!(file.exists());
+        m.flush("dev");
+        assert_eq!(m.archive_idle("dev", now, &HashSet::new()).0, 1);
+        // a server that lost the list, or does not know it, unpacks it as before
+        fs::write(m.store("dev").join(ARCHIVED), b"damaged").unwrap();
+        m.open.lock().unwrap().clear();
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"timestamp\":\"2026-12-01T09:00:00Z\"}\n");
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 

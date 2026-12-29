@@ -309,7 +309,8 @@ struct Sub { tx: SyncSender<String>, gen: u64, passive: bool, writer: thread::Jo
 // host and reducer behind one lock, held for in-memory work only. present: the non-passive subscribers, who keep the agent up like an app.
 // auto_file: where the conversation's way of answering its own questions is kept, so its next agent still has it
 // stopped: the client whose `stop` ended the agent
-struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant, auto_file: PathBuf, stopped: Option<String> }
+// idle: a server follows (rp::CAP_IDLE), so the grace counts from `active`, the last change of state or message; winding: it ran out, no more input
+struct Hub { agent: &'static dyn AgentProvider, host: rp::Host, red: Reducer, subs: HashMap<String, Sub>, gen: u64, present: usize, t0: Instant, auto_file: PathBuf, stopped: Option<String>, idle: bool, active: Instant, winding: bool }
 // a thread that panicked under the lock must not take the agent's output threads, and so the line protocol, with it
 fn held(m: &Mutex<Hub>) -> std::sync::MutexGuard<'_, Hub> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 impl Hub {
@@ -318,7 +319,7 @@ impl Hub {
         let mode = fs::read_to_string(&auto_file).unwrap_or_default();
         if agent_core::pending::AUTO_MODES.contains(&mode.trim()) { red.set_auto(mode.trim()); }
         let epoch = u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1);
-        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now(), auto_file, stopped: None }
+        Hub { agent, host: rp::Host::new(epoch, red.state(), RING), red, subs: HashMap::new(), gen: 0, present: 0, t0: Instant::now(), auto_file, stopped: None, idle: false, active: Instant::now(), winding: false }
     }
     fn now(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
     // a full or gone queue drops the subscriber
@@ -331,7 +332,7 @@ impl Hub {
     // an event that changed the state carries the state after it, so no subscriber reads agent output to know it
     fn publish(&mut self, mut payload: Value, changed: bool) {
         let state = self.red.state();
-        if changed { payload["state"] = state.clone(); }
+        if changed { payload["state"] = state.clone(); self.active = Instant::now(); }
         for (d, f) in self.host.append(payload, state) { self.send(&d, f); }
     }
     // the lines for the agent's stdin: its own questions answered (see `auto_answers`), before any subscriber saw a card
@@ -347,6 +348,11 @@ impl Hub {
         let agent = self.agent;
         self.red.auto_answers().iter().filter_map(|(card, decision)| agent.respond(card, decision)).collect()
     }
+    // whether the agent may go: nobody there for the grace, or under a server nothing done, asked or running for it
+    fn over(&self, away: Option<Instant>, grace: Duration) -> bool {
+        if self.idle { return crate::reducer::state_idle(&self.red.state()) && self.active.elapsed() > grace; }
+        self.present == 0 && away.is_some_and(|t| t.elapsed() > grace)
+    }
     // the exit is the last event; the writers are returned to be joined, so the broker leaves after they sent it
     fn finish(&mut self, code: i32) -> Vec<thread::JoinHandle<()>> {
         self.red.exited(code);
@@ -361,8 +367,8 @@ impl Hub {
 // One subscriber of the numbered protocol, on its own thread, after its hello line.
 fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process::ChildStdin>>, pid: u32, hello: &str, r: BufReader<UnixStream>, w: UnixStream) {
     let Ok(hello) = rp::Frame::decode(hello.trim_end()) else { return };
-    let rp::Frame::Hello { device, passive, .. } = &hello else { return };
-    let (device, passive) = (device.clone(), *passive);
+    let rp::Frame::Hello { device, passive, caps, .. } = &hello else { return };
+    let (device, passive, idle) = (device.clone(), *passive, caps.iter().any(|c| c == rp::CAP_IDLE));
     w.set_write_timeout(Some(STALL)).ok();
     let (tx, rx) = sync_channel::<String>(QUEUE);
     let writer = spawn(move || {
@@ -372,6 +378,7 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
     });
     let gen = {
         let mut h = held(&hub);
+        h.idle |= idle;
         h.gen += 1;
         let gen = h.gen;
         h.remove(&device); // a new connection of the same device replaces the old
@@ -389,9 +396,11 @@ fn serve(hub: &Mutex<Hub>, st: &Mutex<State>, stdin: &Mutex<Option<std::process:
             let mut h = held(&hub);
             if !h.subs.get(&device).is_some_and(|s| s.gen == gen) { break; }
             let now = h.now();
-            let Hub { agent, host, red, auto_file, stopped, .. } = &mut *h;
+            let Hub { agent, host, red, auto_file, stopped, active, winding, .. } = &mut *h;
             let replies = host.receive(&device, frame, now, |kind, body| match kind {
-                "input" => match body["line"].as_str() { Some(l) => { writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
+                // its stdin is closed: said, so the message is not lost in it
+                "input" if *winding => rp::Outcome::Rejected("the agent just stopped after a long time without messages, send it again".into()),
+                "input" => match body["line"].as_str() { Some(l) => { *active = Instant::now(); writes.push(l.to_string()); rp::Outcome::Applied } None => rp::Outcome::Rejected("no line".into()) },
                 "answer" => match body["id"].as_str().and_then(|id| red.answer(id)) {
                     None => rp::Outcome::Rejected("answered already".into()),
                     Some(card) => match agent.respond(&card, &body["decision"]) {
@@ -499,12 +508,13 @@ pub fn main(sock: &str, spec: &str) {
         remove_own(&sock2, ino);
         std::process::exit(0);
     });
-    // the app away longer than GRACE: close the agent's stdin and the socket, the agent winds down on its own
+    // the app away longer than GRACE, or the conversation idle that long under a server: close the agent's stdin and the socket, the agent winds down on its own
     let (st3, hub3, in3, sock3) = (st.clone(), hub.clone(), stdin.clone(), sock.to_string());
     spawn(move || loop {
-        thread::sleep(Duration::from_secs(30));
+        thread::sleep(grace().min(Duration::from_secs(30)));
         let mut s = st3.lock().unwrap();
-        if s.clients.is_empty() && held(&hub3).present == 0 && s.away.is_some_and(|t| t.elapsed() > grace()) { s.winding = true; *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
+        let mut h = held(&hub3);
+        if h.over(s.away.filter(|_| s.clients.is_empty()), grace()) { (s.winding, h.winding) = (true, true); drop(h); *in3.lock().unwrap() = None; remove_own(&sock3, ino); return; }
     });
     // the heartbeat of the numbered protocol: a ping for every subscriber, and those that went silent are dropped
     let hub5 = hub.clone();

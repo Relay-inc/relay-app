@@ -292,6 +292,7 @@ impl Server {
             // the same session goes on there: its transcript goes along
             if let Some(sid) = self.sids.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned() {
                 agent.resume_with(&mut spec.args, &sid);
+                self.bring_back(key.split_once(':').map_or("", |x| x.0), &sid);
                 if let Some(cwd) = spec.cwd.as_deref().filter(|_| apart.is_none()) { self.carry(agent, &logins, login, &sid, cwd)?; }
             }
             let meta = Meta { account: dir.into(), pid: 0, ..rec.meta.clone() };
