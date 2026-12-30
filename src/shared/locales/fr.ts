@@ -805,6 +805,7 @@ export default {
     "Montants estimés aux tarifs de l’API : l’abonnement lui-même est forfaitaire. Les tokens incluent le cache. Survolez une ligne pour voir la répartition entrée, sortie et cache.",
   "bar.openTerminal": "Reprendre dans un terminal externe",
   "bar.openTerminalHere": "Reprendre dans le terminal (⌥-clic : terminal externe)",
+  "bar.openTerminalHereWin": "Reprendre dans le terminal (Alt-clic : terminal externe)",
   "chat.toTop": "Revenir au début",
   "find.placeholder": "Rechercher dans la conversation",
   "find.count": "{i} sur {n}",
@@ -3699,6 +3700,8 @@ export default {
   "access.agents": "Ce que les agents peuvent faire avec vos outils",
   "access.agentsHelp":
     "Via la commande <code>relay</code>. Conservé dans <code>.relay/config.json</code> du coffre, que les agents ne peuvent pas modifier.",
+  "access.unavailableWin":
+    "Pas encore disponible sous Windows, donc absent de cette liste : la lecture de vos e-mails, rappels et agenda par les agents, et leurs actions sur les conversations, projets, pages, Aujourd’hui, réunions, pull requests et tableaux.",
   "labs.files.sidebar": "Barre latérale : onglet Pages",
   "labs.files.keys": "Raccourcis : Discussions / Pages",
   "labs.mail": "Mail : archiver, supprimer et Boîte de réception/Autres",

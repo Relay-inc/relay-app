@@ -29,13 +29,19 @@ export function AccessTable() {
   const { t, th } = useT();
   const tools = useDerived(accessTools);
   const error = useSettingsStore(s => s.actions.errors[""] || "");
+  const unavailable = useSettingsStore(s => s.actions.unavailable);
   useEffect(() => {
     loadActions();
   }, []);
   return (
     <Section
       title={t("access.agents")}
-      desc={<Html html={th("access.agentsHelp")} />}
+      desc={
+        <>
+          <Html html={th("access.agentsHelp")} />
+          {unavailable && <p className="mt-1">{t("access.unavailableWin")}</p>}
+        </>
+      }
       list
       footer={error ? <span className={ERROR_MESSAGE}>{error}</span> : null}
     >

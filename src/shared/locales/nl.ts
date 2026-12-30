@@ -796,6 +796,7 @@ export default {
     "Bedragen zijn schattingen tegen API-prijzen: het abonnement zelf is een vast bedrag. Tokens tellen cache mee. Ga met de muis over een rij voor de verdeling input, output en cache.",
   "bar.openTerminal": "Hervatten in externe terminal",
   "bar.openTerminalHere": "Hervatten in terminal (⌥-klik: externe terminal)",
+  "bar.openTerminalHereWin": "Hervatten in terminal (Alt-klik: externe terminal)",
   "chat.toTop": "Naar het begin",
   "find.placeholder": "Zoek in gesprek",
   "find.count": "{i} van {n}",
@@ -3660,6 +3661,8 @@ export default {
   "access.agents": "Wat agents met je tools mogen doen",
   "access.agentsHelp":
     "Via het commando <code>relay</code>. Bewaard in <code>.relay/config.json</code> van de vault, dat agents niet kunnen bewerken.",
+  "access.unavailableWin":
+    "Nog niet beschikbaar op Windows en daarom niet in deze lijst: agents die je mail, herinneringen en agenda lezen, en hun acties op gesprekken, projecten, pagina’s, Vandaag, vergaderingen, pull requests en borden.",
   "labs.files.sidebar": "Zijbalk: tabblad Pagina's",
   "labs.files.keys": "Sneltoetsen: Gesprekken / Pagina's",
   "labs.mail": "Mail: archiveren, verwijderen en Inbox/Overige",

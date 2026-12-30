@@ -30,9 +30,10 @@ export const mailAgents = () =>
 export async function loadActions() {
   if (!useSettingsStore.getState().agentsPage.detected) void checkAgents(true); // mailAgents
   try {
-    const { actions, config } = await backend.actionConfig();
+    const { actions, config, unavailable } = await backend.actionConfig();
     set(draft => {
       draft.actions.list = actions;
+      draft.actions.unavailable = !!unavailable;
       draft.actions.entries = entriesOf(config);
       delete draft.actions.errors[""];
     });

@@ -24,6 +24,7 @@ mod touches;
 mod awake;
 pub use relay_remote::broker;
 mod calendar;
+mod windows_zones;
 mod comments;
 mod design;
 mod commits;
@@ -392,6 +393,7 @@ const TEXT: &[(&str, [&str; 4])] = &[
     ("err.remote_idle", ["Remote Control needs the conversation to be running: send a message first", "Remote Control heeft een lopend gesprek nodig: stuur eerst een bericht", "Remote Control a besoin d'une conversation en cours : envoyez d'abord un message", "Remote Control braucht ein laufendes Gespräch: Sende zuerst eine Nachricht"]),
     ("err.remote_none", ["Remote Control is not available for this conversation", "Remote Control is niet beschikbaar voor dit gesprek", "Remote Control n'est pas disponible pour cette conversation", "Remote Control ist für dieses Gespräch nicht verfügbar"]),
     ("err.agent_busy", ["Still answering the previous message", "Nog bezig met het vorige bericht", "Encore occupé avec le message précédent", "Noch mit der vorigen Nachricht beschäftigt"]),
+    ("err.terminal_win", ["This conversation can't be continued in a terminal on Windows. Continue it in Relay.", "Dit gesprek kan op Windows niet in een terminal verder. Ga verder in Relay.", "Sous Windows, cette conversation ne peut pas se poursuivre dans un terminal. Poursuivez-la dans Relay.", "Diese Unterhaltung kann unter Windows nicht in einem Terminal fortgesetzt werden. Setze sie in Relay fort."]),
     ("err.no_terminal", ["{v} is not installed: pick another terminal in Settings › General", "{v} is niet geïnstalleerd: kies een andere terminal in Instellingen › Algemeen", "{v} n'est pas installé : choisissez un autre terminal dans Réglages › Général", "{v} ist nicht installiert: wähle ein anderes Terminal unter Einstellungen › Allgemein"]),
     ("err.agent_terminal", ["{v} cannot be opened in the terminal", "{v} kan niet in de terminal geopend worden", "{v} ne peut pas s'ouvrir dans le terminal", "{v} lässt sich nicht im Terminal öffnen"]),
     ("err.move_no_session", ["This conversation has not started yet: pick where it runs next to the model", "Dit gesprek is nog niet gestart: kies naast het model waar het loopt", "Cette conversation n'a pas encore commencé : choisissez où elle s'exécute à côté du modèle", "Dieses Gespräch hat noch nicht begonnen: Wähle neben dem Modell, wo es läuft"]),
@@ -2013,6 +2015,7 @@ fn terminal_of(choice: &str, installed: impl Fn(&str) -> bool) -> &'static str {
 }
 /// Run a shell command in a new window of the terminal from the settings.
 fn in_terminal(st: &App, cmd: &str) -> Result<(), String> {
+    if cfg!(windows) { return pty::in_console(cmd, &st.path); }
     let choice = st.settings.lock().unwrap()["terminal"].as_str().unwrap_or("auto").to_string();
     let osa = |script: String| {
         let o = Command::new("/usr/bin/osascript").args(["-e", &script]).output().map_err(|e| e.to_string())?;
@@ -2744,7 +2747,11 @@ fn terminal_cmd(app: &AppHandle, state: &App, project: &str, session: Option<Str
     fence_in(app, state, &mut eb);
     let sid = session.or_else(|| state.sids.lock().unwrap().get(project).map(|s| s.sid.clone()));
     sid.as_deref().and_then(|s| p.terminal(&eb.env(), Terminal::Resume(s)))
-        .or_else(|| p.terminal(&eb.env(), Terminal::New(name.as_deref().unwrap_or(project))))
+        .or_else(|| {
+            let name = name.as_deref().unwrap_or(project);
+            let name = if cfg!(windows) { pty::plain_name(name) } else { name.to_string() };
+            p.terminal(&eb.env(), Terminal::New(&name))
+        })
         .ok_or_else(|| trc_v("err.agent_terminal", p.name()))
 }
 

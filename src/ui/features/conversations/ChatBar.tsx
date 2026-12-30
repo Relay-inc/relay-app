@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../hooks/useT";
+import { isMac } from "../../../shared/platform";
 import { Icon } from "../../components/Icon";
 import { ProjectImg } from "../../components/ProjectImg";
 import { tintText, type Tint } from "../../../shared/tints";
@@ -174,7 +175,10 @@ export function ChatBar({
           // resumes the conversation in the terminal drawer, Option-click in iTerm or WezTerm
           terminal={
             editable && !noTerm
-              ? { title: t(locked ? "bar.termMail" : "bar.openTerminalHere"), disabled: locked }
+              ? {
+                  title: t(locked ? "bar.termMail" : isMac() ? "bar.openTerminalHere" : "bar.openTerminalHereWin"),
+                  disabled: locked,
+                }
               : null
           }
           remote={remote}

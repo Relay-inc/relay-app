@@ -790,6 +790,7 @@ const en = {
     "Amounts are estimates at API list prices: the plan itself is a subscription. Tokens include cache reads and writes. Hover a row for its input, output and cache split.",
   "bar.openTerminal": "Resume in external terminal",
   "bar.openTerminalHere": "Resume in terminal (⌥-click: external terminal)",
+  "bar.openTerminalHereWin": "Resume in terminal (Alt-click: external terminal)",
   "chat.toTop": "Back to the start",
   "find.placeholder": "Find in conversation",
   "find.count": "{i} of {n}",
@@ -3635,6 +3636,8 @@ const en = {
   "access.agents": "What agents may do with your tools",
   "access.agentsHelp":
     "Through the <code>relay</code> command. Kept in the vault's <code>.relay/config.json</code>, which agents can't edit.",
+  "access.unavailableWin":
+    "Not available on Windows yet, so not listed here: agents reading your mail, reminders and calendar, and their actions on conversations, projects, pages, Today, meetings, pull requests and boards.",
   "labs.files.sidebar": "Sidebar: Pages tab",
   "labs.files.keys": "Shortcuts: Chats / Pages",
   "labs.mail": "Mail: archive, delete and Inbox/Other",

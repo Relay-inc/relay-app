@@ -18,6 +18,7 @@ import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
+import { isMac } from "../../../shared/platform";
 import { buttonClass, SELECT, TILE } from "./blocks";
 import { Field } from "./Field";
 import { Section } from "./Section";
@@ -105,15 +106,18 @@ export function GeneralPage() {
             onChange={changeLanguage}
           />
         </Field>
-        <Field label={t("set.terminal")} id="terminal" hint={<Html html={th("set.terminalHelp")} />}>
-          <Select
-            className={SELECT}
-            id="terminal"
-            options={terminals}
-            value={terminal}
-            onChange={value => saveTerminal(value as TerminalApp)}
-          />
-        </Field>
+        {/* iTerm, WezTerm or Terminal: Windows has no choice to make, it opens PowerShell */}
+        {isMac() && (
+          <Field label={t("set.terminal")} id="terminal" hint={<Html html={th("set.terminalHelp")} />}>
+            <Select
+              className={SELECT}
+              id="terminal"
+              options={terminals}
+              value={terminal}
+              onChange={value => saveTerminal(value as TerminalApp)}
+            />
+          </Field>
+        )}
       </Section>
       <Section title={t("set.sec.titleBar")} rows>
         <Field

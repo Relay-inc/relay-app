@@ -34,6 +34,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Opening a long conversation with many pictures no longer makes the machine it runs on read the whole conversation again for each picture. That could take gigabytes of memory and stop every conversation there (#926).
 - A long conversation no longer slows down while the agent writes, on the Mac and on the phone (#926).
 - Opening a long conversation with many images on a work machine no longer takes gigabytes of the machine's memory, which could make it stop every conversation there (#925).
+- Windows: the built-in terminal and "Resume in external terminal" start PowerShell. A conversation of a shared vault can't be continued in a terminal there yet (#924).
+- Windows: Privacy & access no longer shows switches for actions that agents are always refused there, and says which ones those are (#924).
+- Repeating meetings from Outlook calendars, whose time zone has a Windows name such as "Romance Standard Time", show under Today again (#924).
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 - A backup of the relay server no longer restarts it: the server pauses while the backup is written and then goes on, so agents keep working and automations keep their times. A backup that fails leaves the earlier file as it was (#919).
 - Enter in an empty message box no longer allows the permission card that waits, so an Enter meant for a message cannot run a command. Outside a field Enter still allows the only card, and its button shows ↵ then (#920).
