@@ -280,6 +280,16 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `.codex/`                                           | Codex's login and settings, and Codex itself                                                                                                                  |
 | `repos/`                                            | The repos conversations work in                                                                                                                               |
 
+**Idle conversations.** An agent whose conversation had no message, turn, open card or background task for 24 hours ends;
+the next message starts it again on the same session. A transcript whose last line is over 8 days old leaves the RAM
+disk: its sealed copy in `data/mirror/` stays, and opening or resuming the conversation unpacks it again.
+
+**Diagnostics.** `data/diagnostics.log` (and `.log.1`, together at most about 8 MB) has a line a minute with the memory of
+the server, its agents and their brokers and what it works on, one at once when the memory jumps by 256 MB, and one for
+each request that took 100 MB or 10 seconds. It names conversations by their key, never a file or a text. `relay-server
+diagnostics` sums it up: the starts (and whether the run before logged a stop), the moments with the most memory and the
+requests it grew most for. With Relay on a Mac as the machine: `relay --relay-server diagnostics`.
+
 The orchestrator's workers run here too when its composer on the Mac says so: they go on with the Mac closed and open
 their pull request from here, for which the machine needs to be connected to GitHub (Settings › Machines › GitHub).
 An automation with this machine as its Where starts here with the Mac closed, at its time or on what happens on GitHub.

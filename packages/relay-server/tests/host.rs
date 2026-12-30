@@ -12,7 +12,8 @@ struct Broker { child: Child, sock: std::path::PathBuf, log: std::path::PathBuf 
 impl Drop for Broker { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); for f in [&self.sock, &self.log, &self.sock.with_extension("answer")] { std::fs::remove_file(f).ok(); } } }
 
 // the agent: `say`, `name` (a user message in a session), `ask` (a permission request) and `question` produce output, `flood` 20000 lines, a control response is logged, `quit` exits, `sync` answers once the lines before it are done
-fn broker(name: &str) -> Broker {
+fn broker(name: &str) -> Broker { broker_env(name, &[]) }
+fn broker_env(name: &str, env: &[(&str, &str)]) -> Broker {
     let base = std::env::temp_dir().join(format!("relay-host-{name}-{}", std::process::id()));
     let (sock, log) = (base.with_extension("sock"), base.with_extension("log"));
     std::fs::remove_file(&sock).ok();
@@ -27,7 +28,7 @@ fn broker(name: &str) -> Broker {
  *control_response*) echo "$l" >> {};;
 esac; done"#, log.display());
     let spec = json!({"program": "/bin/sh", "args": ["-c", script], "env": [], "cwd": null}).to_string();
-    let child = Command::new(env!("CARGO_BIN_EXE_relay-server")).arg("--broker").arg(&sock).arg(spec).spawn().unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_relay-server")).arg("--broker").arg(&sock).arg(spec).envs(env.iter().copied()).spawn().unwrap();
     Broker { child, sock, log }
 }
 
@@ -372,4 +373,31 @@ fn a_stop_if_idle_leaves_a_busy_host_alone() {
     let (mut idle, _) = Sub::open(&b2, "server", true, None);
     assert_eq!(idle.cmd("stop-1", "stop", json!({"if_idle": true})), Outcome::Applied);
     idle.until(|f| matches!(f, Frame::Event { payload, .. } if payload["exit"].is_number()));
+}
+
+/// Under a server (CAP_IDLE) the agent goes once its conversation was idle for the grace, with devices still following;
+/// not while a card waits, and not without a server while somebody follows.
+#[test]
+fn an_idle_agent_goes_under_a_server_whoever_follows() {
+    let start = |name: &str| broker_env(name, &[("RELAY_BROKER_GRACE_SECS", "1")]);
+    let follow = |b: &Broker| {
+        let (mut w, r, _) = connect(b);
+        let hello = Frame::Hello { version: 1, caps: vec![relay_protocol::CAP_IDLE.into()], device: "notify".into(), epoch: None, cursor: None, passive: false };
+        writeln!(w, "{}", hello.encode()).unwrap();
+        (w, r)
+    };
+    let gone = |b: &mut Broker, within: u64| { let t = Instant::now(); while t.elapsed() < Duration::from_secs(within) { if b.child.try_wait().unwrap().is_some() { return true; } std::thread::sleep(Duration::from_millis(50)); } false };
+    let (mut idle, mut asks, mut alone) = (start("idle"), start("idlecard"), start("idlealone"));
+    let (mut phone, _) = Sub::open(&idle, "phone", false, None);
+    let _server = follow(&idle);
+    let (mut p2, _) = Sub::open(&asks, "phone", false, None);
+    p2.input("ask");
+    p2.out("control_request");
+    let _server2 = follow(&asks);
+    let (_p3, _) = Sub::open(&alone, "phone", false, None);
+    // the phone hears the exit, no user's stop
+    assert!(matches!(phone.until(|f| matches!(f, Frame::Event { payload, .. } if payload["exit"].is_number())), Frame::Event { payload, .. } if payload["stopped"].is_null()));
+    assert!(gone(&mut idle, 5));
+    assert!(!gone(&mut asks, 4), "a card waits");
+    assert!(!gone(&mut alone, 1), "no server: a follower keeps it");
 }

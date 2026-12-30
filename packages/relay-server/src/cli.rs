@@ -24,6 +24,7 @@ const USAGE: &str = "relay-server: runs Relay conversations on this machine
   relay-server service                                  a service file that keeps `serve` running
   relay-server info                                     this server's fingerprint and data folder
   relay-server version                                  this binary's version (Relay's)
+  relay-server diagnostics                              what the server's memory did, and for which work
   relay-server health                                   whether `serve` answers here (a container's healthcheck)
   relay-server git-credential <token file> <get|store|erase>
                                                         git's credential helper for github.com, set by the server
@@ -112,6 +113,7 @@ pub fn run(a: &[String]) {
             let id = crate::identity(&data).unwrap_or_else(|e| fail(e));
             println!("fingerprint {}\ndata {}", id.fingerprint(), data.display());
         }
+        Some("diagnostics") => print!("{}", crate::diag::report(&data)),
         Some("version") => println!("{}", crate::upgrade::VERSION),
         Some("health") => {
             // a TLS handshake with this server's own certificate on the port `serve` wrote, and one request

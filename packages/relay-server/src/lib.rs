@@ -18,6 +18,7 @@
 pub mod accounts;
 mod agents;
 pub mod channel;
+pub mod diag;
 pub mod docs;
 pub mod cli;
 pub mod github;
@@ -59,8 +60,9 @@ const PAIR_TRIES: u32 = 5;
 const HANDSHAKE: Duration = Duration::from_secs(10);
 /// The key of voice mode's Desk on the phone (a fresh one per voice session): started bare, see `start`.
 const DESK_PREFIX: &str = "c:desk-";
-/// A broker here keeps its agent this long without the app (the app's own brokers: 15 minutes). A turn always
-/// finishes; this is how long an idle conversation keeps its process for the next message.
+/// How long an idle conversation keeps its process for the next message, whoever follows it (`rp::CAP_IDLE`); that
+/// message then starts the agent again on the same session. A turn, a card that waits and a background task are not
+/// idle. (The app's own brokers: 15 minutes without the app.)
 pub const GRACE_SECS: u64 = 24 * 3600;
 
 pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
@@ -364,7 +366,7 @@ impl Server {
         #[cfg(target_os = "macos")]
         {
             let m = mirror.clone();
-            ramdisk::before_eject(move || m.close_all());
+            ramdisk::before_eject(move || { m.close_all(); diag::note("stop"); });
         }
         let github = github::Hub::new(mirror.clone(), &info.host);
         // every login's transcript folder links to the devices' sealed sessions from the first unlock on
@@ -385,6 +387,7 @@ impl Server {
         let port = listener.local_addr()?.port();
         sweep_brokers();
         fs::write(self.data.join("serve.json"), json!({"port": port}).to_string())?;
+        let self_data = self.data.clone();
         let me = Arc::new(self);
         let m2 = me.clone();
         thread::spawn(move || {
@@ -404,6 +407,11 @@ impl Server {
         // the workers that look stuck (orch.rs)
         let m5 = me.clone();
         thread::spawn(move || loop { thread::sleep(Duration::from_secs(60)); m5.orch_stalls(); });
+        // the transcripts nobody used for a week leave the RAM disk (mirror.rs)
+        let m7 = me.clone();
+        thread::spawn(move || loop { thread::sleep(ARCHIVE_EVERY); m7.archive_idle(); });
+        let m8 = me.clone();
+        diag::start(&self_data, move || m8.holding());
         let m6 = me.clone();
         thread::spawn(move || loop { thread::sleep(Duration::from_secs(10)); m6.orch_tick(); });
         for tcp in listener.incoming() {
@@ -460,6 +468,8 @@ impl Server {
         // shared conversation (share_forward); no Mac connected, no command
         if parent.is_some() && op == "work_cmd" { return self.share_forward(ns, &req, r, w); }
         let s = |k: &str| req[k].as_str().unwrap_or("");
+        // what a request does to the memory; not the ones that last as long as the device does
+        let _work = (!["launch", "start", "attach", "session", "share", "share_open", "slack_listen", "vault_stream"].contains(&op)).then(|| diag::begin(op, &format!("{ns}:{}", if s("key").is_empty() { s("sid") } else { s("key") })));
         match op {
             "pair_device" => reply(&mut w, open_pairing_for(&self.data, Some(&fp)).map(|code| json!({"code": code, "fp": self.fp})).map_err(|e| e.to_string())),
             "pair" => { let res = self.pair(&fp, &req); if res.is_ok() { eprintln!("relay-server: paired {} ({peer})", req["name"]); } reply(&mut w, res) }
@@ -921,13 +931,13 @@ impl Server {
             true => self.linked_session(ns, req)?,
             false => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
         };
+        self.bring_back(ns, &sid);
         let from = req["from"].as_u64().unwrap_or(0);
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
-        let (mut items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
-            Some(id) => p.agent_history(env, &sid, id, from),
-            None => p.history(env, &sid, from),
+        let (items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
+            Some(id) => p.agent_history_to_send(env, &sid, id, from),
+            None => p.history_to_send(env, &sid, from),
         });
-        agent_core::keep_recent_images(&mut items, agent_core::SENT_IMAGES);
         Ok(json!({"items": items, "next": next}))
     }
     /// The session a linked device may read and where: one of its own laptop's conversations, by `key` (or a `sid` one
@@ -947,7 +957,7 @@ impl Server {
     /// The title of a session here, as its first line gives it: "" when it has none, None when its transcript is not here
     /// (the vault is still locked).
     fn title_there(&self, ns: &str, p: &dyn AgentProvider, sid: &str) -> Option<String> {
-        if p.id() == agent_claude::PROVIDER.id() { return self.session_find(sid).map(|f| transcript_title(&f).unwrap_or_default()); }
+        if p.id() == agent_claude::PROVIDER.id() { return self.session_find(sid).map(|f| transcript_title(&f).unwrap_or_default()).or_else(|| self.mirror.archived_title(ns, sid)); }
         let items = self.reading(ns, p, "", |env| p.history(env, sid, 0).0);
         if items.is_empty() { return None; }
         Some(items.into_iter().find_map(|e| match e { agent_core::Event::User { text, .. } => agent_core::headline(&text), _ => None }).unwrap_or_default())
@@ -997,6 +1007,30 @@ impl Server {
 
     /// Claude Code's transcripts here, one folder per working directory: of the server's own login.
     fn projects(&self) -> PathBuf { mirror::claude_projects() }
+    /// The transcripts no conversation used for a week go out of RAM, of every device whose mirror is open.
+    fn archive_idle(&self) {
+        for ns in self.mirror.opened() {
+            let _work = diag::begin("archive", &ns);
+            let live: HashSet<String> = { let on = self.watching.lock().unwrap(); self.sids.lock().unwrap().iter().filter(|(k, _)| on.contains(*k)).map(|(_, s)| s.clone()).collect() };
+            let (n, bytes) = self.mirror.archive_idle(&ns, now(), &live);
+            if n > 0 { eprintln!("relay-server: {} archived {n} idle transcripts ({} MB) off the RAM disk", stamp(), bytes >> 20); diag::note(&format!("archived {n} idle transcripts, {} MB", bytes >> 20)); }
+        }
+    }
+    /// A session's transcript is about to be read: back in the working copy when it was archived.
+    fn bring_back(&self, ns: &str, sid: &str) {
+        match self.mirror.bring_back(ns, sid) {
+            Ok(true) => eprintln!("relay-server: {} brought the archived transcript {sid} back", stamp()),
+            Ok(false) => {}
+            Err(e) => eprintln!("relay-server: {} the archived transcript {sid} does not come back: {e}", stamp()),
+        }
+    }
+    /// What the server holds, for a line of the diagnostics.
+    fn holding(&self) -> String {
+        let n = |m: usize, what: &str| format!("{m} {what}");
+        let (watched, busy, devices) = (self.watching.lock().unwrap().len(), self.busy.lock().unwrap().len(), self.attached.lock().unwrap().values().map(Vec::len).sum());
+        let disk = self.mirror.free().map_or(String::new(), |(free, all)| format!(", working copy {} of {} MB free", free >> 20, all >> 20));
+        format!("{}, {}, {}{disk}", n(watched, "conversations"), n(busy, "busy"), n(devices, "streams to devices"))
+    }
     /// A session's transcript here, the newest when Claude Code left copies in several folders (of one login or of
     /// several, accounts.rs). None for a bad id.
     fn session_find(&self, sid: &str) -> Option<PathBuf> {
@@ -1048,6 +1082,7 @@ impl Server {
     fn session_get(&self, ns: &str, req: &Value) -> Result<Vec<u8>, String> {
         let (agent, sid) = (self.agent_asked(ns, req), req["sid"].as_str().unwrap_or(""));
         if agents::kept_apart(agent) { return self.reading(ns, agent, "", |e| agent.read_session(e, sid)); }
+        self.bring_back(ns, sid);
         self.session_find(sid).and_then(|p| fs::read(p).ok()).ok_or_else(|| "no such session here".into())
     }
     /// A conversation moves here: its transcript goes where its agent looks for a session started in `cwd`, and any
@@ -1062,6 +1097,7 @@ impl Server {
         let agent = self.agent_asked(ns, req);
         if self.agent_home(ns, agent)?.is_some() { self.reading(ns, agent, cwd, |e| agent.write_session(e, sid, body))?; }
         else {
+            self.bring_back(ns, sid); // an archived copy is an older one too
             while let Some(old) = self.session_find(sid) { fs::remove_file(old).map_err(|e| e.to_string())?; }
             let to = self.projects().join(agent_claude::slug(cwd)).join(format!("{sid}.jsonl"));
             relay_remote::sync::write_atomic(&to, body, None).map_err(|e| e.to_string())?;
@@ -1137,11 +1173,10 @@ impl Server {
     /// Reconnects with its cursor while the broker's socket accepts. False when the broker does not speak the protocol.
     /// `ready` gets a message once the host's state is here (and is dropped when this returns).
     fn watch_host(self: &Arc<Self>, key: &str, first: UnixStream, ready: std::sync::mpsc::Sender<()>) -> bool {
-        // not passive: like the `notify` client before it, the server's follower keeps the agent up. Passive would let a
-        // conversation no device opened for GRACE_SECS wind down, which is the plan but a change to decide on its own.
-        let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1));
-        // a worker's tool call or turn end from while this server was down is still to be handled (orch.rs)
-        if relay_orch::is_worker(plain(key)) { sub = sub.with_caps(&[rp::CAP_BACKLOG]); }
+        // CAP_IDLE: the agent goes once the conversation was idle for GRACE_SECS. A worker also has CAP_BACKLOG: its tool
+        // call or turn end from while this server was down is still to be handled (orch.rs)
+        let caps: &[&str] = if relay_orch::is_worker(plain(key)) { &[rp::CAP_IDLE, rp::CAP_BACKLOG] } else { &[rp::CAP_IDLE] };
+        let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1)).with_caps(caps);
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
         let agent = agent_of(key);
         let mut tracker = switch::Tracker::new(agent);
@@ -1493,6 +1528,7 @@ impl Server {
         if spec.args.first().is_some_and(|a| *a == format!("--{}-bridge", agent.id())) {
             spec.program = match std::env::current_exe() { Ok(p) => p.to_string_lossy().into_owned(), Err(e) => return Err(e.to_string()) };
         }
+        if let Some(sid) = agent.resumes(&spec.args) { self.bring_back(ns, &sid); }
         let apart = self.agent_home(ns, agent)?;
         let moved = match apart {
             Some(dir) => {
@@ -1602,6 +1638,8 @@ fn metas(ns: &str) -> Vec<Meta> {
         .filter(|m| m.key.starts_with(&pre) && UnixStream::connect(sock_of(&m.key)).is_ok())
         .map(|m| Meta { key: m.key[pre.len()..].to_string(), ..m }).collect()
 }
+/// How often the idle transcripts are looked for.
+const ARCHIVE_EVERY: Duration = Duration::from_secs(600);
 /// A Claude session id: a UUID, so it is safe in a file name.
 fn sid_ok(s: &str) -> bool { s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') }
 fn sock_of(key: &str) -> PathBuf { broker::meta_path(key).with_extension("sock") }
