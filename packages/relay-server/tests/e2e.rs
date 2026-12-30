@@ -673,6 +673,8 @@ fn a_phone_reads_only_what_came_since_it_last_read() {
     assert_eq!(phone.history_key("m:1", None).unwrap_err(), "no such conversation");
     let vault = format!("{}/vault", laptop.info().unwrap().work);
     std::fs::create_dir_all(&vault).unwrap();
+    // as Claude files it: under the folder as it resolves (a Mac's temp folder is a link)
+    let vault = std::fs::canonicalize(&vault).unwrap().to_string_lossy().into_owned();
     let sid = "0b1e2c3d-0000-4000-8000-000000000005";
     let said = |text: &str| format!("{}\n", serde_json::json!({"type": "user", "message": {"role": "user", "content": text}}));
     laptop.session_put("claude", "m:1", sid, &vault, (said("one") + &said("two")).as_bytes()).unwrap();
