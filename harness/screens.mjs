@@ -3050,13 +3050,19 @@ const VIEWS = {
   },
   // the sidebar's search over what was said, and the archive opened from it
   "chat-search": async () => {
-    await page.getByPlaceholder(/^Search in/).first().fill("northwind");
+    await page
+      .getByPlaceholder(/^Search in/)
+      .first()
+      .fill("northwind");
     await page.locator("[data-found] mark").first().waitFor();
     await settle(page);
   },
   "chat-search-archive": async () => {
     await VIEWS["closed-toast"]();
-    await page.getByPlaceholder(/^Search in/).first().fill("northwind");
+    await page
+      .getByPlaceholder(/^Search in/)
+      .first()
+      .fill("northwind");
     await page.locator("[data-found]").getByText("in the archive").click();
     await page.locator("li mark").first().waitFor();
     await settle(page);
@@ -4268,10 +4274,17 @@ const VIEWS = {
     await waitText("one Undo");
     await settle(page);
   },
-  // after Repair all: what needs a person stays
-  "vault-check-repaired": async () => {
+  // Repair all: every change with its old and new value, nothing written yet
+  "vault-check-repair": async () => {
     await VIEWS["vault-check"]();
     await page.getByRole("button", { name: "Repair all (8)" }).click();
+    await waitText("context: ");
+    await settle(page);
+  },
+  // after it is applied: what needs a person stays, one Undo on offer
+  "vault-check-repaired": async () => {
+    await VIEWS["vault-check-repair"]();
+    await page.getByRole("button", { name: "Apply repair" }).click();
     await waitText("Repaired 8 findings");
     await settle(page);
   },

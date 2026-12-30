@@ -6,6 +6,7 @@
 // a missing file, never over one that is there, and sets fields; what needs a person's call is only reported.
 
 use crate::migrate::{self, Side};
+use crate::pagefiles::Batch;
 use crate::projects;
 use crate::vault::rel_to as rel;
 use regex::Regex;
@@ -263,37 +264,100 @@ pub fn garden(side: &Side) -> Vec<Finding> {
     out
 }
 
-/// Repairs the findings named by `ids` that the check still finds and can fix. Returns how many it repaired.
-pub fn repair(side: &Side, starter: &Starter, ids: &[String], today: &str) -> Result<usize, String> {
+/// One thing a repair writes, for its preview: `key` the frontmatter field with its `old` and `new` value; without a
+/// `key`, `new` is the context whose table work-state gets, or empty for a new file (`.claude`: the link).
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct Change { pub path: String, pub key: String, pub old: String, pub new: String }
+/// What repairing would write, read now and not written. `batch` is applied and undone as Tidy structure's is.
+pub struct Repair { pub done: usize, pub changes: Vec<Change>, pub batch: Batch, link: bool }
+
+/// A frontmatter field as written, a list's items joined.
+fn shown(text: &str, key: &str) -> String {
+    let mut lines = frontmatter(text).unwrap_or("").lines();
+    let Some(first) = lines.find_map(|l| l.strip_prefix(key)?.strip_prefix(':')) else { return String::new() };
+    let items = lines.take_while(|l| l.starts_with(' ') || l.starts_with('\t')).map(|l| l.trim().trim_start_matches('-').trim());
+    std::iter::once(first.trim()).chain(items).filter(|v| !v.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
+/// The planned text of the files a repair touches: (path, as it is on disk or None for a new one, as it will be).
+struct Draft<'a> { vault: &'a Path, files: Vec<(String, Option<String>, String)> }
+impl Draft<'_> {
+    fn planned(&self, path: &str) -> Option<&str> { self.files.iter().find(|f| f.0 == path).map(|f| f.2.as_str()) }
+    fn create(&mut self, path: &str, text: String, changes: &mut Vec<Change>) {
+        changes.push(Change { path: path.into(), key: String::new(), old: String::new(), new: String::new() });
+        self.files.push((path.into(), None, text));
+    }
+    fn edit(&mut self, path: &str, change: impl FnOnce(&str) -> String) -> Result<(), String> {
+        if let Some(f) = self.files.iter_mut().find(|f| f.0 == path) { f.2 = change(&f.2); return Ok(()); }
+        let was = fs::read_to_string(self.vault.join(path)).map_err(|e| e.to_string())?;
+        let now = change(&was);
+        self.files.push((path.into(), Some(was), now));
+        Ok(())
+    }
+    fn set(&mut self, path: &str, key: &str, value: &str, changes: &mut Vec<Change>) -> Result<(), String> {
+        self.edit(path, |text| {
+            let now = projects::set_field(text, key, value);
+            if now != text { changes.push(Change { path: path.into(), key: key.into(), old: shown(text, key), new: value.into() }); }
+            now
+        })
+    }
+}
+
+/// The repair of the findings named by `ids` that the check still finds and can fix.
+pub fn plan(side: &Side, starter: &Starter, ids: &[String], today: &str) -> Result<Repair, String> {
     let vault = fs::canonicalize(&side.vault).map_err(|e| e.to_string())?;
-    let mut done = 0;
+    let mut draft = Draft { vault: &vault, files: vec![] };
+    let (mut done, mut link, mut changes) = (0, false, vec![]);
     for f in check(side, starter).into_iter().filter(|f| f.fix && ids.contains(&f.id())) {
-        let at = vault.join(&f.path);
         match f.kind {
-            "claude_link" => crate::platform::dir_link("System", &at).map_err(|e| e.to_string())?,
+            "claude_link" => {
+                link = true;
+                changes.push(Change { path: f.path.clone(), key: String::new(), old: String::new(), new: String::new() });
+            }
             "missing_file" => {
                 let src = starter.file(&f.path).ok_or_else(|| format!("no starter copy of {}", f.path))?;
-                projects::write_new(&at, &fs::read_to_string(src).map_err(|e| e.to_string())?)?;
+                draft.create(&f.path, fs::read_to_string(src).map_err(|e| e.to_string())?, &mut changes);
             }
-            "context_note" => projects::write_new(&at, &projects::context_text(&side.vault, &f.context, today))?,
+            "context_note" => {
+                let text = projects::context_text(&side.vault, &f.context, today, draft.planned("Resources/Templates/Context.md"));
+                draft.create(&f.path, text, &mut changes);
+            }
             "context_rule" => {
                 let dir = rel(&vault, &fs::canonicalize(projects::notes_root(side)).unwrap_or_else(|_| vault.clone()).join(&f.context));
-                projects::write_new(&at, &projects::rule_text(&dir, &f.context))?;
+                draft.create(&f.path, projects::rule_text(&dir, &f.context), &mut changes);
             }
-            "context_heading" => {
-                crate::vault::edit(Path::new(&side.work_state), |text| Ok(projects::add_context(text, &f.context, &projects::listed(side))))?;
-            }
+            "context_heading" => draft.edit(&f.path, |text| {
+                let now = projects::add_context(text, &f.context, &projects::listed(side));
+                if now != text { changes.push(Change { path: f.path.clone(), key: String::new(), old: String::new(), new: f.context.clone() }); }
+                now
+            })?,
             "context_mismatch" => for p in &f.paths {
-                crate::vault::edit(&vault.join(p), |text| Ok(projects::set_field(text, "context", &format!("\"[[{}]]\"", f.context))))?;
+                draft.set(p, "context", &format!("\"[[{}]]\"", f.context), &mut changes)?;
             },
-            "card_fields" => crate::vault::edit(&at, |text| Ok(f.paths.iter().fold(text.to_string(), |text, k| {
-                projects::set_field(&text, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today })
-            })))?,
+            "card_fields" => for k in &f.paths {
+                draft.set(&f.path, k, match k.as_str() { "type" => "Project", "status" => "Active", _ => today }, &mut changes)?;
+            },
             _ => continue,
         }
         done += 1;
     }
-    Ok(done)
+    let mut batch = Batch { root: vault.clone(), moves: vec![], edits: vec![], links: 0, gone: vec![], created: vec![] };
+    for (path, was, now) in draft.files {
+        match was {
+            None => batch.created.push((path, now)),
+            Some(was) if was != now => batch.edits.push((path, was, now)),
+            Some(_) => {}
+        }
+    }
+    Ok(Repair { done, changes, batch, link })
+}
+
+/// Writes that plan, all of it or nothing. The `.claude` link stays on Undo: it is no note.
+pub fn repair(side: &Side, starter: &Starter, ids: &[String], today: &str) -> Result<Repair, String> {
+    let r = plan(side, starter, ids, today)?;
+    if r.link { crate::platform::dir_link("System", &r.batch.root.join(".claude")).map_err(|e| e.to_string())?; }
+    crate::pagefiles::apply_batch(&r.batch)?;
+    Ok(r)
 }
 
 /// What runs the vault's own files and is not on this computer, each a finding Repair cannot fix: `python` (Python 3)
@@ -384,7 +448,7 @@ mod tests {
         assert_eq!(found[8].paths, vec!["type", "status", "last"]);
 
         let ids: Vec<String> = found.iter().map(|f| f.id()).collect();
-        assert_eq!(repair(&side, &s, &ids, "2026-10-29").unwrap(), 9);
+        assert_eq!(repair(&side, &s, &ids, "2026-10-29").unwrap().done, 9);
         assert_eq!(kinds(&check(&side, &s)), vec!["orphan_rule  System/rules/gone/context.md"]);
         assert_eq!(r(&v, "CLAUDE.md"), "team\n");
         assert_eq!(r(&v, "AGENTS.md"), "agents\n");
@@ -418,7 +482,7 @@ mod tests {
             "row_without_note Work Ghost",
         ]);
         let ids: Vec<String> = found.iter().map(|f| f.id()).collect();
-        assert_eq!(repair(&side, &s, &ids, "2026-10-29").unwrap(), 2);
+        assert_eq!(repair(&side, &s, &ids, "2026-10-29").unwrap().done, 2);
         assert!(r(&v, "State/ws.md").contains("## Home\n\n| Project |"));
         assert_eq!(kinds(&check(&side, &s)), vec!["row_without_note Work Ghost"]);
     }
@@ -466,6 +530,38 @@ mod tests {
         assert_eq!(found.iter().find(|f| f.kind == "unused_attachment").unwrap().context, "9");
         assert_eq!(at("no_type"), vec!["Notes/Typeless.md"]);
         assert!(found.iter().all(|f| !f.fix));
+    }
+
+    #[test]
+    fn a_repair_shows_old_and_new_writes_nothing_first_and_undoes_what_was_not_edited_since() {
+        let root = tmp("undo");
+        let s = starter(&root);
+        let v = root.join("ws");
+        let ws = "## Work\n\n| Project | State | Last Touched | Left Off |\n|---|---|---|---|\n";
+        w(&v, "State/ws.md", ws);
+        w(&v, "Contexts/Work/Work.md", "---\ntype: Context\n---\n");
+        w(&v, "Contexts/Work/A.md", "---\ncontext: \"[[Sales]]\"\n---\na\n");
+        w(&v, "Contexts/Work/B.md", "---\ncontext:\n  - \"[[Sales]]\"\n  - Home\n---\nb\n");
+        w(&v, "Contexts/Home/x.md", "x\n");
+        let side = Side { vault: v.to_string_lossy().into(), work_state: v.join("State/ws.md").to_string_lossy().into(), notes: v.join("Contexts").to_string_lossy().into() };
+        let ids: Vec<String> = check(&side, &s).iter().map(|f| f.id()).collect();
+        let c = |path: &str, key: &str, old: &str, new: &str| Change { path: path.into(), key: key.into(), old: old.into(), new: new.into() };
+        let shown = plan(&side, &s, &ids, "2026-10-29").unwrap().changes;
+        for want in [c("Contexts/Home/Home.md", "", "", ""), c("State/ws.md", "", "", "Home"), c("Contexts/Work/A.md", "context", "\"[[Sales]]\"", "\"[[Work]]\""), c("Contexts/Work/B.md", "context", "\"[[Sales]]\", Home", "\"[[Work]]\"")] {
+            assert!(shown.contains(&want), "{want:?} in {shown:?}");
+        }
+        assert!(!v.join("Contexts/Home/Home.md").exists());
+        assert_eq!(r(&v, "State/ws.md"), ws);
+
+        let done = repair(&side, &s, &ids, "2026-10-29").unwrap();
+        assert!(v.join("Contexts/Home/Home.md").is_file());
+        w(&v, "Contexts/Work/A.md", "edited since\n");
+        let err = crate::pagefiles::undo_batch(&done.batch).unwrap_err();
+        assert!(err.contains("Contexts/Work/A.md") && !err.contains("B.md"), "{err}");
+        assert_eq!(r(&v, "Contexts/Work/A.md"), "edited since\n");
+        assert_eq!(r(&v, "Contexts/Work/B.md"), "---\ncontext:\n  - \"[[Sales]]\"\n  - Home\n---\nb\n");
+        assert_eq!(r(&v, "State/ws.md"), ws);
+        assert!(!v.join("Contexts/Home/Home.md").exists());
     }
 
     #[test]

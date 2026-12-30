@@ -274,6 +274,12 @@ export const gardenAsk = (workspace: string, action: string, paths: string[]) =>
 /** A meeting's project picked: its `about:` set to a link to `project`. */
 export const gardenAbout = (workspace: string, path: string, project: string) =>
   invoke("garden_about", { workspace, path, project });
+/** What a repair would write (vaultcheck.rs `Change`): `key` the field with its `old` and `new` value; without one, `new`
+ *  is the context whose table work-state gets, or empty for a new file. */
+export type VaultChange = { path: string; key: string; old: string; new: string };
+export const vaultRepairPreview = (workspace: string, ids: string[]) =>
+  invoke<VaultChange[]>("vault_repair_preview", { workspace, ids });
+/** Writes it; `tidyUndo` puts the last run back. */
 export const vaultRepair = (workspace: string, ids: string[]) => invoke<number>("vault_repair", { workspace, ids });
 /** Tidy structure (tidy.rs): every note outside the home of its `type:` and where it goes, with the links the move
  *  rewrites (`links` in `notes` notes) and how many notes of a type with a home already `stay`. */

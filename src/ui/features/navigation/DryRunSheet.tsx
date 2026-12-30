@@ -11,6 +11,7 @@ export function DryRunSheet({
   title,
   summary,
   rows,
+  all = false,
   foot = [],
   extra,
   note,
@@ -22,6 +23,8 @@ export function DryRunSheet({
   title: string;
   summary: string | null;
   rows: ReactNode[];
+  /** Every row, scrolled, for an action whose values are what the person confirms. */
+  all?: boolean;
   foot?: string[];
   extra?: ReactNode;
   note: string;
@@ -31,7 +34,10 @@ export function DryRunSheet({
   onApply: () => void;
 }) {
   const { t } = useT();
-  const below = [rows.length > SAMPLE ? t("tidy.more", { n: rows.length - SAMPLE }) : "", ...foot].filter(Boolean);
+  const shown = all ? rows : rows.slice(0, SAMPLE);
+  const below = [rows.length > shown.length ? t("tidy.more", { n: rows.length - shown.length }) : "", ...foot].filter(
+    Boolean,
+  );
   return (
     <div
       role="dialog"
@@ -50,11 +56,16 @@ export function DryRunSheet({
         <>
           <Html as="p" html={summary} />
           <div className="border border-separator rounded-lg overflow-hidden font-mono text-xs">
-            {rows.slice(0, SAMPLE).map((row, i) => (
-              <div key={i} className="flex items-center gap-2 h-7.5 px-3 border-t border-separator first:border-t-0">
-                {row}
-              </div>
-            ))}
+            <div className={all ? "max-h-[40vh] overflow-y-auto" : ""}>
+              {shown.map((row, i) => (
+                <div
+                  key={i}
+                  className="flex items-center gap-2 min-h-7.5 py-1 px-3 border-t border-separator first:border-t-0"
+                >
+                  {row}
+                </div>
+              ))}
+            </div>
             {below.length ? (
               <div className="grid gap-0.5 px-3 py-1.5 border-t border-separator font-sans text-secondary">
                 {below.map(line => (

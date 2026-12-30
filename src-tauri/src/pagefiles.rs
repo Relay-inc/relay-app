@@ -8,7 +8,7 @@ use crate::vault::canon;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
@@ -450,6 +450,8 @@ pub struct Batch {
     pub edits: Vec<(String, String, String)>,
     pub links: usize,
     pub gone: Vec<(String, String)>,
+    /// New files (path, text), none for Tidy structure: Undo removes one only while it holds that text.
+    pub created: Vec<(String, String)>,
 }
 /// What moving the notes `moves` (from, to; relative to `root`) would do, read now; nothing is written. Each is a page
 /// that is there, going to a name that is free, no two to the same one.
@@ -466,7 +468,7 @@ pub fn plan_batch(root: &str, moves: &[(String, String)]) -> Result<Batch, Strin
     }
     let all = all_files(&base);
     let (edits, links, gone) = changes(&base, &all, moves);
-    Ok(Batch { root: base, moves: moves.to_vec(), edits, links, gone })
+    Ok(Batch { root: base, moves: moves.to_vec(), edits, links, gone, created: vec![] })
 }
 /// Do a planned batch: every note to its place, then each note with a changed link written, but only while it still
 /// holds the text the plan read. A stop or a failed write puts everything back (what could not be is named).
@@ -486,12 +488,37 @@ pub fn apply_batch(b: &Batch) -> Result<(), String> {
         };
         if let Some(why) = why { return Err(failed(at, &why, revert(b, i, b.moves.len()))); }
     }
+    for (i, (at, text)) in b.created.iter().enumerate() {
+        let p = b.root.join(at);
+        let made = p.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| new_file(&p)).and_then(|mut f| f.write_all(text.as_bytes()));
+        if let Err(e) = made {
+            let stuck = [remove_created(b, i), revert(b, b.edits.len(), b.moves.len())].concat();
+            return Err(failed(at, &e.to_string(), stuck));
+        }
+    }
     Ok(())
 }
 /// Undo of `apply_batch`: the links as they were and every note back, each only while it is as the batch left it.
 pub fn undo_batch(b: &Batch) -> Result<(), String> {
-    let stuck = revert(b, b.edits.len(), b.moves.len());
+    let stuck = [remove_created(b, b.created.len()), revert(b, b.edits.len(), b.moves.len())].concat();
     if stuck.is_empty() { Ok(()) } else { Err(format!("these could not be put back: {}", stuck.join(", "))) }
+}
+/// The first `done` new files removed, each only while it holds what was written, with the folders left empty.
+fn remove_created(b: &Batch, done: usize) -> Vec<String> {
+    let mut stuck = vec![];
+    for (at, text) in &b.created[..done] {
+        let p = b.root.join(at);
+        if !(matches!(fs::read_to_string(&p), Ok(now) if now == *text) && fs::remove_file(&p).is_ok()) { stuck.push(at.clone()); continue; }
+        prune(b, &p);
+    }
+    stuck
+}
+fn prune(b: &Batch, gone: &Path) {
+    let mut up = gone.parent();
+    while let Some(d) = up.filter(|d| *d != b.root) {
+        if fs::remove_dir(d).is_err() { break; }
+        up = d.parent();
+    }
 }
 fn failed(at: &str, why: &str, stuck: Vec<String>) -> String {
     if stuck.is_empty() { format!("{at}: {why}; nothing was changed") } else { format!("{at}: {why}; these could not be put back: {}", stuck.join(", ")) }
@@ -507,11 +534,7 @@ fn revert(b: &Batch, edits: usize, moves: usize) -> Vec<String> {
     for (from, to) in b.moves[..moves].iter().rev() {
         let (a, c) = (b.root.join(from), b.root.join(to));
         if a.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| rename_new(&c, &a)).is_err() { stuck.push(to.clone()); continue; }
-        let mut up = c.parent();
-        while let Some(d) = up.filter(|d| *d != b.root) {
-            if fs::remove_dir(d).is_err() { break; }
-            up = d.parent();
-        }
+        prune(b, &c);
     }
     stuck
 }
