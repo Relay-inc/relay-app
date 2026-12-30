@@ -280,9 +280,12 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 | `.codex/`                                           | Codex's login and settings, and Codex itself                                                                                                                  |
 | `repos/`                                            | The repos conversations work in                                                                                                                               |
 
-**Idle conversations.** An agent whose conversation had no message, turn, open card or background task for 24 hours ends;
-the next message starts it again on the same session. A transcript whose last line is over 8 days old leaves the RAM
-disk: its sealed copy in `data/mirror/` stays, and opening or resuming the conversation unpacks it again.
+**Idle conversations.** An agent whose conversation had no message, turn, open card or background task for 2 hours
+ends; the next message starts it again on the same session (`RELAY_BROKER_IDLE_SECS` in the server's environment
+changes the time). The same holds for the conversations on a Mac or PC itself. An agent keeps running for as long as
+its Remote Control is on. Agents whose server is gone end after 24 hours, whatever they were doing. A transcript whose
+last line is over 8 days old leaves the RAM disk: its sealed copy in `data/mirror/` stays, and opening or resuming the
+conversation unpacks it again.
 
 **What a hard stop loses.** What agents write is sealed from the RAM disk to `data/mirror/` as they work: a conversation
 each second, the vault, context, plugins and memory every 5 seconds. A power cut, or a container that stops, loses what

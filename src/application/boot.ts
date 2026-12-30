@@ -27,7 +27,15 @@ import { listenToPill } from "./conversations/pill";
 import { terminalOf } from "./conversations/selectors";
 import { onAgentEvent, sawModel } from "./conversations/events";
 import { ensureHistory, tailTerm, tailOutside } from "./conversations/history";
-import { pollPending, pollAgents, pollSubs, agentsStale, fetchAgents, setSessions } from "./conversations/polls";
+import {
+  pollPending,
+  pollAgents,
+  pollSubs,
+  agentsDue,
+  agentsStale,
+  fetchAgents,
+  setSessions,
+} from "./conversations/polls";
 import { archiveChat, closedFromPhone, reopenLast, DELETED } from "./conversations/actions";
 import { loadAgents, sawDefaults } from "./agents/agents";
 import { useNavigationStore } from "./navigation/store";
@@ -263,12 +271,17 @@ async function adoptEarlierConversations() {
   await adoptLegacyKeys();
   await adoptProviders();
   saveChats();
+  // the cards that wait and the conversation left open come first: the sessions below take a Claude process
+  pollPending();
+  setInterval(pollPending, 700);
+  if (cs().chats[selected()]) void ensureHistory(selected()).catch(() => {});
   loadAgents();
   const untitled = Object.values(cs().chats).filter(conversation =>
     ["Gesprek", "Algemeen gesprek"].includes(conversation.title),
   );
-  await Promise.all(untitled.map(conversation => ensureHistory(conversation.key)));
-  await pollAgents();
+  // for their titles. No transcript that cannot be read (its work machine is away) stops the start, here or below
+  for (const conversation of untitled) void ensureHistory(conversation.key).catch(() => {});
+  await pollAgents().catch(() => {});
   await checkBoards();
   loadTodayCards();
   loadTodayTime(); // after the sessions are known
@@ -299,12 +312,12 @@ async function pickStartView() {
     useNavigationStore.setState(draft => {
       draft.selected = WAIT;
     });
-  await select(selected());
+  void select(selected()).catch(() => {});
 }
 
 // a terminal conversation that is open in the app: new transcript lines and its busy state every 2 s
 async function followOpenTerminal() {
-  if (!isTerminal(selected())) return;
+  if (document.hidden || !isTerminal(selected())) return;
   const [, agentsList] = await Promise.all([tailTerm(selected()), fetchAgents()]);
   setSessions({ agentsList });
 }
@@ -318,9 +331,9 @@ async function followOutsideTurns() {
 }
 
 function startPolls() {
-  pollPending();
-  setInterval(pollPending, 700);
-  setInterval(pollAgents, 10000);
+  // each time takes a Claude process: once a minute while nobody can see the window
+  setInterval(() => agentsDue(document.hidden) && pollAgents(), 10000);
+  document.addEventListener("visibilitychange", () => void (document.hidden || pollAgents()));
   pollSubs();
   setInterval(pollSubs, 2000);
   setInterval(followOpenTerminal, 2000);

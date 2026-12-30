@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 #[serde(rename_all = "snake_case")]
 pub enum Turn { Idle, Running, Exited(i32) }
 
-pub struct Reducer { agent: &'static dyn AgentProvider, project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String>, auto: String }
+pub struct Reducer { agent: &'static dyn AgentProvider, project: String, turn: Turn, cards: Vec<Request>, tasks: Value, sid: Option<String>, title: Option<String>, auto: String, remote: bool }
 
 /// A state with no turn running, no open card and no background task: nothing is lost when its agent stops.
 pub fn state_idle(st: &Value) -> bool { st["turn"] == "idle" && st["cards"].as_array().is_none_or(|c| c.is_empty()) && st["tasks"].is_null() }
@@ -20,7 +20,7 @@ fn set<T: PartialEq>(slot: &mut T, v: T) -> bool { let d = *slot != v; *slot = v
 
 impl Reducer {
     /// `project` is the card ids' namespace.
-    pub fn new(agent: &'static dyn AgentProvider, project: &str) -> Reducer { Reducer { agent, project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None, auto: String::new() } }
+    pub fn new(agent: &'static dyn AgentProvider, project: &str) -> Reducer { Reducer { agent, project: project.into(), turn: Turn::Idle, cards: vec![], tasks: Value::Null, sid: None, title: None, auto: String::new(), remote: false } }
     /// `{turn, cards, tasks, sid, title}`; tasks, sid and title are null while there is none.
     /// `proto`: the protocol version the host was built with, so a server that outlives it can tell (a state without it is version 1).
     /// `auto` (how the conversation answers its own questions, pending.rs AUTO_MODES) is only there while it is on.
@@ -29,6 +29,8 @@ impl Reducer {
         if !self.auto.is_empty() { st["auto"] = json!(self.auto); }
         st
     }
+    /// Nothing to do, and no message can come past Relay: the agent may go until the next one.
+    pub fn idle(&self) -> bool { !self.remote && state_idle(&self.state()) }
     /// How the conversation answers its own questions from now on ("" asks the user); whether that changed.
     pub fn set_auto(&mut self, mode: &str) -> bool { set(&mut self.auto, mode.into()) }
     /// The open questions this conversation answers itself, taken like `answer` does, each with its decision.
@@ -46,6 +48,7 @@ impl Reducer {
         // the first thing said names the conversation
         if self.title.is_none() { changed |= set(&mut self.title, s.title); }
         if let Some(running) = s.running { changed |= set(&mut self.turn, if running { Turn::Running } else { Turn::Idle }); }
+        if let Some(on) = s.remote { changed |= set(&mut self.remote, on); }
         if let Some(tasks) = s.tasks { changed |= set(&mut self.tasks, tasks); }
         if let Some(c) = s.card {
             if !self.cards.iter().any(|o| o.id == c.id) { self.cards.push(c); changed = true; }
@@ -148,6 +151,18 @@ mod tests {
         assert!(r.line(&tasks(json!([{"task_id": "w1", "task_type": "monitor_ws", "ambient": true}]))));
         assert_eq!(r.state()["tasks"], Value::Null);
         assert!(!r.line(&tasks(json!([]))));
+    }
+
+    #[test]
+    fn remote_control_keeps_an_idle_agent() {
+        let mut r = Reducer::new(&agent_claude::PROVIDER, "c:1");
+        let answer = |response: Value| json!({"type": "control_response", "response": {"subtype": "success", "request_id": "remote", "response": response}});
+        assert!(r.idle());
+        assert!(r.line(&answer(json!({"session_url": "https://claude.ai/code/session_x"}))) && !r.idle());
+        assert!(!r.line(&json!({"type": "control_response", "response": {"subtype": "success", "request_id": "init", "response": {}}})) && !r.idle());
+        assert!(r.line(&answer(Value::Null)) && r.idle());
+        r.line(&ask("r1", "Bash", "toolu_1"));
+        assert!(!r.idle(), "a card waits");
     }
 
     #[test]

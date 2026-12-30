@@ -359,6 +359,7 @@ pub fn standing(project: &str, ev: &Value) -> Standing {
         running: match kind { "assistant" | "stream_event" => Some(true), "result" => Some(false), _ => None },
         said: if kind == "result" { ev["result"].as_str().map(String::from) } else { None },
         tasks,
+        remote: (kind == "control_response" && ev["response"]["request_id"] == "remote").then(|| ev["response"]["response"]["session_url"].is_string()),
         card: crate::permission::card(project, ev),
         closing: matches!(kind, "control_cancel_request" | "user" | "result"),
     }

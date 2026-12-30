@@ -23,10 +23,6 @@ pub const HEARTBEAT_MS: u64 = 15_000;
 /// acknowledgement follow, those numbered up to `replay_to` being the ones it missed. A host that does not know the
 /// capability sends a fresh state alone.
 pub const CAP_BACKLOG: &str = "backlog";
-/// A hello capability: the server's own follower, which asks the host to end its agent once the conversation was idle for
-/// the host's grace, whoever follows it (devices follow every conversation that runs, not only the one that is open).
-/// It lasts for the host's life. A host that does not know it keeps the agent up while anybody follows.
-pub const CAP_IDLE: &str = "idle";
 /// The key `CAP_BACKLOG` adds to the state of a hello it resumed: the events up to this number are the missed ones.
 pub const REPLAY_TO: &str = "replay_to";
 

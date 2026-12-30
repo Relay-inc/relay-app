@@ -238,6 +238,7 @@ pub fn standing(project: &str, ev: &Value) -> Standing {
     let (method, p) = (ev["method"].as_str(), &ev["params"]);
     let own = p["beside"] != true;
     Standing {
+        remote: None,
         session: ev["result"]["thread"]["id"].as_str().filter(|s| agent_core::safe_id(s)).map(String::from),
         title: (own && method == Some("item/started")).then(|| said(&p["item"])).flatten().and_then(|t| agent_core::headline(&t)),
         running: match method {

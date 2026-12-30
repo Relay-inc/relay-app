@@ -41,7 +41,8 @@ fn start_bin(mut cmd: Command, tag: &str, port: u16, env: Vec<(String, String)>)
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
     if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" || tag == "twostarts" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
-        .envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
+        // the brokers outlive the test: they go a minute later
+        .env("RELAY_BROKER_GRACE_SECS", "60").envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
     while !data.join("serve.json").exists() { assert!(t.elapsed() < Duration::from_secs(10), "server did not start"); std::thread::sleep(Duration::from_millis(50)); }
     Server { child, data, agents, env }
@@ -458,7 +459,7 @@ fn an_idle_conversation_ends_its_agent_and_resumes() {
     let log = fake.with_extension("log");
     std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> {}\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000003\"}}';;\nesac; done\n", log.display())).unwrap();
     std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let s = start_env("idle", 0, vec![("RELAY_BROKER_GRACE_SECS".into(), "2".into()), ("RELAY_CLAUDE".into(), fake.to_string_lossy().into())]);
+    let s = start_env("idle", 0, vec![("RELAY_BROKER_IDLE_SECS".into(), "2".into()), ("RELAY_CLAUDE".into(), fake.to_string_lossy().into())]);
     let laptop = paired(&s, "laptop");
     laptop.unlock(&relay_remote::tls::random_key()).unwrap();
     laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
