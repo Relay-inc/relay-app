@@ -934,11 +934,10 @@ impl Server {
         self.bring_back(ns, &sid);
         let from = req["from"].as_u64().unwrap_or(0);
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
-        let (mut items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
-            Some(id) => p.agent_history(env, &sid, id, from),
-            None => p.history(env, &sid, from),
+        let (items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
+            Some(id) => p.agent_history_to_send(env, &sid, id, from),
+            None => p.history_to_send(env, &sid, from),
         });
-        agent_core::keep_recent_images(&mut items, agent_core::SENT_IMAGES);
         Ok(json!({"items": items, "next": next}))
     }
     /// The session a linked device may read and where: one of its own laptop's conversations, by `key` (or a `sid` one

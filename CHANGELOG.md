@@ -28,6 +28,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- Opening a long conversation with many images on a work machine no longer takes gigabytes of the machine's memory, which could make it stop every conversation there.
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 - Enter in an empty message box no longer allows the permission card that waits, so an Enter meant for a message cannot run a command. Outside a field Enter still allows the only card, and its button shows ↵ then (#920).
 - A permission card for a command also says what the agent runs it for, on the phone too, and screen readers announce a card when it comes up (#920).
