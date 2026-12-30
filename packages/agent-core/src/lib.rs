@@ -479,6 +479,13 @@ pub trait AgentProvider: Sync {
 
     /// A session's messages from byte offset `from` of its transcript, and the offset to continue from.
     fn history(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64);
+    /// The same for a reply over the network: only the newest pictures (`keep_recent_images`). An agent whose transcripts
+    /// hold the pictures themselves leaves the others out while it reads, so they are never in memory together.
+    fn history_to_send(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
+        let (mut items, next) = self.history(env, sid, from);
+        keep_recent_images(&mut items, SENT_IMAGES);
+        (items, next)
+    }
     /// The files a session is kept in, its transcript first, those that are there. None for an agent that keeps its
     /// sessions in a database.
     fn session_files(&self, _env: &Env, _sid: &str) -> Vec<PathBuf> { vec![] }
@@ -543,6 +550,12 @@ pub trait AgentProvider: Sync {
     fn subagents(&self, _env: &Env, _sid: &str) -> Vec<Value> { vec![] }
     /// A subagent's messages from byte offset `from` of its transcript, and the offset to continue from.
     fn agent_history(&self, _env: &Env, _sid: &str, _id: &str, _from: u64) -> (Vec<Event>, u64) { (vec![], 0) }
+    /// The same for a reply over the network, see `history_to_send`.
+    fn agent_history_to_send(&self, env: &Env, sid: &str, id: &str, from: u64) -> (Vec<Event>, u64) {
+        let (mut items, next) = self.agent_history(env, sid, id, from);
+        keep_recent_images(&mut items, SENT_IMAGES);
+        (items, next)
+    }
     /// The shell command for the terminal, None when the provider has none.
     fn terminal(&self, _env: &Env, _t: Terminal) -> Option<String> { None }
     /// Stop a background session, keeping its conversation.

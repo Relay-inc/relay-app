@@ -1,6 +1,6 @@
 #!/bin/sh
 # Backup and restore of relay-server's volume (docs/relay-server.md › Backup and restore).
-#   backup.sh backup [file]     stops the server, writes the volume to a .tar.gz, starts it again
+#   backup.sh backup [file]     pauses the server, writes the volume to a .tar.gz, lets it go on
 #   backup.sh restore <file>    into the volume of a server that is not running, on this box or a new one; --force after
 #                               it replaces the data of the server that is there, kept as data.old until all is unpacked
 # The certificate (data/identity.*.der) is in the backup: without it every paired Mac refuses the server.
@@ -18,24 +18,29 @@ case ${1:-} in
 backup)
   out=${2:-relay-server-$(date +%Y%m%d-%H%M%S).tar.gz}
   running=$(compose ps -q --status running relay-server)
-  # stopped, so no record, mirror blob or org.json is half written while tar reads it
+  # written next to it first: a backup that fails leaves the one that was there
+  part=$out.part
+  trap 'rm -f "$part"; exit 130' INT TERM HUP
+  # paused, so nothing changes while tar reads it. Not stopped: that ends the agents, and after a start no automation
+  # runs until its Mac connects
   if [ -n "$running" ]; then
-    # Ctrl-C or a lost connection from here on still starts it again. Its output goes nowhere: that may be the lost connection
-    trap 'trap "" INT TERM HUP; compose start relay-server >/dev/null 2>&1' EXIT
-    trap 'rm -f "$out"; exit 130' INT TERM HUP
-    compose stop relay-server
+    # Ctrl-C or a lost connection from here on still lets it go on. Its output goes nowhere: that may be the lost connection
+    trap 'trap "" INT TERM HUP; compose unpause relay-server >/dev/null 2>&1' EXIT
+    compose pause relay-server
   fi
   status=0
-  volume tar relay-server czf - --exclude=./work --exclude=./.local --exclude=./.cache -C /home/relay . > "$out" || status=$?
-  [ -z "$running" ] || compose start relay-server
+  volume tar relay-server czf - --exclude=./work --exclude=./.local --exclude=./.cache -C /home/relay . > "$part" || status=$?
+  [ -z "$running" ] || compose unpause relay-server
   trap - EXIT INT TERM HUP
-  [ "$status" = 0 ] || { rm -f "$out"; echo "backup failed" >&2; exit "$status"; }
+  [ "$status" = 0 ] || { rm -f "$part"; echo "backup failed" >&2; exit "$status"; }
+  mv -f "$part" "$out"
   echo "wrote $out ($(du -h "$out" | cut -f1)), keep it as safe as the server: it holds its private key"
   ;;
 restore)
   file=${2:?usage: backup.sh restore <file>}
   [ -f "$file" ] || { echo "no file $file" >&2; exit 1; }
-  [ -z "$(compose ps -q --status running relay-server)" ] || { echo "stop the server first: docker compose -f $dir/compose.yml stop" >&2; exit 1; }
+  # paused counts too: a backup is reading it, or was killed before it let the server go on
+  [ -z "$(compose ps -q --status running --status paused relay-server)" ] || { echo "stop the server first: docker compose -f $dir/compose.yml stop" >&2; exit 1; }
   # looked at first: a backup cut short, or another archive, must not cost the server that is there
   names=$(tar tzf "$file") || { echo "$file is damaged or no backup: nothing changed" >&2; exit 1; }
   printf '%s\n' "$names" | grep -qx '\(\./\)\{0,1\}data/identity\.key\.der' || { echo "$file has no server in it: nothing changed" >&2; exit 1; }

@@ -3138,6 +3138,13 @@ const SCENARIOS = {
     await page.keyboard.press("Enter");
     await settle(page, 300);
     s.check("the terminal drawer opens", (await drawer()) === "terminal");
+    const terminals = () => page.locator("button[title='Close terminal']").count();
+    await page.waitForSelector(".xterm-screen");
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.evaluate(() => window.__harness.emit("menu", "close-chat"));
+    await settle(page, 300);
+    s.check("⌘W in the terminal closes the terminal", (await terminals()) === 0);
+    s.check("and leaves the conversation open", (await sel()) === s.keys.switchTo);
     // 3. Settings and its pages; picking a page opens the window on that tab; 8 rows at most
     await s.load({ sel: s.keys.switchTo });
     await open("settings");

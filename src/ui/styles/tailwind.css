@@ -222,7 +222,7 @@
     @apply cursor-pointer;
   }
   & a:not(.vlink) {
-    @apply underline decoration-focus underline-offset-2;
+    @apply underline decoration-accent/35 underline-offset-2;
   }
 }
 /* a meeting's briefing (ui/features/meeting): the Meeting view's design, headings at 15px, lists at 14px with 6px
@@ -375,5 +375,5 @@
 }
 /* a vault note named in the text: opens as a page */
 @utility vlink {
-  @apply text-accent-text cursor-pointer underline decoration-focus underline-offset-2 hover:decoration-current;
+  @apply text-accent-text cursor-pointer underline decoration-accent/35 underline-offset-2 hover:decoration-current;
 }

@@ -19,7 +19,7 @@ import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../applica
 import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { ConversationView } from "../features/conversations/ConversationView";
 import { ToLatest } from "../features/conversations/ScrollArrows";
-import { QueueStack, WorkingRow } from "../features/conversations/WorkQueue";
+import { QueueStack, TurnStatus, WorkingRow } from "../features/conversations/WorkQueue";
 import { ImageThumbs } from "../components/ImageThumbs";
 import { Icon } from "../components/Icon";
 import { changeOf } from "../components/tool-change";
@@ -402,6 +402,7 @@ export function Conversation({ id }: { id: string }) {
           </button>
         ) : null}
         {/* while a turn runs the picks can't change: the working line takes their place */}
+        <TurnStatus />
         {busy ? <WorkingRow phone className="pl-2" /> : null}
         <div className={`flex flex-col rounded-3xl border border-separator-strong ${macAsleep ? "opacity-50" : ""}`}>
           <QueueStack phone />
