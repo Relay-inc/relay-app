@@ -6,6 +6,7 @@ import {
   AWAY_MS,
   catchUp,
   changeSummary,
+  foldable,
   keepRecent,
   macDoesNotAnswer,
   matches,
@@ -128,6 +129,14 @@ test("a plan's numbered lines are its steps, else its bullets", () => {
   assert.deepEqual(planSteps(plan), ["Add the route", "Test it"]);
   assert.deepEqual(planSteps("- Ship it\n- Then this"), ["Ship it", "Then this"]);
   assert.deepEqual(planSteps("Just prose."), []);
+});
+
+test("a plan and a question fold, a permission does not", () => {
+  const card = (tool_name: string, input: object) => ({ id: "1", tool_name, input }) as Pending;
+  assert.equal(foldable(card("ExitPlanMode", { plan: "- Ship it" })), true);
+  assert.equal(foldable(card("AskUserQuestion", { questions: [{ question: "Which?", options: [] }] })), true);
+  assert.equal(foldable(card("AskUserQuestion", {})), false);
+  assert.equal(foldable(card("Bash", { command: "ls" })), false);
 });
 
 const tool = (name: string): Item => ({ kind: "tool", text: "", tool: { name, input: {} } });

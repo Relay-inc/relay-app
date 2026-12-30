@@ -453,6 +453,23 @@ pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, f
 /// The same with only the newest pictures, see `AgentProvider::history_to_send`.
 pub fn history_to_send(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, false, agent_core::SENT_IMAGES) }
 
+/// The files a transcript names (`agent_core::files::of`), read line by line: its events, pictures and outputs are never
+/// in memory together.
+pub fn files_named(path: &Path) -> Vec<String> {
+    let (mut calls, mut names): (Vec<Event>, Vec<String>) = (vec![], vec![]);
+    agent_core::each_line_from(path, 0, |l| if let Ok(v) = serde_json::from_str::<Value>(l) {
+        let had = calls.len();
+        history_line(&v, &mut calls);
+        let mut line = calls.split_off(had);
+        for e in &mut line { if let Event::User { images, .. } = e { images.clear(); } }
+        // the result of an Artifact call looks its call up, a line or two back (`publish`)
+        calls.extend(line.extract_if(.., |e| matches!(e, Event::ToolCall { name, .. } if name == "Artifact")));
+        line.retain(|e| matches!(e, Event::User { .. } | Event::SentFiles { .. } | Event::Artifact { .. }));
+        if !line.is_empty() { names.extend(agent_core::files::of(&json!(line))); }
+    });
+    names
+}
+
 /// A subagent's own transcript: every line in it is a sidechain, which a session's history leaves out.
 pub fn agent_history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true, usize::MAX) }
 pub fn agent_history_to_send(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true, agent_core::SENT_IMAGES) }
@@ -885,6 +902,28 @@ mod tests {
             {"path": "/etc/x", "pathValidated": false}]))]);
         assert_eq!(out.last(), Some(&Event::SentFiles { id: "s1".into(), caption: Some("The chart".into()), files: vec!["/w/chart.png".into(), "/w/big.zip".into()] }));
         assert!(!parse_all(&[result(json!([]))]).iter().any(|e| matches!(e, Event::SentFiles { .. })));
+    }
+
+    /// Line by line, the same files as the whole history names.
+    #[test]
+    fn a_transcripts_files_are_those_its_history_names() {
+        let f = std::env::temp_dir().join(format!("relay-files-named-{}.jsonl", std::process::id()));
+        let sent = |file: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "s1", "content": "1 file delivered to user."}]}, "toolUseResult": {"attachments": [{"path": file, "pathValidated": true}]}});
+        let mut side = sent("/w/side.png");
+        side["isSidechain"] = json!(true);
+        let lines = [
+            json!({"type": "user", "message": {"content": "look\n\n<relay-files>\nAttached files, read them from these paths:\n/w/in.pdf\n</relay-files>"}}),
+            json!({"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "a1", "name": "Artifact", "input": {"file_path": "/w/page.html"}}]}}),
+            json!({"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "/w/only-said.txt"}]}}),
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a1", "content": "Published"}]}, "toolUseResult": {"url": "https://claude.ai/artifact/X", "path": "/w/page.html", "title": "Page"}}),
+            sent("/w/chart.png"), side, sent("/w/chart.png"),
+        ];
+        std::fs::write(&f, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let mut named = files_named(&f);
+        named.dedup();
+        assert_eq!(named, agent_core::files::of(&json!(history(&f, 0).0)));
+        assert_eq!(named, ["/w/in.pdf", "/w/page.html", "/w/chart.png"]);
+        std::fs::remove_file(f).ok();
     }
 
     #[test]

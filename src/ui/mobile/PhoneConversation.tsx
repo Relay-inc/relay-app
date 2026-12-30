@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { BgTask, Item } from "../../domain/conversations/types";
-import { catchUp, changeSummary, openProblem } from "../../domain/mobile/rules";
+import { catchUp, changeSummary, foldable, openProblem } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
 import { filesOf } from "../../domain/conversations/files";
@@ -73,8 +73,7 @@ function PhoneTasks({ id }: { id: string }) {
         ? t("tasks.command")
         : task.kind.replace(/^local_/, "");
   return (
-    // an open card needs the room: they are back when it is folded or answered
-    <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col group-has-[[data-card]_[aria-expanded=true]]/phone:hidden gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
+    <ul className="mx-3 mb-2 flex max-h-40 flex-none flex-col gap-1 overflow-y-auto rounded-2xl bg-well px-3.5 py-2.5">
       {shown.map(task => (
         <li key={task.id} className="flex items-center gap-3">
           <TaskRow id={task.id} agent={task.kind === "local_agent" && !shared}>
@@ -254,6 +253,8 @@ export function Conversation({ id }: { id: string }) {
   const lost = !macAsleep && failure?.running !== undefined && !failure.unread;
   const changes = changeSummary(editsOf(items));
   const fileCount = filesOf(items).count;
+  const [foldedCard, setFoldedCard] = useState("");
+  const folded = !!card && foldedCard === card.id;
   const [filesOpen, setFilesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const model = usePick("model", id);
@@ -282,7 +283,7 @@ export function Conversation({ id }: { id: string }) {
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [typed]);
   return (
-    <div className="group/phone flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none items-center gap-1 border-b border-separator px-2 pb-2">
         <RoundButton
           label={t("phone.back")}
@@ -386,8 +387,11 @@ export function Conversation({ id }: { id: string }) {
           {failure?.running !== undefined ? <RetryButton busy={!!opening} /> : null}
         </section>
       ) : null}
-      <PhoneTasks id={id} />
-      {card ? <DockedCard key={card.id} request={card} /> : null}
+      {/* an open tall card needs the room: they are back when it is folded or answered */}
+      {card && foldable(card) && !folded ? null : <PhoneTasks id={id} />}
+      {card ? (
+        <DockedCard key={card.id} request={card} folded={folded} onFold={fold => setFoldedCard(fold ? card.id : "")} />
+      ) : null}
       <VoiceProblem className="mx-3 mb-2 flex-none" />
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         {suggestion && !card && !macAsleep ? (

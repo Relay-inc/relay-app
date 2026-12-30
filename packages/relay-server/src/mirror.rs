@@ -41,8 +41,11 @@ use std::{fs, thread};
 pub const ROOTS: [&str; 4] = ["context", "plugins", "vault", "memory"];
 /// Every root sealed here: the mirrored ones and the transcripts, which never come from the app.
 const SEALED: [&str; 5] = ["context", "plugins", "vault", "memory", "sessions"];
-/// How often what the agents wrote is sealed back to disk: what a hard reboot can lose. A round only stats the files.
+/// How often what the agents wrote is sealed back to disk: what a hard reboot can lose of a conversation. A round only
+/// stats the files, but every one of them: the other roots, with far more files that change far less, take each `FULL`th
+/// round, so a hard reboot can lose their last 5 seconds.
 const FLUSH: Duration = Duration::from_secs(1);
+const FULL: u32 = 5;
 /// One file at most; the app skips bigger ones already (20 MB in the vault).
 pub const MAX_FILE: u64 = 64 << 20;
 /// Only `sessions` files are sealed in chunks. A chunk is at most `MAX_FILE`; once a file has `MAX_CHUNKS` the newest
@@ -189,7 +192,10 @@ impl Mirror {
         else if !in_ram { eprintln!("relay-server: the mirror's working copy {} is not on a RAM disk, plaintext lands on disk (set RELAY_SERVER_WORKDIR to a tmpfs, or serve --ram-disk on a Mac)", work.display()); }
         let m = Arc::new(Mirror { data: data.into(), work, projects: Mutex::new(vec![claude_projects()]), in_ram, open: Mutex::new(HashMap::new()), unlocking: Mutex::new(()), away: Mutex::default() });
         let m2 = m.clone();
-        thread::spawn(move || loop { thread::sleep(FLUSH); m2.flush_all(); });
+        thread::spawn(move || for round in (1..=FULL).cycle() {
+            thread::sleep(FLUSH);
+            m2.flush_all(if round == FULL { &SEALED } else { &[CHUNKED] });
+        });
         let m3 = m.clone();
         thread::spawn(move || {
             let mut last = std::time::Instant::now();
@@ -205,7 +211,7 @@ impl Mirror {
     fn ram_gone(&self) -> bool { self.in_ram && !on_ram(&self.work) }
     /// Before the RAM disk goes: seal what changed since the last round, then lock every mirror.
     pub fn close_all(&self) {
-        self.flush_all();
+        self.flush_all(&SEALED);
         self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
     fn store(&self, ns: &str) -> PathBuf { self.data.join("mirror").join(ns) }
@@ -655,7 +661,8 @@ impl Mirror {
 
     /// Seal what the agents changed in a device's working copy since the last time, and drop what they deleted.
     pub fn flush(&self, ns: &str) { self.flush_at(ns, crate::now()) }
-    fn flush_at(&self, ns: &str, at: u64) {
+    fn flush_at(&self, ns: &str, at: u64) { self.flush_roots(ns, at, &SEALED) }
+    fn flush_roots(&self, ns: &str, at: u64, roots: &[&str]) {
         let mut open = self.open.lock().unwrap();
         let Some(o) = open.get_mut(ns) else { return };
         // Absence reads as "deleted" below, so only a working copy with its marker is trusted: one without (a RAM disk
@@ -672,7 +679,7 @@ impl Mirror {
             o.gone.clear(); // the two looks of a delete are consecutive rounds with the marker in place
             return;
         }
-        for root in SEALED {
+        for &root in roots {
             let dir = self.work_of(ns).join(root);
             let Ok((now, _)) = self.scan(o, ns, root) else { o.gone.remove(root); o.hold.remove(root); continue };
             let sealed = o.sealed.get(root).cloned().unwrap_or_default();
@@ -899,8 +906,8 @@ impl Mirror {
         }
         Ok(n)
     }
-    fn flush_all(&self) {
-        for ns in self.opened() { let _work = crate::diag::begin("seal", &ns); self.flush(&ns); }
+    fn flush_all(&self, roots: &[&str]) {
+        for ns in self.opened() { let _work = crate::diag::begin("seal", &ns); self.flush_roots(&ns, crate::now(), roots); }
     }
 }
 
@@ -2080,6 +2087,37 @@ mod tests {
             assert_eq!(fs::read_to_string(m.work_of("dev").join("vault").join(newest)).unwrap(), want);
             fs::remove_dir_all(m.data.parent().unwrap()).ok();
         }
+    }
+    /// The rounds between two full ones: a conversation is sealed, the vault waits, and a working copy that lost its
+    /// marker in between is restored, never read as deletes.
+    #[test]
+    fn a_light_round_seals_the_conversations_and_still_minds_the_marker() {
+        let m = mirror("light");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        m.put("dev", "vault", "gone.md", b"kept", 0, None).unwrap();
+        let (vault, sessions) = (m.work_of("dev").join("vault"), m.work_of("dev").join("sessions"));
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(vault.join("new.md"), b"note").unwrap();
+        fs::write(sessions.join("s.jsonl"), b"{}\n").unwrap();
+        let sealed = |root: &str, rel: &str| m.open.lock().unwrap()["dev"].sealed.get(root).is_some_and(|s| s.contains_key(rel));
+        m.flush_roots("dev", 10, &[CHUNKED]);
+        assert_eq!((sealed("sessions", "s.jsonl"), sealed("vault", "new.md")), (true, false));
+        m.flush_at("dev", 11);
+        assert!(sealed("vault", "new.md"));
+        // a delete seen once, then the marker gone: that look no longer counts
+        fs::remove_file(vault.join("gone.md")).unwrap();
+        m.flush_at("dev", 12);
+        fs::remove_file(m.work_of("dev").join(MARKER)).unwrap();
+        m.flush_roots("dev", 13, &[CHUNKED]);
+        assert_eq!(fs::read(vault.join("gone.md")).unwrap(), b"kept");
+        // seen twice, light rounds in between: deleted
+        fs::remove_file(vault.join("gone.md")).unwrap();
+        m.flush_at("dev", 14);
+        m.flush_roots("dev", 15, &[CHUNKED]);
+        assert!(sealed("vault", "gone.md"));
+        m.flush_at("dev", 16);
+        assert!(!sealed("vault", "gone.md"));
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
     /// An agent's rename that only changes the case: the old name does not stay sealed and come back after a restart.
     #[test]

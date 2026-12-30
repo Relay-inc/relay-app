@@ -1,4 +1,5 @@
 import type { Item, Pending } from "../conversations/types";
+import { isQuestion } from "../conversations/rules.ts";
 
 /** What a rejected call says when the phone is not paired (before pairing, or after the laptop forgot it). */
 export const notPaired = (why: string) => why.includes("not paired");
@@ -70,6 +71,12 @@ export const needsNow = (cards: Pending[], closed: string[] = []) =>
   cards
     .filter(card => !closed.includes(card.project))
     .sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER));
+
+/** Whether a card is a tall one, that folds to a bar: a plan to approve or a question. A permission does not. */
+export const foldable = (card: Pending) =>
+  isQuestion(card)
+    ? !!card.input.questions?.length
+    : card.tool_name === "ExitPlanMode" && typeof card.input.plan === "string";
 
 /** The steps of a plan (ExitPlanMode) as a list: its numbered lines, else its bulleted ones, markdown emphasis dropped.
  *  Empty when the plan has none (it is shown as the document it is). */

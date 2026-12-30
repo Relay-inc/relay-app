@@ -2,7 +2,12 @@
 //! machine): only the files the conversation itself names, read on the machine that holds them. Never a path the
 //! request alone names.
 
+use crate::{AgentProvider, Env};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 /// The most a file may weigh to go over the wire; a bigger one stays where it is.
 pub const MAX: u64 = 25 << 20;
@@ -38,14 +43,41 @@ fn attached(text: &str) -> Vec<String> {
 
 /// `path`'s bytes when it is one of the conversation's files (as it resolves on disk, links followed), a file and at
 /// most [`MAX`]. Errors the app tells apart: "not found", "too big"; anything else is a refusal.
-pub fn read(items: &Value, path: &str) -> Result<Vec<u8>, String> {
+pub fn read(items: &Value, path: &str) -> Result<Vec<u8>, String> { read_named(&of(items), path) }
+fn read_named(names: &[String], path: &str) -> Result<Vec<u8>, String> {
     let real = std::fs::canonicalize(path).map_err(|_| "not found")?;
-    let listed = of(items).iter().any(|p| std::fs::canonicalize(p).is_ok_and(|p| p == real));
+    let listed = names.iter().any(|p| std::fs::canonicalize(p).is_ok_and(|p| p == real));
     if !listed { return Err("not a file of this conversation".into()); }
     let meta = std::fs::metadata(&real).map_err(|_| "not found")?;
     if !meta.is_file() { return Err("not a file".into()); }
     if meta.len() > MAX { return Err("too big".into()); }
     std::fs::read(&real).map_err(|e| e.to_string())
+}
+
+/// [`read`] for a session of `agent`, without its history: a page asks for all its pictures at once, and a transcript
+/// can be a gigabyte.
+pub fn read_of(agent: &dyn AgentProvider, env: &Env, sid: &str, path: &str) -> Result<Vec<u8>, String> {
+    // an agent that keeps its sessions in a database has no transcript
+    let file = agent.session_files(env, sid).into_iter().next();
+    read_named(&names_of(file, path, || agent.files_named(env, sid)), path)
+}
+
+/// What a transcript named when it had this length and mtime.
+struct Named { len: u64, at: Option<SystemTime>, names: Vec<String> }
+static NAMED: Mutex<Option<HashMap<PathBuf, Named>>> = Mutex::new(None);
+/// The files the session in transcript `file` names, by `read`. It is read again only when it changed and did not name
+/// `path` before: a transcript only grows, so what it named stays named. One is read at a time, and who waited finds its
+/// answer here.
+fn names_of(file: Option<PathBuf>, path: &str, read: impl FnOnce() -> Vec<String>) -> Vec<String> {
+    let stat = file.and_then(|f| std::fs::metadata(&f).ok().filter(|m| m.is_file()).map(|m| (f, m.len(), m.modified().ok())));
+    let Some((file, len, at)) = stat else { return read() };
+    let mut named = NAMED.lock().unwrap_or_else(|e| e.into_inner());
+    let named = named.get_or_insert_default();
+    if let Some(n) = named.get(&file).filter(|n| (n.len == len && n.at == at) || (n.len <= len && n.names.iter().any(|p| p == path))) { return n.names.clone(); }
+    let names = read();
+    if named.len() >= 100 { named.clear(); }
+    named.insert(file, Named { len, at, names: names.clone() });
+    names
 }
 
 /// A fetched file kept under `dir` (the app's cache) by its name, in a folder per path so two files of one name stay
@@ -96,6 +128,37 @@ mod tests {
         assert!(read(&items, &format!("{}/../{}/chart.png", p(&dir), dir.file_name().unwrap().to_string_lossy())).is_ok());
         assert_eq!(read(&items, &p(&dir.join("gone.png"))).unwrap_err(), "not found");
         assert!(read(&json!([{"type": "sent_files", "files": [p(&dir)]}]), &p(&dir)).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn many_pictures_take_one_read_of_the_transcript() {
+        let dir = std::env::temp_dir().join(format!("relay-named-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        for n in ["a.png", "b.png", "secret.txt"] { std::fs::write(p(n), n).unwrap(); }
+        // a transcript that names a file per line, and how often it was read
+        let (file, count) = (dir.join("s.jsonl"), std::sync::atomic::AtomicUsize::new(0));
+        let grow = |names: &[&str]| std::fs::write(&file, names.iter().map(|n| p(n) + "\n").collect::<String>()).unwrap();
+        let get = |n: &str| read_named(&names_of(Some(file.clone()), &p(n), || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::fs::read_to_string(&file).unwrap().lines().map(String::from).collect()
+        }), &p(n));
+        let reads = || count.load(std::sync::atomic::Ordering::SeqCst);
+        grow(&["a.png"]);
+        std::thread::scope(|s| for _ in 0..20 { s.spawn(|| assert_eq!(get("a.png").unwrap(), b"a.png")); });
+        assert_eq!(reads(), 1);
+        // one it does not name is refused, without another read as long as nothing was added
+        assert!(get("secret.txt").unwrap_err().contains("not a file of this conversation"));
+        assert_eq!(reads(), 1);
+        // it grew: what it named is still served as it was, a new one takes a read
+        grow(&["a.png", "b.png"]);
+        assert_eq!((get("a.png").unwrap(), reads()), (b"a.png".to_vec(), 1));
+        assert_eq!((get("b.png").unwrap(), reads()), (b"b.png".to_vec(), 2));
+        assert!(get("secret.txt").is_err());
+        // it is shorter: another file, what the old one named no longer counts
+        grow(&["b.png"]);
+        assert!(get("a.png").is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 }

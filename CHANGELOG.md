@@ -27,9 +27,12 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A conversation on a work machine that you did not use for 8 days leaves the machine's RAM disk and stays there encrypted on disk. Opening it brings it back (#925).
 - The first start says what Claude does without asking: it runs in auto mode, and it writes decisions into the vault after a conversation. You can switch the writing off right there (#922).
 - A new installation starts with a sidebar that shows names. Who already uses Relay keeps the icons, and right-clicking the sidebar still switches (#922).
+- A work machine uses much less of its processor while nothing happens: it checks the vault's files for changes every 5 seconds instead of every second. If it loses power, the last 5 seconds of what an agent wrote in the vault can be lost; a conversation still loses at most a second (#926).
 
 ### Fixed
 
+- Opening a long conversation with many pictures no longer makes the machine it runs on read the whole conversation again for each picture. That could take gigabytes of memory and stop every conversation there (#926).
+- A long conversation no longer slows down while the agent writes, on the Mac and on the phone (#926).
 - Opening a long conversation with many images on a work machine no longer takes gigabytes of the machine's memory, which could make it stop every conversation there (#925).
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
 - A backup of the relay server no longer restarts it: the server pauses while the backup is written and then goes on, so agents keep working and automations keep their times. A backup that fails leaves the earlier file as it was (#919).

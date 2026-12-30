@@ -11,7 +11,7 @@ export function usePicture(path: string, chat: string) {
   useEffect(() => {
     let made = "";
     let gone = false;
-    pictureUrl(path, chat)
+    pictureUrl(path, chat, () => gone)
       .then(loaded => {
         if (gone) return releaseUrl(loaded);
         made = loaded;

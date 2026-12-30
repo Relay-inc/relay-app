@@ -1,4 +1,5 @@
 import { t } from "../../shared/i18n";
+import { fewAtOnce } from "../../shared/few-at-once";
 import type { Img } from "../../domain/conversations/types";
 import { fileName, PICTURE } from "../../domain/conversations/files";
 import * as backend from "../../infrastructure/backend";
@@ -67,12 +68,17 @@ export function machineOf(key: string) {
   return id ? (s.machineList.find(machine => machine.id === id)?.name ?? "") : "";
 }
 
-/** A picture at `path` as a blob url to show (release it with `releaseUrl`); rejects when it cannot be read. `key`: the
- *  conversation it belongs to, which fetches it first. */
-export const pictureUrl = (path: string, key?: string) =>
-  (key ? fetched(key, path) : Promise.resolve(path))
-    .then(local => backend.readImage(local))
-    .then(([mediaType, data]) => blobUrl(mediaType, data));
+// a conversation asks for all its pictures as it opens, and each is a connection to the agent's machine: it refuses some
+// when a few devices open a long one at once
+const pictures = fewAtOnce(4);
+/** A picture at `path` as a blob url to show (release it with `releaseUrl`); rejects when it cannot be read, or when
+ *  nobody waits for it any more (`gone`) before its turn comes. `key`: the conversation it belongs to, which fetches it
+ *  first. */
+export const pictureUrl = (path: string, key: string, gone: () => boolean) =>
+  pictures(async () => {
+    const [mediaType, data] = await backend.readImage(key ? await fetched(key, path) : path);
+    return blobUrl(mediaType, data);
+  }, gone);
 export { releaseUrl } from "../../infrastructure/images";
 
 // ---------- where a drop goes: the field drawn last (Cmd-K over the composer), wherever in the window it lands

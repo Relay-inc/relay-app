@@ -511,7 +511,7 @@ impl Server {
             },
             // a file the conversation names (agent_core::files), for a device that does not run its agent; only one of
             // this device's conversations, as `history`
-            "file_get" => match self.history(ns, &req, parent.is_some()).and_then(|h| agent_core::files::read(&h["items"], s("path"))) {
+            "file_get" => match self.file(ns, &req, parent.is_some()) {
                 Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
                 Err(e) => reply(&mut w, Err(e)),
             },
@@ -927,11 +927,7 @@ impl Server {
     /// A transcript: a session's, or one of its subagents' (`agent`). `linked`: a phone asks, see linked_session.
     fn history(&self, ns: &str, req: &Value, linked: bool) -> Result<Value, String> {
         let p = self.agent_asked(ns, req);
-        let (sid, cwd) = match linked {
-            true => self.linked_session(ns, req)?,
-            false => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
-        };
-        self.bring_back(ns, &sid);
+        let (sid, cwd) = self.session_asked(ns, req, linked)?;
         let from = req["from"].as_u64().unwrap_or(0);
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
         let (items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
@@ -939,6 +935,21 @@ impl Server {
             None => p.history_to_send(env, &sid, from),
         });
         Ok(json!({"items": items, "next": next}))
+    }
+    /// One of the files a session names, see agent_core::files.
+    fn file(&self, ns: &str, req: &Value, linked: bool) -> Result<Vec<u8>, String> {
+        let p = self.agent_asked(ns, req);
+        let (sid, cwd) = self.session_asked(ns, req, linked)?;
+        self.reading(ns, p, &cwd, |env| agent_core::files::read_of(p, env, &sid, req["path"].as_str().unwrap_or("")))
+    }
+    /// The session a request names and its folder, back in the working copy when it was archived.
+    fn session_asked(&self, ns: &str, req: &Value, linked: bool) -> Result<(String, String), String> {
+        let (sid, cwd) = match linked {
+            true => self.linked_session(ns, req)?,
+            false => (req["sid"].as_str().unwrap_or("").to_string(), req["cwd"].as_str().unwrap_or("").to_string()),
+        };
+        self.bring_back(ns, &sid);
+        Ok((sid, cwd))
     }
     /// The session a linked device may read and where: one of its own laptop's conversations, by `key` (or a `sid` one
     /// of them has, an older phone), in that laptop's working copy. Never a session or a folder only the request names:
