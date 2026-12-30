@@ -1,3 +1,4 @@
+import { closeFocusedTerminal } from "./terminals/terminals";
 import { reloadChanges } from "./navigation/changes";
 import { inboxChanged } from "./inbox/inbox";
 import { opened, chatTime, isLegacyGeneral, LEGACY_BOARD, isTerminal, boardKey } from "../domain/navigation/keys";
@@ -163,8 +164,11 @@ function onMenu(item: string) {
   if (item === "new-general") select(newChatHere(null));
   else if (item === "new-project") newHere();
   else if (item === "reopen-chat") void reopenLast();
-  else if (item === "close-chat" && !isView(selected()) && !cs().chats[selected()]?.draft) archiveChat(selected());
-  else if (item === "run-setup") void runSetup();
+  else if (item === "close-chat") {
+    // as in a terminal app: the key closes the terminal it is pressed in
+    if (closeFocusedTerminal()) return;
+    if (!isView(selected()) && !cs().chats[selected()]?.draft) archiveChat(selected());
+  } else if (item === "run-setup") void runSetup();
   else if (item === "record-now") void recordNow();
 }
 
