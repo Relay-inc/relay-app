@@ -18,4 +18,5 @@ pub mod sock;
 pub mod sync;
 pub mod team;
 pub mod tls;
+pub mod transcripts;
 pub mod vault;

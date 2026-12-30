@@ -662,6 +662,41 @@ fn a_moved_conversation_is_listed_with_its_session() {
     assert_eq!(sids.get("m:1").map(String::as_str), Some(sid));
 }
 
+/// A phone that has a conversation's first messages downloads only the later ones, and all of them when what it has is
+/// not the start of the transcript there.
+#[cfg(unix)]
+#[test]
+fn a_phone_reads_only_what_came_since_it_last_read() {
+    let s = start("tail");
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    let phone = linked(&laptop, "phone");
+    assert_eq!(phone.history_key("m:1", None).unwrap_err(), "no such conversation");
+    let vault = format!("{}/vault", laptop.info().unwrap().work);
+    std::fs::create_dir_all(&vault).unwrap();
+    // as Claude files it: under the folder as it resolves (a Mac's temp folder is a link)
+    let vault = std::fs::canonicalize(&vault).unwrap().to_string_lossy().into_owned();
+    let sid = "0b1e2c3d-0000-4000-8000-000000000005";
+    let said = |text: &str| format!("{}\n", serde_json::json!({"type": "user", "message": {"role": "user", "content": text}}));
+    laptop.session_put("claude", "m:1", sid, &vault, (said("one") + &said("two")).as_bytes()).unwrap();
+    let file = s.data.join("claude/projects").join(agent_claude::slug(&vault)).join(format!("{sid}.jsonl"));
+    let read = |have: Option<(&str, u64)>| {
+        let v = phone.history_key("m:1", have).unwrap();
+        let texts: Vec<String> = v["items"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str().map(String::from)).collect();
+        (texts, v["from"].as_u64().unwrap(), v["next"].as_u64().unwrap(), v["sid"].as_str().unwrap().to_string())
+    };
+    let (texts, from, next, of) = read(None);
+    assert_eq!((texts, from, of.as_str()), (vec!["one".to_string(), "two".into()], 0, sid));
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap() + &said("three")).unwrap();
+    let (texts, from, end, _) = read(Some((sid, next)));
+    assert_eq!((texts, from), (vec!["three".to_string()], next));
+    assert_eq!(read(Some((sid, end))).0, Vec::<String>::new(), "nothing new");
+    // another session's offset, and one past the end: everything
+    for have in [("0b1e2c3d-0000-4000-8000-000000000006", next), (sid, end + 1)] {
+        assert_eq!((read(Some(have)).0.len(), read(Some(have)).1), (3, 0), "{have:?}");
+    }
+}
+
 /// The server follows each conversation: the cards open in it and its running turn are listed with `pending` for a device
 /// that follows nothing (a phone), until the turn ends.
 #[cfg(unix)]
@@ -1186,7 +1221,7 @@ impl relay_remote::share::Local for Mac {
         Ok(())
     }
     fn close(&self, key: &str) -> Result<(), String> { self.closed.lock().unwrap().push(key.into()); Ok(()) }
-    fn history(&self, key: &str) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}"), {"type": "sent_files", "id": "s", "files": [self.sent]}], "next": 7})) }
+    fn history(&self, key: &str, _: &serde_json::Value) -> Result<serde_json::Value, String> { Ok(serde_json::json!({"items": [format!("said in {key}"), {"type": "sent_files", "id": "s", "files": [self.sent]}], "next": 7})) }
     fn admit(&self, pk: &str, proof: &str) -> bool { self.phones.lock().unwrap().admit(pk, proof) }
     fn work(&self, cmd: &serde_json::Value) -> Result<serde_json::Value, String> {
         if cmd["op"] == "merge" { return Err("checks are not green".into()); }
@@ -1205,7 +1240,7 @@ impl relay_remote::share::Local for HostedMac {
     fn host(&self, _: &str) -> Result<Option<(u32, relay_remote::sock::UnixStream)>, String> { Ok(match relay_remote::broker::greet_at(&self.sock) { Ok(relay_remote::broker::Greeted::Numbered(pid, s)) => Some((pid, s)), _ => None }) }
     fn kill(&self, key: &str, pid: u32) -> Result<(), String> { self.inner.kill(key, pid) }
     fn close(&self, key: &str) -> Result<(), String> { self.inner.close(key) }
-    fn history(&self, key: &str) -> Result<serde_json::Value, String> { self.inner.history(key) }
+    fn history(&self, key: &str, req: &serde_json::Value) -> Result<serde_json::Value, String> { self.inner.history(key, req) }
     fn admit(&self, pk: &str, proof: &str) -> bool { self.inner.admit(pk, proof) }
 }
 
@@ -1453,7 +1488,7 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
     c.stdin.flush().unwrap();
     assert_eq!(next(&mut c.frames), "got hello");
     assert_eq!(mac.phones.lock().unwrap().links.len(), 0, "the link is used up, the key pinned");
-    assert_eq!(phone.history_key("c:mac").unwrap().0[0], "said in c:mac");
+    assert_eq!(phone.history_key("c:mac", None).unwrap()["items"][0], "said in c:mac");
     // a file the conversation sent comes from the Mac; a path it never named does not
     assert_eq!(phone.file_get(Some("c:mac"), "", "", &sent).unwrap(), b"the chart");
     assert!(phone.file_get(Some("c:mac"), "", "", "/etc/hosts").unwrap_err().contains("not a file of this conversation"));
@@ -1467,7 +1502,7 @@ fn a_phone_continues_a_conversation_shared_from_the_mac_and_only_that() {
 
     // what the Mac does not share is not reachable, also when the server forwards it
     assert_eq!(phone.attach("c:unshared").err().unwrap(), "not shared with the phone");
-    assert!(phone.history_key("c:unshared").unwrap_err().contains("not shared"));
+    assert!(phone.history_key("c:unshared", None).unwrap_err().contains("not shared"));
     assert!(phone.close("c:unshared").unwrap_err().contains("not shared"));
     assert!(phone.file_get(Some("c:unshared"), "", "", &sent).unwrap_err().contains("not shared"));
     assert_eq!(*mac.closed.lock().unwrap(), ["c:mac"]);

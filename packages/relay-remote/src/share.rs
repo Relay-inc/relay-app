@@ -192,10 +192,10 @@ pub trait Local: Send + Sync {
     fn kill(&self, key: &str, pid: u32) -> Result<(), String>;
     /// Close it as the laptop's close does: its agent stops, its session stays, and it is no longer shared.
     fn close(&self, key: &str) -> Result<(), String>;
-    /// `{items, next}`, as `history` on a server.
-    fn history(&self, key: &str) -> Result<Value, String>;
+    /// As `history` on a server (agent_core::history_reply): `req` says from where.
+    fn history(&self, key: &str, req: &Value) -> Result<Value, String>;
     /// One of the conversation's files (agent_core::files): only what its own history names.
-    fn file(&self, key: &str, path: &str) -> Result<Vec<u8>, String> { agent_core::files::read(&self.history(key)?["items"], path) }
+    fn file(&self, key: &str, path: &str) -> Result<Vec<u8>, String> { agent_core::files::read(&self.history(key, &Value::Null)?["items"], path) }
     /// Phones::admit on this machine's phones, saved when it pinned a key.
     fn admit(&self, pk: &str, proof: &str) -> bool;
     /// A command of the phone for the board pipeline on this Mac (`work_cmd`), answered with what it did.
@@ -230,7 +230,7 @@ pub fn serve(mut r: BufReader<tls::Reader>, mut w: tls::Writer, local: Arc<dyn L
     match op {
         "kill" => done(&mut w, local.kill(&key, req["pid"].as_u64().unwrap_or(0) as u32).map(|_| json!({}))),
         "close" => done(&mut w, local.close(&key).map(|_| json!({}))),
-        "history" => done(&mut w, local.history(&key)),
+        "history" => done(&mut w, local.history(&key, &req)),
         "file_get" => match local.file(&key, req["path"].as_str().unwrap_or("")) {
             Ok(b) => { proto::write_json(&mut w, &json!({"ok": true, "len": b.len()}))?; w.write_all(&b)?; w.shutdown(); Ok(()) }
             Err(e) => done(&mut w, Err(e)),
@@ -385,7 +385,7 @@ mod tests {
         }
         fn kill(&self, _: &str, _: u32) -> Result<(), String> { Ok(()) }
         fn close(&self, _: &str) -> Result<(), String> { Ok(()) }
-        fn history(&self, _: &str) -> Result<Value, String> { Ok(json!({})) }
+        fn history(&self, _: &str, _: &Value) -> Result<Value, String> { Ok(json!({})) }
         fn admit(&self, pk: &str, proof: &str) -> bool { self.phones.lock().unwrap().admit(pk, proof) }
     }
 

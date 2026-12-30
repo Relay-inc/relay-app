@@ -411,6 +411,7 @@ impl AgentProvider for Claude {
         if !agent_core::safe_id(sid) { return (vec![], 0); }
         stream::history_to_send(&PathBuf::from(format!("{}/{sid}.jsonl", transcripts_of(env, sid))), from)
     }
+    fn in_pieces(&self) -> bool { true }
     fn files_named(&self, env: &Env, sid: &str) -> Vec<String> {
         if !agent_core::safe_id(sid) { return vec![]; }
         stream::files_named(&PathBuf::from(format!("{}/{sid}.jsonl", transcripts_of(env, sid))))

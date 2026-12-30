@@ -423,10 +423,12 @@ impl Client {
         let v = self.call_bin(json!({"op": "agent_history", "key": key, "agent": id, "from": from}), None, None, TRANSCRIPT)?.0;
         Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
     }
-    /// A shared conversation's messages, from its laptop: (items, next offset).
-    pub fn history_key(&self, key: &str) -> Result<(Value, u64), String> {
-        let v = self.call_bin(json!({"op": "history", "key": key}), None, None, TRANSCRIPT)?.0;
-        Ok((v["items"].clone(), v["next"].as_u64().unwrap_or(0)))
+    /// A conversation's messages for a linked device, from the server or from the laptop that shares it, as
+    /// agent_core::history_reply answers. `have`: the session and the offset up to where this device has them.
+    pub fn history_key(&self, key: &str, have: Option<(&str, u64)>) -> Result<Value, String> {
+        let mut req = json!({"op": "history", "key": key});
+        if let Some((of, from)) = have { (req["of"], req["from"]) = (json!(of), json!(from)); }
+        Ok(self.call_bin(req, None, None, TRANSCRIPT)?.0)
     }
     /// One of a conversation's files (agent_core::files) from where it runs: by `key` from a linked device (a
     /// conversation shared from its laptop's Mac comes from that Mac), by `sid` and `cwd` from the device that owns it.

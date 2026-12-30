@@ -33,6 +33,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
+- On the phone, a conversation you open again or come back to downloads only the messages that are new, instead of the whole conversation with its pictures each time. For conversations with Claude Code, once the work machine or the Mac it runs on is updated too (#927).
+- On the phone, conversations go on right after you come back to the app. It kept waiting on a connection that was gone (#927).
+- Conversations with many pictures open faster, most of all on the phone (#927).
 - Opening a long conversation with many pictures no longer makes the machine it runs on read the whole conversation again for each picture. That could take gigabytes of memory and stop every conversation there (#926).
 - A long conversation no longer slows down while the agent writes, on the Mac and on the phone (#926).
 - Opening a long conversation with many images on a work machine no longer takes gigabytes of the machine's memory, which could make it stop every conversation there (#925).
