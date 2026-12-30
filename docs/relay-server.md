@@ -284,6 +284,10 @@ Everything is in the one volume `relay`, mounted at `/home/relay`:
 the next message starts it again on the same session. A transcript whose last line is over 8 days old leaves the RAM
 disk: its sealed copy in `data/mirror/` stays, and opening or resuming the conversation unpacks it again.
 
+**What a hard stop loses.** What agents write is sealed from the RAM disk to `data/mirror/` as they work: a conversation
+each second, the vault, context, plugins and memory every 5 seconds. A power cut, or a container that stops, loses what
+came after that. A Mac's server that is told to stop seals everything first.
+
 **Diagnostics.** `data/diagnostics.log` (and `.log.1`, together at most about 8 MB) has a line a minute with the memory of
 the server, its agents and their brokers and what it works on, one at once when the memory jumps by 256 MB, and one for
 each request that took 100 MB or 10 seconds. It names conversations by their key, never a file or a text. `relay-server

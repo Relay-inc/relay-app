@@ -19,12 +19,15 @@ import { resize } from "./motion";
 // it shrinks to what the screen has left (the keyboard, an error above it) and scrolls inside, so its buttons stay on it
 const dock = "mx-3 mb-3 flex min-h-0 flex-col gap-3 rounded-3xl border border-separator-strong bg-raised shadow-lg";
 
-/** The card of the open conversation, docked under it: a permission, a plan to approve or a question. */
-export function DockedCard({ request }: { request: Pending }) {
+type Fold = { folded: boolean; onFold: (folded: boolean) => void };
+
+/** The card of the open conversation, docked under it: a permission, or a plan to approve or a question, which fold
+ *  (`foldable`). */
+export function DockedCard({ request, ...fold }: { request: Pending } & Fold) {
   return isQuestion(request) ? (
-    <QuestionCard request={request} />
+    <QuestionCard request={request} {...fold} />
   ) : request.tool_name === "ExitPlanMode" && typeof request.input.plan === "string" ? (
-    <PlanCard request={request} plan={request.input.plan} />
+    <PlanCard request={request} plan={request.input.plan} {...fold} />
   ) : (
     <PermissionCard request={request} />
   );
@@ -32,7 +35,7 @@ export function DockedCard({ request }: { request: Pending }) {
 
 /** A tall card's title: a tap folds the card to a bar, to read the conversation behind it, and back. `line` shows under
  *  the title while it is folded. */
-function FoldTitle(props: { title: string; line?: string; folded: boolean; onFold: (folded: boolean) => void }) {
+function FoldTitle(props: { title: string; line?: string } & Fold) {
   const { title, line, folded, onFold } = props;
   return (
     <button
@@ -54,19 +57,14 @@ function FoldTitle(props: { title: string; line?: string; folded: boolean; onFol
 
 /** The agent asks to leave plan mode: its plan as a numbered list (as a document when it has no list), Change… to send it
  *  back (the agent stays in plan mode, the reply goes in the composer), Approve plan to let it start. Its title folds it. */
-function PlanCard({ request, plan }: { request: Pending; plan: string }) {
+function PlanCard({ request, plan, folded, onFold }: { request: Pending; plan: string } & Fold) {
   const { t } = useT();
   const { busy, err, pick } = useAnswerCard(request);
-  const [folded, setFolded] = useState(false);
   const steps = planSteps(plan);
   return (
     <div data-card className={`${dock} max-h-3/4 p-3.5`}>
       <div role="alert" className="flex flex-none">
-        <FoldTitle
-          title={t("phone.planTitle", { agent: nameOf(request.provider) })}
-          folded={folded}
-          onFold={setFolded}
-        />
+        <FoldTitle title={t("phone.planTitle", { agent: nameOf(request.provider) })} folded={folded} onFold={onFold} />
       </div>
       <div className={`${folded ? "hidden" : ""} min-h-0 flex-1 overflow-y-auto`}>
         {steps.length ? (
@@ -201,7 +199,7 @@ const UNANSWERED: CardDraft = { at: 0, picked: {}, other: {} };
 /** AskUserQuestion on a phone: one question at a time, its options as 56px rows with a radio (a check when several
  *  may be picked), "Other…" to type an answer, Next until the last question, then Submit. Its title folds the card to a
  *  bar, to read the conversation and open its pictures before answering; what was picked stays. */
-function QuestionCard({ request }: { request: Pending }) {
+function QuestionCard({ request, folded, onFold }: { request: Pending } & Fold) {
   const { t } = useT();
   const questions: Question[] = request.input.questions ?? [];
   // in the store: leaving the conversation to look something up keeps the answer so far
@@ -210,7 +208,6 @@ function QuestionCard({ request }: { request: Pending }) {
   const keep = (next: Partial<CardDraft>) => keepAnswer(request.id, { ...draft, ...next });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [folded, setFolded] = useState(false);
   const question = questions[at];
   if (!question) return null;
   const chosen = picked[at] ?? [];
@@ -259,7 +256,7 @@ function QuestionCard({ request }: { request: Pending }) {
           }
           line={question.question}
           folded={folded}
-          onFold={setFolded}
+          onFold={onFold}
         />
         <button
           className="-my-2 -mr-2 h-11 px-2 text-sm font-medium text-secondary"

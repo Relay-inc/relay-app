@@ -94,6 +94,7 @@ Ubiquitous language: the names in code follow the names in the app (conversation
   `PermissionCard`, `ToolLine`, …), `ui/hooks` (`useT`, `useDerived`, `useUiRequest`, `useDismiss`, `usePointerDrag`),
   `shared/format.ts` (dates and numbers, the Intl formatters made once per locale).
 - Tailwind classes are copied from the Lit templates as they are. Styles a Lit component had in `static styles` move to `ui/styles/<context>.css`, scoped by a class on the component's root.
+- No `:has()` on a large ancestor (the body, a page's root): the browser checks it against the whole page at every line an agent streams. Use React state; ESLint refuses the classes.
 - Shadow DOM is gone. The `--tw-*` initial values workaround in the old `tailwind.css` is removed, because Tailwind's `@property` rules work in light DOM.
 - Markdown renders through `shared/markdown.ts` (`marked` with escaped raw HTML, http(s) and mailto links only) into `dangerouslySetInnerHTML`, the same trust as Lit's `unsafeHTML`. Tracker HTML only after the integration's `clean()`. Besides these, `dangerouslySetInnerHTML` is used in two components only: `Html` for the app's own UI strings with markup (`th`, every parameter escaped) and `Glyph` for a package's static SVG.
 - HTML mail stays in an `<iframe sandbox="">` with `srcdoc` and `referrerPolicy="no-referrer"`. Links go through the confirmation bar.

@@ -24,6 +24,15 @@ const subscribe = (listener: () => void) => {
   };
 };
 const isOnlyCard = () => allowable.size === 1;
+const onFocus = (listener: () => void) => {
+  window.addEventListener("focusin", listener);
+  window.addEventListener("focusout", listener);
+  return () => {
+    window.removeEventListener("focusin", listener);
+    window.removeEventListener("focusout", listener);
+  };
+};
+const inField = () => !!document.activeElement?.matches("input, textarea, select, [contenteditable]");
 /** Allows the one permission card on screen. Whether there was exactly one. */
 function allowOnlyCard() {
   const { panel, zoom, quickAsk } = useNavigationStore.getState();
@@ -69,6 +78,8 @@ export function PermissionCard({
   const question = isQuestion(request);
   // this card is the one Enter allows while it waits alone (allowOnlyCard)
   const only = useSyncExternalStore(subscribe, isOnlyCard);
+  // not while a field has the focus: Enter is that field's then
+  const typing = useSyncExternalStore(onFocus, inField);
   const allowByKey = useEffectEvent(() => onAnswer("allow"));
   useEffect(() => {
     if (busy || question) return;
@@ -219,12 +230,8 @@ export function PermissionCard({
       onClick={() => onAnswer("allow")}
     >
       {t("card.allow")}
-      {only && !busy ? (
-        // not while a field has the focus: Enter is that field's then
-        <span
-          className="text-[11px] opacity-70 [body:has(:is(input,textarea,select,[contenteditable]):focus)_&]:hidden"
-          aria-hidden="true"
-        >
+      {only && !busy && !typing ? (
+        <span className="text-[11px] opacity-70" aria-hidden="true">
           ↵
         </span>
       ) : null}

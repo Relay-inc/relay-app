@@ -486,6 +486,8 @@ pub trait AgentProvider: Sync {
         keep_recent_images(&mut items, SENT_IMAGES);
         (items, next)
     }
+    /// The files a session names ([`files::of`]).
+    fn files_named(&self, env: &Env, sid: &str) -> Vec<String> { files::of(&serde_json::json!(self.history(env, sid, 0).0)) }
     /// The files a session is kept in, its transcript first, those that are there. None for an agent that keeps its
     /// sessions in a database.
     fn session_files(&self, _env: &Env, _sid: &str) -> Vec<PathBuf> { vec![] }

@@ -71,6 +71,8 @@ impl Filter {
 /// non-ASCII name is not matched as APFS would, so callers guard only ASCII ones.
 pub fn fold(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    // most names, and every name of the working copy is folded each round
+    if s.is_ascii() { return s.to_ascii_lowercase(); }
     // canonical decomposition first: `Caf\u{E9}` and `Cafe\u{301}` are one name on APFS and HFS+
     s.nfd().map(|c| match c {
         '\u{17F}' => "s", '\u{212A}' => "k", '\u{DF}' | '\u{1E9E}' => "ss", '\u{FB00}' => "ff", '\u{FB01}' => "fi", '\u{FB02}' => "fl",
@@ -796,6 +798,10 @@ mod tests {
         assert_eq!(read_state(&t.0.join("f")).unwrap().as_deref(), Some(&b"x"[..]));
         fs::create_dir(t.0.join("d")).unwrap(); // exists but cannot be read as a file
         assert!(read_state(&t.0.join("d")).is_err());
+    }
+    /// The short way for an ASCII name gives what the long way gives it.
+    #[test] fn an_ascii_name_folds_as_it_does_inside_a_longer_name() {
+        for c in (0..128u8).map(char::from) { assert_eq!(format!("{}\u{4E00}", fold(&c.to_string())), fold(&format!("{c}\u{4E00}"))); }
     }
     #[test] fn vault_default_skips_syncthing_folders() {
         let t = Tmp::new("syncthing");

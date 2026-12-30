@@ -16,6 +16,13 @@ const NO_DYNAMIC_IMPORT = {
   selector: "ImportExpression",
   message: "No dynamic import(): import statically, so the layer rules see it.",
 };
+// a :has() on the body or on a page's root (a named group; an unnamed one is a row or a button) is checked against the
+// whole page at every line an agent streams
+const NO_WIDE_HAS = ["Literal[value", "TemplateElement[value.raw"].map(text => ({
+  selector: `${text}=/(body|html|:root):has\\(|group-has-[^ ]*\\/[a-z]/]`,
+  message:
+    "No :has() on a large ancestor, it slows every streamed line: use React state (docs/frontend-architecture.md).",
+}));
 /** The imports a layer may not make; `types` are allowed as `import type` only (domain types for the infrastructure). */
 const boundary = (files, message, forbidden, types = []) => ({
   files,
@@ -44,7 +51,7 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
-      "no-restricted-syntax": ["error", NO_DYNAMIC_IMPORT],
+      "no-restricted-syntax": ["error", NO_DYNAMIC_IMPORT, ...NO_WIDE_HAS],
     },
   },
   boundary(
@@ -88,6 +95,7 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         NO_DYNAMIC_IMPORT,
+        ...NO_WIDE_HAS,
         {
           selector: "MemberExpression[property.name='setState']",
           message: "Components never write a store: call a use case in application/.",

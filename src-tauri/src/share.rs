@@ -201,6 +201,12 @@ impl Local for Mac {
         let (items, next) = p.history_to_send(&crate::in_vault(env_of(&self.app, &st, p), s.vault.clone()).env(), &s.sid, 0);
         Ok(json!({"items": items, "next": next}))
     }
+    fn file(&self, key: &str, path: &str) -> Result<Vec<u8>, String> {
+        let st = self.app.state::<App>();
+        let s = st.sids.lock().unwrap().get(key).cloned().ok_or("no such conversation")?;
+        let p = agents::get_or_first(Some(&s.provider));
+        agent_core::files::read_of(p, &crate::in_vault(env_of(&self.app, &st, p), s.vault.clone()).env(), &s.sid, path)
+    }
     fn admit(&self, pk: &str, proof: &str) -> bool { update(&self.app, |f| f.phones.get_mut(&self.machine).is_some_and(|p| p.admit(pk, proof))) }
     /// A command of the phone for a board pipeline (signed, so the phone's own): the main window's runner does it with
     /// the functions the pipeline's own tools use, except `change` and `merge`, which only a phone's tap makes (never
