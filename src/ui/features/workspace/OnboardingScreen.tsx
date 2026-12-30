@@ -24,6 +24,7 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
   const [message, setMessage] = useState("");
   const [own, setOwn] = useState(Boolean(start.vault)); // a vault of one's own, instead of the starter vault
   const [offer, setOffer] = useState(false); // Start was clicked: offer the setup interview, or skip it
+  const [writes, setWrites] = useState(true); // Claude writes decisions into the vault by itself
   const setStatus = (next: VaultStatus | null) => {
     setStatusState(next);
     setMap(next ? { ...next.map } : null);
@@ -40,9 +41,10 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
   };
   const checkMap = async () => setStatus(await checkMapping(status!.vault, trimmed(map!)));
   const saveVault = async () => {
+    const answer = start.vault ? undefined : writes;
     setMessage("");
     try {
-      await saveOnboardingVault(status!.vault, trimmed(map!));
+      await saveOnboardingVault(status!.vault, trimmed(map!), answer);
     } catch (err) {
       setMessage(String(err));
     }
@@ -50,7 +52,7 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
   const startDefault = async (setup: boolean) => {
     setMessage("");
     try {
-      await startDefaultVault(setup);
+      await startDefaultVault(setup, writes);
     } catch (err) {
       setMessage(String(err));
     }
@@ -60,6 +62,18 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
     return required ? "text-late" : "text-secondary mb-3";
   };
 
+  // said before anything runs, on a first start only: a vault that went missing has its settings already
+  const unasked = start.vault ? null : (
+    <>
+      <h2 className={HEADING}>{t("vault.unasked")}</h2>
+      <div className="text-secondary">{t("vault.unaskedMode")}</div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={writes} onChange={e => setWrites(e.target.checked)} />
+        {t("vault.unaskedWrite")}
+      </label>
+      <div className="text-secondary mb-3">{t("vault.unaskedLater")}</div>
+    </>
+  );
   return (
     <div className="fixed inset-0 z-50 overflow-auto bg-inspector px-8 py-7 block">
       <main className="grid gap-2.5 max-w-2xl mx-auto my-10">
@@ -82,6 +96,7 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
           <>
             <h2 className={HEADING}>{t("vault.setupTitle")}</h2>
             <div className="text-secondary mb-3">{t("vault.setupIntro")}</div>
+            {unasked}
             <div className="flex gap-2 items-center justify-end">
               {message ? <span className="text-late text-sm">{message}</span> : null}
               <button className="btn mr-auto" onClick={() => setOffer(false)}>
@@ -153,6 +168,7 @@ export function OnboardingScreen({ start }: { start: VaultStatus }) {
           </>
         ) : null}
         {status && !status.ok ? <div className="text-late text-sm">{t("vault.invalid")}</div> : null}
+        {own ? unasked : null}
         {own ? (
           <div className="flex gap-2 items-center justify-end">
             {message ? <span className="text-late text-sm">{message}</span> : null}

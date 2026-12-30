@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { accessSummary, loadActions, showAccess } from "../../../application/settings/actions";
+import { accessSummary, loadActions, mailAgents, showAccess } from "../../../application/settings/actions";
 import { useSettingsStore } from "../../../application/settings/store";
 import { useDerived } from "../../hooks/useDerived";
 import { useT } from "../../hooks/useT";
@@ -16,6 +16,7 @@ export function AgentAccess({ ext, name, children }: { ext: string; name: string
   const { t } = useT();
   const has = useSettingsStore(s => s.actions.list.some(action => action.ext === ext));
   const summary = useDerived(() => accessSummary(ext));
+  const readers = useDerived(() => (ext === "mail" ? mailAgents() : ""));
   useEffect(() => {
     loadActions();
   }, []);
@@ -24,7 +25,7 @@ export function AgentAccess({ ext, name, children }: { ext: string; name: string
     <Section title={t("act.title")} rows>
       <Field
         label={t("act.agentsMay", { name })}
-        hint={ext === "mail" ? `${summary} · ${t("act.claudeOnly")}` : summary}
+        hint={readers ? `${summary} · ${t("act.only", { agents: readers })}` : summary}
       >
         <button className={LINK} onClick={() => showAccess(ext)}>
           {t("act.change")}

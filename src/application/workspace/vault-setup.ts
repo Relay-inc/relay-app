@@ -25,10 +25,10 @@ export async function pickMapped(status: VaultStatus, key: MapKey, map: VaultMap
 let setupAsked = false;
 /** The welcome screen's Start: the starter vault created in ~/Relay and saved like a picked one. `setup`: the setup
  *  interview starts once the app has loaded (takeSetup), Skip leaves it out. */
-export async function startDefaultVault(setup: boolean) {
+export async function startDefaultVault(setup: boolean, captureOnClose: boolean) {
   const status = await backend.createDefaultVault();
   setupAsked = setup;
-  await saveOnboardingVault(status.vault, status.map);
+  await saveOnboardingVault(status.vault, status.map, captureOnClose);
 }
 /** Whether Start asked for the setup interview; asked once. */
 export function takeSetup(): boolean {
@@ -53,10 +53,14 @@ export function onboard(start: VaultStatus): Promise<void> {
   });
   return new Promise(resolve => (saved = resolve));
 }
-/** The welcome screen's Use button: the vault and its mapping saved, the screen gone. Throws what the backend said. */
-export async function saveOnboardingVault(vault: string, map: VaultMap) {
+/** The welcome screen's Use button: the vault and its mapping saved, the screen gone. Throws what the backend said.
+ *  `captureOnClose`: what a first start answered. That one also gets the sidebar with names, who used Relay before
+ *  keeps the icons they know. */
+export async function saveOnboardingVault(vault: string, map: VaultMap, captureOnClose?: boolean) {
   const current = await backend.getSettings();
-  await backend.setSettings({ ...current, vault, vaults: { ...current.vaults, [vault]: map } }, current);
+  const first =
+    captureOnClose === undefined ? {} : { captureOnClose, sidebar: { layout: "list" as const, ...current.sidebar } };
+  await backend.setSettings({ ...current, ...first, vault, vaults: { ...current.vaults, [vault]: map } }, current);
   useWorkspaceStore.setState(draft => {
     draft.onboarding = null;
   });
