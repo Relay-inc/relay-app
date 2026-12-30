@@ -49,8 +49,9 @@ const FULL: u32 = 5;
 /// One file at most; the app skips bigger ones already (20 MB in the vault).
 pub const MAX_FILE: u64 = 64 << 20;
 /// Only `sessions` files are sealed in chunks. A chunk is at most `MAX_FILE`; once a file has `MAX_CHUNKS` the newest
-/// are merged into one with the next append (what the merge reads is bounded by `MAX_FILE`, so the chunk count stays
-/// below `MAX_CHUNKS` plus twice the file's size over `MAX_FILE`). A file over `MAX_CHUNKED` is not sealed at all.
+/// are merged into one with the next append, back to one that is more than twice what comes after it: a few new KB never
+/// seal tens of old MB again. Chunks left standing so grow by a factor three, so at most 17 of them come on top of
+/// `MAX_CHUNKS`, and of the full ones twice the file's size over `MAX_FILE`. A file over `MAX_CHUNKED` is not sealed at all.
 const CHUNKED: &str = "sessions";
 const CHUNKS: &str = "sessions.chunks";
 const CHUNK_AAD: &[u8] = b"sessions\0chunk";
@@ -604,8 +605,8 @@ impl Mirror {
         let have = t.len();
         if size <= have { return Ok(false); }
         let (n, new_n) = (t.chunks.len(), (size - have).min(MAX_FILE));
-        let mut a = n + 1;
-        if n >= MAX_CHUNKS { while a > 1 && t.chunks[a - 2..].iter().sum::<u64>() + new_n <= MAX_FILE { a -= 1; } }
+        let (mut a, mut merged) = (n + 1, new_n);
+        while n >= MAX_CHUNKS && a > 1 && t.chunks[a - 2] <= 2 * merged && t.chunks[a - 2] + merged <= MAX_FILE { a -= 1; merged += t.chunks[a - 1]; }
         let start = t.head + t.chunks[..a - 1].iter().sum::<u64>();
         let mut f = fs::File::open(src).map_err(|e| e.to_string())?;
         // the scan just hashed what was sealed on its way to the new end: only what is merged and what is new is read
@@ -2001,6 +2002,27 @@ mod tests {
         assert_eq!(fs::read(&f).unwrap(), want);
         assert!(m.damaged("dev").is_empty(), "leftovers inside the chain are not damage");
         assert_eq!(nchunks(&m), after, "and they are cleared");
+        fs::remove_dir_all(m.data.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn small_appends_leave_a_big_chunk_as_it_is() {
+        let m = mirror("bigchunk");
+        m.unlock("dev", &hex(&RAW)).unwrap();
+        let f = sess(&m).join("s1.jsonl");
+        let mut want = b"head\n".to_vec();
+        fs::write(&f, &want).unwrap();
+        m.flush("dev");
+        // sealed again it would differ: every seal has its own nonce
+        let big = |m: &Mirror| fs::read_dir(m.store("dev").join(CHUNKS)).unwrap().flatten().map(|e| fs::read(e.path()).unwrap()).max_by_key(Vec::len).unwrap();
+        let mut grown = |add: &[u8]| { grow(&f, add); want.extend(add); m.flush("dev"); };
+        grown(&b"0123456789abcde\n".repeat(1 << 16));
+        let sealed = big(&m);
+        for i in 0..200 { grown(format!("line {i}\n").as_bytes()); assert!(nchunks(&m) <= MAX_CHUNKS + 1); }
+        assert!(big(&m) == sealed);
+        assert_eq!(sealed_hash(&m, "s1.jsonl"), sync::sha256_hex(&want));
+        restart(&m);
+        assert_eq!(fs::read(&f).unwrap(), want);
         fs::remove_dir_all(m.data.parent().unwrap()).ok();
     }
 

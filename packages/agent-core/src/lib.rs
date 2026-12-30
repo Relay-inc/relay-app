@@ -253,6 +253,8 @@ pub struct Standing {
     pub said: Option<String>,
     /// The background tasks that run, the whole set as the CLI lists it; null when none does.
     pub tasks: Option<Value>,
+    /// Remote Control went on or off ([`AgentProvider::remote_control`]).
+    pub remote: Option<bool>,
     /// The permission card or question it opens.
     pub card: Option<pending::Request>,
     /// It may close open cards: [`AgentProvider::closes`] says which.

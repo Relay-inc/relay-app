@@ -23,7 +23,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Changed
 
-- A conversation on a work machine that had no message for 24 hours now really ends its process, also while Relay is open on your Mac or phone, so it no longer holds memory. Your next message starts it again where it was. One that is working, waits for your answer or has background work goes on (#925).
+- A conversation that had no message for 2 hours ends its process, on a work machine and on your own computer, also while Relay is open, so it no longer holds memory. Your next message starts it again where it was. One that is working, waits for your answer, has background work or has Remote Control on goes on. Something you asked an agent to do by itself more than 2 hours later no longer happens in such a conversation: make it an automation (#925, #928).
+- With its window hidden, Relay asks Claude Code for its sessions once a minute instead of every 10 seconds, which saves battery. It asks at once when you come back (#928).
+- A work machine writes much less to its disk while an agent works in a long conversation (#928).
 - A conversation on a work machine that you did not use for 8 days leaves the machine's RAM disk and stays there encrypted on disk. Opening it brings it back (#925).
 - The first start says what Claude does without asking: it runs in auto mode, and it writes decisions into the vault after a conversation. You can switch the writing off right there (#922).
 - A new installation starts with a sidebar that shows names. Who already uses Relay keeps the icons, and right-clicking the sidebar still switches (#922).
@@ -47,6 +49,9 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - A screen reader hears that an agent started and that it is done, instead of the seconds that pass (#921).
 - Small grey text and the ring around what has the keyboard focus are darker in light mode, so they can be read. The ring is clearer in dark mode too (#921).
 - Settings name every agent that can read your mail. They said only Claude Code, but Codex can too (#922).
+- Relay starts normally when a conversation cannot be read, because its work machine is away for example. The start stopped there, and permission cards never showed. The open conversation and the cards also show sooner (#928).
+- A turn that runs on a work machine no longer keeps your Mac awake (#928).
+- Agents of a work machine whose server is gone for good now end after 24 hours. One that waited for an answer or was working stayed until the machine restarted (#928).
 
 ## [0.0.107] - 2026-12-26
 

@@ -60,9 +60,8 @@ const PAIR_TRIES: u32 = 5;
 const HANDSHAKE: Duration = Duration::from_secs(10);
 /// The key of voice mode's Desk on the phone (a fresh one per voice session): started bare, see `start`.
 const DESK_PREFIX: &str = "c:desk-";
-/// How long an idle conversation keeps its process for the next message, whoever follows it (`rp::CAP_IDLE`); that
-/// message then starts the agent again on the same session. A turn, a card that waits and a background task are not
-/// idle. (The app's own brokers: 15 minutes without the app.)
+/// How long the agents here go on without their server (restarted, updated, or gone for good). An idle conversation's
+/// agent goes sooner, see relay-remote's broker. (The app's own brokers: 15 minutes without the app.)
 pub const GRACE_SECS: u64 = 24 * 3600;
 
 pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
@@ -1184,9 +1183,8 @@ impl Server {
     /// Reconnects with its cursor while the broker's socket accepts. False when the broker does not speak the protocol.
     /// `ready` gets a message once the host's state is here (and is dropped when this returns).
     fn watch_host(self: &Arc<Self>, key: &str, first: UnixStream, ready: std::sync::mpsc::Sender<()>) -> bool {
-        // CAP_IDLE: the agent goes once the conversation was idle for GRACE_SECS. A worker also has CAP_BACKLOG: its tool
-        // call or turn end from while this server was down is still to be handled (orch.rs)
-        let caps: &[&str] = if relay_orch::is_worker(plain(key)) { &[rp::CAP_IDLE, rp::CAP_BACKLOG] } else { &[rp::CAP_IDLE] };
+        // a worker's tool call or turn end from while this server was down is still to be handled (orch.rs)
+        let caps: &[&str] = if relay_orch::is_worker(plain(key)) { &[rp::CAP_BACKLOG] } else { &[] };
         let mut sub = rp::Subscriber::new("notify", false, u64::from_str_radix(&agent_core::pending::new_id(), 16).unwrap_or(1)).with_caps(caps);
         let (mut conn, mut pid, mut fails) = (Some(first), 0, 0u32);
         let agent = agent_of(key);

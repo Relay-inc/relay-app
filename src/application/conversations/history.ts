@@ -149,13 +149,19 @@ export async function syncBusy() {
     ({ owned, adopted } = adoptOwnedTurns(draft, running));
   });
   // the events that follow land on top of the transcript
-  for (const key of adopted) await ensureHistory(key);
+  await Promise.all(adopted.map(key => ensureHistory(key).catch(() => {})));
   for (const [key, conversation] of Object.entries(cs().chats)) {
     const session = cs().sidOf[key];
     if (conversation.closed || owned.has(key) || !session) continue;
     const busy = liveAgents.get(`${session.provider}:${session.sid}`)?.status === "busy";
-    if (busy && cs().status[key] === undefined) await adoptRunningTurn(key, session.provider, session.sid);
-    else if (!busy && key in cs().outside) await finishOutsideTurn(key);
+    // one that cannot be read is tried again with the next poll, the others go on
+    if (busy && cs().status[key] === undefined)
+      await adoptRunningTurn(key, session.provider, session.sid).catch(() =>
+        set(draft => {
+          delete draft.status[key];
+        }),
+      );
+    else if (!busy && key in cs().outside) await finishOutsideTurn(key).catch(() => {});
   }
 }
 async function adoptRunningTurn(key: string, provider: string, sid: string) {

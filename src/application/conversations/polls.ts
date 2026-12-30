@@ -97,6 +97,8 @@ export async function pollAgents() {
   await syncBusy();
 }
 export const agentsStale = () => Date.now() - agentsAt > 4000;
+/** Whether the 10 s poll asks: always, or once a minute with the window hidden. */
+export const agentsDue = (hidden: boolean) => !hidden || Date.now() - agentsAt > 55000;
 /** The machines for the composer's pick, while a conversation's composer shows: the backend
  *  answers from what its poller heard, so this is cheap to call every few seconds. */
 export async function pollMachines() {
