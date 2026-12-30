@@ -15,9 +15,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use std::{fs, thread};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 // only Android calls it (through JNI); its tests run everywhere
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -69,6 +69,12 @@ struct App {
     answered: Mutex<HashSet<String>>,
     /// the last connection number handed out (Live::gen)
     gen: std::sync::atomic::AtomicU64,
+    /// what the phone read of its conversations' transcripts
+    transcripts: relay_remote::transcripts::Transcripts,
+    /// the conversation opened last: followed again before the others
+    front: Mutex<String>,
+    /// when the app went to the background. A SystemTime: an Instant stands still while the phone sleeps
+    left: Mutex<Option<SystemTime>>,
     /// the server's logins with their limits as last read, and when: each read is a request to Anthropic per login
     usage: Mutex<Option<(std::time::Instant, Vec<Value>)>>,
 }
@@ -156,6 +162,7 @@ fn pair(app: AppHandle, line: String, name: String) -> Result<Value, String> {
     sealed::save(&app, &d, &secrets)?;
     let s = json!({"hosts": l.hosts(), "port": l.port, "fp": l.fp});
     fs::write(d.join("server.json"), s.to_string()).map_err(|e| e.to_string())?;
+    app.state::<App>().transcripts.clear();
     Ok(json!({"server": s, "info": info}))
 }
 
@@ -273,7 +280,10 @@ fn send(app: AppHandle, state: State<App>, project: String, text: String, images
 
 /// Follow a conversation without writing to it (opening it on the phone): what it says from now on comes as events.
 #[tauri::command(async)]
-fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String> { follow(&app, &state, &project, "", "", false) }
+fn open(app: AppHandle, state: State<App>, project: String) -> Result<(), String> {
+    state.front.lock().unwrap().clone_from(&project);
+    follow(&app, &state, &project, "", "", false)
+}
 
 /// Stop a conversation's agent on the server, as on the laptop. It stays followed until that worked: one that could not be
 /// reached goes on, and what it says still comes. None that runs is stopped already.
@@ -388,13 +398,23 @@ fn answer(app: AppHandle, state: State<App>, id: String, decision: Value) -> Res
     Ok(())
 }
 
-/// A conversation's whole transcript, by its session on the server (desktop: `history`).
+/// A conversation's whole transcript (desktop: `history`), of which only what this phone has not read yet is downloaded.
 #[tauri::command(async)]
-fn history(app: AppHandle, project: String) -> Result<Value, String> {
+fn history(app: AppHandle, state: State<App>, project: String) -> Result<tauri::ipc::Response, String> {
     let c = server(&app)?;
-    if app.state::<App>().shared.lock().unwrap().contains(&project) { return Ok(c.history_key(&project)?.0); }
-    let Some(sid) = c.list_sessions()?.1.remove(&project) else { return Ok(json!([])) };
-    Ok(c.history(&sid, 0, &vault_there(&c)?)?.0)
+    let shared = state.shared.lock().unwrap().contains(&project);
+    // the text goes to the webview as it is: JSON, never parsed and written again here
+    state.transcripts.read(&project, |have| match c.history_key(&project, have) {
+        Ok(v) if shared || v["sid"].is_string() || v["items"].as_array().is_some_and(|a| !a.is_empty()) => Ok(v),
+        Err(e) if shared || e != "no such conversation" => Err(e),
+        // nothing was said in it yet, or
+        // shortcut: a server from before 0.0.88 does not find a session by its conversation: only the `[]` stays when no
+        // server that old can be paired with
+        _ => {
+            let Some(sid) = c.list_sessions()?.1.remove(&project) else { return Ok(json!({"items": []})) };
+            Ok(json!({"items": c.history(&sid, 0, &vault_there(&c)?)?.0}))
+        }
+    }).map(tauri::ipc::Response::new)
 }
 
 /// A transcript by session id from an offset (desktop: `history_sid`): {items, next}.
@@ -570,7 +590,7 @@ fn follow_moved(app: &AppHandle, state: &App, key: &str) -> bool {
 }
 
 /// A followed conversation whose connection went while its agent runs on: followed again, first after a second and
-/// then every 30 seconds, until it is or nobody wants it (stop, close). In the background this fails until `Resumed`.
+/// then every 30 seconds, until it is or nobody wants it (stop, close). In the background this fails until `came_back`.
 fn reconnect(app: AppHandle, key: String) {
     thread::spawn(move || {
         for wait in RETRY.into_iter().chain(std::iter::repeat(30)) {
@@ -581,7 +601,7 @@ fn reconnect(app: AppHandle, key: String) {
         }
     });
 }
-/// The waits (seconds) between tries to follow a conversation again: these, then every 30 seconds until `Resumed` or a
+/// The waits (seconds) between tries to follow a conversation again: these, then every 30 seconds until `came_back` or a
 /// message gets through, or nobody wants the conversation any more.
 const RETRY: [u64; 6] = [1, 2, 4, 8, 15, 30];
 
@@ -748,6 +768,38 @@ fn read_host(app: &AppHandle, key: &str, link: &Arc<Link>, r: BufReader<client::
     if exited { emit(json!({"type": "exit"})); }
 }
 
+/// Away for less than this (a photo picked, a fingerprint asked for) the connections are still good.
+const AWAY: Duration = Duration::from_secs(5);
+/// Whether the connections have to be made again when the app comes back at `now` after it `left`. Yes when the clock was
+/// set back meanwhile.
+fn stale(left: Option<SystemTime>, now: SystemTime) -> bool { left.is_some_and(|l| now.duration_since(l).map_or(true, |d| d >= AWAY)) }
+/// The conversations to follow again, the one on screen first.
+fn in_front_first(mut keys: Vec<String>, front: &str) -> Vec<String> { keys.sort_by_key(|k| k != front); keys }
+
+#[cfg_attr(not(mobile), allow(dead_code))]
+fn went_away(app: &AppHandle) { *app.state::<App>().left.lock().unwrap() = Some(SystemTime::now()); }
+/// Back from the background: the conversations followed before, on a new connection. The old one may look open and be
+/// dead (the OS closed it, the network changed): nothing would arrive on it, and what is asked over it waits for the
+/// time limit.
+#[cfg_attr(not(mobile), allow(dead_code))]
+fn came_back(app: &AppHandle) {
+    let st = app.state::<App>();
+    if !stale(st.left.lock().unwrap().take(), SystemTime::now()) { return; }
+    let since = st.gen.load(std::sync::atomic::Ordering::SeqCst);
+    let app = app.clone();
+    // off the main thread: connecting may take the server's timeout
+    thread::spawn(move || {
+        let st = app.state::<App>();
+        if let Ok(c) = server(&app) { c.close_session(); }
+        let keys = in_front_first(st.wanted.lock().unwrap().iter().cloned().collect(), &st.front.lock().unwrap());
+        for k in keys {
+            // `reconnect` was first
+            if st.live.lock().unwrap().get(&k).is_some_and(|l| l.gen > since) { continue; }
+            follow(&app, &st, &k, "", "", true).ok();
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -778,17 +830,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![pair, machine, set_hosts, info, conversations, running, open, send, notify, stop, close, pending, answer, conversation_answers, set_conversation_answers, history, history_sid, agent_history, task_stop, work_get, work_cmd, server_usage, push::push_register, push::push_endpoint, push::push_send, speech::speech_start, speech::speech_stop, speech::speech_cancel, speech::speech_state, speech::speech_speak, speech::speech_hush, speech::speech_buttons, record::record_start, record::record_stop, record::record_state, record::record_meta, record::record_sync, share::share_pending, share::share_finish, widget::widget_set, widget::widget_meeting, back::back_ours, lock::lock_mode, lock::lock_set, share::share_targets, share_upload, capture_upload, today, today_command, file_fetch, read_image, open_file, server_version, server_update])
         .build(tauri::generate_context!())
         .expect("error while running Relay")
-        .run(|app, ev| {
-            // back from the background: the conversations followed before, on a new connection each. The old one may
-            // look open and be dead (the OS closed it, the network changed), and nothing would ever arrive on it.
-            if let RunEvent::Resumed = ev {
-                let app = app.clone();
-                // off the main thread: connecting may take the server's timeout
-                thread::spawn(move || {
-                    let st = app.state::<App>();
-                    let keys: Vec<String> = st.wanted.lock().unwrap().iter().cloned().collect();
-                    for k in keys { follow(&app, &st, &k, "", "", true).ok(); }
-                });
+        .run(|_app, _ev| {
+            // the window's events: RunEvent::Resumed never comes for an app that returns to the screen (Tauri 2.12)
+            #[cfg(mobile)]
+            match _ev {
+                tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Suspended, .. } => went_away(_app),
+                tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Resumed, .. } => came_back(_app),
+                _ => {}
             }
         });
 }
@@ -844,6 +892,16 @@ mod tests {
         assert_eq!(ids(&cards), ["c"]);
         close_cards(agent_registry::PROVIDERS[0], &mut cards, "c:2", &json!({"type": "result"}), false);
         assert!(cards.is_empty());
+    }
+
+    #[test]
+    fn an_app_that_was_really_away_connects_again_the_open_conversation_first() {
+        let now = SystemTime::now();
+        assert!(stale(Some(now - AWAY), now));
+        assert!(!stale(Some(now - Duration::from_secs(1)), now), "a photo picked");
+        assert!(!stale(None, now), "the app's start");
+        assert!(stale(Some(now + Duration::from_secs(60)), now), "the clock was set back");
+        assert_eq!(in_front_first(["a", "b", "c"].map(String::from).into(), "b"), ["b", "a", "c"]);
     }
 
     #[test]

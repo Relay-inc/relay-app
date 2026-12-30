@@ -194,12 +194,11 @@ impl Local for Mac {
         update(&self.app, |f| f.shared.remove(key));
         self.app.emit("phone-close", key).map_err(|e| e.to_string())
     }
-    fn history(&self, key: &str) -> Result<Value, String> {
+    fn history(&self, key: &str, req: &Value) -> Result<Value, String> {
         let st = self.app.state::<App>();
         let Some(s) = st.sids.lock().unwrap().get(key).cloned() else { return Ok(json!({"items": [], "next": 0})) };
         let p = agents::get_or_first(Some(&s.provider));
-        let (items, next) = p.history_to_send(&crate::in_vault(env_of(&self.app, &st, p), s.vault.clone()).env(), &s.sid, 0);
-        Ok(json!({"items": items, "next": next}))
+        Ok(agent_core::history_reply(p, &crate::in_vault(env_of(&self.app, &st, p), s.vault.clone()).env(), &s.sid, req))
     }
     fn file(&self, key: &str, path: &str) -> Result<Vec<u8>, String> {
         let st = self.app.state::<App>();

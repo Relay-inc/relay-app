@@ -486,6 +486,9 @@ pub trait AgentProvider: Sync {
         keep_recent_images(&mut items, SENT_IMAGES);
         (items, next)
     }
+    /// Whether a transcript read in pieces gives the events the whole gives, so a device can keep what it read
+    /// ([`history_reply`]). Not for an agent whose lines need the ones before them.
+    fn in_pieces(&self) -> bool { false }
     /// The files a session names ([`files::of`]).
     fn files_named(&self, env: &Env, sid: &str) -> Vec<String> { files::of(&serde_json::json!(self.history(env, sid, 0).0)) }
     /// The files a session is kept in, its transcript first, those that are there. None for an agent that keeps its
@@ -698,6 +701,19 @@ pub fn run_cached(bin: &str, path: &str, args: &[&str], ttl: Duration) -> Option
     let out = run_within(bin, path, args, Duration::from_secs(15));
     last.insert(key, (Instant::now(), out.clone()));
     out
+}
+
+/// The answer to a device that asks for a session's history: `{items, next}`, and for an agent that reads `in_pieces` the
+/// session and where the items begin (`sid`, `from`). A device that kept an earlier answer asks from its `next` and says
+/// whose that was (`of`): it gets all of it when this is another session by now, or a transcript that got shorter.
+pub fn history_reply(agent: &dyn AgentProvider, env: &Env, sid: &str, req: &Value) -> Value {
+    let mut from = req["from"].as_u64().unwrap_or(0);
+    if let Some(of) = req["of"].as_str() {
+        let len = agent.session_files(env, sid).first().and_then(|f| std::fs::metadata(f).ok()).map_or(0, |m| m.len());
+        if of != sid || from > len || !agent.in_pieces() { from = 0; }
+    }
+    let (items, next) = agent.history_to_send(env, sid, from);
+    if agent.in_pieces() { serde_json::json!({"items": items, "next": next, "sid": sid, "from": from}) } else { serde_json::json!({"items": items, "next": next}) }
 }
 
 /// What a transcript read over the network keeps of its pictures: about this much base64, the newest.

@@ -20,9 +20,16 @@ async function decoded(file: Blob) {
   return { img, source };
 }
 
+/** base64 as bytes. A plain loop: `Uint8Array.from` with a function takes 15 times as long, seconds on a phone. */
+export function bytesOf(base64: string) {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
 /** base64 data as a blob url: a short string to show, so redrawing does not carry megabytes of base64. */
 export const blobUrl = (mediaType: string, data: string) =>
-  URL.createObjectURL(new Blob([Uint8Array.from(atob(data), char => char.charCodeAt(0))], { type: mediaType }));
+  URL.createObjectURL(new Blob([bytesOf(data)], { type: mediaType }));
 export const releaseUrl = (url: string) => URL.revokeObjectURL(url);
 
 const MAX_SIDE = 2000;
@@ -81,4 +88,4 @@ export function iconFromDataUrl(dataUrl: string) {
 }
 /** base64 data as a File, so a picture read from its path goes through `prepareImage` like a pasted one. */
 export const fileOf = (mediaType: string, data: string, name: string) =>
-  new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], name, { type: mediaType });
+  new File([bytesOf(data)], name, { type: mediaType });

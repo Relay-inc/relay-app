@@ -928,13 +928,11 @@ impl Server {
     fn history(&self, ns: &str, req: &Value, linked: bool) -> Result<Value, String> {
         let p = self.agent_asked(ns, req);
         let (sid, cwd) = self.session_asked(ns, req, linked)?;
-        let from = req["from"].as_u64().unwrap_or(0);
         // `agent`: one of its subagents' transcripts instead (the phone's agent page)
-        let (items, next) = self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
-            Some(id) => p.agent_history_to_send(env, &sid, id, from),
-            None => p.history_to_send(env, &sid, from),
-        });
-        Ok(json!({"items": items, "next": next}))
+        Ok(self.reading(ns, p, &cwd, |env| match req["agent"].as_str() {
+            Some(id) => { let (items, next) = p.agent_history_to_send(env, &sid, id, req["from"].as_u64().unwrap_or(0)); json!({"items": items, "next": next}) }
+            None => agent_core::history_reply(p, env, &sid, req),
+        }))
     }
     /// One of the files a session names, see agent_core::files.
     fn file(&self, ns: &str, req: &Value, linked: bool) -> Result<Vec<u8>, String> {
