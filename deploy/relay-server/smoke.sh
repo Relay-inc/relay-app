@@ -67,7 +67,24 @@ case $info in *'"proto":'*) ;; *) fail "info without proto: $info" ;; esac
 pass "info as the paired device: $(echo "$info" | grep -o '"host":"[^"]*"\|"version":"[^"]*"\|"proto":[0-9]*' | tr '\n' ' ')"
 
 step "backup, delete the volume, restore, start again"
+started() { docker inspect -f '{{.State.StartedAt}} {{.State.Status}}' "$(compose ps -aq relay-server)"; }
+since=$(started)
 "$dir/backup.sh" backup "$tmp/backup.tar.gz"
+[ "$(started)" = "$since" ] || fail "the backup restarted the server: $since, now $(started)"
+case $(call '{"op":"info"}') in *'"ok":true'*) pass "the server went on after the backup, without a restart" ;; *) fail "no answer after the backup" ;; esac
+compose pause relay-server >/dev/null 2>&1
+"$dir/backup.sh" restore "$tmp/backup.tar.gz" --force 2>/dev/null && fail "a restore went over a paused server"
+compose unpause relay-server >/dev/null 2>&1
+pass "a restore over a paused server is refused"
+kept=$(sha256 < "$tmp/backup.tar.gz")
+# a docker that fails the tar and does the rest
+mkdir "$tmp/bin"
+printf '#!/bin/sh\ncase " $* " in *" --entrypoint tar "*) echo half; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v docker)" > "$tmp/bin/docker"
+chmod +x "$tmp/bin/docker"
+PATH="$tmp/bin:$PATH" "$dir/backup.sh" backup "$tmp/backup.tar.gz" 2>/dev/null && fail "a backup whose tar failed counts as written"
+[ "$(sha256 < "$tmp/backup.tar.gz")" = "$kept" ] && [ ! -e "$tmp/backup.tar.gz.part" ] || fail "a failed backup touched the one that was there"
+[ "$(started)" = "$since" ] || fail "a failed backup left the server $(started)"
+pass "a failed backup keeps the earlier one, and the server runs on"
 compose down -v >/dev/null 2>&1
 "$dir/backup.sh" restore "$tmp/backup.tar.gz"
 "$dir/backup.sh" restore "$tmp/backup.tar.gz" 2>/dev/null && fail "a restore over an identity went through without --force"
