@@ -402,6 +402,7 @@ The records and the set are in the working copy, `work/<device>/sessions/relay-o
 | `relay-server revoke <name or fingerprint>` | Unpair a device, and take it out of its workspaces |
 | `relay-server vaults` | The workspaces, their members and open invites |
 | `relay-server service` | A service file that keeps `serve` running |
+| `relay-server diagnostics` | What the server's memory did and for which requests (docs/relay-server.md › Diagnostics) |
 | `relay-server info` | This server's fingerprint and data folder |
 | `relay-server version` | This binary's version, the same as Relay's |
 | `relay-server git-credential <file> <get\|store\|erase>` | Git's credential helper for github.com, set by the server for its agents |

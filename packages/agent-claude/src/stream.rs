@@ -449,19 +449,34 @@ pub fn history_line(e: &Value, out: &mut Vec<Event>) {
 }
 
 /// A transcript from byte offset `from`, up to its last whole line, and where to continue: transcripts only grow at the end.
-pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, false) }
+pub fn history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, false, usize::MAX) }
+/// The same with only the newest pictures, see `AgentProvider::history_to_send`.
+pub fn history_to_send(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, false, agent_core::SENT_IMAGES) }
 
 /// A subagent's own transcript: every line in it is a sidechain, which a session's history leaves out.
-pub fn agent_history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true) }
+pub fn agent_history(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true, usize::MAX) }
+pub fn agent_history_to_send(path: &Path, from: u64) -> (Vec<Event>, u64) { read(path, from, true, agent_core::SENT_IMAGES) }
 
-fn read(path: &Path, from: u64, sidechain: bool) -> (Vec<Event>, u64) {
-    let (text, end) = agent_core::lines_from(path, from);
-    let mut out = vec![];
-    for l in text.lines() { if let Ok(mut v) = serde_json::from_str::<Value>(l) {
+/// `budget`: the bytes of pictures kept, the newest. Older ones go each time that much came in, so at most about twice
+/// it is held; one that goes early would have gone at the end too, for more came after it.
+fn read(path: &Path, from: u64, sidechain: bool, budget: usize) -> (Vec<Event>, u64) {
+    let (mut out, mut since) = (vec![], 0usize);
+    let end = agent_core::each_line_from(path, from, |l| if let Ok(mut v) = serde_json::from_str::<Value>(l) {
         if sidechain { v["isSidechain"] = Value::Bool(false); }
+        let had = out.len();
         history_line(&v, &mut out);
-    } }
+        since += out[had..].iter().map(image_bytes).sum::<usize>();
+        if since > budget { agent_core::keep_recent_images(&mut out, budget); since = 0; }
+    });
+    if budget != usize::MAX { agent_core::keep_recent_images(&mut out, budget); }
     (out, end)
+}
+fn image_bytes(e: &Event) -> usize {
+    match e {
+        Event::User { images, .. } => images.iter().flatten().map(|i| i.data.len()).sum(),
+        Event::ToolImages { images, .. } => images.iter().map(|i| i.data.len()).sum(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -471,6 +486,27 @@ mod tests {
     const TRANSCRIPT: &str = include_str!("../tests/fixtures/transcript.jsonl");
 
     fn parse_all(lines: &[Value]) -> Vec<Event> { let mut st = State::default(); lines.iter().flat_map(|l| st.parse(&l.to_string())).collect() }
+
+    #[test]
+    fn pictures_left_out_while_reading_are_those_left_out_at_the_end() {
+        let path = std::env::temp_dir().join(format!("relay-pictures-{}.jsonl", std::process::id()));
+        let user = |n: usize, size: usize| {
+            let img = json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "A".repeat(size)}});
+            // a picture the user sent, or one a tool returned
+            let content = if n % 2 == 0 { json!([{"type": "text", "text": format!("n{n}")}, img]) } else { json!([{"type": "tool_result", "tool_use_id": format!("t{n}"), "content": [img]}]) };
+            format!("{}\n", json!({"type": "user", "timestamp": "2026-10-13T10:00:00Z", "message": {"role": "user", "content": content}}))
+        };
+        let lines: String = [10, 40, 5, 120, 30, 30, 30, 90, 10, 60, 20].iter().enumerate().map(|(n, s)| user(n, *s)).collect();
+        std::fs::write(&path, format!("{lines}{{\"half\": ")).unwrap();
+        let (all, next) = read(&path, 0, false, usize::MAX);
+        assert_eq!(next, lines.len() as u64, "a line still being written is for the next read");
+        for budget in [1, 25, 50, 100, 200, 10_000] {
+            let mut want = all.clone();
+            agent_core::keep_recent_images(&mut want, budget);
+            assert_eq!(read(&path, 0, false, budget), (want, next), "budget {budget}");
+        }
+        std::fs::remove_file(&path).ok();
+    }
 
     #[test]
     fn a_subagent_transcript_reads_its_sidechain_lines_a_session_history_skips_them() {

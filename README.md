@@ -35,8 +35,8 @@ without finding its terminal. Prepare a meeting and its briefing is written into
 <img src="docs/images/waiting.jpg" alt="Today: agents waiting on you, with a permission card open">
 
 **Conversations with the project next to them.** Follow the agents Claude Code starts in their own column and see per
-turn what it edited and cost. A new conversation in a project opens on its home: where you left off, what waits on you,
-your tickets, and the failed or running builds and open PRs, one click each.
+turn what it edited and cost. A new conversation in a project opens on its home: what waits on you, your
+tickets, and the failed or running builds and open PRs, one click each.
 
 <img src="docs/images/project-home.jpg" alt="The home of a new conversation: waiting items, tickets, builds and pull requests">
 
@@ -60,7 +60,7 @@ git worktree, tracks their steps and brings the reports back. When a worker has 
 
 <img src="docs/images/orchestrator-live.jpg" alt="The orchestrator with three workers, their reports and questions">
 
-**Boards that agents can work from.** Productive, Trello, Linear, Jira and GitHub Projects boards per project. Hand a
+**Boards that agents can work from.** Productive, Trello, Linear and GitHub Projects boards per project. Hand a
 ticket to an agent: Relay has it built in a worktree, runs your checks and a review, pushes, opens the PR and moves
 the ticket. Name a Claude Code skill and the agent follows your own flow instead. A board pipeline can work a whole board this
 way, with its own conversation that brings you the questions, plans and failed runs.

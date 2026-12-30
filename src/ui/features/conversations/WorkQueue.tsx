@@ -21,6 +21,23 @@ const useAgentName = (key: string) => {
   return agent(id)?.name ?? id;
 };
 
+/** Tells a screen reader that a turn started and that it ended. Always in the page: a region that comes with its text
+ *  is not read. */
+export function TurnStatus() {
+  const { t } = useT();
+  const key = useNavigationStore(s => s.selected);
+  const busy = useConversationsStore(s => s.status[key] === "busy");
+  const agent = useAgentName(key);
+  // the conversation seen working: only that one ends, another one opened meanwhile says nothing
+  const [worked, setWorked] = useState("");
+  if (busy ? worked !== key : worked && worked !== key) setWorked(busy ? key : "");
+  return (
+    <span className="sr-only" role="status">
+      {busy ? t("work.working", { agent }) : worked === key ? t("work.ended", { agent }) : ""}
+    </span>
+  );
+}
+
 /** The line above the composer while a turn runs: who works and for how long, and the discreet Stop. `phone`: the Stop
  *  is an icon in a 44px tap target. */
 export function WorkingRow({ phone = false, className = "" }: { phone?: boolean; className?: string }) {
@@ -37,7 +54,7 @@ export function WorkingRow({ phone = false, className = "" }: { phone?: boolean;
   }, [busy]);
   if (!busy) return null;
   return (
-    <div className={`flex items-center gap-2 text-xs text-secondary ${className}`} role="status">
+    <div className={`flex items-center gap-2 text-xs text-secondary ${className}`}>
       <span className="spinner" />
       <span className="truncate tabular-nums">
         {[t("work.working", { agent: name }), since ? formatDuration((now - since) / 1000) : ""]

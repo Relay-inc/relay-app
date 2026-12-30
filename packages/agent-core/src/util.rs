@@ -2,7 +2,7 @@
 //! terminal, stopping a child, finding a session's file.
 
 use crate::Env;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Mutex;
@@ -76,6 +76,19 @@ pub fn lines_from(path: &Path, from: u64) -> (String, u64) {
     f.read_to_end(&mut buf).ok();
     let end = buf.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
     (String::from_utf8_lossy(&buf[..end]).into_owned(), from + end as u64)
+}
+
+/// The same lines one at a time, so a long transcript never sits in memory whole; returns where to continue.
+pub fn each_line_from(path: &Path, from: u64, mut line: impl FnMut(&str)) -> u64 {
+    let Ok(mut f) = std::fs::File::open(path) else { return 0 };
+    if f.seek(SeekFrom::Start(from)).is_err() { return from; }
+    let (mut r, mut buf, mut end) = (std::io::BufReader::new(f), Vec::new(), from);
+    while r.read_until(b'\n', &mut buf).is_ok() && buf.last() == Some(&b'\n') {
+        end += buf.len() as u64;
+        line(String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']));
+        buf.clear();
+    }
+    end
 }
 
 /// A conversation's title from what a model answered: its first line without quotes or full stop, at most 60 characters.

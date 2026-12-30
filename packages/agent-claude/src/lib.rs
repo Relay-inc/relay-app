@@ -407,6 +407,10 @@ impl AgentProvider for Claude {
         if !agent_core::safe_id(sid) { return (vec![], 0); }
         stream::history(&PathBuf::from(format!("{}/{sid}.jsonl", transcripts_of(env, sid))), from)
     }
+    fn history_to_send(&self, env: &Env, sid: &str, from: u64) -> (Vec<Event>, u64) {
+        if !agent_core::safe_id(sid) { return (vec![], 0); }
+        stream::history_to_send(&PathBuf::from(format!("{}/{sid}.jsonl", transcripts_of(env, sid))), from)
+    }
     /// The transcript and the session's folder (subagents, tool results).
     fn session_files(&self, env: &Env, sid: &str) -> Vec<PathBuf> {
         if !agent_core::safe_id(sid) { return vec![]; }
@@ -469,6 +473,10 @@ impl AgentProvider for Claude {
     fn agent_history(&self, env: &Env, sid: &str, id: &str, from: u64) -> (Vec<Event>, u64) {
         if !agent_core::safe_id(sid) || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return (vec![], 0); }
         stream::agent_history(&PathBuf::from(format!("{}/{sid}/subagents/agent-{id}.jsonl", transcripts_of(env, sid))), from)
+    }
+    fn agent_history_to_send(&self, env: &Env, sid: &str, id: &str, from: u64) -> (Vec<Event>, u64) {
+        if !agent_core::safe_id(sid) || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return (vec![], 0); }
+        stream::agent_history_to_send(&PathBuf::from(format!("{}/{sid}/subagents/agent-{id}.jsonl", transcripts_of(env, sid))), from)
     }
     fn terminal(&self, env: &Env, t: Terminal) -> Option<String> {
         let q = agent_core::quote_sh;

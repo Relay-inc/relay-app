@@ -19,14 +19,26 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 - Continue a conversation in another agent: right-click it › Continue in, or the buttons in the bar that says a usage limit was reached. A new conversation opens that gets the history with your first message, and the two link to each other (#916).
 - The search in the sidebar and in the archive now also looks in what was said in your conversations, and shows the line it found. The very first search reads all your conversations and can take a few seconds. Conversations that run on a work machine are not searched. Agents can do the same in their own workspace with `relay conversation.search` (#917).
 
+- `relay-server diagnostics` shows what a work machine's memory did, the times it was stopped without a clean end, and which requests used the most. The server keeps this in its data folder, so it is still there after the machine restarts (#925).
+
+### Changed
+
+- A conversation on a work machine that had no message for 24 hours now really ends its process, also while Relay is open on your Mac or phone, so it no longer holds memory. Your next message starts it again where it was. One that is working, waits for your answer or has background work goes on (#925).
+- A conversation on a work machine that you did not use for 8 days leaves the machine's RAM disk and stays there encrypted on disk. Opening it brings it back (#925).
+
 ### Fixed
 
+- Opening a long conversation with many images on a work machine no longer takes gigabytes of the machine's memory, which could make it stop every conversation there (#925).
 - Windows: the built-in terminal and "Resume in external terminal" start PowerShell. A conversation of a shared vault can't be continued in a terminal there yet (#924).
 - Windows: Privacy & access no longer shows switches for actions that agents are always refused there, and says which ones those are (#924).
 - Repeating meetings from Outlook calendars, whose time zone has a Windows name such as "Romance Standard Time", show under Today again (#924).
 - Relay no longer freezes while a conversation starts, or gets a message, on a work machine that answers slowly. Your other conversations go on during such a start, and a second message or a stop for the one that starts goes through once it is there (#918).
+- A backup of the relay server no longer restarts it: the server pauses while the backup is written and then goes on, so agents keep working and automations keep their times. A backup that fails leaves the earlier file as it was (#919).
 - Enter in an empty message box no longer allows the permission card that waits, so an Enter meant for a message cannot run a command. Outside a field Enter still allows the only card, and its button shows ↵ then (#920).
 - A permission card for a command also says what the agent runs it for, on the phone too, and screen readers announce a card when it comes up (#920).
+- ⌘W with the focus in a terminal closes that terminal, no longer the whole conversation (#921).
+- A screen reader hears that an agent started and that it is done, instead of the seconds that pass (#921).
+- Small grey text and the ring around what has the keyboard focus are darker in light mode, so they can be read. The ring is clearer in dark mode too (#921).
 
 ## [0.0.107] - 2026-12-26
 

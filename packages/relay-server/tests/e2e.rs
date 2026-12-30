@@ -449,6 +449,32 @@ fn a_stopped_conversation_keeps_its_session() {
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
 }
 
+/// A conversation idle for the grace ends its agent although a device follows it, and goes on, on the same session, with
+/// the next message; the diagnostics say what ran.
+#[cfg(unix)]
+#[test]
+fn an_idle_conversation_ends_its_agent_and_resumes() {
+    let fake = std::env::temp_dir().join(format!("relay-idle-claude-{}", std::process::id()));
+    let log = fake.with_extension("log");
+    std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> {}\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000003\"}}';;\nesac; done\n", log.display())).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let s = start_env("idle", 0, vec![("RELAY_BROKER_GRACE_SECS".into(), "2".into()), ("RELAY_CLAUDE".into(), fake.to_string_lossy().into())]);
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+    let mut c = laptop.start("i:1", "I", "", "", "", None).unwrap();
+    assert!(next(&mut c.frames).contains("session_id"));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !laptop.list().unwrap().is_empty() { assert!(Instant::now() < deadline, "still runs with a follower"); std::thread::sleep(Duration::from_millis(100)); }
+    let sid = laptop.list_sessions().unwrap().1.get("i:1").cloned();
+    let _c2 = laptop.start("i:1", "I", "", "", "", sid.as_deref()).unwrap();
+    let args = std::fs::read_to_string(&log).unwrap();
+    assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000003"), "{args}");
+    let out = bin().arg("diagnostics").env("RELAY_SERVER_DATA", &s.data).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains(" start "), "{out:?}");
+    for f in [&fake, &log] { std::fs::remove_file(f).ok(); }
+}
+
 /// A Codex conversation here: the laptop's command runs in this server's own bridge, on a folder of the device's own whose
 /// sessions are sealed with the rest and whose login is the server's; what waits, the history, the usage and the list say
 /// it is Codex; and it goes on after its agent and its working copy are gone.
