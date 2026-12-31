@@ -382,6 +382,9 @@ export function receiptOf(items: Item[] | undefined, cost?: number | null): Item
 export const needsLogin = (error?: string | null) =>
   /please run \/login|401 unauthorized: missing bearer/i.test(error ?? "");
 
+/** The error of a turn that was interrupted (agent-core's INTERRUPTED). */
+const INTERRUPTED = "interrupted";
+
 function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_end">, env: EventEnv): Effect[] {
   const { t } = env;
   const effects: Effect[] = [];
@@ -389,6 +392,10 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
   delete state.taskLine[key];
   // a turn that ended after a stop was over already: what is held then stays held
   const ran = state.status[key] === "busy";
+  const interrupted = end.error === INTERRUPTED;
+  // the user's own stop, which says so itself and leaves the queue as it is
+  if (interrupted && !ran) return [];
+  const failure = interrupted ? t("work.interrupted") : end.error || t("err.unknown");
   finishTurnInQueue(state, key);
   const next = ran && end.ok && !state.queued[key] && goesNext(state.held[key]);
   if (!end.ok) {
@@ -397,7 +404,7 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
     const items = state.messages[key];
     const last = items?.[items.length - 1];
     if (login && last?.kind === "ai" && last.text.trim() === end.error?.trim()) items?.pop();
-    push(state, key, { kind: "err", text: end.error || t("err.unknown"), ...(login ? { login: true as const } : {}) });
+    push(state, key, { kind: "err", text: failure, ...(login ? { login: true as const } : {}) });
   } else if (!state.queued[key])
     push(state, key, {
       kind: "done",
@@ -410,7 +417,7 @@ function onTurnEnd(state: ConversationsState, key: string, end: EventOf<"turn_en
     effects.push({
       kind: "notify",
       key,
-      body: end.ok ? lastAi(state.messages[key], t) : end.error || t("err.unknown"),
+      body: end.ok ? lastAi(state.messages[key], t) : failure,
     });
   if (key !== env.selected) state.unseen.add(key);
   if (state.chats[key]) {

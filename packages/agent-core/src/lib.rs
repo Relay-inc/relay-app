@@ -240,6 +240,9 @@ pub enum JobTools {
     Write,
 }
 
+/// The `error` of a turn that was interrupted ([`AgentProvider::interrupt`]), whichever agent ran it.
+pub const INTERRUPTED: &str = "interrupted";
+
 /// What one line of an agent's output says about where its conversation stands: for the broker's host, relay-server and
 /// the phone, which follow a conversation without drawing it ([`AgentProvider::standing`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -251,6 +254,8 @@ pub struct Standing {
     pub running: Option<bool>,
     /// What the turn that ended came to, for its notification.
     pub said: Option<String>,
+    /// The turn that ended was interrupted ([`AgentProvider::interrupt`]): it did not finish, nobody is told it did.
+    pub interrupted: bool,
     /// The background tasks that run, the whole set as the CLI lists it; null when none does.
     pub tasks: Option<Value>,
     /// Remote Control went on or off ([`AgentProvider::remote_control`]).
@@ -304,7 +309,7 @@ pub enum Event {
     /// A permission request or question raised in the provider's own protocol. The app writes it to the
     /// pending folder; the answer comes back through [`AgentProvider::respond`].
     Permission { request: pending::Request },
-    /// The turn is over. `error` when it failed ("" when the provider gave no reason), `duration_ms` how long it took when the provider says.
+    /// The turn is over. `error` when it failed ("" when the provider gave no reason, [`INTERRUPTED`] when it was stopped), `duration_ms` how long it took when the provider says.
     TurnEnd { ok: bool, error: Option<String>, usage: Option<TurnUsage>, duration_ms: Option<u64> },
     /// History only: when the transcript line after it was written (RFC 3339), also for a line that gives no
     /// other event, so the app can tell how long a turn it did not start has been running.
@@ -461,7 +466,7 @@ pub trait AgentProvider: Sync {
     /// The stdin lines that stop a background task, and ask for what it printed (answered as [`Event::TaskOutput`]).
     fn stop_task(&self, _id: &str) -> Option<String> { None }
     /// The stdin line that interrupts the turn running, as Esc does in the terminal: it ends with its turn end. Sent
-    /// before a process is stopped for a move, so the transcript ends cleanly.
+    /// before a process is stopped, so what the turn wrote so far is in the transcript: a kill alone loses it.
     fn interrupt(&self) -> Option<String> { None }
     fn task_output(&self, _id: &str) -> Option<String> { None }
     /// The stdin line that has a running process pick up skills and plugins changed on disk, refused while it is busy.

@@ -53,10 +53,6 @@ impl Supervisor {
         self.stop_in(&op, key, None, Some(epoch), if_idle)
     }
     /// `kill` from a client, which names a pid: the conversation's agent when that is the pid its broker file names.
-    pub fn kill(&self, key: &str, pid: u32) -> Result<Value, String> {
-        let op = self.op(key);
-        self.kill_in(&op, key, pid)
-    }
     pub fn kill_in(&self, op: &Op, key: &str, pid: u32) -> Result<Value, String> { self.stop_in(op, key, Some(pid), None, false).map(|_| json!({})) }
     /// Whatever agent runs for `key` now (forget, a revoked device).
     pub fn stop_any(&self, key: &str) {

@@ -14,6 +14,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+### Fixed
+
+- Send now and Stop keep the answer the agent was in the middle of: it knows where it stopped when you go on, on the Mac
+  and on the phone. Before, it forgot everything it had written in that turn.
+
 ## [0.0.108] - 2026-12-30
 
 ### Added

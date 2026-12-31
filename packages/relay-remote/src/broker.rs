@@ -105,6 +105,9 @@ pub fn save_turns(key: &str, pid: u32, turns: u32) {
 /// The agent with this pid is gone: its file goes, unless a newer process of the conversation already wrote its own.
 pub fn forget(key: &str, pid: u32) { if load_meta(&meta_path(key)).is_some_and(|m| m.pid == pid) { fs::remove_file(meta_path(key)).ok(); } }
 
+/// How long a stopped turn gets to end by itself after its interrupt, before its agent is killed.
+pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
+
 /// How to stop an agent that runs on another machine: its relay-server kills it by pid.
 pub type Stop = std::sync::Arc<dyn Fn(u32) -> std::io::Result<()> + Send + Sync>;
 /// The agent a broker runs: its pid, for the app's "is this still the same process" checks, and to stop it.

@@ -76,6 +76,8 @@ impl Turns {
                 // not done yet: its tasks wake it again when they end
                 if self.tasks.contains(key) { return None; }
                 let said = self.running.remove(key)?.said;
+                // stopped by the user, here or on another device
+                if error.as_deref() == Some(agent_core::INTERRUPTED) { return None; }
                 let (what, said) = if *ok { ("finished", said) } else { ("stopped with an error", error.clone().unwrap_or_default()) };
                 return Some(notice::private_body(&format!("{} {what}", self.agent(key)), key, None, self.titles.get(key).map(String::as_str), Some(&said)));
             }
@@ -194,6 +196,9 @@ mod tests {
         assert_eq!((t.show()["step"].as_str(), t.show()["since"].as_u64()), (Some("Waiting for your answer"), Some(1)));
         let v = told(t.event("c:1", &end(false), 2));
         assert_eq!((v["text"].as_str(), v["said"].as_str()), (Some("Claude stopped with an error"), Some("no credit")));
+        // a turn the user stopped is no news
+        t.event("c:1", &Event::Working, 2);
+        assert!(t.event("c:1", &Event::TurnEnd { ok: false, error: Some(agent_core::INTERRUPTED.into()), usage: None, duration_ms: None }, 3).is_none());
         t.agents.insert("c:2".into(), "Codex");
         t.event("c:2", &Event::Working, 3);
         assert_eq!(told(t.event("c:2", &end(true), 4)), json!({"text": "Codex finished", "agent": "Codex", "key": "c:2"}));

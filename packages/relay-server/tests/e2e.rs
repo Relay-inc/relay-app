@@ -39,7 +39,7 @@ fn start_bin(mut cmd: Command, tag: &str, port: u16, env: Vec<(String, String)>)
     // Claude turn, which needs this Mac's login
     if tag != "claude" { cmd.env("CLAUDE_CONFIG_DIR", data.join("claude")); }
     // a stand-in for claude that says how it was started (start_builds_claude_from_the_laptops_profile)
-    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "forget" || tag == "twostarts" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
+    if tag == "start" || tag == "notify" || tag == "keepsid" || tag == "interrupts" || tag == "forget" || tag == "twostarts" { cmd.env("RELAY_CLAUDE", data.join("fake-claude")); }
     let child = cmd.args(["serve", "--port", &port.to_string(), "--bind", "127.0.0.1"]).env("RELAY_SERVER_DATA", &data).env("RELAY_AGENTS_DIR", &agents)
         // the brokers outlive the test: they go a minute later
         .env("RELAY_BROKER_GRACE_SECS", "60").envs(env.iter().cloned()).stderr(Stdio::null()).spawn().unwrap();
@@ -448,6 +448,33 @@ fn a_stopped_conversation_keeps_its_session() {
     let _c = laptop.start("k:1", "K", "", "", "", sid.as_deref()).unwrap();
     let args = std::fs::read_to_string(&log).unwrap();
     assert!(args.lines().last().unwrap().contains("--resume 0b1e2c3d-0000-4000-8000-000000000002"), "{args}");
+}
+
+/// A phone's stop interrupts the turn and kills the agent once it ended: a kill alone loses what the turn wrote so far.
+#[cfg(unix)]
+#[test]
+fn a_stop_interrupts_the_turn_before_the_kill() {
+    let s = start("interrupts");
+    let fake = s.data.join("fake-claude");
+    let log = s.data.join("turn.log");
+    // the turn's end is logged a moment after the interrupt: a kill in between would lose it
+    std::fs::write(&fake, format!("#!/bin/sh\nwhile IFS= read -r l; do case \"$l\" in\n *initialize*) echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b1e2c3d-0000-4000-8000-000000000004\"}}';;\n *'\"interrupt\"'*) sleep 0.3; echo saved >> {0}; echo '{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_streaming\"}}';;\n *'\"user\"'*) echo '{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"half\"}}]}}}}';;\nesac; done\n", log.display())).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let laptop = paired(&s, "laptop");
+    laptop.unlock(&relay_remote::tls::random_key()).unwrap();
+    laptop.profile_put(&serde_json::json!({"opts": {}, "args": [], "env": []})).unwrap();
+    let mut c = laptop.start("s:1", "S", "", "", "", None).unwrap();
+    assert!(next(&mut c.frames).contains("session_id"));
+    writeln!(c.stdin, "{}", serde_json::json!({"type": "user", "message": {"role": "user", "content": "go"}})).unwrap();
+    c.stdin.flush().unwrap();
+    while !next(&mut c.frames).contains("half") {}
+    // the server follows the conversation on a connection of its own: until it saw the turn too
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !laptop.pending_state().unwrap().1.iter().any(|k| k == "s:1") { assert!(Instant::now() < deadline, "no turn seen"); std::thread::sleep(Duration::from_millis(20)); }
+    laptop.kill("s:1", c.agent.id()).unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), "saved\n");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !laptop.list().unwrap().is_empty() { assert!(Instant::now() < deadline, "still runs"); std::thread::sleep(Duration::from_millis(50)); }
 }
 
 /// A conversation idle for the grace ends its agent although a device follows it, and goes on, on the same session, with

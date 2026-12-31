@@ -284,7 +284,7 @@ fn parse(ev: &Value) -> Vec<Event> {
                 if busy && r["error_code"] != "reload_plugins_busy" { out.push(Event::Stderr { text: format!("relay-mail ({}): {}", r["request_id"].as_str().unwrap_or(""), r["error"]) }); }
                 else { out.push(Event::Reload { busy }); }
             } else if r["request_id"] == "interrupt" {
-                // the app's interrupt before a move: with no turn running there is nothing to interrupt, no failure
+                // the app's interrupt before a stop: with no turn running there is nothing to interrupt, no failure
             } else if r["subtype"] == "error" { out.push(Event::Stderr { text: format!("relay-mail ({}): {}", r["request_id"].as_str().unwrap_or(""), r["error"]) }); }
             // the slash commands and skills this vault has, for the composer's completion
             if (r["request_id"] == "init" || reload) && r["response"]["commands"].is_array() { out.push(Event::Commands { commands: r["response"]["commands"].clone() }); }
@@ -321,7 +321,7 @@ fn parse(ev: &Value) -> Vec<Event> {
         }
         "result" => {
             let ok = ev["is_error"] != true && ev["subtype"] == "success";
-            let error = (!ok).then(|| ev["result"].as_str().filter(|s| !s.is_empty()).or(ev["subtype"].as_str()).unwrap_or("").to_string());
+            let error = if interrupted(ev) { Some(agent_core::INTERRUPTED.to_string()) } else { (!ok).then(|| ev["result"].as_str().filter(|s| !s.is_empty()).or(ev["subtype"].as_str()).unwrap_or("").to_string()) };
             let u = &ev["usage"];
             let n = |k: &str| u[k].as_u64().unwrap_or(0);
             let usage = u.is_object().then(|| TurnUsage { input: n("input_tokens"), output: n("output_tokens"), cache_read: n("cache_read_input_tokens"),
@@ -347,6 +347,9 @@ pub fn tasks(set: &Value) -> Event {
         run: t["run_id"].as_str().map(String::from) }).collect() }
 }
 
+/// A turn's `result` after an interrupt: `aborted_streaming` in its text, `aborted_tools` in a tool call (Claude Code 2.1.358).
+fn interrupted(result: &Value) -> bool { result["is_error"] == true && result["terminal_reason"].as_str().is_some_and(|r| r.starts_with("aborted_")) }
+
 /// What a line says about where the conversation stands. A turn runs from its first output to its `result` (whoever
 /// follows never sees what is written to the agent).
 pub fn standing(project: &str, ev: &Value) -> Standing {
@@ -358,6 +361,7 @@ pub fn standing(project: &str, ev: &Value) -> Standing {
         title: title_of(ev),
         running: match kind { "assistant" | "stream_event" => Some(true), "result" => Some(false), _ => None },
         said: if kind == "result" { ev["result"].as_str().map(String::from) } else { None },
+        interrupted: kind == "result" && interrupted(ev),
         tasks,
         remote: (kind == "control_response" && ev["response"]["request_id"] == "remote").then(|| ev["response"]["response"]["session_url"].is_string()),
         card: crate::permission::card(project, ev),
@@ -627,7 +631,16 @@ mod tests {
         assert_eq!(parse_all(&[no]), [Event::Remote { on: false, url: None, state: Some("Remote Control cannot be enabled from inside a remote session".into()) }]);
         let err = json!({"type": "control_response", "response": {"subtype": "error", "request_id": "model", "error": "nope"}});
         assert_eq!(parse_all(&[err]), [Event::Stderr { text: "relay-mail (model): \"nope\"".into() }]);
-        // an interrupt with no turn running is refused: before a move, that is no failure to show
+        // an interrupted turn, in its text and in a tool call (as Claude Code 2.1.358 wrote them): its own word, not the raw subtype
+        for why in ["aborted_streaming", "aborted_tools"] {
+            let end = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "terminal_reason": why});
+            assert!(matches!(&parse_all(&[end.clone()])[..], [Event::TurnEnd { ok: false, error: Some(e), .. }] if e == agent_core::INTERRUPTED));
+            assert!(standing("", &end).interrupted);
+        }
+        let failed = json!({"type": "result", "subtype": "error_during_execution", "is_error": true});
+        assert!(matches!(&parse_all(&[failed.clone()])[..], [Event::TurnEnd { ok: false, error: Some(e), .. }] if e == "error_during_execution"));
+        assert!(!standing("", &failed).interrupted);
+        // an interrupt with no turn running is refused: before a stop, that is no failure to show
         let idle = json!({"type": "control_response", "response": {"subtype": "error", "request_id": "interrupt", "error": "no turn"}});
         assert!(parse_all(&[idle]).is_empty());
         // a side question's answer and failure are events of their own, never relay-mail's stderr
