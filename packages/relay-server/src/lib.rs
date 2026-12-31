@@ -587,7 +587,11 @@ impl Server {
             "kill" => {
                 let k = key(&req["key"]);
                 self.drop_retry(&k);
-                let done = self.sup.kill(&k, req["pid"].as_u64().unwrap_or(0) as u32);
+                let pid = req["pid"].as_u64().unwrap_or(0) as u32;
+                let op = self.sup.op(&k);
+                self.interrupt(&k, pid);
+                let done = self.sup.kill_in(&op, &k, pid);
+                drop(op);
                 self.drop_retry(&k); // again: its turn may have been refused just before it stopped
                 reply(&mut w, done)
             }
@@ -1316,6 +1320,19 @@ impl Server {
         if !exited { eprintln!("relay-server: {} lost {key}'s broker without an exit line", stamp()); } else { mark_gone(key, pid); }
         self.forget_state(key);
     }
+    /// Interrupts the turn that agent `pid` of `key` runs, before it is killed: what it wrote so far is in its transcript
+    /// then. Returns once the turn ended, or after TURN_END_WAIT (the kill comes anyway).
+    fn interrupt(&self, key: &str, pid: u32) {
+        let busy = || self.busy.lock().unwrap_or_else(|e| e.into_inner()).contains(key);
+        // shortcut: an orchestrator's queued reports go out when its turn ends, into the agent about to be killed: its turn
+        // is cut off as before, until its stop can hold those back
+        if !busy() || relay_orch::is_orch(plain(key)) { return; }
+        let Some(m) = broker::load_meta(&broker::meta_path(key)) else { return };
+        let Some(line) = agent_registry::get_or_first(Some(&m.provider)).interrupt() else { return };
+        if host_cmd(key, Some(pid), None, "input", json!({"line": line})) != Some(Ok(())) { return; }
+        let until = Instant::now() + broker::TURN_END_WAIT;
+        while busy() && Instant::now() < until { thread::sleep(Duration::from_millis(20)); }
+    }
     /// What a line of a conversation's output does here: its session (for `list`), its title, and, when the device's
     /// laptop gave an ntfy topic (in its profile), a permission card or a turn that ended while no device follows it goes
     /// there. Nothing of the conversation goes along (ntfy.sh is a public server), only that something waits.
@@ -1326,7 +1343,7 @@ impl Server {
         if let Some(t) = s.title { self.say_title(key, t); }
         let what = if s.card.is_some() { waits(agent) }
             // a turn that ends with background tasks still running is not done: they wake it again when they end
-            else if s.running == Some(false) && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", agent.short_name()) } else { return };
+            else if s.running == Some(false) && !s.interrupted && !self.tasks.lock().unwrap().contains_key(key) { format!("{} finished", agent.short_name()) } else { return };
         self.push_card(key, &what, s.card.as_ref(), s.said.as_deref());
     }
     /// The push for a card that waits or a turn that ended, and the record of it (a card is pushed once).
@@ -1902,7 +1919,7 @@ mod launch_tests {
         let m = broker::load_meta(&broker::meta_path(&key)).unwrap();
         assert_eq!((m.pid, m.turns), (0, 1));
         let sup = supervisor::Supervisor::default();
-        assert!(sup.kill(&key, 7).is_err() && sup.kill(&key, 0).is_err(), "nothing to signal");
+        assert!([7, 0].iter().all(|pid| sup.kill_in(&sup.op(&key), &key, *pid).is_err()), "nothing to signal");
         fs::remove_file(broker::meta_path(&key)).ok();
     }
     // a stand-in host on the conversation's socket: `p <pid> ?`, then a numbered host's answers; its listener serves one connection

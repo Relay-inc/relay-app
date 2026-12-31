@@ -513,6 +513,7 @@ export const closeBtw = (key: string) =>
   });
 // the stops on their way, per conversation: whether each went through
 const stopping = new Map<string, Promise<boolean>>();
+export const isStopping = (key: string) => stopping.has(key);
 /** Stop a conversation's running turn, the open one's without `key`. What is held stays held, until the user sends or
  *  clears it. Resolves false when the stop did not get through: the turn goes on, with why. */
 export function stopChat(key = selected()): Promise<boolean> {

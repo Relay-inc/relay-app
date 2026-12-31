@@ -249,6 +249,7 @@ pub fn standing(project: &str, ev: &Value) -> Standing {
             _ => None,
         },
         said: p["said"].as_str().map(String::from),
+        interrupted: method == Some("turn/completed") && p["turn"]["status"] == agent_core::INTERRUPTED,
         tasks: (method == Some(crate::bridge::TASKS)).then(|| Some(&p["tasks"]).filter(|t| t.as_array().is_some_and(|t| !t.is_empty())).cloned().unwrap_or_default()),
         card: card(project, ev),
         closing: method == Some("serverRequest/resolved"),

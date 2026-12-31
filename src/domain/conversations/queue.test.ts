@@ -77,6 +77,25 @@ test("a turn that failed, or one that ended after a stop, sends nothing", () => 
   assert.equal(late.next.held["c:1"].length, 2);
 });
 
+test("the user's own stop ends an interrupted turn without a word; elsewhere it says so, and the queue stays", () => {
+  const interrupted = (state: ConversationsState) => {
+    const effects: ReturnType<typeof applyAgentEvent> = [];
+    const next = produce(state, draft => {
+      effects.push(...applyAgentEvent(draft, "c:1", { type: "turn_end", ok: false, error: "interrupted" }, env));
+    });
+    return { next, effects };
+  };
+  const stopped = edit(running(), draft => void (draft.status["c:1"] = "idle"));
+  assert.deepEqual(interrupted(stopped), { next: stopped, effects: [] });
+  const elsewhere = interrupted(running());
+  assert.deepEqual(elsewhere.next.messages["c:1"], [{ kind: "err", text: "work.interrupted" }]);
+  assert.equal(elsewhere.next.held["c:1"].length, 2);
+  assert.equal(
+    elsewhere.effects.some(effect => effect.kind === "send-held"),
+    false,
+  );
+});
+
 test("a turn end with nothing held is as before", () => {
   const { effects } = end(edit(fresh(), draft => void (draft.status["c:1"] = "busy")));
   assert.equal(

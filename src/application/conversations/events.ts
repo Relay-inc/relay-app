@@ -15,7 +15,7 @@ import { imageUrl } from "./images";
 import { captureWhenIdle } from "../today/capture";
 import { rereadHistory } from "./history";
 // actions import this file back: fine, each only calls the other from a function
-import { sendQueued } from "./actions";
+import { isStopping, sendQueued } from "./actions";
 import { finishPrep } from "../calendar/prep";
 import { showArtifact } from "../artifacts/artifacts";
 
@@ -112,6 +112,11 @@ export function onAgentEvent(key: string, event: AgentEvent, provider = "claude"
     return;
   }
   flush();
+  // what still streamed in after the user's stop marked the turn as running again: it is over, not interrupted
+  if ((event.type === "turn_end" || event.type === "exit") && isStopping(key))
+    useConversationsStore.setState(draft => {
+      draft.status[key] = "idle";
+    });
   apply([[key, event, provider]]);
   // a conversation left alone after a turn is read for the vault (application/today/capture)
   captureWhenIdle(key, event.type === "turn_end");

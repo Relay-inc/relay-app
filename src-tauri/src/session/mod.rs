@@ -452,7 +452,10 @@ pub(crate) fn end(state: &App, key: &str) -> bool {
 
 pub(crate) fn stop(app: &AppHandle, state: &App, project: &str) {
     if orch::is_worker(project) { orch::stop(app, project); return; }
-    if end(state, project) { tauri_sink::drop_cards(&crate::pending_dir(app), project); }
+    // shortcut: an orchestrator's queued reports go out when its turn ends, into the agent about to be killed: its turn is
+    // cut off as before, until its stop can hold those back
+    let ended = if orch::is_orch(project) { end(state, project) } else { starts::end_turn(locks(state), project, broker::TURN_END_WAIT) };
+    if ended { tauri_sink::drop_cards(&crate::pending_dir(app), project); }
 }
 
 /// Relay itself writes a turn into a conversation of the app (the orchestrator's briefs and reports): its process

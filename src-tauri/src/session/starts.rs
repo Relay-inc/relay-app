@@ -3,7 +3,9 @@
 // the table of agents (App.procs), which every other conversation and the window read.
 use super::Proc;
 use std::collections::HashMap;
+use std::io::Write;
 use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// The conversations at work, true for a message on its way, false for an agent being taken back.
 /// Lock order everywhere: a conversation's start, then `vault_gate`, then `procs`: never wait here with one of those held.
@@ -72,19 +74,37 @@ pub(super) fn in_slot<'a, T, R>(at: Locks<'a>, key: &str, look: impl FnOnce(&mut
 /// starts after this one is gone. Stopping one on a work machine goes over the network, so nothing else waits for it.
 pub(super) fn end(at: Locks, key: &str) -> bool {
     let _start = at.starts.begin(key);
-    let x = at.procs.lock().unwrap().remove(key);
+    kill(at.procs, key)
+}
+fn kill(procs: &Mutex<HashMap<String, Proc>>, key: &str) -> bool {
+    let x = procs.lock().unwrap().remove(key);
     x.map(|mut x| x.child.kill().ok()).is_some()
+}
+/// As `end`, with the turn that runs interrupted first: what it wrote so far is in its transcript then, where a kill alone
+/// loses it. Killed after `wait` all the same. A message sent meanwhile waits, as in `end`.
+pub(super) fn end_turn(at: Locks, key: &str, wait: Duration) -> bool {
+    let _start = at.starts.begin(key);
+    let turns = || at.procs.lock().unwrap().get(key).map_or(0, |x| x.turns.count());
+    let sent = at.procs.lock().unwrap().get_mut(key).filter(|x| x.turns.busy()).and_then(|x| {
+        let line = crate::agents::get(x.provider).ok()?.interrupt()?;
+        writeln!(x.stdin, "{line}").and_then(|_| x.stdin.flush()).ok()?;
+        Some(x.turns.count())
+    });
+    if let Some(before) = sent {
+        let until = Instant::now() + wait;
+        while turns() >= before && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
+    }
+    kill(at.procs, key)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::broker;
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{mpsc, Arc};
-    use std::time::{Duration, Instant};
 
     const SLOW: Duration = Duration::from_millis(1500);
     /// What does not wait for the slow server, on a loaded machine too.
@@ -164,6 +184,53 @@ mod tests {
             assert_eq!(app.stopped.load(Ordering::SeqCst), 1);
             assert!(app.procs.lock().unwrap().is_empty());
         });
+    }
+
+    /// Conversation "c" with a turn running, whose agent ends it when `obeys` and hears its lines in what comes back.
+    fn at_work(app: &App, obeys: bool) -> Arc<Mutex<Vec<u8>>> {
+        struct Agent(Arc<Mutex<Vec<u8>>>);
+        impl Write for Agent {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0.lock().unwrap().extend(b); Ok(b.len()) }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let heard = Arc::new(Mutex::new(vec![]));
+        let mut x = app.proc("c");
+        x.stdin = Box::new(Agent(heard.clone()));
+        x.sent();
+        if !obeys { x.sent(); }
+        app.procs.lock().unwrap().insert("c".into(), x);
+        heard
+    }
+
+    // a stop killed the agent in the middle of its answer: Claude keeps nothing of such a turn, "Send now" went to an agent that forgot it
+    #[test]
+    fn a_stop_interrupts_the_turn_and_kills_once_it_ended() {
+        let app = App::default();
+        let heard = at_work(&app, true);
+        std::thread::scope(|s| {
+            let stop = s.spawn(|| { let t = Instant::now(); (end_turn(app.locks(), "c", Duration::from_secs(20)), t.elapsed()) });
+            while heard.lock().unwrap().is_empty() { std::thread::yield_now(); }
+            assert_eq!(app.stopped.load(Ordering::SeqCst), 0, "not killed while the turn ends");
+            assert!(app.starts.try_begin("c").is_none(), "a message sent now waits for the stop");
+            app.procs.lock().unwrap().get_mut("c").unwrap().turn_ended();
+            let (stopped, took) = stop.join().unwrap();
+            assert!(stopped && took < Duration::from_secs(10), "{took:?}");
+        });
+        assert!(String::from_utf8_lossy(&heard.lock().unwrap()).contains("\"interrupt\""));
+        assert_eq!(app.stopped.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_turn_that_does_not_end_is_killed_and_an_idle_agent_is_not_interrupted() {
+        let app = App::default();
+        at_work(&app, false);
+        assert!(end_turn(app.locks(), "c", Duration::from_millis(100)));
+        assert_eq!(app.stopped.load(Ordering::SeqCst), 1);
+        let heard = at_work(&app, true);
+        app.procs.lock().unwrap().get_mut("c").unwrap().turn_ended();
+        assert!(end_turn(app.locks(), "c", Duration::from_secs(20)));
+        assert!(heard.lock().unwrap().is_empty());
+        assert!(!end_turn(app.locks(), "c", Duration::from_secs(20)), "nothing runs");
     }
 
     #[test]

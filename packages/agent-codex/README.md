@@ -52,8 +52,8 @@ Then Settings › Agents › Codex › Use. The program defaults to the first of
   on every `turn/start` after it, so the process and thread stay. "" is the model the thread resolved when started
   without one, else `model/list`'s default. An effort change still restarts the process once idle, as for Claude Code.
 - **Interrupt**: `turn/interrupt` with the turn id of the last `turn/started`; the turn ends `interrupted`, the
-  process and thread stay. The app sends it before it stops a conversation for a move; Stop itself kills the process,
-  as for every provider.
+  process and thread stay. The app sends it before it stops a conversation, for Stop, Send now and a move: the turn's
+  answer so far is in the rollout then. The process is killed after it, as for every provider.
 - **Title** (`caps.title`): Claude Code's title prompt through `write` (`codex exec`, no tools).
 - **Jobs** (`caps.jobs`: page actions, filing the Inbox, a closed conversation's vault capture, finding icons): one
   `codex exec --ephemeral` in the vault, `codex exec fork <thread>` when it continues a copy of a conversation, the prompt
