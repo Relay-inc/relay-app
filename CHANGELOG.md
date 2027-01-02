@@ -14,6 +14,8 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ## [Unreleased]
 
+## [0.0.109] - 2027-01-02
+
 ### Added
 
 - Attach any file to a message on the phone: + now offers Gallery and Files, up to 20 MB a file. Android's share sheet
