@@ -41,7 +41,7 @@ export function ImageThumbs({
             />
             {onRemove ? (
               <button
-                className="absolute -top-1.5 -right-1.5 hidden group-hover:grid focus-visible:grid size-4 rounded-full p-0 bg-label text-bg text-sm leading-none place-items-center cursor-default"
+                className="absolute -top-1.5 -right-1.5 hidden group-hover:grid focus-visible:grid pointer-coarse:grid size-4 pointer-coarse:size-6 pointer-coarse:-top-3 pointer-coarse:-right-3 rounded-full p-0 bg-label text-bg text-sm leading-none place-items-center cursor-default"
                 title={t("img.remove")}
                 aria-label={t("img.removeLabel")}
                 onClick={e => {

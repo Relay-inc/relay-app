@@ -3216,6 +3216,7 @@ export default {
   "phone.waitingNow": "Wacht op je",
   "phone.effortPill": "Inspanning: {name}",
   "phone.addPhoto": "Foto toevoegen",
+  "phone.attach": "Foto of bestand toevoegen",
   "phone.macAsleep": "Op je Mac · offline",
   "phone.agentAsks": "{agent} vraagt · {n} van {total}",
   "phone.agentAsksOne": "{agent} vraagt",

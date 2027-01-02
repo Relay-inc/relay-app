@@ -1266,6 +1266,30 @@ const VIEWS = {
     await waitText("offline");
     await settle(page);
   },
+  // the phone's + in the composer (PR phone-attach-files): a photo from the gallery or any file
+  "phone-attach": async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, server.url, { path: "/mobile.html" });
+    await phoneChats();
+    await page.getByText("Pipeline chart").first().click();
+    await page.getByRole("button", { name: "Add photo or file" }).click();
+    await waitText("Gallery");
+    await settle(page);
+  },
+  // files picked there: one waits as a chip, one is too big
+  "phone-attached": async () => {
+    await VIEWS["phone-attach"]();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await page.locator("input[type=file]").setInputFiles([
+      { name: "quote-2026.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") },
+      { name: "export.zip", mimeType: "application/zip", buffer: Buffer.alloc((20 << 20) + 1) },
+    ]);
+    await page.evaluate(() => window.__harness.pressBack());
+    await waitText("export.zip: Too big");
+    await settle(page);
+    await cdp.detach(); // the next view has a mouse again
+  },
   // the phone's Files sheet from the folder in the conversation's header (PR conversation-files)
   "phone-files": async () => {
     await page.setViewportSize({ width: 390, height: 844 });

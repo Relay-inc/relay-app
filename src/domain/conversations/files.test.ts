@@ -14,6 +14,7 @@ test("attached paths go after the text and come back out of it", () => {
 test("a file's name is its last part", () => {
   assert.equal(fileName("/Users/l/a.pdf"), "a.pdf");
   assert.equal(fileName("/Users/l/folder/"), "folder");
+  assert.equal(fileName("/srv/vault/Attachments/Shared/1700000000000-a.pdf"), "a.pdf");
 });
 
 const card = (tool_name: string, input: Pending["input"]): Pending => ({ id: "1", project: "c:1", tool_name, input });
