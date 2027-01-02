@@ -16,7 +16,7 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 ### Fixed
 
-- Steps and explanations Claude gives with a question show in full in the conversation, above the question's card, on the Mac and on the phone. With the newest Claude models only a short summary of them arrived, under Thinking. On the phone the card then starts as a small bar, so you can read them first; tap it to answer.
+- Steps and explanations Claude gives with a question show in full in the conversation, above the question's card, on the Mac and on the phone. With the newest Claude models only a short summary of them arrived, under Thinking. On the phone the card then starts as a small bar, so you can read them first; tap it to answer (#933).
 
 ## [0.0.109] - 2027-01-02
 
