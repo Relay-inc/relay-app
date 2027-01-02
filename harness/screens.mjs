@@ -421,7 +421,7 @@ const workspacePage = async (fixture, height = 1200, name = "Northwind") => {
   await settle(page);
 };
 
-const STEPS_QUESTION = `The import script is on the build server, not on this Mac. Copy it over first.
+const STEPS = `The import script is on the build server, not on this Mac. Copy it over first.
 
 **Careful:** it empties the local test database. Old settings are kept as \`*.bak\`.
 
@@ -433,14 +433,21 @@ const STEPS_QUESTION = `The import script is on the build server, not on this Ma
    \`\`\`
 
 2. Run the app and sign in:
-pnpm dev
-
-How did it go?`;
-const askSteps = (project, question) =>
+pnpm dev`;
+// as agent-claude gives them: what stands above the question is a message, the card has the question
+const askSteps = (project, lead, question) =>
   page.evaluate(
-    ([key, text]) =>
+    ([key, steps, text]) => {
+      window.__harness.emitAgent(window.__harness.keys[key], { type: "text", text: steps });
+      window.__harness.emitAgent(window.__harness.keys[key], {
+        type: "tool_call",
+        id: "toolu_steps",
+        name: "AskUserQuestion",
+        input: {},
+      });
       window.__harness.addPending({
         id: "ask-steps",
+        tool_use_id: "toolu_steps",
         project: window.__harness.keys[key],
         provider: "claude",
         kind: "question",
@@ -449,8 +456,9 @@ const askSteps = (project, question) =>
         input: {
           questions: [{ question: text, options: ["It works", "Something failed", "Later"].map(label => ({ label })) }],
         },
-      }),
-    [project, question],
+      });
+    },
+    [project, lead, question],
   );
 
 async function recordFromTitleBar(fixture) {
@@ -853,21 +861,24 @@ const VIEWS = {
   "phone-question-long-dark": async () => {
     await phoneQuestionLong("dark");
   },
-  // a question that has steps and commands in it reads as markdown, on the phone and on the Mac
+  // steps with a question are a message above its card, on the phone (the card starts folded) and on the Mac
   "phone-question-steps": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, server.url, { path: "/mobile.html" });
-    await askSteps("sentFiles", STEPS_QUESTION);
+    await page.getByRole("button", { name: "Chats", exact: true }).first().click();
     await page.getByText("Pipeline chart").first().click();
+    await page.getByPlaceholder(/^Message /).waitFor();
+    await askSteps("sentFiles", STEPS, "How did it go?");
     await waitText("How did it go?");
     await settle(page);
   },
   "question-steps": async () => {
     await page.emulateMedia({ colorScheme: "light" });
     await open(page, server.url);
-    await askSteps("sentFiles", STEPS_QUESTION);
     await page.getByText("Pipeline chart").first().click();
+    await waitText("Pipeline chart");
+    await askSteps("sentFiles", STEPS, "How did it go?");
     await waitText("How did it go?");
     await page.getByText("How did it go?").last().scrollIntoViewIfNeeded();
     await settle(page);

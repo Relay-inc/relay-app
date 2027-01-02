@@ -78,6 +78,13 @@ export const foldable = (card: Pending) =>
     ? !!card.input.questions?.length
     : card.tool_name === "ExitPlanMode" && typeof card.input.plan === "string";
 
+/** Whether a question comes right after something to read first (steps, an explanation: more than one line), which its
+ *  open card would cover on a phone: it starts folded. */
+export function readFirst(card: Pending, items: Item[] = []) {
+  const before = items[items.findIndex(item => !!item.id && item.id === card.tool_use_id) - 1];
+  return isQuestion(card) && before?.kind === "ai" && before.text.trim().includes("\n");
+}
+
 /** The steps of a plan (ExitPlanMode) as a list: its numbered lines, else its bulleted ones, markdown emphasis dropped.
  *  Empty when the plan has none (it is shown as the document it is). */
 export function planSteps(plan: string) {

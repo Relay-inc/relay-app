@@ -13,7 +13,8 @@ Claude Code as an agent provider.
   "tool_name","input","permission_suggestions"?,"tool_use_id"}}` and waits, without a deadline, for a `control_response` with
   `behavior: "allow"` (`updatedInput`, and `updatedPermissions` for "always allow") or `"deny"` (`message`). The app writes the card
   (id from the request id, `relay: true`) and `respond` builds the response; AskUserQuestion is the same request, its answers in
-  `updatedInput.answers`.
+  `updatedInput.answers`. What Claude puts above a `---` line in a question is shown as a message, not on the card
+  (`split_question`): text before a tool call comes back from the newer models only as a summary.
 - **History, subagents** (`src/subagents.rs`): `~/.claude/projects/<vault-slug>/<sid>.jsonl` and `<sid>/subagents/`.
   Terminal and background sessions: `claude agents --json`, `claude attach`, `claude stop`.
 - **Usage** (`src/usage_log.rs`): plan limits from `api.anthropic.com/api/oauth/usage` with the CLI's own keychain login

@@ -776,6 +776,32 @@ const flows = {
     await row.waitFor({ state: "detached" });
     await button("Undo").waitFor();
   },
+  "a question after steps starts folded, and a tap opens it": async () => {
+    await start();
+    await openChart();
+    await inConversation();
+    await page.evaluate(() => {
+      const { emitAgent, addPending, keys } = window.__harness;
+      emitAgent(keys.sentFiles, { type: "text", text: "1. Open the portal\n2. Save the key" });
+      emitAgent(keys.sentFiles, { type: "tool_call", id: "toolu_s", name: "AskUserQuestion", input: {} });
+      addPending({
+        id: "flow-steps",
+        project: keys.sentFiles,
+        provider: "claude",
+        kind: "question",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "toolu_s",
+        at: Date.now(),
+        input: { questions: [{ question: "Key saved?", options: [{ label: "Saved" }] }] },
+      });
+    });
+    const title = page.getByRole("button", { name: /^Claude asks/ });
+    await title.waitFor();
+    assert.equal(await title.getAttribute("aria-expanded"), "false");
+    await page.getByText("Save the key").waitFor();
+    await title.click();
+    await page.getByText("Saved", { exact: true }).waitFor();
+  },
   "moving: a question card folds and unfolds": async () => {
     await moving();
     await start();

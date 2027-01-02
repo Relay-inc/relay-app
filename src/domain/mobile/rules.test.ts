@@ -13,6 +13,7 @@ import {
   needsNow,
   notPaired,
   openProblem,
+  readFirst,
   planSteps,
   recentKeys,
   sectionsOf,
@@ -141,6 +142,17 @@ test("a plan and a question fold, a permission does not", () => {
 
 const tool = (name: string): Item => ({ kind: "tool", text: "", tool: { name, input: {} } });
 const said = (text: string): Item => ({ kind: "ai", text });
+
+test("a question after steps starts folded, so they can be read", () => {
+  const card = { id: "1", tool_name: "AskUserQuestion", tool_use_id: "t1", input: {} } as Pending;
+  const call = { ...tool("AskUserQuestion"), id: "t1" };
+  assert.equal(readFirst(card, [said("1. Open X\n2. Save"), call]), true);
+  assert.equal(readFirst(card, [said("One thing first."), call]), false);
+  assert.equal(readFirst(card, [said("1. Open X\n2. Save"), tool("Bash"), call]), false);
+  assert.equal(readFirst(card, [call]), false);
+  assert.equal(readFirst(card), false);
+  assert.equal(readFirst({ ...card, tool_name: "Bash" }, [said("1. Open X\n2. Save"), call]), false);
+});
 const items = [
   said("before"),
   tool("Read"),

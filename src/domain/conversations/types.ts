@@ -150,6 +150,7 @@ export type Pending = {
   project: string;
   kind?: string;
   tool_name: string;
+  tool_use_id?: string | null; // the tool call it is for, when the agent names it
   input: ToolInput;
   suggestions?: unknown[];
   at?: number; // when it was raised, seconds since the epoch
