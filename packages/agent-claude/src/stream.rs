@@ -24,10 +24,14 @@ fn user_text(c: &Value) -> String {
     c.as_str().map(String::from).unwrap_or_else(|| c.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"))
 }
 
-/// The blocks of an assistant message: text (not blank, unless it streamed already) and tool calls.
+/// The blocks of an assistant message: text (not blank, unless it streamed already) and tool calls. The steps Claude
+/// put above a question are a message before it; the card has the question ([`crate::permission::split_question`]).
 fn assistant(content: &Value, streamed: bool, out: &mut Vec<Event>) {
     for c in content.as_array().into_iter().flatten() {
         if c["type"] == "text" && !streamed { if let Some(t) = c["text"].as_str().filter(|t| !t.trim().is_empty()) { out.push(Event::Text { text: t.into(), delta: false }); } }
+        for q in c["input"]["questions"].as_array().filter(|_| c["type"] == "tool_use" && c["name"] == "AskUserQuestion").into_iter().flatten() {
+            if let Some((lead, _)) = q["question"].as_str().and_then(crate::permission::split_question) { out.push(Event::Text { text: lead.into(), delta: false }); }
+        }
         if c["type"] == "tool_use" { out.push(Event::ToolCall { id: c["id"].as_str().unwrap_or("").into(), name: c["name"].as_str().unwrap_or("").into(), input: c["input"].clone() }); }
     }
 }
@@ -840,6 +844,20 @@ mod tests {
         assert!((cost(0.0059) - 0.0021).abs() < 1e-9);
     }
 
+    #[test]
+    fn steps_above_a_question_are_a_message_before_it() {
+        let input = json!({"questions": [{"question": "1. Open X\n\n---\n\nDone?"}]});
+        let line = json!({"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": input}]}});
+        let want = [Event::Text { text: "1. Open X".into(), delta: false }, Event::ToolCall { id: "t1".into(), name: "AskUserQuestion".into(), input }];
+        // live, also in a message whose own text streamed, and from the transcript
+        let streamed = json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}});
+        let piece = json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hi"}}});
+        assert_eq!(parse_all(&[line.clone()]), want);
+        assert_eq!(parse_all(&[streamed, piece, line.clone()])[1..], want);
+        let mut out = vec![];
+        history_line(&line, &mut out);
+        assert_eq!(out, want);
+    }
     #[test]
     fn a_transcript_shows_the_boundary_not_the_summary() {
         let mut out = vec![];

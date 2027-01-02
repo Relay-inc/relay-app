@@ -6,12 +6,32 @@
 use agent_core::pending::{card_id, Request};
 use serde_json::{json, Value};
 
+/// A question's text as (what to read first, the question): the last `---` line outside a code block parts them
+/// (prompts/conversation/ask-question.md). Newer Claude models return what they write before a tool call as a short
+/// summary, a tool's input whole: so the steps travel in the question, and show as a message ([`crate::stream`]).
+pub fn split_question(text: &str) -> Option<(&str, &str)> {
+    let (mut at, mut fenced, mut cut) = (0, false, None);
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") { fenced = !fenced; }
+        if !fenced && line.trim() == "---" { cut = Some((at, at + line.len())); }
+        at += line.len();
+    }
+    let (from, to) = cut?;
+    let (lead, question) = (text[..from].trim(), text[to..].trim());
+    (!lead.is_empty() && !question.is_empty()).then_some((lead, question))
+}
+
 /// The card for a `can_use_tool` control request line, None for any other line.
 pub fn card(project: &str, ev: &Value) -> Option<Request> {
     let (rid, req) = (ev["request_id"].as_str()?, &ev["request"]);
     if ev["type"] != "control_request" || req["subtype"] != "can_use_tool" { return None; }
     let name = req["tool_name"].as_str()?;
-    let mut r = Request::new(if name == "AskUserQuestion" { "question" } else { "tool" }, name, req["input"].clone());
+    let (asks, mut input) = (name == "AskUserQuestion", req["input"].clone());
+    // the card has the question alone; its answer goes back under that text, with these questions as `updatedInput`
+    for q in input.get_mut("questions").and_then(Value::as_array_mut).filter(|_| asks).into_iter().flatten() {
+        if let Some(question) = q["question"].as_str().and_then(split_question).map(|(_, question)| question.to_string()) { q["question"] = question.into(); }
+    }
+    let mut r = Request::new(if asks { "question" } else { "tool" }, name, input);
     (r.id, r.project, r.provider) = (card_id(project, rid), project.into(), "claude".into());
     r.tool_use_id = req["tool_use_id"].as_str().map(Into::into);
     r.request_id = Some(rid.into());
@@ -77,6 +97,16 @@ mod tests {
         assert_eq!((q.kind.as_str(), q.suggestions.len()), ("question", 0));
         assert!(card("c:1", &json!({"type": "control_request", "request_id": "x", "request": {"subtype": "mcp_message"}})).is_none());
         assert!(card("c:1", &json!({"type": "assistant"})).is_none());
+    }
+    #[test]
+    fn a_card_has_the_question_without_its_steps() {
+        assert_eq!(split_question("1. Open X\n\n---\n\nDone?"), Some(("1. Open X", "Done?")));
+        assert_eq!(split_question("a\n---\nb\n---\nDone?"), Some(("a\n---\nb", "Done?")), "the last line parts them");
+        // a rule in a code block is the block's; nothing on one side is no split
+        for whole in ["Done?", "---\nDone?", "Done?\n---\n", "Use this?\n```yaml\n---\na: 1\n---\n```", "a --- b"] { assert_eq!(split_question(whole), None, "{whole}"); }
+        let mut ev = ask();
+        ev["request"]["input"]["questions"][0]["question"] = json!("1. Open X\n\n---\n\nDone?");
+        assert_eq!(card("c:1", &ev).unwrap().input["questions"][0]["question"], "Done?");
     }
     #[test]
     fn answers_are_control_responses() {

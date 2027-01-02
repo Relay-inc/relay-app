@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { BgTask, Item } from "../../domain/conversations/types";
-import { catchUp, changeSummary, foldable, openProblem } from "../../domain/mobile/rules";
+import { catchUp, changeSummary, foldable, openProblem, readFirst } from "../../domain/mobile/rules";
 import { formatDuration } from "../../domain/conversations/rules";
 import { liveTasks } from "../../domain/conversations/tasks";
 import { filesOf } from "../../domain/conversations/files";
@@ -273,8 +273,9 @@ export function Conversation({ id }: { id: string }) {
   const lost = !macAsleep && failure?.running !== undefined && !failure.unread;
   const changes = changeSummary(editsOf(items));
   const fileCount = filesOf(items).count;
-  const [foldedCard, setFoldedCard] = useState("");
-  const folded = !!card && foldedCard === card.id;
+  // the card the user folded or opened; one they left alone is open, unless there is something to read first
+  const [fold, setFold] = useState({ card: "", folded: false });
+  const folded = !!card && (fold.card === card.id ? fold.folded : readFirst(card, items));
   const [filesOpen, setFilesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const model = usePick("model", id);
@@ -430,7 +431,12 @@ export function Conversation({ id }: { id: string }) {
       {/* an open tall card needs the room: they are back when it is folded or answered */}
       {card && foldable(card) && !folded ? null : <PhoneTasks id={id} />}
       {card ? (
-        <DockedCard key={card.id} request={card} folded={folded} onFold={fold => setFoldedCard(fold ? card.id : "")} />
+        <DockedCard
+          key={card.id}
+          request={card}
+          folded={folded}
+          onFold={folded => setFold({ card: card.id, folded })}
+        />
       ) : null}
       <VoiceProblem className="mx-3 mb-2 flex-none" />
       <div className="flex flex-none flex-col gap-2 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
