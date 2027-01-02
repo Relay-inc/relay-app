@@ -8,18 +8,20 @@ import { agent } from "../../shared/plugins";
 import { chatAgent } from "../../application/agents/agents";
 import { useConversationsStore } from "../../application/conversations/store";
 import { useDraftsStore } from "../../application/conversations/drafts";
-import { attach, sendMsg, setTyped, typeInto, unattach } from "../../application/conversations/actions";
+import { attach, sendMsg, setTyped, typeInto, unattach, unattachFile } from "../../application/conversations/actions";
 import { slide } from "../../application/motion";
 import { showAgent } from "../../application/navigation/navigation";
 import { request } from "../../application/navigation/requests";
 import { loadServerUsage, useServerUsageStore } from "../../application/mobile/usage";
 import { loginLabel } from "../../domain/mobile/usage";
+import { attachPicked } from "../../application/mobile/attach";
 import { closeConversation, retryOpen, stopPhoneTask, titleOf, usePhoneStore } from "../../application/mobile/phone";
 import { cancelVoice, startVoice, stopVoice, useVoiceStore } from "../../application/mobile/voice";
 import { endVoiceMode, startVoiceMode, useVoiceModeStore } from "../../application/mobile/voice-mode";
 import { ConversationView } from "../features/conversations/ConversationView";
 import { ToLatest } from "../features/conversations/ScrollArrows";
 import { QueueStack, TurnStatus, WorkingRow } from "../features/conversations/WorkQueue";
+import { FileChips } from "../components/FileChips";
 import { ImageThumbs } from "../components/ImageThumbs";
 import { Icon } from "../components/Icon";
 import { changeOf } from "../components/tool-change";
@@ -28,10 +30,11 @@ import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useT } from "../hooks/useT";
 import { DockedCard } from "./PhoneCards";
 import { ConversationSheet, FilesSheet } from "./PhoneSheets";
-import { RoundButton, useAgo, useAnswers, usePick, VoiceProblem } from "./PhoneParts";
+import { RoundButton, Sheet, useAgo, useAnswers, usePick, VoiceProblem } from "./PhoneParts";
 import { PhoneVoiceMode } from "./PhoneVoiceMode";
 
 const NONE: never[] = [];
+const NO_FILES: string[] = [];
 const TASKS: BgTask[] = [];
 const RESULT = { completed: "tasks.completed", failed: "tasks.failed", killed: "tasks.killed" } as const;
 const minutesSince = (at: number) => Math.max(0, Math.floor((Date.now() / 1000 - at) / 60));
@@ -230,6 +233,7 @@ export function Conversation({ id }: { id: string }) {
   const items = useConversationsStore(s => s.messages[id]);
   const typed = useDraftsStore(s => s.typed[id] ?? "");
   const attached = useDraftsStore(s => s.attached[id] ?? NONE);
+  const files = useDraftsStore(s => s.files[id] ?? NO_FILES);
   const entry = usePhoneStore(s => s.list.find(c => c.key === id));
   const failure = usePhoneStore(s => (s.failure?.key === id ? s.failure : null));
   const opening = usePhoneStore(s => (s.opening?.key === id ? s.opening.step : null));
@@ -246,7 +250,23 @@ export function Conversation({ id }: { id: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const photos = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [attachProblem, setAttachProblem] = useState("");
+  const pick = (accept: string) => {
+    setAttachOpen(false);
+    picker.current!.accept = accept;
+    picker.current!.click();
+  };
+  const onPicked = async (picked: File[]) => {
+    setAttachProblem("");
+    // the server's files do not reach a conversation on the Mac: pictures only, they go inline
+    if (entry?.shared) return attach(picked);
+    setUploading(true);
+    setAttachProblem(await attachPicked(id, picked));
+    setUploading(false);
+  };
   const { stickRef, onScroll } = useStickToBottom(scroller, content);
   const name = useDerived(() => agent(chatAgent(id))?.name ?? "");
   const macAsleep = !!failure?.mac;
@@ -336,6 +356,26 @@ export function Conversation({ id }: { id: string }) {
       {settingsOpen ? (
         <ConversationSheet chat={id} busy={busy} answers={answers} onClose={() => setSettingsOpen(false)} />
       ) : null}
+      {attachOpen ? (
+        <Sheet onClose={() => setAttachOpen(false)}>
+          <h2 className="text-center text-lg font-semibold">{t("phone.attach")}</h2>
+          <div className="flex gap-2">
+            {/* no type at all: Android then offers every file */}
+            {[
+              ["image/*", t("phone.capture.gallery")],
+              ["", t("files.title")],
+            ].map(([accept, label]) => (
+              <button
+                key={label}
+                className="h-12 flex-1 rounded-xl bg-well text-base font-semibold"
+                onClick={() => pick(accept)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      ) : null}
       {voiceMode ? <PhoneVoiceMode title={title} /> : null}
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4.5 py-3.5">
         <div ref={content} className="flex flex-col gap-3">
@@ -413,6 +453,8 @@ export function Conversation({ id }: { id: string }) {
           {attached.length ? (
             <ImageThumbs className="px-3 pt-3" urls={attached.map(image => image.url)} onRemove={unattach} />
           ) : null}
+          {files.length ? <FileChips className="px-3 pt-3" paths={files} chat={id} onRemove={unattachFile} /> : null}
+          {attachProblem ? <p className="phone-error mx-3 mt-3 whitespace-pre-line">{attachProblem}</p> : null}
           <textarea
             ref={field}
             className="max-h-36 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base leading-snug outline-none placeholder:text-tertiary"
@@ -427,24 +469,24 @@ export function Conversation({ id }: { id: string }) {
               setTyped(e.target.value);
             }}
           />
-          {/* the bar under the words: a photo, the conversation's settings in one sheet, then dictate and send */}
+          {/* the bar under the words: a photo or a file, the conversation's settings in one sheet, then dictate and send */}
           <div className="flex items-center gap-1 py-1 pr-1 pl-1.5">
             <button
               className="grid size-11 flex-none place-items-center text-secondary"
-              aria-label={t("phone.addPhoto")}
-              disabled={macAsleep}
-              onClick={() => photos.current?.click()}
+              aria-label={t(entry?.shared ? "phone.addPhoto" : "phone.attach")}
+              aria-busy={uploading}
+              disabled={macAsleep || uploading}
+              onClick={() => (entry?.shared ? pick("image/*") : setAttachOpen(true))}
             >
-              <Icon name="add" className="glyph size-5 stroke-2" />
+              {uploading ? <span className="spinner" /> : <Icon name="add" className="glyph size-5 stroke-2" />}
             </button>
             <input
-              ref={photos}
+              ref={picker}
               type="file"
-              accept="image/*"
               multiple
               hidden
               onChange={e => {
-                attach(Array.from(e.target.files ?? []));
+                void onPicked(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
             />
@@ -484,9 +526,10 @@ export function Conversation({ id }: { id: string }) {
             <button
               className="grid size-11 flex-none place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
               aria-label={t("phone.send")}
-              disabled={macAsleep || (!typed.trim() && !attached.length)}
+              disabled={macAsleep || uploading || (!typed.trim() && !attached.length && !files.length)}
               onClick={() => {
                 void cancelVoice();
+                setAttachProblem("");
                 void sendMsg();
               }}
             >

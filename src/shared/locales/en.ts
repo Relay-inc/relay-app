@@ -3197,6 +3197,7 @@ const en = {
   "phone.waitingNow": "Waiting on you",
   "phone.effortPill": "Effort: {name}",
   "phone.addPhoto": "Add photo",
+  "phone.attach": "Add photo or file",
   "phone.macAsleep": "On your Mac · offline",
   "phone.agentAsks": "{agent} asks · {n} of {total}",
   "phone.agentAsksOne": "{agent} asks",

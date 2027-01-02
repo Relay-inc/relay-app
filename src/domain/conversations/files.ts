@@ -28,8 +28,13 @@ export function noteIn(path: string, roots: string[]) {
   const root = roots.find(r => r && path.startsWith(r.replace(/\/+$/, "") + "/"));
   return root && /\.md$/i.test(path) ? { root, path: path.slice(root.replace(/\/+$/, "").length + 1) } : null;
 }
-/** The name a path shows: its last part. */
-export const fileName = (path: string) => path.replace(/\/+$/, "").split("/").pop() || path;
+/** The name a path shows: its last part, without the time the server puts before a file the phone sent (attach_put). */
+export const fileName = (path: string) =>
+  path
+    .replace(/\/+$/, "")
+    .replace(/(\/Attachments\/Shared\/)\d{13}-/, "$1")
+    .split("/")
+    .pop() || path;
 
 /** A path to a picture the app can show. */
 export const PICTURE = /\.(png|jpe?g|gif|webp)$/i;

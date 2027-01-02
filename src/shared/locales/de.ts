@@ -3250,6 +3250,7 @@ export default {
   "phone.waitingNow": "Wartet auf dich",
   "phone.effortPill": "Aufwand: {name}",
   "phone.addPhoto": "Foto hinzufügen",
+  "phone.attach": "Foto oder Datei hinzufügen",
   "phone.macAsleep": "Auf deinem Mac · offline",
   "phone.agentAsks": "{agent} fragt · {n} von {total}",
   "phone.agentAsksOne": "{agent} fragt",

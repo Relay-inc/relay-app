@@ -52,15 +52,12 @@
             </intent-filter>
             <!-- the direct share targets (res/xml/shortcuts.xml) -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-            <!-- Share to Relay (ShareIntake.kt): text, pictures, PDFs and mails from any app's share sheet -->
+            <!-- Share to Relay (ShareIntake.kt): text and any file from any app's share sheet -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/*" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="application/pdf" />
-                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->
             <intent-filter >

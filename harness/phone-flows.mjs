@@ -115,6 +115,31 @@ const flows = {
     await button("Chats").waitFor();
     assert.equal(await back(), false, "on the list back is the system's");
   },
+  "a PDF goes along with a message, and can be taken out first": async () => {
+    await start();
+    await openChart();
+    await inConversation();
+    const pdf = name => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+    await button("Add photo or file").click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".phone-sheet").getByRole("button", { name: "Files", exact: true }).click();
+    await (await chooser).setFiles([pdf("a.pdf"), pdf("b.pdf")]);
+    await button("b.pdf").waitFor();
+    // a finger, no mouse: the × shows without hovering
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await button("Remove file").click();
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await button("a.pdf").waitFor({ state: "detached" });
+    await button("Send").click();
+    const sent = await page.waitForFunction(() => window.__harness.calls.find(c => c.cmd === "send")?.args.text);
+    assert.match(await sent.jsonValue(), /Attachments\/Shared\/\d+-b\.pdf\n/);
+    // one that is too big says so, and is not sent
+    await page
+      .locator("input[type=file]")
+      .setInputFiles({ name: "big.zip", mimeType: "application/zip", buffer: Buffer.alloc((20 << 20) + 1) });
+    await page.getByText("big.zip: Too big, 20 MB at most").waitFor();
+  },
   "back closes the files sheet and stays in the conversation": async () => {
     await start();
     await openChart();
