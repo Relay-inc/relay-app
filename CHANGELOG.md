@@ -18,11 +18,11 @@ makes the script add it to the release (docs/development.md › Releasing for Wi
 
 - Attach any file to a message on the phone: + now offers Gallery and Files, up to 20 MB a file. Android's share sheet
   also offers Relay for every kind of file, not only pictures, PDFs, text and mails. A conversation shared from your Mac
-  still takes pictures only.
+  still takes pictures only (#931).
 
 ### Fixed
 
-- A picture that waits in the phone's message box can be removed again: its × shows without a mouse.
+- A picture that waits in the phone's message box can be removed again: its × shows without a mouse (#931).
 - Send now and Stop keep the answer the agent was in the middle of: it knows where it stopped when you go on, on the Mac
   and on the phone. Before, it forgot everything it had written in that turn (#930).
 
